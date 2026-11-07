@@ -46,6 +46,14 @@ type Link = {
   od: number;
 };
 
+/**
+ * One leg of a sink's route, in flow order: a plant pipe, or the passage
+ * through a fitting body from the port water arrives on to the port it leaves by.
+ */
+export type FlowStep =
+  | { kind: "edge"; edgeId: string }
+  | { kind: "fitting"; deviceId: string; from: string; to: string };
+
 export type FlowSink =
   | {
       kind: "reactor";
@@ -53,6 +61,7 @@ export type FlowSink =
       handleId: string;
       rate: number;
       edgeIds: string[];
+      steps: FlowStep[];
     }
   | {
       kind: "sprinkle";
@@ -60,6 +69,7 @@ export type FlowSink =
       handleId: string;
       rate: number;
       edgeIds: string[];
+      steps: FlowStep[];
     };
 
 export type ResolvedFlow = {
@@ -75,6 +85,37 @@ export type ResolvedFlow = {
 
 function portKey(p: PortRef): string {
   return `${p.deviceId}::${p.handleId}`;
+}
+
+/** Key for one passage through a fitting (snapshot fittingProgress / fittingTail). */
+export function fittingStepKey(
+  deviceId: string,
+  from: string,
+  to: string
+): string {
+  return `${deviceId}::${from}>${to}`;
+}
+
+/**
+ * Water-front timeline: a plant pipe takes 1 unit, a fitting body this much.
+ * Fittings are short next to the pipes between units, but the front still has
+ * to cross them before the next pipe can start filling.
+ */
+export const FITTING_STEP_SPAN = 0.3;
+
+export function flowStepSpan(step: FlowStep): number {
+  return step.kind === "edge" ? 1 : FITTING_STEP_SPAN;
+}
+
+/** Timeline length from the source outlet to this sink. */
+export function sinkPathSpan(sink: FlowSink): number {
+  return sink.steps.reduce((sum, step) => sum + flowStepSpan(step), 0);
+}
+
+export function longestPathSpan(flow: ResolvedFlow): number {
+  let max = 0;
+  for (const sink of flow.sinks) max = Math.max(max, sinkPathSpan(sink));
+  return max;
 }
 
 function handleOd(device: FlowGraphDevice | undefined, handleId: string): number {
@@ -232,7 +273,8 @@ function capacityFromPort(
   handlesByDevice: Map<string, Set<string>>,
   port: PortRef,
   visitedEdges: Set<string>,
-  edgePath: string[]
+  edgePath: string[],
+  stepPath: FlowStep[]
 ): BranchResult {
   const device = byId.get(port.deviceId);
   if (!device) return emptyBranch();
@@ -247,6 +289,7 @@ function capacityFromPort(
           deviceId: port.deviceId,
           handleId: "inlet",
           edgeIds: [...edgePath],
+          steps: [...stepPath],
           capacity: cap,
         },
       ],
@@ -271,6 +314,7 @@ function capacityFromPort(
             deviceId: port.deviceId,
             handleId: "outlet",
             edgeIds: [...edgePath],
+            steps: [...stepPath],
             capacity: cap,
           },
         ],
@@ -291,6 +335,7 @@ function capacityFromPort(
             deviceId: port.deviceId,
             handleId: port.handleId,
             edgeIds: [...edgePath],
+            steps: [...stepPath],
             capacity: cap,
           },
         ],
@@ -315,6 +360,10 @@ function capacityFromPort(
     const nextVisited = new Set(visitedEdges);
     nextVisited.add(link.edgeId);
     const path = [...edgePath, link.edgeId];
+    const steps: FlowStep[] = [
+      ...stepPath,
+      { kind: "edge", edgeId: link.edgeId },
+    ];
     const nextDevice = byId.get(next.deviceId);
     let branch: BranchResult;
 
@@ -336,6 +385,7 @@ function capacityFromPort(
               deviceId: next.deviceId,
               handleId: next.handleId || "inlet",
               edgeIds: path,
+              steps,
               capacity: cap,
             },
           ],
@@ -353,6 +403,11 @@ function capacityFromPort(
         ...(handlesByDevice.get(next.deviceId) ?? []),
       ];
       const exits = fittingExitHandles(config, next.handleId, discovered);
+      // The front crosses the fitting body before it reaches the exit port.
+      const throughFitting = (exit: string): FlowStep[] => [
+        ...steps,
+        { kind: "fitting", deviceId: next.deviceId, from: next.handleId, to: exit },
+      ];
       const childBranches: BranchResult[] = [];
       for (const exit of exits) {
         childBranches.push(
@@ -362,7 +417,8 @@ function capacityFromPort(
             handlesByDevice,
             { deviceId: next.deviceId, handleId: exit },
             nextVisited,
-            path
+            path,
+            throughFitting(exit)
           )
         );
       }
@@ -382,7 +438,8 @@ function capacityFromPort(
               handlesByDevice,
               { deviceId: next.deviceId, handleId: exit },
               nextVisited,
-              path
+              path,
+              throughFitting(exit)
             )
           );
         }
@@ -457,6 +514,7 @@ export function resolveDrainFlow(
     handlesByDevice,
     outlet,
     new Set(),
+    [],
     []
   );
 
@@ -470,6 +528,7 @@ export function resolveDrainFlow(
       deviceId: s.deviceId,
       handleId: s.handleId,
       edgeIds: s.edgeIds,
+      steps: s.steps,
       rate: s.capacity * scale,
     }))
     .filter((s) => s.rate > 0.001);
@@ -498,21 +557,27 @@ export function resolveDrainFlow(
  * Vessel drain rate as the water front advances. Starts at the wide outlet
  * capacity; drops to a narrower bore's capacity once the front reaches that
  * section (≈ 70% along the edge, where reducers meet thin fittings).
+ * `front` is on the sinkPathSpan timeline (pipes and fitting bodies).
  */
 export function liveDrainRateForFront(
   flow: ResolvedFlow,
-  frontEdges: number
+  front: number
 ): number {
   const outletCap = odVolumetricRate(OUTFLOW_PIPE_OD);
   if (flow.sinks.length === 0) return outletCap;
 
   let limitingOd = OUTFLOW_PIPE_OD;
   for (const sink of flow.sinks) {
-    for (let i = 0; i < sink.edgeIds.length; i++) {
-      // Far end of edge i (often the reduced bore) around i + 0.7.
-      if (frontEdges < i + 0.7) break;
-      const od = flow.edgeOd[sink.edgeIds[i]!] ?? OUTFLOW_PIPE_OD;
-      limitingOd = Math.min(limitingOd, od);
+    let start = 0;
+    for (const step of sink.steps) {
+      const span = flowStepSpan(step);
+      if (step.kind === "edge") {
+        // Far end of the edge (often the reduced bore) around 70% along it.
+        if (front < start + 0.7 * span) break;
+        const od = flow.edgeOd[step.edgeId] ?? OUTFLOW_PIPE_OD;
+        limitingOd = Math.min(limitingOd, od);
+      }
+      start += span;
     }
   }
   return odVolumetricRate(limitingOd);

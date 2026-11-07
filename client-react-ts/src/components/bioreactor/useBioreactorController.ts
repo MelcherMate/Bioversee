@@ -917,6 +917,7 @@ export function useBioreactorController(
       userId: user.id,
       plantId: device.plant_id,
       graph,
+      sourceCapacityL: capacityL,
       sinkLevels,
       getSourceUnits: () => fillUnitsRef.current,
       getOutletPrimed: () => drainOutletPrimedRef.current,

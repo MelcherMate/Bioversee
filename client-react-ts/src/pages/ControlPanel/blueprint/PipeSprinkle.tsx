@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   useStore,
-  type Edge,
   type InternalNode,
   type ReactFlowState,
 } from "@xyflow/react";
@@ -13,6 +12,7 @@ import {
   isPipeFittingDeviceType,
   parsePipeFittingConfig,
 } from "../../../lib/pipeFittings";
+import { fittingStepKey, type FlowSink } from "../../../lib/plantFlow";
 import type { PlantTransferSnapshot } from "../../../lib/plantTransferJobs";
 import { FITTING_SCALE } from "./PipeFittingNode";
 import "./PipeSprinkle.css";
@@ -36,10 +36,6 @@ type SprinklePoint = {
   dy: number;
   rate: number;
 };
-
-function clamp01(n: number): number {
-  return Math.min(1, Math.max(0, n));
-}
 
 /** Fallback when we only know the handle id (no fitting/reactor geometry). */
 function leaveDirectionFallback(handleId: string): { dx: number; dy: number } {
@@ -157,66 +153,33 @@ function sprinklePointForSink(
   return { key, x: x + dx * 6, y: y + dy * 6, dx, dy, rate };
 }
 
-/** Handle of `deviceId` that the edge attaches to, if any. */
-function edgeHandleOnDevice(
-  edge: Edge | undefined,
-  deviceId: string
-): string | null {
-  if (!edge) return null;
-  if (edge.source === deviceId) return edge.sourceHandle ?? null;
-  if (edge.target === deviceId) return edge.targetHandle ?? null;
-  return null;
-}
-
 /**
  * How much water is at the open tip (0 = dry, 1 = pouring).
- * - Plant pipe to the open handle: last-edge slug must have reached the end
- *   and not yet cleared.
- * - Open fitting port reached via another handle: wait until water has crossed
- *   the fitting body into the exit half, then clear with the incoming tail.
+ * - Open fitting port: the last step is the passage through the fitting body
+ *   to that port; pour once the slug is through, stop as its tail clears.
+ * - Plant pipe ending on the open handle: same, on the last pipe.
  * - Direct vessel outlet (no plant pipe): metal outlet primed → cleared.
  */
-function tipWet01(
-  snap: PlantTransferSnapshot,
-  sink: { deviceId: string; handleId: string; edgeIds: string[] },
-  edgeLookup: Map<string, Edge>
-): number {
-  const pathLen = sink.edgeIds.length;
+function tipWet01(snap: PlantTransferSnapshot, sink: FlowSink): number {
+  const last = sink.steps[sink.steps.length - 1];
 
-  if (pathLen === 0) {
+  if (!last) {
     if (sink.handleId !== "outlet") return 0;
     const outlet = snap.sourceOutlet[sink.deviceId];
     if (!outlet?.primed || outlet.cleared) return 0;
     return 1;
   }
 
-  const lastEdgeId = sink.edgeIds[pathLen - 1]!;
-  const head = snap.edgeProgress[lastEdgeId] ?? 0;
-  const tail = snap.edgeTail[lastEdgeId] ?? 0;
-  const attachHandle = edgeHandleOnDevice(
-    edgeLookup.get(lastEdgeId),
-    sink.deviceId
-  );
-
-  // Last plant pipe lands on the open port itself.
-  if (attachHandle === sink.handleId) {
-    if (head < 0.995) return 0;
-    return Math.max(0, head - tail);
-  }
-
-  // Arrived on another seat of this fitting — water must cross the body first.
-  // Enter half tracks the end of the incoming edge; leave half is the open arm.
-  const seam = 0.9;
-  const span = 1 - seam;
-  const enter = clamp01((head - seam) / span);
-  const leave = head >= seam ? clamp01((head - seam) / span) : 0;
-  const enterTail = clamp01((tail - seam) / span);
-  const leaveTail = tail >= seam ? clamp01((tail - seam) / span) : 0;
-  const head01 = clamp01(0.5 * enter + 0.5 * leave);
-  const tail01 = clamp01(0.5 * enterTail + 0.5 * leaveTail);
-  const exitHead = clamp01((head01 - 0.5) / 0.5);
-  const exitTail = clamp01((tail01 - 0.5) / 0.5);
-  return Math.max(0, exitHead - exitTail);
+  const key =
+    last.kind === "fitting"
+      ? fittingStepKey(last.deviceId, last.from, last.to)
+      : last.edgeId;
+  const heads = last.kind === "fitting" ? snap.fittingProgress : snap.edgeProgress;
+  const tails = last.kind === "fitting" ? snap.fittingTail : snap.edgeTail;
+  const head = heads[key] ?? 0;
+  const tail = tails[key] ?? 0;
+  if (head < 0.995) return 0;
+  return Math.max(0, head - tail);
 }
 
 type PipeSprinkleProps = {
@@ -229,7 +192,6 @@ type PipeSprinkleProps = {
  */
 export default function PipeSprinkle({ snap }: PipeSprinkleProps) {
   const nodeLookup = useStore((s: ReactFlowState) => s.nodeLookup);
-  const edgeLookup = useStore((s: ReactFlowState) => s.edgeLookup);
   const [particles, setParticles] = useState<Particle[]>([]);
   const nextId = useRef(0);
   const pointsRef = useRef<SprinklePoint[]>([]);
@@ -242,7 +204,7 @@ export default function PipeSprinkle({ snap }: PipeSprinkleProps) {
       // Never spray out of a fill port.
       if (sink.handleId === "inlet") continue;
 
-      const tipWet = tipWet01(snap, sink, edgeLookup);
+      const tipWet = tipWet01(snap, sink);
       // Start only once water is at the tip; stop once the tip is dry.
       if (tipWet < 0.02) continue;
 
@@ -258,7 +220,7 @@ export default function PipeSprinkle({ snap }: PipeSprinkleProps) {
       );
     }
     return result;
-  }, [snap, nodeLookup, edgeLookup]);
+  }, [snap, nodeLookup]);
 
   pointsRef.current = points;
   const active = points.length > 0;

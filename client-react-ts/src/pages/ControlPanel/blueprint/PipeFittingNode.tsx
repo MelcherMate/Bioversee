@@ -15,13 +15,13 @@ import {
   useNodeId,
   useUpdateNodeInternals,
   type Node,
-  type NodeConnection,
   type NodeProps,
 } from "@xyflow/react";
 import { waterWidthForOd } from "../../../components/Canvas/bioreactorLayout";
 import { APPLE_DEPTH_COLORS } from "../../../components/pressure-vessel/apple-depth-style";
 import { PIPE_FILL, PIPE_METAL } from "../../../components/pressure-vessel/pipe-style";
 import type { AccessibleDevice } from "../../../lib/devices";
+import { fittingStepKey } from "../../../lib/plantFlow";
 import type { PlantTransferSnapshot } from "../../../lib/plantTransferJobs";
 import {
   boreOd,
@@ -140,135 +140,82 @@ type FittingWaterSeg = {
   head01: number;
   tail01: number;
   waterOd: number;
+  /** Wye runs butt together at the tee; a single corridor keeps round ends. */
+  linecap: "butt" | "round";
 };
 
 function clamp01(n: number): number {
   return Math.min(1, Math.max(0, n));
 }
 
-/**
- * Fitting water lives on the seam between consecutive edges.
- * `enterFrac` weights the inbound arm so a long U-leg doesn't finish in the
- * same dash time as the short stem (steady visual speed through the fitting).
- */
-function fittingCorridorSpan(
-  inHead: number,
-  inTail: number,
-  outHead: number,
-  outTail: number,
-  enterFrac = 0.5
-): { head01: number; tail01: number } {
-  const seam = 0.85;
-  const span = 1 - seam;
-  const ef = clamp01(enterFrac);
-  const lf = 1 - ef;
-  const enter = clamp01((inHead - seam) / span);
-  const leave = inHead >= seam ? clamp01(outHead) : 0;
-  const enterTail = clamp01((inTail - seam) / span);
-  const leaveTail = inTail >= seam ? clamp01(outTail) : 0;
-  return {
-    head01: clamp01(ef * enter + lf * leave),
-    tail01: clamp01(ef * enterTail + lf * leaveTail),
-  };
+type WyeArm = "left" | "right";
+
+function isWyeArm(handleId: string): handleId is WyeArm {
+  return handleId === "left" || handleId === "right";
 }
 
-/** Half-corridor pieces that meet at the junction with butt caps (no T-blob). */
-type CorridorParts = {
-  enter: string;
-  leave: string;
-  /** Shared leave geometry key so dual merges don't double-paint the stem. */
-  leaveKey: string;
-  enterKey: string;
-  /** Approximate enter length / (enter+leave) for steady dash speed. */
-  enterFrac: number;
-};
+/** One stretch of water inside a wye, drawn in flow direction. */
+type WyeRun = { key: string; d: string; length: number; waterOd: number };
 
-function wyeCorridorParts(
+/**
+ * Wye water as two runs that meet at the tee: the stem (wide bore, wide
+ * water) reaches across the crossbar, and each arm (thin bore) runs in to the
+ * centerline under it. Butt ends inside the stem's water leave no seam and
+ * no T-blob.
+ */
+function wyeRuns(config: PipeFittingConfig, od: number) {
+  const { leg, barY, bend } = wyeGeom(od);
+  const split = config.kind === "wye_split";
+  const stemOd = fittingHandleOd(config, "stem");
+  const armOd = fittingHandleOd(config, "left");
+  const armHalf = waterWidthForOd(armOd) / 2;
+  // Splitter: stem enters on top, arms leave at the bottom. Merger: reversed.
+  const armPortY = split ? CY + ARM : CY - ARM;
+  const stemPortY = split ? CY - ARM : CY + ARM;
+  const elbowY = split ? barY + bend : barY - bend;
+  const stemJunctionY = split ? barY + armHalf : barY - armHalf;
+
+  const arm = (side: WyeArm, towardJunction: boolean): WyeRun => {
+    const sx = side === "left" ? -1 : 1;
+    const portX = CX + sx * leg;
+    const elbowX = CX + sx * (leg - bend);
+    // Elbow sweep when running from the arm port toward the junction.
+    const sweepIn = split === (side === "left") ? 1 : 0;
+    const d = towardJunction
+      ? `M ${portX} ${armPortY} V ${elbowY} A ${bend} ${bend} 0 0 ${sweepIn} ${elbowX} ${barY} H ${CX}`
+      : `M ${CX} ${barY} H ${elbowX} A ${bend} ${bend} 0 0 ${1 - sweepIn} ${portX} ${elbowY} V ${armPortY}`;
+    return {
+      key: `${side}:${towardJunction ? "in" : "out"}`,
+      d,
+      length:
+        Math.abs(armPortY - elbowY) + (Math.PI / 2) * bend + (leg - bend),
+      waterOd: armOd,
+    };
+  };
+
+  const stem = (towardJunction: boolean): WyeRun => ({
+    key: `stem:${towardJunction ? "in" : "out"}`,
+    d: towardJunction
+      ? `M ${CX} ${stemPortY} V ${stemJunctionY}`
+      : `M ${CX} ${stemJunctionY} V ${stemPortY}`,
+    length: Math.abs(stemPortY - stemJunctionY),
+    waterOd: stemOd,
+  });
+
+  return { arm, stem };
+}
+
+/** Stem ↔ arm passage through a wye as runs in flow order (null otherwise). */
+function wyePassageRuns(
   config: PipeFittingConfig,
   from: string,
   to: string,
   od: number
-): CorridorParts | null {
-  if (from === to) return null;
-  if (config.kind !== "wye_merge" && config.kind !== "wye_split") return null;
-
-  const { leg, barY, bend } = wyeGeom(od);
-  const merge = config.kind === "wye_merge";
-  // Continuous U → stem centerline. Dual drains may overlap on the stem —
-  // that reads as one stream; metal arms still butt at the stem wall.
-  const leftEnter = merge
-    ? `M ${CX - leg} ${CY - ARM} V ${barY - bend} A ${bend} ${bend} 0 0 0 ${CX - leg + bend} ${barY} H ${CX}`
-    : `M ${CX - leg} ${CY + ARM} V ${barY + bend} A ${bend} ${bend} 0 0 1 ${CX - leg + bend} ${barY} H ${CX}`;
-  const rightEnter = merge
-    ? `M ${CX + leg} ${CY - ARM} V ${barY - bend} A ${bend} ${bend} 0 0 1 ${CX + leg - bend} ${barY} H ${CX}`
-    : `M ${CX + leg} ${CY + ARM} V ${barY + bend} A ${bend} ${bend} 0 0 0 ${CX + leg - bend} ${barY} H ${CX}`;
-  const stemEnter = merge
-    ? `M ${CX} ${CY + ARM} V ${barY}`
-    : `M ${CX} ${CY - ARM} V ${barY}`;
-  const leftLeave = merge
-    ? `M ${CX} ${barY} H ${CX - leg + bend} A ${bend} ${bend} 0 0 1 ${CX - leg} ${barY - bend} V ${CY - ARM}`
-    : `M ${CX} ${barY} H ${CX - leg + bend} A ${bend} ${bend} 0 0 0 ${CX - leg} ${barY + bend} V ${CY + ARM}`;
-  const rightLeave = merge
-    ? `M ${CX} ${barY} H ${CX + leg - bend} A ${bend} ${bend} 0 0 0 ${CX + leg} ${barY - bend} V ${CY - ARM}`
-    : `M ${CX} ${barY} H ${CX + leg - bend} A ${bend} ${bend} 0 0 1 ${CX + leg} ${barY + bend} V ${CY + ARM}`;
-  const stemLeave = merge
-    ? `M ${CX} ${barY} V ${CY + ARM}`
-    : `M ${CX} ${barY} V ${CY - ARM}`;
-
-  // U-leg (port→elbow→bar to junction) is ~2× the stem length.
-  const armFrac = 0.68;
-  const stemFrac = 0.45;
-
-  const pair = `${from}>${to}`;
-  if (pair === "left>stem")
-    return {
-      enter: leftEnter,
-      leave: stemLeave,
-      enterKey: "in:left",
-      leaveKey: "out:stem",
-      enterFrac: armFrac,
-    };
-  if (pair === "right>stem")
-    return {
-      enter: rightEnter,
-      leave: stemLeave,
-      enterKey: "in:right",
-      leaveKey: "out:stem",
-      enterFrac: armFrac,
-    };
-  if (pair === "stem>left")
-    return {
-      enter: stemEnter,
-      leave: leftLeave,
-      enterKey: "in:stem",
-      leaveKey: "out:left",
-      enterFrac: stemFrac,
-    };
-  if (pair === "stem>right")
-    return {
-      enter: stemEnter,
-      leave: rightLeave,
-      enterKey: "in:stem",
-      leaveKey: "out:right",
-      enterFrac: stemFrac,
-    };
-  // Open-arm sprinkle across the U cup (arm → other arm via the junction).
-  if (pair === "left>right")
-    return {
-      enter: leftEnter,
-      leave: rightLeave,
-      enterKey: "in:left",
-      leaveKey: "out:right",
-      enterFrac: 0.5,
-    };
-  if (pair === "right>left")
-    return {
-      enter: rightEnter,
-      leave: leftLeave,
-      enterKey: "in:right",
-      leaveKey: "out:left",
-      enterFrac: 0.5,
-    };
+): WyeRun[] | null {
+  if (config.kind !== "wye_split" && config.kind !== "wye_merge") return null;
+  const { arm, stem } = wyeRuns(config, od);
+  if (from === "stem" && isWyeArm(to)) return [stem(true), arm(to, false)];
+  if (isWyeArm(from) && to === "stem") return [arm(from, true), stem(false)];
   return null;
 }
 
@@ -284,8 +231,12 @@ function corridorPath(
 ): string | null {
   if (from === to) return null;
 
-  const wye = wyeCorridorParts(config, from, to, od);
-  if (wye) return `${wye.enter} ${wye.leave.replace(/^M /, "L ")}`;
+  if (config.kind === "wye_split" || config.kind === "wye_merge") {
+    // Open-arm spill across the U cup (arm → other arm via the junction).
+    if (!isWyeArm(from) || !isWyeArm(to)) return null;
+    const { arm } = wyeRuns(config, od);
+    return `${arm(from, true).d} ${arm(to, false).d.replace(/^M /, "L ")}`;
+  }
 
   if (config.kind === "cross") {
     const ns = new Set(["n", "s"]);
@@ -316,122 +267,79 @@ function corridorPath(
   return null;
 }
 
-function handleOnNode(
-  connection: NodeConnection,
-  nodeId: string
-): string | null {
-  if (connection.source === nodeId) return connection.sourceHandle ?? null;
-  if (connection.target === nodeId) return connection.targetHandle ?? null;
-  return null;
-}
-
-/** Animated water corridors through this fitting from the live plant slug. */
+/**
+ * Water inside this fitting from the live plant drain. Each passage
+ * (arrival port → exit port) is its own step on the flow timeline, between
+ * the pipe that feeds it and the pipe it feeds, so the slug enters only when
+ * the incoming pipe is full and the next pipe starts only once it is through.
+ */
 function fittingWaterSegments(
   nodeId: string,
   config: PipeFittingConfig,
-  connections: NodeConnection[],
   plantFlow: PlantTransferSnapshot | null,
   od: number
 ): FittingWaterSeg[] {
   if (!plantFlow) return [];
-  const byEdge = new Map(connections.map((c) => [c.edgeId, c]));
   const segments: FittingWaterSeg[] = [];
-  const seen = new Set<string>();
+  const passages = new Set<string>();
 
-  const upsert = (
-    key: string,
-    d: string,
-    head01: number,
-    tail01: number,
-    waterOd: number
-  ) => {
-    if (head01 - tail01 < 0.01) return;
-    if (seen.has(key)) {
-      const existing = segments.find((s) => s.key === key);
-      if (existing) {
-        existing.head01 = Math.max(existing.head01, head01);
-        existing.tail01 = Math.min(existing.tail01, tail01);
-        existing.waterOd = Math.max(existing.waterOd, waterOd);
-      }
+  // Shared runs (the stem of a split feeds both arms) keep the widest span.
+  const upsert = (seg: FittingWaterSeg) => {
+    if (seg.head01 - seg.tail01 < 0.01) return;
+    const existing = segments.find((s) => s.key === seg.key);
+    if (!existing) {
+      segments.push(seg);
       return;
     }
-    seen.add(key);
-    segments.push({ key, d, head01, tail01, waterOd });
-  };
-
-  const push = (from: string, to: string, head01: number, tail01: number) => {
-    if (head01 - tail01 < 0.01) return;
-    // One continuous curved corridor per route (U arm → stem). Dual drains
-    // may overlap on the stem — that is intentional and reads as one stream.
-    const d = corridorPath(config, from, to, od);
-    if (!d) return;
-    const fromOd = fittingHandleOd(config, from);
-    const toOd = fittingHandleOd(config, to);
-    upsert(`${from}>${to}`, d, head01, tail01, Math.min(fromOd, toOd));
+    existing.head01 = Math.max(existing.head01, seg.head01);
+    existing.tail01 = Math.min(existing.tail01, seg.tail01);
+    existing.waterOd = Math.max(existing.waterOd, seg.waterOd);
   };
 
   for (const sink of plantFlow.flow.sinks) {
-    const edges = sink.edgeIds;
-    const hits: { index: number; edgeId: string; handleId: string }[] = [];
-    for (let index = 0; index < edges.length; index++) {
-      const edgeId = edges[index]!;
-      const conn = byEdge.get(edgeId);
-      if (!conn) continue;
-      const handleId = handleOnNode(conn, nodeId);
-      if (!handleId) continue;
-      hits.push({ index, edgeId, handleId });
-    }
+    for (const step of sink.steps) {
+      if (step.kind !== "fitting" || step.deviceId !== nodeId) continue;
+      const passage = fittingStepKey(nodeId, step.from, step.to);
+      if (passages.has(passage)) continue;
+      passages.add(passage);
+      const head = plantFlow.fittingProgress[passage] ?? 0;
+      const tail = plantFlow.fittingTail[passage] ?? 0;
+      if (head - tail < 0.01) continue;
 
-    // Consecutive edges that both touch this fitting = flow through a corridor.
-    for (let h = 0; h < hits.length - 1; h++) {
-      const a = hits[h]!;
-      const b = hits[h + 1]!;
-      if (b.index !== a.index + 1) continue;
-      const inHead = plantFlow.edgeProgress[a.edgeId] ?? 0;
-      const inTail = plantFlow.edgeTail[a.edgeId] ?? 0;
-      const outHead = plantFlow.edgeProgress[b.edgeId] ?? 0;
-      const outTail = plantFlow.edgeTail[b.edgeId] ?? 0;
-      const parts = wyeCorridorParts(config, a.handleId, b.handleId, od);
-      const { head01, tail01 } = fittingCorridorSpan(
-        inHead,
-        inTail,
-        outHead,
-        outTail,
-        parts?.enterFrac ?? 0.5
-      );
-      push(a.handleId, b.handleId, head01, tail01);
-    }
-
-    // Sprinkle on an open port of this fitting: last edge arrives, then exits
-    // through the fitting body to the open handle.
-    if (
-      sink.kind === "sprinkle" &&
-      sink.deviceId === nodeId &&
-      hits.length > 0
-    ) {
-      const last = hits[hits.length - 1]!;
-      if (last.handleId !== sink.handleId) {
-        const inHead = plantFlow.edgeProgress[last.edgeId] ?? 0;
-        const inTail = plantFlow.edgeTail[last.edgeId] ?? 0;
-        // No outbound pipe — once the slug arrives, treat the exit half as
-        // filling with the same arrival so water runs the full corridor.
-        const arrived = clamp01((inHead - 0.85) / 0.15);
-        const cleared = clamp01((inTail - 0.85) / 0.15);
-        const parts = wyeCorridorParts(
-          config,
-          last.handleId,
-          sink.handleId,
-          od
-        );
-        const { head01, tail01 } = fittingCorridorSpan(
-          inHead,
-          inTail,
-          arrived,
-          cleared,
-          parts?.enterFrac ?? 0.5
-        );
-        push(last.handleId, sink.handleId, head01, tail01);
+      const runs = wyePassageRuns(config, step.from, step.to, od);
+      if (runs) {
+        // Split the passage by run length so the slug keeps one speed.
+        const total = runs.reduce((sum, run) => sum + run.length, 0) || 1;
+        let start = 0;
+        for (const run of runs) {
+          const lo = start / total;
+          const span = run.length / total;
+          start += run.length;
+          upsert({
+            key: run.key,
+            d: run.d,
+            head01: clamp01((head - lo) / span),
+            tail01: clamp01((tail - lo) / span),
+            waterOd: run.waterOd,
+            linecap: "butt",
+          });
+        }
+        continue;
       }
+
+      const d = corridorPath(config, step.from, step.to, od);
+      if (!d) continue;
+      upsert({
+        key: `${step.from}>${step.to}`,
+        d,
+        head01: head,
+        tail01: tail,
+        waterOd: Math.min(
+          fittingHandleOd(config, step.from),
+          fittingHandleOd(config, step.to)
+        ),
+        linecap: "round",
+      });
     }
   }
 
@@ -444,11 +352,13 @@ function FittingWaterStroke({
   head01,
   tail01,
   waterW,
+  linecap,
 }: {
   d: string;
   head01: number;
   tail01: number;
   waterW: number;
+  linecap: "butt" | "round";
 }) {
   const ref = useRef<SVGPathElement>(null);
   const [length, setLength] = useState(0);
@@ -467,7 +377,7 @@ function FittingWaterStroke({
       fill="none"
       stroke={APPLE_DEPTH_COLORS.blue}
       strokeWidth={waterW}
-      strokeLinecap="round"
+      strokeLinecap={linecap}
       strokeLinejoin="round"
       strokeDasharray={length > 0 ? `${span * length} ${length}` : undefined}
       strokeDashoffset={length > 0 ? -tail01 * length : undefined}
@@ -727,6 +637,7 @@ function FittingDrawing({
             head01={seg.head01}
             tail01={seg.tail01}
             waterW={waterWidthForOd(seg.waterOd)}
+            linecap={seg.linecap}
           />
         ))}
       </g>
@@ -818,7 +729,6 @@ export default function PipeFittingNode({
   const { editing } = useBlueprint();
   const updateNodeInternals = useUpdateNodeInternals();
   const plantFlow = usePlantFlowVisual();
-  const connections = useNodeConnections();
   const config = useMemo(
     () => parsePipeFittingConfig(data.device.config),
     [data.device.config]
@@ -837,10 +747,10 @@ export default function PipeFittingNode({
     }
     return boreOd(config.bore);
   }, [config]);
-  // Continuous corridors animated from the incoming edge's slug (in → through → out).
+  // Water through each passage of this fitting, from the live plant drain.
   const waterSegs = useMemo(
-    () => fittingWaterSegments(id, config, connections, plantFlow, waterOd),
-    [id, config, connections, plantFlow, waterOd]
+    () => fittingWaterSegments(id, config, plantFlow, waterOd),
+    [id, config, plantFlow, waterOd]
   );
 
   // Handles move when the fitting rotates; tell React Flow to remeasure.
