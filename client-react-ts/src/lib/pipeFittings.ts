@@ -3,11 +3,12 @@ import {
   OUTFLOW_PIPE_OD,
 } from "../components/Canvas/bioreactorLayout";
 
-export type PipeFittingKind =
-  | "cross"
-  | "wye_split"
-  | "wye_merge"
-  | "reducer";
+/**
+ * `fork2` / `fork3`: one stem and two or three branches. A fork has no fixed
+ * direction: water arriving on the stem splits into the branches, water
+ * arriving on a branch joins into the stem (see lib/pipeNetwork.ts).
+ */
+export type PipeFittingKind = "cross" | "fork2" | "fork3" | "reducer";
 
 export type PipeBore = "wide" | "thin";
 
@@ -15,17 +16,23 @@ export type PipeFittingRotation = 0 | 90 | 180 | 270;
 
 export type PipeFittingConfig = {
   kind: PipeFittingKind;
-  /** Bore for cross / wye. Reducer always spans wide↔thin. */
+  /** Bore for the cross. Forks are wide stem / thin branches; reducer spans both. */
   bore?: PipeBore;
   rotation: PipeFittingRotation;
+  /**
+   * Fork drawn mirrored top↔bottom before rotation. Only set on forks that
+   * were placed as the old "merger" (stem at the bottom, left arm top-left),
+   * so their saved pipes keep meeting the same ports.
+   */
+  flip?: boolean;
 };
 
-/** Kinds shown after the user picks Wide or Thin in the library. */
-export type PipeFittingTileKind = "cross" | "wye_split" | "wye_merge" | "reducer";
+/** Kinds shown as tiles in the device library. */
+export type PipeFittingTileKind = PipeFittingKind;
 
 export type PipeFittingCatalogItem = {
   kind: PipeFittingTileKind;
-  /** When false, the tile ignores the Wide/Thin sublist (reducer). */
+  /** When false, the tile ignores the Wide/Thin sublist. */
   usesBore: boolean;
   labelKey: string;
   hintKey: string;
@@ -41,20 +48,18 @@ export const PIPE_FITTING_TILES: PipeFittingCatalogItem[] = [
     nameKey: "piping.nameCross",
   },
   {
-    kind: "wye_split",
-    // Always wide stem → two thin outlets.
+    kind: "fork2",
     usesBore: false,
-    labelKey: "piping.wyeSplit",
-    hintKey: "piping.wyeSplitHint",
-    nameKey: "piping.nameWyeSplit",
+    labelKey: "piping.fork2",
+    hintKey: "piping.fork2Hint",
+    nameKey: "piping.nameFork2",
   },
   {
-    kind: "wye_merge",
-    // Always two thin inlets → wide stem.
+    kind: "fork3",
     usesBore: false,
-    labelKey: "piping.wyeMerge",
-    hintKey: "piping.wyeMergeHint",
-    nameKey: "piping.nameWyeMerge",
+    labelKey: "piping.fork3",
+    hintKey: "piping.fork3Hint",
+    nameKey: "piping.nameFork3",
   },
   {
     kind: "reducer",
@@ -65,38 +70,85 @@ export const PIPE_FITTING_TILES: PipeFittingCatalogItem[] = [
   },
 ];
 
+export function isForkKind(kind: PipeFittingKind): kind is "fork2" | "fork3" {
+  return kind === "fork2" || kind === "fork3";
+}
+
+export function isPipeFittingKind(value: unknown): value is PipeFittingKind {
+  return (
+    value === "cross" ||
+    value === "fork2" ||
+    value === "fork3" ||
+    value === "reducer"
+  );
+}
+
 export function defaultPipeFittingConfig(
   kind: PipeFittingTileKind,
   bore: PipeBore
 ): PipeFittingConfig {
-  if (kind === "reducer") {
-    return { kind: "reducer", rotation: 0 };
-  }
-  return { kind, bore, rotation: 0 };
+  if (kind === "cross") return { kind, bore, rotation: 0 };
+  return { kind, rotation: 0 };
 }
 
 export function parsePipeFittingConfig(
   raw: Record<string, unknown> | null | undefined
 ): PipeFittingConfig {
-  const kind = raw?.kind;
-  const validKind =
-    kind === "cross" ||
-    kind === "wye_split" ||
-    kind === "wye_merge" ||
-    kind === "reducer"
-      ? kind
-      : "cross";
+  const rawKind = raw?.kind;
+  // Splitter / merger were one fork in two orientations before forks became
+  // direction-free. The merger is the same U mirrored top↔bottom.
+  const legacyMerge = rawKind === "wye_merge";
+  const kind: PipeFittingKind =
+    rawKind === "wye_split" || legacyMerge
+      ? "fork2"
+      : isPipeFittingKind(rawKind)
+        ? rawKind
+        : "cross";
   const bore = raw?.bore === "wide" || raw?.bore === "thin" ? raw.bore : "thin";
   const rotationRaw = Number(raw?.rotation);
   const rotation: PipeFittingRotation =
     rotationRaw === 90 || rotationRaw === 180 || rotationRaw === 270
       ? rotationRaw
       : 0;
+  const flip = isForkKind(kind) && (legacyMerge || raw?.flip === true);
   return {
-    kind: validKind,
-    ...(validKind === "reducer" ? {} : { bore }),
+    kind,
+    ...(kind === "cross" ? { bore } : {}),
     rotation,
+    ...(flip ? { flip: true } : {}),
   };
+}
+
+/** Device config patch that stores `config` (merged into the saved JSON). */
+export function pipeFittingConfigPatch(
+  config: PipeFittingConfig
+): Record<string, unknown> {
+  return {
+    kind: config.kind,
+    ...(config.kind === "cross" && config.bore ? { bore: config.bore } : {}),
+    rotation: config.rotation,
+    ...(isForkKind(config.kind) ? { flip: Boolean(config.flip) } : {}),
+  };
+}
+
+/** Branch handle ids of a fork, left to right before rotation. */
+export function forkBranchIds(config: PipeFittingConfig): string[] {
+  if (config.kind === "fork2") return ["left", "right"];
+  if (config.kind === "fork3") return ["left", "center", "right"];
+  return [];
+}
+
+/** Every handle of a fitting kind. */
+export function fittingPortIds(config: PipeFittingConfig): string[] {
+  switch (config.kind) {
+    case "cross":
+      return ["n", "s", "e", "w"];
+    case "reducer":
+      return ["wide", "thin"];
+    case "fork2":
+    case "fork3":
+      return ["stem", ...forkBranchIds(config)];
+  }
 }
 
 export function boreOd(bore: PipeBore | undefined): number {
@@ -109,15 +161,12 @@ export function fittingHandleOd(
   handleId: string | null | undefined
 ): number {
   if (config.kind === "reducer") {
-    if (handleId === "wide") return OUTFLOW_PIPE_OD;
     if (handleId === "thin") return FILL_PIPE_OD;
     return OUTFLOW_PIPE_OD;
   }
-  // Splitter: wide inlet (stem) → thin outlets. Merger: thin inlets → wide outlet.
-  if (config.kind === "wye_split" || config.kind === "wye_merge") {
-    if (handleId === "stem") return OUTFLOW_PIPE_OD;
-    if (handleId === "left" || handleId === "right") return FILL_PIPE_OD;
-    return OUTFLOW_PIPE_OD;
+  // Forks: wide stem, thin branches, whichever way the water runs.
+  if (isForkKind(config.kind)) {
+    return handleId === "stem" ? OUTFLOW_PIPE_OD : FILL_PIPE_OD;
   }
   return boreOd(config.bore);
 }
@@ -130,9 +179,47 @@ export function nextFittingRotation(
 
 /** Authoring size of a fitting drawing (matches PipeFittingNode). */
 export const FITTING_DRAW_SIZE = 160;
+/**
+ * Fitting drawing px → canvas units. Matches REACTOR_SCALE / FITTING_SCALE
+ * in the blueprint so pipe-flow lengths agree with what is drawn.
+ */
+export const FITTING_CANVAS_SCALE = 0.3;
 const FITTING_CX = FITTING_DRAW_SIZE / 2;
 const FITTING_CY = FITTING_DRAW_SIZE / 2;
 const FITTING_ARM = FITTING_DRAW_SIZE / 2;
+
+/**
+ * Shared fork geometry in authoring coords, unflipped and unrotated: stem
+ * enters at the top, a crossbar at `barY` feeds square elbows down to the
+ * outer branches; a 1→3 fork's center branch drops straight from the tee.
+ */
+export function forkGeometry(config: PipeFittingConfig) {
+  const leg = FITTING_ARM * (config.kind === "fork3" ? 0.75 : 0.55);
+  const barY = FITTING_CY + FITTING_ARM * 0.05;
+  const bend = Math.min(
+    leg * 0.5,
+    (FITTING_CY + FITTING_ARM - barY) * 0.4,
+    Math.max(14, OUTFLOW_PIPE_OD * 0.95)
+  );
+  const branches = forkBranchIds(config).map((id) => ({
+    id,
+    x:
+      id === "left"
+        ? FITTING_CX - leg
+        : id === "right"
+          ? FITTING_CX + leg
+          : FITTING_CX,
+  }));
+  return {
+    cx: FITTING_CX,
+    stemTopY: FITTING_CY - FITTING_ARM,
+    portY: FITTING_CY + FITTING_ARM,
+    leg,
+    barY,
+    bend,
+    branches,
+  };
+}
 
 type FittingPortPoint = { id: string; x: number; y: number };
 
@@ -155,9 +242,8 @@ function rotateFittingPoint(
   }
 }
 
-/** Unrotated handle seats for a fitting kind (drawing px). */
-function fittingPortSeats(config: PipeFittingConfig): FittingPortPoint[] {
-  const leg = FITTING_ARM * 0.55;
+/** Handle seats for a fitting kind in drawing px, flipped but not rotated. */
+export function fittingPortSeats(config: PipeFittingConfig): FittingPortPoint[] {
   switch (config.kind) {
     case "cross":
       return [
@@ -166,18 +252,15 @@ function fittingPortSeats(config: PipeFittingConfig): FittingPortPoint[] {
         { id: "e", x: FITTING_CX + FITTING_ARM, y: FITTING_CY },
         { id: "w", x: FITTING_CX - FITTING_ARM, y: FITTING_CY },
       ];
-    case "wye_split":
+    case "fork2":
+    case "fork3": {
+      const g = forkGeometry(config);
+      const flipY = (y: number) => (config.flip ? 2 * FITTING_CY - y : y);
       return [
-        { id: "stem", x: FITTING_CX, y: FITTING_CY - FITTING_ARM },
-        { id: "left", x: FITTING_CX - leg, y: FITTING_CY + FITTING_ARM },
-        { id: "right", x: FITTING_CX + leg, y: FITTING_CY + FITTING_ARM },
+        { id: "stem", x: g.cx, y: flipY(g.stemTopY) },
+        ...g.branches.map((b) => ({ id: b.id, x: b.x, y: flipY(g.portY) })),
       ];
-    case "wye_merge":
-      return [
-        { id: "left", x: FITTING_CX - leg, y: FITTING_CY - FITTING_ARM },
-        { id: "right", x: FITTING_CX + leg, y: FITTING_CY - FITTING_ARM },
-        { id: "stem", x: FITTING_CX, y: FITTING_CY + FITTING_ARM },
-      ];
+    }
     case "reducer":
       return [
         { id: "wide", x: FITTING_CX - FITTING_ARM, y: FITTING_CY },
@@ -209,6 +292,32 @@ export function fittingHandleOutward(
   return { dx: dx / len, dy: dy / len };
 }
 
+/**
+ * Length of the water run inside a fork between a port and the tee
+ * (drawing px). The outer branches go round a square elbow.
+ */
+export function forkRunLength(config: PipeFittingConfig, handleId: string): number {
+  const g = forkGeometry(config);
+  if (handleId === "stem") return g.barY - g.stemTopY;
+  const branch = g.branches.find((b) => b.id === handleId);
+  if (!branch) return 0;
+  if (branch.x === g.cx) return g.portY - g.barY;
+  return g.portY - (g.barY + g.bend) + (Math.PI / 2) * g.bend + (g.leg - g.bend);
+}
+
+/** Water path length through a fitting from one port to another (drawing px). */
+export function fittingPassageLength(
+  config: PipeFittingConfig,
+  from: string,
+  to: string
+): number {
+  if (isForkKind(config.kind)) {
+    return forkRunLength(config, from) + forkRunLength(config, to);
+  }
+  // Cross axes and the reducer run straight across the drawing.
+  return FITTING_DRAW_SIZE;
+}
+
 export function isPipeFittingDeviceType(
   type: string
 ): type is "pipe_fitting" {
@@ -219,10 +328,10 @@ export function fittingDisplayNameKey(config: PipeFittingConfig): string {
   switch (config.kind) {
     case "cross":
       return "piping.nameCross";
-    case "wye_split":
-      return "piping.nameWyeSplit";
-    case "wye_merge":
-      return "piping.nameWyeMerge";
+    case "fork2":
+      return "piping.nameFork2";
+    case "fork3":
+      return "piping.nameFork3";
     case "reducer":
       return "piping.nameReducer";
   }

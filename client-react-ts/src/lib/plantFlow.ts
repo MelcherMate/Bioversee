@@ -4,11 +4,23 @@ import {
 } from "../components/Canvas/bioreactorLayout";
 import { VESSEL_FILL_DRAIN_RATE } from "../components/pressure-vessel/constants";
 import {
+  FITTING_CANVAS_SCALE,
   fittingHandleOd,
+  fittingPassageLength,
+  fittingPortIds,
+  forkBranchIds,
+  forkRunLength,
+  isForkKind,
   isPipeFittingDeviceType,
   parsePipeFittingConfig,
   type PipeFittingConfig,
 } from "./pipeFittings";
+
+/**
+ * Vessel and fitting drawing px → canvas units: a plant draws its reactors and
+ * fittings at this scale, and pipe lengths are measured on the canvas.
+ */
+export const PLANT_DRAWING_SCALE = FITTING_CANVAS_SCALE;
 
 /** Wide bore carries the baseline drain rate; thin scales with area (OD²). */
 export function odVolumetricRate(od: number): number {
@@ -34,6 +46,11 @@ export type FlowGraphEdge = {
 export type FlowGraph = {
   devices: FlowGraphDevice[];
   edges: FlowGraphEdge[];
+  /**
+   * Drawn length of each plant pipe in canvas units. Lets the water front move
+   * at one speed through short and long pipes alike.
+   */
+  edgeLengths?: Record<string, number>;
 };
 
 type PortRef = { deviceId: string; handleId: string };
@@ -44,22 +61,59 @@ type Link = {
   b: PortRef;
   capacity: number;
   od: number;
+  /** Bore at each end (a = React Flow source), drawing px. */
+  odA: number;
+  odB: number;
+  /** Drawn pipe length, canvas units. */
+  length: number;
+};
+
+/**
+ * A run of one bore inside a step, in flow order. The same physical run
+ * carries the same key on every sink route that crosses it.
+ */
+export type FlowSection = {
+  key: string;
+  /** Canvas units along the flow. */
+  length: number;
+  /** Bore, drawing px. */
+  od: number;
 };
 
 /**
  * One leg of a sink's route, in flow order: a plant pipe, or the passage
  * through a fitting body from the port water arrives on to the port it leaves by.
+ * `sections` split the leg where its bore changes; their lengths add up to `length`.
  */
 export type FlowStep =
-  | { kind: "edge"; edgeId: string }
-  | { kind: "fitting"; deviceId: string; from: string; to: string };
+  | { kind: "edge"; edgeId: string; length: number; sections: FlowSection[] }
+  | {
+      kind: "fitting";
+      deviceId: string;
+      from: string;
+      to: string;
+      length: number;
+      sections: FlowSection[];
+    };
+
+/** Fallback when a pipe's drawn length is not known (canvas units). */
+export const DEFAULT_PIPE_LENGTH = 160;
+
+/**
+ * A plant pipe keeps its source-end bore along the run and steps to the
+ * target-end bore in a short reducer at the tip (see PipeShape), canvas units.
+ */
+const PIPE_TIP_LENGTH = 5;
 
 export type FlowSink =
   | {
       kind: "reactor";
       deviceId: string;
       handleId: string;
+      /** Live rate (source fill-units/s): 0 while the receiver is full. */
       rate: number;
+      /** Steady rate this route carries when nothing downstream is blocked. */
+      capacity: number;
       edgeIds: string[];
       steps: FlowStep[];
     }
@@ -68,6 +122,7 @@ export type FlowSink =
       deviceId: string;
       handleId: string;
       rate: number;
+      capacity: number;
       edgeIds: string[];
       steps: FlowStep[];
     };
@@ -97,17 +152,14 @@ export function fittingStepKey(
 }
 
 /**
- * Water-front timeline: a plant pipe takes 1 unit, a fitting body this much.
- * Fittings are short next to the pipes between units, but the front still has
- * to cross them before the next pipe can start filling.
+ * Water-front timeline in canvas units: each pipe and each passage through a
+ * fitting body spans its drawn length, so the front keeps one speed.
  */
-export const FITTING_STEP_SPAN = 0.3;
-
 export function flowStepSpan(step: FlowStep): number {
-  return step.kind === "edge" ? 1 : FITTING_STEP_SPAN;
+  return Math.max(1, step.length);
 }
 
-/** Timeline length from the source outlet to this sink. */
+/** Timeline length (canvas units) from the source outlet to this sink. */
 export function sinkPathSpan(sink: FlowSink): number {
   return sink.steps.reduce((sum, step) => sum + flowStepSpan(step), 0);
 }
@@ -132,15 +184,7 @@ function handleOd(device: FlowGraphDevice | undefined, handleId: string): number
 }
 
 function formalPorts(config: PipeFittingConfig): string[] {
-  switch (config.kind) {
-    case "cross":
-      return ["n", "s", "e", "w"];
-    case "reducer":
-      return ["wide", "thin"];
-    case "wye_split":
-    case "wye_merge":
-      return ["stem", "left", "right"];
-  }
+  return fittingPortIds(config);
 }
 
 /**
@@ -156,14 +200,15 @@ export function fittingExitHandles(
   const all = [...new Set([...formal, ...discoveredHandles])];
 
   switch (config.kind) {
-    case "wye_split":
-      if (arrived === "stem") return ["left", "right"];
-      if (arrived === "left" || arrived === "right") return ["stem"];
+    case "fork2":
+    case "fork3": {
+      // Direction-free fork: arriving on the stem splits into every branch,
+      // arriving on a branch joins into the stem.
+      const branches = forkBranchIds(config);
+      if (arrived === "stem") return branches;
+      if (branches.includes(arrived)) return ["stem"];
       break;
-    case "wye_merge":
-      if (arrived === "left" || arrived === "right") return ["stem"];
-      if (arrived === "stem") return ["left", "right"];
-      break;
+    }
     case "reducer":
       if (arrived === "wide") return ["thin"];
       if (arrived === "thin") return ["wide"];
@@ -236,21 +281,82 @@ function buildLinks(graph: FlowGraph): {
     const odA = handleOd(aDev, edge.sourceHandle);
     const odB = handleOd(bDev, edge.targetHandle);
     const od = Math.min(odA, odB);
+    const drawn = graph.edgeLengths?.[edge.id];
     add({
       edgeId: edge.id,
       a: { deviceId: edge.sourceDeviceId, handleId: edge.sourceHandle },
       b: { deviceId: edge.targetDeviceId, handleId: edge.targetHandle },
       capacity: odVolumetricRate(od),
       od,
+      odA,
+      odB,
+      length: drawn && drawn > 0 ? drawn : DEFAULT_PIPE_LENGTH,
     });
   }
 
   return { byId, linksByPort, handlesByDevice };
 }
 
+/** Bore sections of a plant pipe in flow order. */
+function edgeSections(link: Link, alongSource: boolean): FlowSection[] {
+  if (link.odA === link.odB) {
+    return [{ key: `e:${link.edgeId}`, length: link.length, od: link.odA }];
+  }
+  // The reducer sits on the stored-target end, whichever way the water runs.
+  const tipLength = Math.min(PIPE_TIP_LENGTH, link.length / 2);
+  const run: FlowSection = {
+    key: `e:${link.edgeId}:run`,
+    length: link.length - tipLength,
+    od: link.odA,
+  };
+  const tip: FlowSection = {
+    key: `e:${link.edgeId}:tip`,
+    length: tipLength,
+    od: link.odB,
+  };
+  return alongSource ? [run, tip] : [tip, run];
+}
+
+/** Bore sections of one passage through a fitting body, in flow order. */
+function fittingSections(
+  deviceId: string,
+  config: PipeFittingConfig,
+  from: string,
+  to: string,
+  length: number
+): FlowSection[] {
+  const run = (handleId: string, runLength: number): FlowSection => ({
+    key: `f:${deviceId}:${handleId}`,
+    length: runLength,
+    od: fittingHandleOd(config, handleId),
+  });
+  if (isForkKind(config.kind)) {
+    // Each port's run reaches the tee; the stem run is shared by every branch.
+    const fromLength = forkRunLength(config, from) * FITTING_CANVAS_SCALE;
+    const toLength = forkRunLength(config, to) * FITTING_CANVAS_SCALE;
+    if (fromLength > 0 && toLength > 0) {
+      return [run(from, fromLength), run(to, toLength)];
+    }
+  }
+  if (config.kind === "reducer") {
+    return [run(from, length / 2), run(to, length / 2)];
+  }
+  // A cross axis (or an unknown passage) keeps one bore straight through.
+  return [
+    {
+      key: `f:${deviceId}:${[from, to].sort().join("-")}`,
+      length,
+      od: Math.min(
+        fittingHandleOd(config, from),
+        fittingHandleOd(config, to)
+      ),
+    },
+  ];
+}
+
 type BranchResult = {
   capacity: number;
-  sinks: Array<Omit<FlowSink, "rate"> & { capacity: number }>;
+  sinks: Array<Omit<FlowSink, "rate" | "capacity"> & { capacity: number }>;
   edgeCaps: Record<string, number>;
   edgeOd: Record<string, number>;
   /** True = water enters at React Flow source end of the edge. */
@@ -362,7 +468,12 @@ function capacityFromPort(
     const path = [...edgePath, link.edgeId];
     const steps: FlowStep[] = [
       ...stepPath,
-      { kind: "edge", edgeId: link.edgeId },
+      {
+        kind: "edge",
+        edgeId: link.edgeId,
+        length: link.length,
+        sections: edgeSections(link, alongSource),
+      },
     ];
     const nextDevice = byId.get(next.deviceId);
     let branch: BranchResult;
@@ -404,10 +515,28 @@ function capacityFromPort(
       ];
       const exits = fittingExitHandles(config, next.handleId, discovered);
       // The front crosses the fitting body before it reaches the exit port.
-      const throughFitting = (exit: string): FlowStep[] => [
-        ...steps,
-        { kind: "fitting", deviceId: next.deviceId, from: next.handleId, to: exit },
-      ];
+      const throughFitting = (exit: string): FlowStep[] => {
+        const length =
+          fittingPassageLength(config, next.handleId, exit) *
+          FITTING_CANVAS_SCALE;
+        return [
+          ...steps,
+          {
+            kind: "fitting",
+            deviceId: next.deviceId,
+            from: next.handleId,
+            to: exit,
+            length,
+            sections: fittingSections(
+              next.deviceId,
+              config,
+              next.handleId,
+              exit,
+              length
+            ),
+          },
+        ];
+      };
       const childBranches: BranchResult[] = [];
       for (const exit of exits) {
         childBranches.push(
@@ -530,6 +659,7 @@ export function resolveDrainFlow(
       edgeIds: s.edgeIds,
       steps: s.steps,
       rate: s.capacity * scale,
+      capacity: s.capacity * scale,
     }))
     .filter((s) => s.rate > 0.001);
 
@@ -553,34 +683,194 @@ export function resolveDrainFlow(
   };
 }
 
-/**
- * Vessel drain rate as the water front advances. Starts at the wide outlet
- * capacity; drops to a narrower bore's capacity once the front reaches that
- * section (≈ 70% along the edge, where reducers meet thin fittings).
- * `front` is on the sinkPathSpan timeline (pipes and fitting bodies).
- */
-export function liveDrainRateForFront(
-  flow: ResolvedFlow,
-  front: number
-): number {
-  const outletCap = odVolumetricRate(OUTFLOW_PIPE_OD);
-  if (flow.sinks.length === 0) return outletCap;
+/** One bore section of a sink's route with this sink's share of the bore. */
+export type FlowProfileSection = {
+  /** Timeline positions from the source outlet, canvas units. */
+  start: number;
+  end: number;
+  /** This sink's share of the section's capacity, source fill-units/s. */
+  capacity: number;
+  /** Tightest share from the source outlet up to and including this section. */
+  upstream: number;
+};
 
-  let limitingOd = OUTFLOW_PIPE_OD;
+/**
+ * A sink's route as bore sections. Water on its way to the sink moves like a
+ * plug: the front lays it down at the tightest bore it has entered so far, and
+ * it leaves through the tightest bore still ahead of it.
+ */
+export type SinkFlowProfile = {
+  sink: FlowSink;
+  /** Timeline length of the route, canvas units. */
+  length: number;
+  sections: FlowProfileSection[];
+  /** Rate once water pours out of the far end. */
+  steady: number;
+};
+
+export function sinkFlowProfiles(flow: ResolvedFlow): SinkFlowProfile[] {
+  // Sinks behind the same section share its bore in proportion to their flow.
+  const through = new Map<string, number>();
   for (const sink of flow.sinks) {
+    for (const step of sink.steps) {
+      for (const section of step.sections) {
+        through.set(
+          section.key,
+          (through.get(section.key) ?? 0) + sink.capacity
+        );
+      }
+    }
+  }
+
+  return flow.sinks.map((sink) => {
+    const sections: FlowProfileSection[] = [];
     let start = 0;
+    let upstream = Infinity;
     for (const step of sink.steps) {
       const span = flowStepSpan(step);
-      if (step.kind === "edge") {
-        // Far end of the edge (often the reduced bore) around 70% along it.
-        if (front < start + 0.7 * span) break;
-        const od = flow.edgeOd[step.edgeId] ?? OUTFLOW_PIPE_OD;
-        limitingOd = Math.min(limitingOd, od);
+      const drawn = step.sections.reduce((sum, s) => sum + s.length, 0);
+      const scale = drawn > 0 ? span / drawn : 0;
+      let at = start;
+      for (const section of step.sections) {
+        const length = section.length * scale;
+        if (length <= 0) continue;
+        const total = through.get(section.key) ?? 0;
+        const share = total > 0 ? sink.capacity / total : 1;
+        const capacity = odVolumetricRate(section.od) * share;
+        upstream = Math.min(upstream, capacity);
+        sections.push({ start: at, end: at + length, capacity, upstream });
+        at += length;
       }
       start += span;
     }
+    return { sink, length: start, sections, steady: sink.capacity };
+  });
+}
+
+/** Flow this route takes from the source while the water front is at `front`. */
+export function profileRateAt(profile: SinkFlowProfile, front: number): number {
+  const { sections, steady } = profile;
+  if (sections.length === 0 || front >= profile.length) return steady;
+  let rate = sections[0]!.upstream;
+  for (const section of sections) {
+    // Entering a narrower bore throttles the flow from that moment on.
+    if (section.start > front) break;
+    rate = section.upstream;
   }
-  return odVolumetricRate(limitingOd);
+  return Math.max(rate, steady);
+}
+
+/** Tightest share between a slug's tail and its front (and the far end once reached). */
+export function profileWetCapacity(
+  profile: SinkFlowProfile,
+  tail: number,
+  front: number
+): number {
+  let capacity = Infinity;
+  for (const section of profile.sections) {
+    if (section.end <= tail) continue;
+    if (section.start > front) break;
+    capacity = Math.min(capacity, section.capacity);
+  }
+  if (front >= profile.length) capacity = Math.min(capacity, profile.steady);
+  return Number.isFinite(capacity) ? capacity : profile.steady;
+}
+
+/**
+ * Source fill-units held between `tail` and `front`, for a front that moved at
+ * `speed` (canvas units/s) while the source poured at the route's rate.
+ */
+export function profileHeldVolume(
+  profile: SinkFlowProfile,
+  tail: number,
+  front: number,
+  speed: number
+): number {
+  if (!(speed > 0)) return 0;
+  const reach = Math.min(front, profile.length);
+  let volume = 0;
+  for (const section of profile.sections) {
+    const from = Math.max(section.start, tail);
+    const to = Math.min(section.end, reach);
+    if (to > from) volume += (to - from) * Math.max(section.upstream, profile.steady);
+  }
+  return volume / speed;
+}
+
+/**
+ * Speed of the trailing edge at `tail` as a share of the front speed: a wide
+ * run that feeds a tighter bore empties slower than the water moves in it.
+ */
+export function profileTailFactor(
+  profile: SinkFlowProfile,
+  tail: number,
+  front: number
+): number {
+  const { sections } = profile;
+  if (sections.length === 0) return 1;
+  let at = sections[sections.length - 1]!;
+  for (const section of sections) {
+    if (tail < section.end) {
+      at = section;
+      break;
+    }
+  }
+  const laid = Math.max(at.upstream, profile.steady);
+  if (!(laid > 0)) return 1;
+  const leaving = Math.max(
+    profileWetCapacity(profile, tail, front),
+    profile.steady
+  );
+  return Math.min(1, Math.max(0.15, leaving / laid));
+}
+
+/** Move a slug's trailing edge for `seconds`; it never passes the front or the far end. */
+export function profileAdvanceTail(
+  profile: SinkFlowProfile,
+  tail: number,
+  front: number,
+  speed: number,
+  seconds: number
+): number {
+  const reach = Math.min(front, profile.length);
+  let at = tail;
+  let left = seconds;
+  // Step section by section: the tail changes speed where the bore does.
+  for (let guard = 0; guard < 32 && left > 1e-6 && at < reach; guard++) {
+    const section = profile.sections.find((s) => at < s.end);
+    const limit = Math.min(reach, section ? section.end : reach);
+    const velocity = speed * profileTailFactor(profile, at, front);
+    if (!(velocity > 0)) break;
+    const needed = (limit - at) / velocity;
+    if (needed >= left) {
+      at += velocity * left;
+      left = 0;
+    } else {
+      at = limit;
+      left -= needed;
+    }
+  }
+  return Math.min(reach, Math.max(tail, at));
+}
+
+/**
+ * Vessel drain rate while the water front is at `front` on the sinkPathSpan
+ * timeline. The source pours at its outlet capacity until the front enters a
+ * narrower bore, then only as fast as that bore (each branch its own) carries.
+ */
+export function liveDrainRateForFront(
+  flow: ResolvedFlow,
+  front: number,
+  profiles: SinkFlowProfile[] = sinkFlowProfiles(flow)
+): number {
+  const outletCap = odVolumetricRate(OUTFLOW_PIPE_OD);
+  if (profiles.length === 0) return outletCap;
+  // A full receiver takes nothing; with every receiver full the drain keeps
+  // its pipe rate so the dose still completes.
+  const open = profiles.filter((p) => p.sink.rate >= 0.01);
+  const pool = open.length > 0 ? open : profiles;
+  const total = pool.reduce((sum, p) => sum + profileRateAt(p, front), 0);
+  return Math.min(outletCap, Math.max(1, total));
 }
 
 /**

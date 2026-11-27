@@ -1,4 +1,5 @@
 import {
+  DRAIN_PIPE_WATER_SPEED,
   fillUnitsToStoredPercent,
   VESSEL_MAX_FILL_UNITS,
 } from "../components/pressure-vessel/constants";
@@ -8,18 +9,33 @@ import {
   fittingStepKey,
   flowStepSpan,
   liveDrainRateForFront,
-  longestPathSpan,
+  PLANT_DRAWING_SCALE,
+  profileAdvanceTail,
+  profileHeldVolume,
+  profileRateAt,
   resolveDrainFlow,
-  sinkPathSpan,
+  sinkFlowProfiles,
   type FlowGraph,
   type FlowSink,
   type ResolvedFlow,
+  type SinkFlowProfile,
 } from "./plantFlow";
 
 const WATER_LEVEL_KEY = "water_level";
 
-/** How many pipe segments the water front advances per second (after catch-up). */
-const PIPE_FRONT_EDGES_PER_SEC = 1.8;
+/**
+ * Water speed in the plant pipes (canvas units/s) when the source does not
+ * give its own: the speed of a standard vessel's drain column.
+ */
+export const DEFAULT_PLANT_PIPE_SPEED =
+  DRAIN_PIPE_WATER_SPEED * PLANT_DRAWING_SCALE;
+
+/** A drain whose outlet never opens is let go after this long (seconds). */
+const SOURCE_START_GRACE = 2;
+/** How long a finished drain waits for a receiver's level to load (seconds). */
+const BASELINE_WAIT = 5;
+/** Live receiver level is written at most this often (ms). */
+const STREAM_PERSIST_INTERVAL = 280;
 
 export type PlantTransferSnapshot = {
   sourceDeviceId: string;
@@ -29,7 +45,7 @@ export type PlantTransferSnapshot = {
   flow: ResolvedFlow;
   /**
    * Live vessel drain rate (units/s): wide outlet until the front hits a
-   * narrower bore, then that bore's capacity.
+   * narrower bore, then what that bore carries.
    */
   liveDrainRate: number;
   /** @deprecated Prefer edgeProgress — kept for callers that expect a scalar. */
@@ -46,8 +62,8 @@ export type PlantTransferSnapshot = {
   /** Per fitting passage: trailing clear 0..1 through the body. */
   fittingTail: Record<string, number>;
   /**
-   * Per source vessel: metal outlet primed (water at tip) / cleared (empty).
-   * Used to gate atmosphere spray on a direct open outlet (no plant pipe).
+   * Per source vessel still draining: metal outlet primed (water at tip) /
+   * cleared (empty). Gates atmosphere spray on a direct open outlet.
    */
   sourceOutlet: Record<string, { primed: boolean; cleared: boolean }>;
   done: boolean;
@@ -56,26 +72,41 @@ export type PlantTransferSnapshot = {
 /** Local same-tab notify when plant transfer changes a receiving tank level. */
 export type PlantSinkLevelEvent = {
   deviceId: string;
+  /** Level the tank is heading for, in its own fill units. */
   units: number;
   capacityL: number;
+  /** Plant water is pouring out of the pipe into this tank right now. */
+  feeding: boolean;
+  /** How fast it arrives, in this tank's fill-units/s (0 when not feeding). */
+  rate: number;
+  /** Water speed in the plant pipes, canvas units/s. */
+  pipeSpeed: number;
 };
 
 type SinkLevelListener = (event: PlantSinkLevelEvent) => void;
 
-type DeviceLevel = {
+type SinkLevel = {
   capacityL: number;
   units: number;
+  /** False until the tank's level from before the transfer is known. */
+  baselined: boolean;
 };
+
+type FeedState = "waiting" | "feeding" | "ended";
 
 type Listener = (snap: PlantTransferSnapshot) => void;
 type GlobalListener = (snap: PlantTransferSnapshot | null) => void;
 
 type InternalJob = {
+  id: number;
   userId: string;
   sourceDeviceId: string;
   plantId: string | null;
   graph: FlowGraph;
-  sinkLevels: Map<string, DeviceLevel>;
+  /** Tank size of every reactor this drain may reach. */
+  capacities: Map<string, number>;
+  /** Stored levels to start from when a reactor is not on screen. */
+  fallbackUnits: Map<string, number>;
   /**
    * Source tank size. Fill units are relative to each tank, so the ledger
    * below moves liters and converts per tank.
@@ -86,27 +117,49 @@ type InternalJob = {
   getOutletPrimed: () => boolean;
   /** True once the vessel metal outlet has finished emptying after valve close. */
   getOutletCleared: () => boolean;
-  /** Latched once outletPrimed has been seen for this job. */
-  wasOutletPrimed: boolean;
+  /** Water speed in the pipes, canvas units/s. */
+  pipeSpeed: number;
+  /** Latched once the vessel outlet is full: the front may enter the pipes. */
+  outletPrimed: boolean;
+  /** The vessel outlet has been seen running for this drain. */
+  outletSeenBusy: boolean;
+  /**
+   * The vessel is done with this drain and its outlet is empty. The slug in
+   * the pipes travels on alone and the vessel is free for its next dose.
+   */
+  released: boolean;
+  /** The vessel's controller went away mid-drain. */
+  sourceGone: boolean;
   /** Source fill when the job started (immutable). */
   startSourceUnits: number;
   lastSourceUnits: number;
   targetSourceUnits: number;
   requestedUnits: number;
   flow: ResolvedFlow;
-  /**
-   * How far the water front has traveled on the flow timeline: 1 per plant
-   * pipe, FITTING_STEP_SPAN per fitting body (see sinkPathSpan).
-   */
+  profiles: SinkFlowProfile[];
+  /** How far the water front has traveled from the source outlet (canvas units). */
   front: number;
-  /** Trailing edge that clears pipes after the source dose finishes. */
-  tail: number;
-  /** Liters waiting in the pipes per sink until the front arrives. */
+  /** Trailing edge of each sink's slug along its own route. */
+  tails: Map<string, number>;
+  /** Whether water is pouring out at each reactor sink. */
+  feeds: Map<string, FeedState>;
+  /** Liters in the pipes on their way to each sink. */
   inTransit: Map<string, number>;
   /** Liters committed into inTransit (must equal delivered + pending). */
   volumeOut: number;
   /** Liters delivered into reactor sinks (or vented as sprinkle). */
   volumeDelivered: number;
+  /** Receivers this drain has poured into. */
+  touched: Set<string>;
+  /** Liters this drain has poured into each receiver. */
+  deliveredTo: Map<string, number>;
+  /**
+   * Receivers whose stream has ended: the liters poured in and the whole
+   * liters they were booked as (tank levels are stored in whole liters).
+   */
+  settled: Map<string, { exact: number; whole: number }>;
+  /** Receiver level at its last full write (slider + sensor reading). */
+  finalWrites: Map<string, number>;
   edgeProgress: Record<string, number>;
   edgeTail: Record<string, number>;
   fittingProgress: Record<string, number>;
@@ -115,24 +168,41 @@ type InternalJob = {
   listeners: Set<Listener>;
   raf: number;
   lastTime: number;
-  lastPersistAt: Map<string, number>;
-  /** Sink ids whose server baseline has been applied onto the shared level. */
-  patchedSinkBaselines: Set<string>;
+  /** Seconds since the job started / since it has been waiting on a level. */
+  age: number;
+  baselineWait: number;
   lastEmittedRate: number;
   onLiveRate?: (rate: number) => void;
+  onSourceReleased?: () => void;
   onComplete?: (snap: PlantTransferSnapshot) => void;
 };
 
-const jobs = new Map<string, InternalJob>();
+const jobs = new Map<number, InternalJob>();
+/** The drain each source vessel is still pouring into. */
+const attachedJobs = new Map<string, InternalJob>();
+let nextJobId = 1;
 const globalListeners = new Set<GlobalListener>();
 const sinkLevelListeners = new Map<string, Set<SinkLevelListener>>();
-/** Live sink fill shared across concurrent drain jobs (so volumes accumulate). */
-const sharedSinkLevels = new Map<string, DeviceLevel>();
-/** Total units delivered into each sink across all active jobs this session. */
+/** Level each receiver is heading for, shared by every drain that feeds it. */
+const sharedSinkLevels = new Map<string, SinkLevel>();
+/** Total units delivered into each receiver while it is being fed. */
 const sharedSinkDelivered = new Map<string, number>();
+/** Streams pouring into each receiver right now, by job id. */
+const sinkFeeders = new Map<
+  string,
+  Map<number, { rate: number; pipeSpeed: number }>
+>();
+/** When each receiver's live level was last written (frame clock, ms). */
+const lastStreamPersistAt = new Map<string, number>();
+/** Live tank level (fill units) of the reactors that are on screen. */
+const levelProbes = new Map<string, () => number>();
 
 function clampUnits(value: number) {
   return Math.min(VESSEL_MAX_FILL_UNITS, Math.max(0, value));
+}
+
+function clamp01(value: number) {
+  return Math.min(1, Math.max(0, value));
 }
 
 /** Fill units are a share of one tank: 426 units is 1000 L or 500 L alike. */
@@ -144,10 +214,80 @@ function litersToUnits(liters: number, capacityL: number): number {
   return capacityL > 0 ? (liters / capacityL) * VESSEL_MAX_FILL_UNITS : 0;
 }
 
-function clearSharedSinksIfIdle() {
-  if (jobs.size > 0) return;
-  sharedSinkLevels.clear();
-  sharedSinkDelivered.clear();
+function sinkKey(sink: FlowSink): string {
+  return `${sink.kind}:${sink.deviceId}:${sink.handleId}`;
+}
+
+function longestRoute(job: InternalJob): number {
+  return job.profiles.reduce((max, p) => Math.max(max, p.length), 0);
+}
+
+/**
+ * A mounted reactor reports its own level, so a drain into it starts from what
+ * is on screen instead of a stored value that may lag behind.
+ */
+export function registerPlantLevelProbe(
+  deviceId: string,
+  probe: () => number
+): () => void {
+  levelProbes.set(deviceId, probe);
+  return () => {
+    if (levelProbes.get(deviceId) === probe) levelProbes.delete(deviceId);
+  };
+}
+
+export function hasPlantLevelProbe(deviceId: string): boolean {
+  return levelProbes.has(deviceId);
+}
+
+/**
+ * A receiver changed its own level (it started a drain of its own): the level
+ * plant deliveries build on moves by the same amount.
+ */
+export function shiftPlantSinkLevel(deviceId: string, deltaUnits: number): void {
+  const level = sharedSinkLevels.get(deviceId);
+  if (level) level.units = clampUnits(level.units + deltaUnits);
+}
+
+/** Shared level of a receiver, created the first time a drain reaches for it. */
+function levelFor(job: InternalJob, deviceId: string): SinkLevel | null {
+  const existing = sharedSinkLevels.get(deviceId);
+  if (existing) return existing;
+  const capacityL = job.capacities.get(deviceId);
+  if (capacityL == null) return null;
+  const probe = levelProbes.get(deviceId);
+  const known = probe ? probe() : job.fallbackUnits.get(deviceId);
+  const level: SinkLevel = {
+    capacityL,
+    units: clampUnits(known ?? 0),
+    baselined: known != null,
+  };
+  sharedSinkLevels.set(deviceId, level);
+  sharedSinkDelivered.set(deviceId, 0);
+  return level;
+}
+
+/** Forget receivers no running drain is heading for. */
+function pruneSharedSinks() {
+  const live = new Set<string>();
+  for (const job of jobs.values()) {
+    for (const sink of job.flow.sinks) {
+      if (sink.kind === "reactor") live.add(sink.deviceId);
+    }
+    for (const id of job.touched) live.add(id);
+  }
+  for (const id of [...sharedSinkLevels.keys()]) {
+    if (live.has(id)) continue;
+    sharedSinkLevels.delete(id);
+    sharedSinkDelivered.delete(id);
+    lastStreamPersistAt.delete(id);
+  }
+}
+
+function sourceUnitsOf(job: InternalJob): number {
+  return job.released || job.sourceGone
+    ? job.lastSourceUnits
+    : job.getSourceUnits();
 }
 
 /**
@@ -193,13 +333,17 @@ function mergeVisualSnapshot(): PlantTransferSnapshot | null {
     }
   };
 
+  const sourceOutlet: Record<string, { primed: boolean; cleared: boolean }> =
+    {};
+
   for (const job of active) {
-    remainingUnits += Math.max(
-      0,
-      job.getSourceUnits() - job.targetSourceUnits
-    );
+    const sourceUnits = sourceUnitsOf(job);
+    if (!job.released) {
+      remainingUnits += Math.max(0, sourceUnits - job.targetSourceUnits);
+      sourceOutlet[job.sourceDeviceId] = outletOf(job);
+    }
     requestedUnits += job.requestedUnits;
-    currentSourceUnits += job.getSourceUnits();
+    currentSourceUnits += sourceUnits;
     totalRate += job.flow.totalRate;
     if (!job.flow.sprinkleOnly) sprinkleOnly = false;
     for (const sink of job.flow.sinks) sinks.push(sink);
@@ -223,21 +367,12 @@ function mergeVisualSnapshot(): PlantTransferSnapshot | null {
   }
 
   const frontLike = Math.max(
-    ...active.map((j) => j.front / Math.max(1, longestPathSpan(j.flow))),
+    ...active.map((j) => j.front / Math.max(1, longestRoute(j))),
     0
   );
 
-  const sourceOutlet: Record<string, { primed: boolean; cleared: boolean }> =
-    {};
-  for (const job of active) {
-    sourceOutlet[job.sourceDeviceId] = {
-      primed: job.getOutletPrimed(),
-      cleared: job.getOutletCleared(),
-    };
-  }
-
   const liveDrainRate = Math.min(
-    ...active.map((j) => liveDrainRateForFront(j.flow, j.front))
+    ...active.map((j) => liveDrainRateForFront(j.flow, j.front, j.profiles))
   );
 
   return {
@@ -270,75 +405,90 @@ function broadcastVisual() {
   for (const listener of globalListeners) listener(snap);
 }
 
-function sinkKey(sink: FlowSink): string {
-  return `${sink.kind}:${sink.deviceId}:${sink.handleId}`;
-}
-
-/** The front has crossed every pipe and fitting body on the way to this sink. */
-function frontReachedSink(front: number, sink: FlowSink): boolean {
-  return front >= sinkPathSpan(sink) - 1e-6;
+function outletOf(job: InternalJob): { primed: boolean; cleared: boolean } {
+  if (job.released || job.sourceGone) return { primed: false, cleared: true };
+  return { primed: job.getOutletPrimed(), cleared: job.getOutletCleared() };
 }
 
 /**
- * Local 0..1 fill of each pipe and fitting passage for a timeline cursor.
- * Steps follow each other, so water only enters a pipe once the fitting body
- * before it is full (and a fitting only once the pipe feeding it is full).
+ * Local 0..1 fill of each pipe and fitting passage. Steps follow each other,
+ * so water only enters a pipe once the fitting body before it is full. A pipe
+ * shared by several sinks stays wet until the last of their slugs has left.
  */
-function computeFlowSpan(
-  flow: ResolvedFlow,
-  cursor: number
-): { edges: Record<string, number>; fittings: Record<string, number> } {
-  const edges: Record<string, number> = {};
-  const fittings: Record<string, number> = {};
-  for (const sink of flow.sinks) {
+function updateSpans(job: InternalJob) {
+  const edgeProgress: Record<string, number> = {};
+  const edgeTail: Record<string, number> = {};
+  const fittingProgress: Record<string, number> = {};
+  const fittingTail: Record<string, number> = {};
+  for (const { sink } of job.profiles) {
+    const tail = job.tails.get(sinkKey(sink)) ?? 0;
     let start = 0;
     for (const step of sink.steps) {
       const span = flowStepSpan(step);
-      const local = Math.min(1, Math.max(0, (cursor - start) / span));
-      if (step.kind === "edge") {
-        edges[step.edgeId] = Math.max(edges[step.edgeId] ?? 0, local);
-      } else {
-        const key = fittingStepKey(step.deviceId, step.from, step.to);
-        fittings[key] = Math.max(fittings[key] ?? 0, local);
-      }
+      const head01 = clamp01((job.front - start) / span);
+      const tail01 = clamp01((tail - start) / span);
+      const isEdge = step.kind === "edge";
+      const key = isEdge
+        ? step.edgeId
+        : fittingStepKey(step.deviceId, step.from, step.to);
+      const heads = isEdge ? edgeProgress : fittingProgress;
+      const tails = isEdge ? edgeTail : fittingTail;
+      heads[key] = Math.max(heads[key] ?? 0, head01);
+      tails[key] = Math.min(tails[key] ?? 1, tail01);
       start += span;
     }
   }
-  return { edges, fittings };
+  job.edgeProgress = edgeProgress;
+  job.edgeTail = edgeTail;
+  job.fittingProgress = fittingProgress;
+  job.fittingTail = fittingTail;
 }
 
 function toSnapshot(job: InternalJob): PlantTransferSnapshot {
-  const sourceUnits = job.getSourceUnits();
-  const longest = Math.max(1, longestPathSpan(job.flow));
+  const sourceUnits = sourceUnitsOf(job);
+  const longest = Math.max(1, longestRoute(job));
   return {
     sourceDeviceId: job.sourceDeviceId,
-    remainingUnits: Math.max(0, sourceUnits - job.targetSourceUnits),
+    remainingUnits: job.released
+      ? 0
+      : Math.max(0, sourceUnits - job.targetSourceUnits),
     requestedUnits: job.requestedUnits,
     currentSourceUnits: sourceUnits,
     flow: job.flow,
-    liveDrainRate: liveDrainRateForFront(job.flow, job.front),
+    liveDrainRate: liveDrainRateForFront(job.flow, job.front, job.profiles),
     pipeFill01: Math.min(1, job.front / longest),
     edgeProgress: job.edgeProgress,
     edgeTail: job.edgeTail,
     fittingProgress: job.fittingProgress,
     fittingTail: job.fittingTail,
-    sourceOutlet: {
-      [job.sourceDeviceId]: {
-        primed: job.getOutletPrimed(),
-        cleared: job.getOutletCleared(),
-      },
-    },
+    sourceOutlet: job.released
+      ? {}
+      : { [job.sourceDeviceId]: outletOf(job) },
     done: job.done,
   };
 }
 
-function emitSinkLevel(deviceId: string, level: DeviceLevel) {
+function emitSinkLevel(deviceId: string) {
   const listeners = sinkLevelListeners.get(deviceId);
   if (!listeners) return;
+  const level = sharedSinkLevels.get(deviceId);
+  if (!level) return;
+  const feeders = sinkFeeders.get(deviceId);
+  let rate = 0;
+  let pipeSpeed = 0;
+  if (feeders) {
+    for (const feeder of feeders.values()) {
+      rate += feeder.rate;
+      pipeSpeed = Math.max(pipeSpeed, feeder.pipeSpeed);
+    }
+  }
   const event: PlantSinkLevelEvent = {
     deviceId,
     units: level.units,
     capacityL: level.capacityL,
+    feeding: Boolean(feeders && feeders.size > 0),
+    rate,
+    pipeSpeed: pipeSpeed > 0 ? pipeSpeed : DEFAULT_PLANT_PIPE_SPEED,
   };
   for (const listener of listeners) listener(event);
 }
@@ -366,34 +516,46 @@ function notify(job: InternalJob) {
   broadcastVisual();
 }
 
-function persistSink(job: InternalJob, deviceId: string, sensor: boolean) {
-  const level =
-    sharedSinkLevels.get(deviceId) ?? job.sinkLevels.get(deviceId);
-  if (!level) return;
+function persistSink(job: InternalJob, deviceId: string, final: boolean) {
+  const level = sharedSinkLevels.get(deviceId);
+  // Never write a level that was built on an unknown starting point.
+  if (!level || !level.baselined) return;
   const percent = fillUnitsToStoredPercent(level.units, level.capacityL);
   insertSliderState(deviceId, WATER_LEVEL_KEY, percent, job.userId).catch(
     console.error
   );
-  if (sensor) {
+  if (final) {
     insertSensorReading(deviceId, WATER_LEVEL_KEY, percent, job.userId).catch(
       console.error
     );
+    job.finalWrites.set(deviceId, level.units);
   }
-  job.lastPersistAt.set(deviceId, performance.now());
+  lastStreamPersistAt.set(deviceId, job.lastTime);
 }
 
 function maybeStreamPersist(job: InternalJob, deviceId: string) {
-  const last = job.lastPersistAt.get(deviceId) ?? 0;
-  if (performance.now() - last < 280) return;
+  const last = lastStreamPersistAt.get(deviceId);
+  if (last != null && Math.abs(job.lastTime - last) < STREAM_PERSIST_INTERVAL) {
+    return;
+  }
   persistSink(job, deviceId, false);
+}
+
+/** Write a receiver's settled level once, unless it has not moved since. */
+function persistFinal(job: InternalJob, deviceId: string) {
+  const level = sharedSinkLevels.get(deviceId);
+  if (!level) return;
+  const written = job.finalWrites.get(deviceId);
+  if (written != null && Math.abs(written - level.units) < 1e-6) return;
+  persistSink(job, deviceId, true);
 }
 
 /** Pour `liters` into a reactor sink; returns the liters that fit. */
 function deliverToSink(job: InternalJob, sink: FlowSink, liters: number) {
   if (liters <= 0 || sink.kind !== "reactor") return 0;
-  const level =
-    sharedSinkLevels.get(sink.deviceId) ?? job.sinkLevels.get(sink.deviceId);
-  if (!level) return 0;
+  const level = levelFor(job, sink.deviceId);
+  // Hold the water in the pipes until the tank's own level is known.
+  if (!level || !level.baselined) return 0;
   // 213 units out of a 1000 L tank is 500 L, which is 426 units in a 500 L tank.
   const capacityL =
     level.capacityL > 0 ? level.capacityL : job.sourceCapacityL;
@@ -405,38 +567,116 @@ function deliverToSink(job: InternalJob, sink: FlowSink, liters: number) {
     sink.deviceId,
     (sharedSinkDelivered.get(sink.deviceId) ?? 0) + add
   );
-  // Keep per-job map on the same object so concurrent drains share units.
-  job.sinkLevels.set(sink.deviceId, level);
-  sharedSinkLevels.set(sink.deviceId, level);
+  job.touched.add(sink.deviceId);
   const addedLiters = unitsToLiters(add, capacityL);
   job.volumeDelivered += addedLiters;
-  emitSinkLevel(sink.deviceId, level);
-  maybeStreamPersist(job, sink.deviceId);
+  job.deliveredTo.set(
+    sink.deviceId,
+    (job.deliveredTo.get(sink.deviceId) ?? 0) + addedLiters
+  );
   return addedLiters;
 }
 
+/**
+ * A receiver's stream has ended: book what this drain poured into it as whole
+ * liters, the way tank levels are stored. The fraction rounded away here is
+ * carried to the drain's other receivers, so a fork hands out exactly the
+ * liters that left the source (100 L through a 1→3 fork is 34 + 33 + 33).
+ */
+function settleSink(job: InternalJob, deviceId: string) {
+  const level = sharedSinkLevels.get(deviceId);
+  const exact = job.deliveredTo.get(deviceId) ?? 0;
+  if (!level || exact <= 0) return;
+  let carry = 0;
+  for (const [id, other] of job.settled) {
+    if (id !== deviceId) carry += other.exact - other.whole;
+  }
+  const previous = job.settled.get(deviceId);
+  const applied = previous ? previous.whole - previous.exact : 0;
+  const whole = Math.max(0, Math.round(exact + carry));
+  const delta = whole - exact - applied;
+  if (Math.abs(delta) > 1e-9) {
+    const capacityL =
+      level.capacityL > 0 ? level.capacityL : job.sourceCapacityL;
+    const before = level.units;
+    level.units = clampUnits(before + litersToUnits(delta, capacityL));
+    sharedSinkDelivered.set(
+      deviceId,
+      (sharedSinkDelivered.get(deviceId) ?? 0) + level.units - before
+    );
+  }
+  job.settled.set(deviceId, { exact, whole });
+}
+
+function setFeeder(job: InternalJob, deviceId: string, rate: number) {
+  let feeders = sinkFeeders.get(deviceId);
+  if (!feeders) {
+    feeders = new Map();
+    sinkFeeders.set(deviceId, feeders);
+  }
+  feeders.set(job.id, { rate, pipeSpeed: job.pipeSpeed });
+}
+
+/** Returns true when this job was pouring into the receiver. */
+function clearFeeder(job: InternalJob, deviceId: string): boolean {
+  const feeders = sinkFeeders.get(deviceId);
+  if (!feeders || !feeders.delete(job.id)) return false;
+  if (feeders.size === 0) sinkFeeders.delete(deviceId);
+  return true;
+}
+
+/** The vessel is done with this drain; the water in the pipes travels on alone. */
+function releaseSource(job: InternalJob) {
+  if (job.released) return;
+  job.released = true;
+  if (attachedJobs.get(job.sourceDeviceId) === job) {
+    attachedJobs.delete(job.sourceDeviceId);
+  }
+  if (!job.sourceGone) job.onSourceReleased?.();
+}
+
+/** Water that just left the source: split it between the routes as they flow. */
+function pourIntoPipes(job: InternalJob, liters: number) {
+  if (liters <= 0 || job.profiles.length === 0) return;
+  // A full receiver takes nothing while another route is open.
+  const open = job.profiles.filter((p) => p.sink.rate >= 0.01);
+  const pool = open.length > 0 ? open : job.profiles;
+  const weights = pool.map((p) => Math.max(profileRateAt(p, job.front), 0.01));
+  const total = weights.reduce((sum, w) => sum + w, 0);
+  pool.forEach((profile, index) => {
+    const share = (liters * weights[index]!) / total;
+    const key = sinkKey(profile.sink);
+    job.inTransit.set(key, (job.inTransit.get(key) ?? 0) + share);
+    job.volumeOut += share;
+  });
+}
+
 function finish(job: InternalJob) {
-  // Flush any volume still sitting in the pipes into reached sinks.
+  if (job.done) return;
+
+  // Whatever is still in the pipes lands in the sink it was heading for.
   for (const sink of job.flow.sinks) {
     const key = sinkKey(sink);
     const pending = job.inTransit.get(key) ?? 0;
-    if (pending > 0 && frontReachedSink(job.front, sink)) {
-      if (sink.kind === "reactor") {
-        const got = deliverToSink(job, sink, pending);
-        job.inTransit.set(key, Math.max(0, pending - got));
-      } else {
-        // Atmosphere: vent remaining.
-        job.volumeDelivered += pending;
-        job.inTransit.set(key, 0);
-      }
+    if (pending <= 0) continue;
+    if (sink.kind === "reactor") {
+      const got = deliverToSink(job, sink, pending);
+      job.inTransit.set(key, Math.max(0, pending - got));
+    } else {
+      // Atmosphere: vent the rest.
+      job.volumeDelivered += pending;
+      job.inTransit.set(key, 0);
     }
   }
   // Precision: every liter that left the source must land in a reactor sink
-  // (merger accumulation) unless the receiver is truly full. Prefer actual
-  // tank delta over the tick ledger so priming/rAF races cannot leak liters.
+  // (merger accumulation) unless the receiver is truly full. Prefer the actual
+  // tank delta over the tick ledger so no frame-timing race can leak liters.
+  // Water bound for a sink that is no longer piped counts as missing too.
   let pendingLeft = 0;
-  for (const v of job.inTransit.values()) pendingLeft += v;
-  const endUnits = clampUnits(job.getSourceUnits());
+  for (const sink of job.flow.sinks) {
+    pendingLeft += job.inTransit.get(sinkKey(sink)) ?? 0;
+  }
+  const endUnits = clampUnits(sourceUnitsOf(job));
   const drained = unitsToLiters(
     Math.max(0, job.startSourceUnits - endUnits),
     job.sourceCapacityL
@@ -459,26 +699,30 @@ function finish(job: InternalJob) {
   // Anything still queued with nowhere to go (full tank) is dropped here.
   for (const key of job.inTransit.keys()) job.inTransit.set(key, 0);
 
-  // Final emit so the receiver UI snaps to the shared accumulated level.
-  for (const sink of job.flow.sinks) {
-    if (sink.kind !== "reactor") continue;
-    const level = sharedSinkLevels.get(sink.deviceId);
-    if (level) emitSinkLevel(sink.deviceId, level);
+  // Close this job's streams, then tell each receiver where it ended up.
+  const receivers = new Set(job.touched);
+  for (const [deviceId, feeders] of [...sinkFeeders]) {
+    if (feeders.has(job.id)) receivers.add(deviceId);
   }
-  for (const id of job.sinkLevels.keys()) {
-    persistSink(job, id, true);
+  for (const deviceId of receivers) {
+    clearFeeder(job, deviceId);
+    if (job.touched.has(deviceId)) settleSink(job, deviceId);
+    emitSinkLevel(deviceId);
+    if (job.touched.has(deviceId)) persistFinal(job, deviceId);
   }
+
   job.done = true;
   job.edgeProgress = {};
   job.edgeTail = {};
   job.fittingProgress = {};
   job.fittingTail = {};
+  releaseSource(job);
   const snap = toSnapshot(job);
   for (const listener of job.listeners) listener(snap);
   job.onComplete?.(snap);
   if (job.raf) cancelAnimationFrame(job.raf);
-  jobs.delete(job.sourceDeviceId);
-  clearSharedSinksIfIdle();
+  jobs.delete(job.id);
+  pruneSharedSinks();
   broadcastVisual();
 }
 
@@ -486,139 +730,180 @@ function refreshFlow(job: InternalJob) {
   const live = job.plantId ? getPlantFlowGraph(job.plantId) : null;
   if (live) job.graph = live;
 
-  const blocked = new Set<string>();
-  for (const [id, level] of job.sinkLevels) {
-    if (level.units >= VESSEL_MAX_FILL_UNITS - 0.05) blocked.add(id);
-  }
   const base = resolveDrainFlow(job.graph, job.sourceDeviceId);
+  const blocked = new Set<string>();
+  for (const sink of base.sinks) {
+    if (sink.kind !== "reactor") continue;
+    const level = levelFor(job, sink.deviceId);
+    if (
+      level &&
+      level.baselined &&
+      level.units >= VESSEL_MAX_FILL_UNITS - 0.05
+    ) {
+      blocked.add(sink.deviceId);
+    }
+  }
   job.flow = applySinkBlocks(base, blocked);
+  job.profiles = sinkFlowProfiles(job.flow);
+}
+
+/** A receiver's level is still loading while its water waits in the pipes. */
+function awaitingBaseline(job: InternalJob): boolean {
+  for (const sink of job.flow.sinks) {
+    if (sink.kind !== "reactor") continue;
+    if ((job.inTransit.get(sinkKey(sink)) ?? 0) <= 0.05) continue;
+    const level = sharedSinkLevels.get(sink.deviceId);
+    if (level && !level.baselined) return true;
+  }
+  return false;
 }
 
 function tick(job: InternalJob, now: number) {
-  if (!jobs.has(job.sourceDeviceId)) return;
+  if (!jobs.has(job.id)) return;
 
   if (!job.lastTime) job.lastTime = now;
-  const dt = Math.min(0.05, (now - job.lastTime) / 1000);
+  const dt = Math.min(0.05, Math.max(0, (now - job.lastTime) / 1000));
   job.lastTime = now;
+  job.age += dt;
 
   refreshFlow(job);
+  const profiles = job.profiles;
+  const longest = longestRoute(job);
 
-  const longest = Math.max(1, longestPathSpan(job.flow));
-  const sourceUnits = clampUnits(job.getSourceUnits());
-  const outletPrimed = job.getOutletPrimed();
-  const outletCleared = job.getOutletCleared();
+  // --- Source vessel --------------------------------------------------------
+  if (!job.released) {
+    const gone = job.sourceGone;
+    const sourceUnits = gone
+      ? job.lastSourceUnits
+      : clampUnits(job.getSourceUnits());
+    const cleared = gone || job.getOutletCleared();
+    if (!cleared) job.outletSeenBusy = true;
 
-  // Count volume that left the source once the metal outlet is primed.
-  // Include any decrease since job start on the first primed tick — the drain
-  // rAF can run several steady frames before we observe prime, and discarding
-  // that window dropped ~1 L per job (broken merger accumulation).
-  let dV = 0;
-  if (outletPrimed) {
-    dV = Math.max(0, job.lastSourceUnits - sourceUnits);
+    // Every unit the tank loses is in the pipes from that moment on. Reading
+    // the level itself (not a rate) keeps the ledger exact to the last drop.
+    const lost = Math.max(0, job.lastSourceUnits - sourceUnits);
     job.lastSourceUnits = sourceUnits;
-    job.wasOutletPrimed = true;
+    if (lost > 0) pourIntoPipes(job, unitsToLiters(lost, job.sourceCapacityL));
 
-    // Sequence: outflow first → then plant front.
-    const dose = Math.max(0.01, job.requestedUnits);
-    const drained = Math.min(
-      dose,
-      Math.max(0, dose - Math.max(0, sourceUnits - job.targetSourceUnits))
-    );
-    const catchUp = (drained / dose) * longest;
-    job.front = Math.min(
-      longest,
-      Math.max(job.front + PIPE_FRONT_EDGES_PER_SEC * dt, catchUp)
-    );
+    // Sequence: the metal outlet fills first, then the front enters the pipes.
+    if (lost > 0 || (!gone && job.getOutletPrimed())) job.outletPrimed = true;
+
+    // Sequence on close: the metal outlet empties first, then the pipes trail.
+    const idleAfterRun = job.outletSeenBusy && cleared;
+    const neverStarted = !job.outletSeenBusy && job.age > SOURCE_START_GRACE;
+    if (gone || idleAfterRun || neverStarted) releaseSource(job);
   }
 
-  const sourceDone =
-    sourceUnits <= job.targetSourceUnits + 0.05 || sourceUnits <= 0.05;
-  // Sequence on close: empty metal outlet first, then trail plant pipes.
-  if (sourceDone && outletCleared) {
-    job.tail = Math.min(job.front, job.tail + PIPE_FRONT_EDGES_PER_SEC * dt);
+  // --- Water front: one speed through every pipe and fitting ----------------
+  if (job.outletPrimed) {
+    job.front = Math.min(longest, job.front + job.pipeSpeed * dt);
   }
 
-  const head = computeFlowSpan(job.flow, job.front);
-  const tail = computeFlowSpan(job.flow, job.tail);
-  job.edgeProgress = head.edges;
-  job.edgeTail = tail.edges;
-  job.fittingProgress = head.fittings;
-  job.fittingTail = tail.fittings;
-
-  // Throttle vessel drain once the front reaches a narrower bore.
-  const liveRate = liveDrainRateForFront(job.flow, job.front);
-  if (Math.abs(liveRate - job.lastEmittedRate) > 0.05) {
-    job.lastEmittedRate = liveRate;
-    job.onLiveRate?.(liveRate);
-  }
-
-  // Fill units are per tank, so split liters: a 1000 L source draining 500 L
-  // through an even fork puts 250 L into each receiver, whatever its size.
-  const dL = unitsToLiters(dV, job.sourceCapacityL);
-  if (dL > 0 && job.flow.sinks.length > 0) {
-    const live = job.flow.sinks.filter((s) => s.rate >= 0.01);
-    const queue = live.length > 0 ? live : job.flow.sinks;
-    const sinkTotal = queue.reduce((s, x) => s + Math.max(x.rate, 0.01), 0);
-    for (const sink of queue) {
-      const share = (Math.max(sink.rate, 0.01) / sinkTotal) * dL;
-      const key = sinkKey(sink);
-      job.inTransit.set(key, (job.inTransit.get(key) ?? 0) + share);
-      job.volumeOut += share;
+  // --- Trailing edges: each route empties toward its own sink ---------------
+  if (job.released) {
+    for (const profile of profiles) {
+      const key = sinkKey(profile.sink);
+      job.tails.set(
+        key,
+        profileAdvanceTail(
+          profile,
+          job.tails.get(key) ?? 0,
+          job.front,
+          job.pipeSpeed,
+          dt
+        )
+      );
     }
   }
 
-  // Deliver into sinks only after the front arrives, at the sink's flow rate.
-  // Sink rates are in source fill units/s; deliver the same share in liters.
+  // --- Deliveries -----------------------------------------------------------
+  // A sink receives water from the moment the front arrives until the tail
+  // does. What pours out each tick is the matching share of the water still
+  // in the pipes, so the stream ends exactly when the pipe runs dry and every
+  // liter that left the source lands, whatever the frame timing was.
   const litersPerSourceUnit = unitsToLiters(1, job.sourceCapacityL);
-  for (const sink of job.flow.sinks) {
+  for (const profile of profiles) {
+    const sink = profile.sink;
     const key = sinkKey(sink);
+    if (!job.outletPrimed || job.front < profile.length - 1e-6) continue;
+
+    const tail = job.tails.get(key) ?? 0;
+    const drained = job.released && tail >= profile.length - 1e-6;
     const pending = job.inTransit.get(key) ?? 0;
-    // Full receiver — keep volume queued; finish() tops up remaining room.
-    if (sink.kind === "reactor" && sink.rate < 0.01) {
+    const nominal = profile.steady * litersPerSourceUnit;
+    const held =
+      profileHeldVolume(profile, tail, job.front, job.pipeSpeed) *
+      litersPerSourceUnit;
+    // Liters per second leaving the pipe end right now.
+    const outflow =
+      held > 1e-9 ? Math.min((pending / held) * nominal, nominal * 4) : nominal;
+    const give = drained || held <= 1e-9 ? pending : Math.min(pending, outflow * dt);
+
+    if (sink.kind === "sprinkle") {
+      // Atmosphere: volume leaves the pipes, nothing to store.
+      if (give > 0) {
+        job.volumeDelivered += give;
+        job.inTransit.set(key, Math.max(0, pending - give));
+      }
       continue;
     }
-    if (pending <= 0 || !frontReachedSink(job.front, sink)) continue;
-    const give = Math.min(
-      pending,
-      Math.max(sink.rate, 0.01) * litersPerSourceUnit * dt
-    );
-    if (give <= 0) continue;
-    if (sink.kind === "reactor") {
-      const got = deliverToSink(job, sink, give);
-      job.inTransit.set(key, Math.max(0, pending - got));
-    } else {
-      // Sprinkle = atmosphere: volume leaves the pipes, nothing to store.
-      job.volumeDelivered += give;
-      job.inTransit.set(key, Math.max(0, pending - give));
+
+    // A full receiver keeps its share queued; finish() drops what never fit.
+    const blocked = sink.rate < 0.01;
+    let got = 0;
+    if (!blocked && give > 0) {
+      got = deliverToSink(job, sink, give);
+      if (got > 0) job.inTransit.set(key, Math.max(0, pending - got));
+    }
+
+    if (!drained && !blocked) {
+      const level = sharedSinkLevels.get(sink.deviceId);
+      const capacityL =
+        level && level.capacityL > 0 ? level.capacityL : job.sourceCapacityL;
+      setFeeder(job, sink.deviceId, litersToUnits(outflow, capacityL));
+      job.feeds.set(key, "feeding");
+      emitSinkLevel(sink.deviceId);
+      if (got > 0) maybeStreamPersist(job, sink.deviceId);
+    } else if (job.feeds.get(key) !== "ended") {
+      job.feeds.set(key, "ended");
+      clearFeeder(job, sink.deviceId);
+      const poured = job.touched.has(sink.deviceId);
+      if (poured) settleSink(job, sink.deviceId);
+      emitSinkLevel(sink.deviceId);
+      // Store the settled level right away: a later read of an older value
+      // would replay as a drain followed by a second fill.
+      if (poured) persistFinal(job, sink.deviceId);
+    }
+  }
+
+  updateSpans(job);
+
+  // Throttle the vessel drain once the front reaches a narrower bore. The
+  // outlet keeps following it while it empties after valve close.
+  if (!job.released) {
+    const liveRate = liveDrainRateForFront(job.flow, job.front, profiles);
+    if (Math.abs(liveRate - job.lastEmittedRate) > 0.05) {
+      job.lastEmittedRate = liveRate;
+      job.onLiveRate?.(liveRate);
     }
   }
 
   notify(job);
 
-  if (sourceDone) {
-    let pending = 0;
-    for (const v of job.inTransit.values()) pending += v;
+  if (job.released) {
+    const nothingSent = job.volumeOut <= 0;
     const frontDone = job.front >= longest - 0.01;
-    const tailDone = job.tail >= job.front - 0.01;
-    // Wait for the vessel outlet to finish clearing before we consider the
-    // plant trail done (and before we drop remaining in-pipe volume).
-    if (!frontDone || !outletCleared || !tailDone) {
-      job.raf = requestAnimationFrame((t) => tick(job, t));
-      return;
-    }
-    if (pending > 0.05) {
-      const canDeliver = job.flow.sinks.some((sink) => {
-        if (!frontReachedSink(job.front, sink)) return false;
-        if (sink.kind === "sprinkle") return true;
-        return sink.kind === "reactor" && sink.rate >= 0.01;
-      });
-      if (canDeliver) {
-        job.raf = requestAnimationFrame((t) => tick(job, t));
+    const tailsDone = profiles.every(
+      (p) => (job.tails.get(sinkKey(p.sink)) ?? 0) >= p.length - 0.01
+    );
+    if (nothingSent || (frontDone && tailsDone)) {
+      if (awaitingBaseline(job) && job.baselineWait < BASELINE_WAIT) {
+        job.baselineWait += dt;
+      } else {
+        finish(job);
         return;
       }
     }
-    finish(job);
-    return;
   }
 
   job.raf = requestAnimationFrame((t) => tick(job, t));
@@ -631,67 +916,92 @@ export type StartPlantDrainInput = {
   graph: FlowGraph;
   /** Source tank capacity: receivers are filled in liters, not fill units. */
   sourceCapacityL: number;
-  sinkLevels: Record<string, DeviceLevel>;
+  /**
+   * Tank size of every reactor the drain may reach. `units` is its level when
+   * known; reactors on screen report their own (see registerPlantLevelProbe),
+   * anything else can follow through patchPlantDrainSinkLevels.
+   */
+  sinkLevels: Record<string, { capacityL: number; units?: number }>;
   getSourceUnits: () => number;
   /** Defaults to always-true when the vessel has no outlet animation. */
   getOutletPrimed?: () => boolean;
   getOutletCleared?: () => boolean;
+  /**
+   * Water speed in the plant pipes, canvas units/s: the speed of the vessel's
+   * own drain column, so the front leaves the outlet without changing pace.
+   */
+  pipeSpeed?: number;
   startUnits: number;
   targetUnits: number;
   requestedUnits: number;
   /** Fired when the front hits a narrower bore and drain should slow. */
   onLiveRate?: (rate: number) => void;
+  /** Fired once the vessel outlet is empty and the vessel is free again. */
+  onSourceReleased?: () => void;
+  /** Fired when the last water has left the pipes. */
   onComplete?: (snap: PlantTransferSnapshot) => void;
 };
 
 export function startPlantDrainTransfer(
   input: StartPlantDrainInput
 ): ResolvedFlow {
-  cancelPlantDrainTransfer(input.sourceDeviceId);
+  // A drain this vessel is still pouring hands its water over at once; one
+  // that already left the vessel keeps traveling on its own.
+  const previous = attachedJobs.get(input.sourceDeviceId);
+  if (previous) finish(previous);
 
   const flow = resolveDrainFlow(input.graph, input.sourceDeviceId);
   if (flow.totalRate <= 0.01 && flow.sinks.length === 0) {
     return flow;
   }
 
-  // Share sink fill objects across concurrent drains so volumes accumulate.
-  const sinkLevels = new Map<string, DeviceLevel>();
+  const capacities = new Map<string, number>();
+  const fallbackUnits = new Map<string, number>();
   for (const [id, level] of Object.entries(input.sinkLevels)) {
-    let shared = sharedSinkLevels.get(id);
-    if (!shared) {
-      shared = {
-        capacityL: level.capacityL,
-        units: clampUnits(level.units),
-      };
-      sharedSinkLevels.set(id, shared);
-      if (!sharedSinkDelivered.has(id)) sharedSinkDelivered.set(id, 0);
-    } else {
-      shared.capacityL = level.capacityL || shared.capacityL;
-    }
-    sinkLevels.set(id, shared);
+    capacities.set(id, level.capacityL);
+    if (level.units != null) fallbackUnits.set(id, level.units);
+    const shared = sharedSinkLevels.get(id);
+    if (shared && level.capacityL > 0) shared.capacityL = level.capacityL;
   }
 
+  const pipeSpeed =
+    input.pipeSpeed != null && input.pipeSpeed > 0
+      ? input.pipeSpeed
+      : DEFAULT_PLANT_PIPE_SPEED;
+  const profiles = sinkFlowProfiles(flow);
   const job: InternalJob = {
+    id: nextJobId++,
     userId: input.userId,
     sourceDeviceId: input.sourceDeviceId,
     plantId: input.plantId ?? null,
     graph: input.graph,
-    sinkLevels,
+    capacities,
+    fallbackUnits,
     sourceCapacityL: input.sourceCapacityL,
     getSourceUnits: input.getSourceUnits,
     getOutletPrimed: input.getOutletPrimed ?? (() => true),
     getOutletCleared: input.getOutletCleared ?? (() => true),
-    wasOutletPrimed: false,
+    pipeSpeed,
+    outletPrimed: false,
+    outletSeenBusy: false,
+    released: false,
+    sourceGone: false,
     startSourceUnits: clampUnits(input.startUnits),
     lastSourceUnits: clampUnits(input.startUnits),
     targetSourceUnits: input.targetUnits,
     requestedUnits: input.requestedUnits,
     flow,
+    profiles,
     front: 0,
-    tail: 0,
+    tails: new Map(),
+    feeds: new Map(),
     inTransit: new Map(),
     volumeOut: 0,
     volumeDelivered: 0,
+    touched: new Set(),
+    deliveredTo: new Map(),
+    settled: new Map(),
+    finalWrites: new Map(),
     edgeProgress: {},
     edgeTail: {},
     fittingProgress: {},
@@ -700,13 +1010,19 @@ export function startPlantDrainTransfer(
     listeners: new Set(),
     raf: 0,
     lastTime: 0,
-    lastPersistAt: new Map(),
-    patchedSinkBaselines: new Set(),
-    lastEmittedRate: liveDrainRateForFront(flow, 0),
+    age: 0,
+    baselineWait: 0,
+    lastEmittedRate: liveDrainRateForFront(flow, 0, profiles),
     onLiveRate: input.onLiveRate,
+    onSourceReleased: input.onSourceReleased,
     onComplete: input.onComplete,
   };
-  jobs.set(input.sourceDeviceId, job);
+  jobs.set(job.id, job);
+  attachedJobs.set(job.sourceDeviceId, job);
+  // Take each receiver's level now, before any water is on its way.
+  for (const sink of flow.sinks) {
+    if (sink.kind === "reactor") levelFor(job, sink.deviceId);
+  }
   // Start at wide-outlet rate; tick() will drop when the front hits a reducer.
   input.onLiveRate?.(job.lastEmittedRate);
   notify(job);
@@ -714,57 +1030,62 @@ export function startPlantDrainTransfer(
   return flow;
 }
 
+/**
+ * Stop the drain this vessel is pouring and hand the water in its pipes to the
+ * receivers at once. Water that already left the vessel is never dropped.
+ */
 export function cancelPlantDrainTransfer(sourceDeviceId: string): void {
-  const job = jobs.get(sourceDeviceId);
-  if (!job) return;
-  if (job.raf) cancelAnimationFrame(job.raf);
-  job.done = true;
-  jobs.delete(sourceDeviceId);
-  clearSharedSinksIfIdle();
-  broadcastVisual();
+  const job = attachedJobs.get(sourceDeviceId);
+  if (job) finish(job);
 }
 
-/** Refresh peer tank levels once slider reads arrive (job already running). */
+/**
+ * The source vessel went away mid-drain (its view closed). It stops feeding
+ * the pipes; the water already in them still travels to the receivers.
+ */
+export function releasePlantDrainSource(sourceDeviceId: string): void {
+  const job = attachedJobs.get(sourceDeviceId);
+  if (job) job.sourceGone = true;
+}
+
+/** Stored tank levels for receivers that are not on screen (job already running). */
 export function patchPlantDrainSinkLevels(
   sourceDeviceId: string,
-  sinkLevels: Record<string, DeviceLevel>
+  sinkLevels: Record<string, { capacityL: number; units: number }>
 ): void {
-  const job = jobs.get(sourceDeviceId);
-  if (!job || job.done) return;
   for (const [id, level] of Object.entries(sinkLevels)) {
     const fetched = clampUnits(level.units);
-    const delivered = sharedSinkDelivered.get(id) ?? 0;
-    if (job.patchedSinkBaselines.has(id)) {
-      const shared = sharedSinkLevels.get(id);
-      if (shared) shared.capacityL = level.capacityL || shared.capacityL;
-      continue;
+    for (const job of jobs.values()) {
+      if (job.sourceDeviceId !== sourceDeviceId) continue;
+      if (!job.fallbackUnits.has(id)) job.fallbackUnits.set(id, fetched);
+      if (level.capacityL > 0) job.capacities.set(id, level.capacityL);
     }
-    job.patchedSinkBaselines.add(id);
-    // Baseline from server + everything already poured by any active job.
-    const next: DeviceLevel = {
-      capacityL: level.capacityL,
-      units: clampUnits(fetched + delivered),
-    };
-    sharedSinkLevels.set(id, next);
-    job.sinkLevels.set(id, next);
-    if (delivered > 0.05) emitSinkLevel(id, next);
+    const shared = sharedSinkLevels.get(id);
+    if (!shared) continue;
+    if (level.capacityL > 0) shared.capacityL = level.capacityL;
+    // Nothing is poured before the baseline is known, so it can be set as is.
+    if (!shared.baselined) {
+      shared.units = fetched;
+      shared.baselined = true;
+    }
   }
 }
 
 export function getPlantDrainTransfer(
   sourceDeviceId: string
 ): PlantTransferSnapshot | null {
-  const job = jobs.get(sourceDeviceId);
+  const job = attachedJobs.get(sourceDeviceId);
   return job ? toSnapshot(job) : null;
 }
 
 export function hasPlantDrainTransfer(sourceDeviceId: string): boolean {
-  return jobs.has(sourceDeviceId);
+  return attachedJobs.has(sourceDeviceId);
 }
 
+/** The device is draining into the plant, or plant water is on its way to it. */
 export function isDeviceInPlantDrain(deviceId: string): boolean {
   for (const job of jobs.values()) {
-    if (job.sourceDeviceId === deviceId) return true;
+    if (!job.released && job.sourceDeviceId === deviceId) return true;
     if (
       job.flow.sinks.some(
         (s) => s.kind === "reactor" && s.deviceId === deviceId
@@ -780,7 +1101,7 @@ export function subscribePlantDrainTransfer(
   sourceDeviceId: string,
   listener: Listener
 ): () => void {
-  const job = jobs.get(sourceDeviceId);
+  const job = attachedJobs.get(sourceDeviceId);
   if (!job) return () => {};
   job.listeners.add(listener);
   listener(toSnapshot(job));
@@ -827,7 +1148,7 @@ if (typeof window !== "undefined") {
     __plantJobs?: () => string[];
     __plantSinks?: () => ReturnType<typeof getSharedPlantSinkDebug>;
   };
-  w.__plantJobs = () => [...jobs.keys()];
+  w.__plantJobs = () => [...jobs.values()].map((job) => job.sourceDeviceId);
   w.__plantSinks = getSharedPlantSinkDebug;
 }
 

@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react";
 import type { PushToast } from "../../../components/bioreactor/useBioreactorController";
 import type { BioreactorPiping } from "../../../lib/bioreactorGeometry";
+import type { PipeNetworkRoles } from "../../../lib/pipeNetwork";
 import type { AppUser } from "../../../lib/user";
 
 export type BlueprintContextValue = {
@@ -22,6 +23,8 @@ export type BlueprintContextValue = {
   /** Connection pipe picked in edit mode; shows its remove button. */
   selectedPipeId: string | null;
   removePipe: (edgeId: string) => void;
+  /** Flow direction through every pipe and fitting, inferred from the reactor nozzles. */
+  pipeNetwork: PipeNetworkRoles | null;
   push: PushToast;
 };
 

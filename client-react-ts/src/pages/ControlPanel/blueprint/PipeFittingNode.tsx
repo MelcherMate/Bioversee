@@ -26,11 +26,17 @@ import type { PlantTransferSnapshot } from "../../../lib/plantTransferJobs";
 import {
   boreOd,
   fittingHandleOd,
+  fittingPortSeats,
+  forkBranchIds,
+  forkGeometry,
+  forkRunLength,
+  isForkKind,
   nextFittingRotation,
   parsePipeFittingConfig,
   type PipeFittingConfig,
   type PipeFittingRotation,
 } from "../../../lib/pipeFittings";
+import type { ForkMode } from "../../../lib/pipeNetwork";
 import { useBlueprint } from "./BlueprintContext";
 import { REACTOR_SCALE } from "./ReactorNode";
 import { usePlantFlowVisual } from "./usePlantFlowVisual";
@@ -46,18 +52,6 @@ const CX = SIZE / 2;
 const CY = SIZE / 2;
 /** Pipe ends sit on the node edge so routed pipes meet flush. */
 const ARM = SIZE / 2;
-
-type PortSide = "n" | "s" | "e" | "w";
-
-type PortSpec = {
-  id: string;
-  /** Visual side before rotation (used for Position + rotation). */
-  side: PortSide;
-  /** End point in unscaled drawing coords (before rotation). */
-  x: number;
-  y: number;
-  role: "source" | "target" | "either";
-};
 
 function rotatePoint(
   x: number,
@@ -88,59 +82,13 @@ function positionForPoint(x: number, y: number): Position {
   return dy >= 0 ? Position.Bottom : Position.Top;
 }
 
-function portsFor(config: PipeFittingConfig): PortSpec[] {
-  switch (config.kind) {
-    case "cross":
-      return [
-        { id: "n", side: "n", x: CX, y: CY - ARM, role: "either" },
-        { id: "s", side: "s", x: CX, y: CY + ARM, role: "either" },
-        { id: "e", side: "e", x: CX + ARM, y: CY, role: "either" },
-        { id: "w", side: "w", x: CX - ARM, y: CY, role: "either" },
-      ];
-    case "wye_split": {
-      // Square U-fork: stem in, then 90° out on two parallel legs (no 45° Y).
-      const leg = ARM * 0.55;
-      return [
-        { id: "stem", side: "n", x: CX, y: CY - ARM, role: "target" },
-        { id: "left", side: "s", x: CX - leg, y: CY + ARM, role: "source" },
-        { id: "right", side: "s", x: CX + leg, y: CY + ARM, role: "source" },
-      ];
-    }
-    case "wye_merge": {
-      const leg = ARM * 0.55;
-      return [
-        { id: "left", side: "n", x: CX - leg, y: CY - ARM, role: "target" },
-        { id: "right", side: "n", x: CX + leg, y: CY - ARM, role: "target" },
-        { id: "stem", side: "s", x: CX, y: CY + ARM, role: "source" },
-      ];
-    }
-    case "reducer":
-      return [
-        { id: "wide", side: "w", x: CX - ARM, y: CY, role: "either" },
-        { id: "thin", side: "e", x: CX + ARM, y: CY, role: "either" },
-      ];
-  }
-}
-
-/** Shared U-fork geometry in authoring coords (pre-rotation). */
-function wyeGeom(od: number) {
-  const leg = ARM * 0.55;
-  const barY = CY + ARM * 0.05;
-  const bend = Math.min(
-    leg * 0.5,
-    (CY + ARM - barY) * 0.4,
-    Math.max(14, od * 0.95)
-  );
-  return { leg, barY, bend };
-}
-
 type FittingWaterSeg = {
   key: string;
   d: string;
   head01: number;
   tail01: number;
   waterOd: number;
-  /** Wye runs butt together at the tee; a single corridor keeps round ends. */
+  /** Fork runs butt together at the tee; a single corridor keeps round ends. */
   linecap: "butt" | "round";
 };
 
@@ -148,74 +96,81 @@ function clamp01(n: number): number {
   return Math.min(1, Math.max(0, n));
 }
 
-type WyeArm = "left" | "right";
-
-function isWyeArm(handleId: string): handleId is WyeArm {
-  return handleId === "left" || handleId === "right";
-}
-
-/** One stretch of water inside a wye, drawn in flow direction. */
-type WyeRun = { key: string; d: string; length: number; waterOd: number };
+/** One stretch of water inside a fork, drawn in flow direction. */
+type ForkRun = { key: string; d: string; length: number; waterOd: number };
 
 /**
- * Wye water as two runs that meet at the tee: the stem (wide bore, wide
- * water) reaches across the crossbar, and each arm (thin bore) runs in to the
- * centerline under it. Butt ends inside the stem's water leave no seam and
- * no T-blob.
+ * Fork water in unflipped, unrotated coords (stem on top). The stem run
+ * (wide bore, wide water) reaches across the crossbar; each branch run (thin
+ * bore) starts on the centerline under it, so butt ends meet inside the stem's
+ * water with no seam and no T-blob.
  */
-function wyeRuns(config: PipeFittingConfig, od: number) {
-  const { leg, barY, bend } = wyeGeom(od);
-  const split = config.kind === "wye_split";
+function forkRuns(config: PipeFittingConfig) {
+  const g = forkGeometry(config);
   const stemOd = fittingHandleOd(config, "stem");
-  const armOd = fittingHandleOd(config, "left");
-  const armHalf = waterWidthForOd(armOd) / 2;
-  // Splitter: stem enters on top, arms leave at the bottom. Merger: reversed.
-  const armPortY = split ? CY + ARM : CY - ARM;
-  const stemPortY = split ? CY - ARM : CY + ARM;
-  const elbowY = split ? barY + bend : barY - bend;
-  const stemJunctionY = split ? barY + armHalf : barY - armHalf;
+  const branchOd = fittingHandleOd(config, "left");
+  const branchHalf = waterWidthForOd(branchOd) / 2;
+  const stemJunctionY = g.barY + branchHalf;
 
-  const arm = (side: WyeArm, towardJunction: boolean): WyeRun => {
-    const sx = side === "left" ? -1 : 1;
-    const portX = CX + sx * leg;
-    const elbowX = CX + sx * (leg - bend);
-    // Elbow sweep when running from the arm port toward the junction.
-    const sweepIn = split === (side === "left") ? 1 : 0;
-    const d = towardJunction
-      ? `M ${portX} ${armPortY} V ${elbowY} A ${bend} ${bend} 0 0 ${sweepIn} ${elbowX} ${barY} H ${CX}`
-      : `M ${CX} ${barY} H ${elbowX} A ${bend} ${bend} 0 0 ${1 - sweepIn} ${portX} ${elbowY} V ${armPortY}`;
+  const branch = (id: string, towardTee: boolean): ForkRun | null => {
+    const seat = g.branches.find((b) => b.id === id);
+    if (!seat) return null;
+    const length = forkRunLength(config, id);
+    const key = `${id}:${towardTee ? "in" : "out"}`;
+    if (seat.x === g.cx) {
+      // 1→3 center branch: straight drop below the tee.
+      return {
+        key,
+        d: towardTee
+          ? `M ${g.cx} ${g.portY} V ${g.barY}`
+          : `M ${g.cx} ${g.barY} V ${g.portY}`,
+        length,
+        waterOd: branchOd,
+      };
+    }
+    const sx = seat.x < g.cx ? -1 : 1;
+    const elbowX = g.cx + sx * (g.leg - g.bend);
+    const elbowY = g.barY + g.bend;
+    // Elbow sweep when running from the branch port toward the tee.
+    const sweepIn = sx < 0 ? 1 : 0;
     return {
-      key: `${side}:${towardJunction ? "in" : "out"}`,
-      d,
-      length:
-        Math.abs(armPortY - elbowY) + (Math.PI / 2) * bend + (leg - bend),
-      waterOd: armOd,
+      key,
+      d: towardTee
+        ? `M ${seat.x} ${g.portY} V ${elbowY} A ${g.bend} ${g.bend} 0 0 ${sweepIn} ${elbowX} ${g.barY} H ${g.cx}`
+        : `M ${g.cx} ${g.barY} H ${elbowX} A ${g.bend} ${g.bend} 0 0 ${1 - sweepIn} ${seat.x} ${elbowY} V ${g.portY}`,
+      length,
+      waterOd: branchOd,
     };
   };
 
-  const stem = (towardJunction: boolean): WyeRun => ({
-    key: `stem:${towardJunction ? "in" : "out"}`,
-    d: towardJunction
-      ? `M ${CX} ${stemPortY} V ${stemJunctionY}`
-      : `M ${CX} ${stemJunctionY} V ${stemPortY}`,
-    length: Math.abs(stemPortY - stemJunctionY),
+  const stem = (towardTee: boolean): ForkRun => ({
+    key: `stem:${towardTee ? "in" : "out"}`,
+    d: towardTee
+      ? `M ${g.cx} ${g.stemTopY} V ${stemJunctionY}`
+      : `M ${g.cx} ${stemJunctionY} V ${g.stemTopY}`,
+    length: stemJunctionY - g.stemTopY,
     waterOd: stemOd,
   });
 
-  return { arm, stem };
+  return { branch, stem };
 }
 
-/** Stem ↔ arm passage through a wye as runs in flow order (null otherwise). */
-function wyePassageRuns(
+/** Stem ↔ branch passage through a fork as runs in flow order (null otherwise). */
+function forkPassageRuns(
   config: PipeFittingConfig,
   from: string,
-  to: string,
-  od: number
-): WyeRun[] | null {
-  if (config.kind !== "wye_split" && config.kind !== "wye_merge") return null;
-  const { arm, stem } = wyeRuns(config, od);
-  if (from === "stem" && isWyeArm(to)) return [stem(true), arm(to, false)];
-  if (isWyeArm(from) && to === "stem") return [arm(from, true), stem(false)];
+  to: string
+): ForkRun[] | null {
+  if (!isForkKind(config.kind)) return null;
+  const { branch, stem } = forkRuns(config);
+  if (from === "stem") {
+    const out = branch(to, false);
+    return out ? [stem(true), out] : null;
+  }
+  if (to === "stem") {
+    const into = branch(from, true);
+    return into ? [into, stem(false)] : null;
+  }
   return null;
 }
 
@@ -226,16 +181,17 @@ function wyePassageRuns(
 function corridorPath(
   config: PipeFittingConfig,
   from: string,
-  to: string,
-  od: number
+  to: string
 ): string | null {
   if (from === to) return null;
 
-  if (config.kind === "wye_split" || config.kind === "wye_merge") {
-    // Open-arm spill across the U cup (arm → other arm via the junction).
-    if (!isWyeArm(from) || !isWyeArm(to)) return null;
-    const { arm } = wyeRuns(config, od);
-    return `${arm(from, true).d} ${arm(to, false).d.replace(/^M /, "L ")}`;
+  if (isForkKind(config.kind)) {
+    // Branch → other branch through the tee (water with nowhere else to go).
+    const { branch } = forkRuns(config);
+    const into = branch(from, true);
+    const out = branch(to, false);
+    if (!into || !out) return null;
+    return `${into.d} ${out.d.replace(/^M /, "L ")}`;
   }
 
   if (config.kind === "cross") {
@@ -276,14 +232,13 @@ function corridorPath(
 function fittingWaterSegments(
   nodeId: string,
   config: PipeFittingConfig,
-  plantFlow: PlantTransferSnapshot | null,
-  od: number
+  plantFlow: PlantTransferSnapshot | null
 ): FittingWaterSeg[] {
   if (!plantFlow) return [];
   const segments: FittingWaterSeg[] = [];
   const passages = new Set<string>();
 
-  // Shared runs (the stem of a split feeds both arms) keep the widest span.
+  // Shared runs (the stem of a split feeds every branch) keep the widest span.
   const upsert = (seg: FittingWaterSeg) => {
     if (seg.head01 - seg.tail01 < 0.01) return;
     const existing = segments.find((s) => s.key === seg.key);
@@ -306,7 +261,7 @@ function fittingWaterSegments(
       const tail = plantFlow.fittingTail[passage] ?? 0;
       if (head - tail < 0.01) continue;
 
-      const runs = wyePassageRuns(config, step.from, step.to, od);
+      const runs = forkPassageRuns(config, step.from, step.to);
       if (runs) {
         // Split the passage by run length so the slug keeps one speed.
         const total = runs.reduce((sum, run) => sum + run.length, 0) || 1;
@@ -327,7 +282,7 @@ function fittingWaterSegments(
         continue;
       }
 
-      const d = corridorPath(config, step.from, step.to, od);
+      const d = corridorPath(config, step.from, step.to);
       if (!d) continue;
       upsert({
         key: `${step.from}>${step.to}`,
@@ -386,103 +341,9 @@ function FittingWaterStroke({
   );
 }
 
-function FittingDrawing({
-  config,
-  waterSegs,
-}: {
-  config: PipeFittingConfig;
-  waterSegs: FittingWaterSeg[];
-}) {
-  const isWye = config.kind === "wye_split" || config.kind === "wye_merge";
-  const od = config.kind === "reducer" || isWye ? null : boreOd(config.bore);
-  const wide = isWye
-    ? fittingHandleOd(config, "stem")
-    : fittingHandleOd(config, "wide");
-  const thin = isWye
-    ? fittingHandleOd(config, "left")
-    : fittingHandleOd(config, "thin");
-  const stroke = PIPE_METAL.stroke;
-  /** Half-spacing between the two parallel fork legs. */
-  const leg = ARM * 0.55;
-  /** Crossbar Y — stem meets the U here (split) / legs meet the stem (merge). */
-  const barY = CY + ARM * 0.05;
-  /** Elbow radius for square U corners (fits between leg spacing and drop). */
-  const bend = Math.min(
-    leg * 0.5,
-    (CY + ARM - barY) * 0.4,
-    Math.max(14, wide * 0.95)
-  );
-  // Thin arms stop at the wide stem wall (reducing tee), then stem covers the T.
-  const stemFace = wide / 2;
-  const stemOverlap = thin / 2 + 1;
-  const splitLeft = [
-    `M ${CX - leg} ${CY + ARM}`,
-    `V ${barY + bend}`,
-    `A ${bend} ${bend} 0 0 1 ${CX - leg + bend} ${barY}`,
-    `H ${CX - stemFace}`,
-  ].join(" ");
-  const splitRight = [
-    `M ${CX + leg} ${CY + ARM}`,
-    `V ${barY + bend}`,
-    `A ${bend} ${bend} 0 0 0 ${CX + leg - bend} ${barY}`,
-    `H ${CX + stemFace}`,
-  ].join(" ");
-  const splitStem = `M ${CX} ${barY + stemOverlap} V ${CY - ARM}`;
-  const mergeLeft = [
-    `M ${CX - leg} ${CY - ARM}`,
-    `V ${barY - bend}`,
-    `A ${bend} ${bend} 0 0 0 ${CX - leg + bend} ${barY}`,
-    `H ${CX - stemFace}`,
-  ].join(" ");
-  const mergeRight = [
-    `M ${CX + leg} ${CY - ARM}`,
-    `V ${barY - bend}`,
-    `A ${bend} ${bend} 0 0 1 ${CX + leg - bend} ${barY}`,
-    `H ${CX + stemFace}`,
-  ].join(" ");
-  const mergeStem = `M ${CX} ${barY - stemOverlap} V ${CY + ARM}`;
-
-  const paintArm = (d: string, armOd: number) => (
-    <>
-      <path
-        d={d}
-        fill="none"
-        stroke={stroke}
-        strokeWidth={armOd + 2}
-        strokeLinecap="butt"
-        strokeLinejoin="round"
-      />
-      <path
-        d={d}
-        fill="none"
-        stroke={PIPE_FILL}
-        strokeWidth={armOd}
-        strokeLinecap="butt"
-        strokeLinejoin="round"
-      />
-    </>
-  );
-  const paintStem = (d: string, stemStroke: number) => (
-    <>
-      <path
-        d={d}
-        fill="none"
-        stroke={stroke}
-        strokeWidth={stemStroke + 2}
-        strokeLinecap="butt"
-      />
-      <path
-        d={d}
-        fill="none"
-        stroke={PIPE_FILL}
-        strokeWidth={stemStroke}
-        strokeLinecap="butt"
-      />
-    </>
-  );
-
-  /** Small chevron on the pipe bore — angle 0 = pointing +X in local space. */
-  const flowChevron = (x: number, y: number, angleDeg: number, key: string) => (
+/** Small chevron on the pipe bore — angle 0 = pointing +X in local space. */
+function flowChevron(x: number, y: number, angleDeg: number, key: string) {
+  return (
     <g
       key={key}
       className="bp-fitting__flow-arrow"
@@ -491,27 +352,106 @@ function FittingDrawing({
       <path d="M -4.5 0 H 2.5 M -0.5 -2.8 L 5 0 L -0.5 2.8 Z" />
     </g>
   );
+}
 
-  // Merger: arms → stem. Splitter: stem → arms. Drawn in local (unrotated) space.
-  const armArrowX = stemFace + Math.max(10, thin * 0.85);
-  const stemArrowY =
-    config.kind === "wye_merge"
-      ? (barY + (CY + ARM)) / 2
-      : (barY + (CY - ARM)) / 2;
-  const wyeFlowMarks =
-    config.kind === "wye_merge" ? (
-      <>
-        {flowChevron(CX - armArrowX, barY, 0, "m-l")}
-        {flowChevron(CX + armArrowX, barY, 180, "m-r")}
-        {flowChevron(CX, stemArrowY, 90, "m-s")}
-      </>
-    ) : config.kind === "wye_split" ? (
-      <>
-        {flowChevron(CX, stemArrowY, 90, "s-s")}
-        {flowChevron(CX - armArrowX, barY, 180, "s-l")}
-        {flowChevron(CX + armArrowX, barY, 0, "s-r")}
-      </>
-    ) : null;
+/** Metal body of a fork in unflipped coords: thin branches first, wide stem over the tee. */
+function ForkBody({
+  config,
+  mode,
+}: {
+  config: PipeFittingConfig;
+  mode: ForkMode | null;
+}) {
+  const g = forkGeometry(config);
+  const wide = fittingHandleOd(config, "stem");
+  const thin = fittingHandleOd(config, "left");
+  const stroke = PIPE_METAL.stroke;
+  // Thin branches stop at the wide stem wall (reducing tee); the stem covers the T.
+  const stemFace = wide / 2;
+  const stemOverlap = thin / 2 + 1;
+
+  const paint = (d: string, od: number, key: string) => (
+    <g key={key}>
+      <path
+        d={d}
+        fill="none"
+        stroke={stroke}
+        strokeWidth={od + 2}
+        strokeLinecap="butt"
+        strokeLinejoin="round"
+      />
+      <path
+        d={d}
+        fill="none"
+        stroke={PIPE_FILL}
+        strokeWidth={od}
+        strokeLinecap="butt"
+        strokeLinejoin="round"
+      />
+    </g>
+  );
+
+  const branchPaths = g.branches.map((b) => {
+    if (b.x === g.cx) return { id: b.id, d: `M ${g.cx} ${g.portY} V ${g.barY}` };
+    const sx = b.x < g.cx ? -1 : 1;
+    return {
+      id: b.id,
+      d: [
+        `M ${b.x} ${g.portY}`,
+        `V ${g.barY + g.bend}`,
+        `A ${g.bend} ${g.bend} 0 0 ${sx < 0 ? 1 : 0} ${g.cx + sx * (g.leg - g.bend)} ${g.barY}`,
+        `H ${g.cx + sx * stemFace}`,
+      ].join(" "),
+    };
+  });
+  const stemPath = `M ${g.cx} ${g.barY + stemOverlap} V ${g.stemTopY}`;
+
+  // Chevrons only once a pipe has decided which way water runs through here.
+  const marks: JSX.Element[] = [];
+  if (mode) {
+    const toTee = mode === "split";
+    const armX = stemFace + Math.max(10, thin * 0.85);
+    const stemArrowY = (g.barY + g.stemTopY) / 2;
+    marks.push(flowChevron(g.cx, stemArrowY, toTee ? 90 : 270, "stem"));
+    for (const b of g.branches) {
+      if (b.x === g.cx) {
+        const y = (g.barY + stemOverlap + g.portY) / 2;
+        marks.push(flowChevron(g.cx, y, toTee ? 90 : 270, b.id));
+        continue;
+      }
+      const sx = b.x < g.cx ? -1 : 1;
+      const outward = sx < 0 ? 180 : 0;
+      marks.push(
+        flowChevron(g.cx + sx * armX, g.barY, toTee ? outward : outward + 180, b.id)
+      );
+    }
+  }
+
+  return (
+    <>
+      {branchPaths.map((p) => paint(p.d, thin, p.id))}
+      {paint(stemPath, wide, "stem")}
+      {marks}
+    </>
+  );
+}
+
+function FittingDrawing({
+  config,
+  mode,
+  waterSegs,
+}: {
+  config: PipeFittingConfig;
+  mode: ForkMode | null;
+  waterSegs: FittingWaterSeg[];
+}) {
+  const fork = isForkKind(config.kind);
+  const od = config.kind === "cross" ? boreOd(config.bore) : null;
+  const wide = fittingHandleOd(config, "wide");
+  const thin = fittingHandleOd(config, "thin");
+  const stroke = PIPE_METAL.stroke;
+  // Mirror top↔bottom first (legacy merger forks), then rotate.
+  const flipTransform = fork && config.flip ? `matrix(1 0 0 -1 0 ${2 * CY})` : undefined;
 
   return (
     <svg
@@ -522,124 +462,110 @@ function FittingDrawing({
       aria-hidden="true"
     >
       <g transform={`rotate(${config.rotation} ${CX} ${CY})`}>
-        {config.kind === "cross" && od != null ? (
-          <>
-            <line
-              x1={CX - ARM}
-              y1={CY}
-              x2={CX + ARM}
-              y2={CY}
-              stroke={stroke}
-              strokeWidth={od + 2}
-              strokeLinecap="butt"
-            />
-            <line
-              x1={CX - ARM}
-              y1={CY}
-              x2={CX + ARM}
-              y2={CY}
-              stroke={PIPE_FILL}
-              strokeWidth={od}
-              strokeLinecap="butt"
-            />
-            <line
-              x1={CX}
-              y1={CY - ARM}
-              x2={CX}
-              y2={CY + ARM}
-              stroke={stroke}
-              strokeWidth={od + 2}
-              strokeLinecap="butt"
-            />
-            <line
-              x1={CX}
-              y1={CY - ARM}
-              x2={CX}
-              y2={CY + ARM}
-              stroke={PIPE_FILL}
-              strokeWidth={od}
-              strokeLinecap="butt"
-            />
-          </>
-        ) : null}
+        <g transform={flipTransform}>
+          {config.kind === "cross" && od != null ? (
+            <>
+              <line
+                x1={CX - ARM}
+                y1={CY}
+                x2={CX + ARM}
+                y2={CY}
+                stroke={stroke}
+                strokeWidth={od + 2}
+                strokeLinecap="butt"
+              />
+              <line
+                x1={CX - ARM}
+                y1={CY}
+                x2={CX + ARM}
+                y2={CY}
+                stroke={PIPE_FILL}
+                strokeWidth={od}
+                strokeLinecap="butt"
+              />
+              <line
+                x1={CX}
+                y1={CY - ARM}
+                x2={CX}
+                y2={CY + ARM}
+                stroke={stroke}
+                strokeWidth={od + 2}
+                strokeLinecap="butt"
+              />
+              <line
+                x1={CX}
+                y1={CY - ARM}
+                x2={CX}
+                y2={CY + ARM}
+                stroke={PIPE_FILL}
+                strokeWidth={od}
+                strokeLinecap="butt"
+              />
+            </>
+          ) : null}
 
-        {config.kind === "wye_split" ? (
-          <>
-            {paintArm(splitLeft, thin)}
-            {paintArm(splitRight, thin)}
-            {paintStem(splitStem, wide)}
-            {wyeFlowMarks}
-          </>
-        ) : null}
+          {fork ? <ForkBody config={config} mode={mode} /> : null}
 
-        {config.kind === "wye_merge" ? (
-          <>
-            {paintArm(mergeLeft, thin)}
-            {paintArm(mergeRight, thin)}
-            {paintStem(mergeStem, wide)}
-            {wyeFlowMarks}
-          </>
-        ) : null}
+          {config.kind === "reducer" ? (
+            <>
+              <line
+                x1={CX - ARM}
+                y1={CY}
+                x2={CX - 18}
+                y2={CY}
+                stroke={stroke}
+                strokeWidth={wide + 2}
+                strokeLinecap="butt"
+              />
+              <line
+                x1={CX - ARM}
+                y1={CY}
+                x2={CX - 18}
+                y2={CY}
+                stroke={PIPE_FILL}
+                strokeWidth={wide}
+                strokeLinecap="butt"
+              />
+              <polygon
+                points={`${CX - 18},${CY - wide / 2 - 1} ${CX + 18},${CY - thin / 2 - 1} ${CX + 18},${CY + thin / 2 + 1} ${CX - 18},${CY + wide / 2 + 1}`}
+                fill={PIPE_METAL.stroke}
+              />
+              <polygon
+                points={`${CX - 18},${CY - wide / 2} ${CX + 18},${CY - thin / 2} ${CX + 18},${CY + thin / 2} ${CX - 18},${CY + wide / 2}`}
+                fill={PIPE_FILL}
+              />
+              <line
+                x1={CX + 18}
+                y1={CY}
+                x2={CX + ARM}
+                y2={CY}
+                stroke={stroke}
+                strokeWidth={thin + 2}
+                strokeLinecap="butt"
+              />
+              <line
+                x1={CX + 18}
+                y1={CY}
+                x2={CX + ARM}
+                y2={CY}
+                stroke={PIPE_FILL}
+                strokeWidth={thin}
+                strokeLinecap="butt"
+              />
+            </>
+          ) : null}
 
-        {config.kind === "reducer" ? (
-          <>
-            <line
-              x1={CX - ARM}
-              y1={CY}
-              x2={CX - 18}
-              y2={CY}
-              stroke={stroke}
-              strokeWidth={wide + 2}
-              strokeLinecap="butt"
+          {waterSegs.map((seg) => (
+            <FittingWaterStroke
+              key={seg.key}
+              d={seg.d}
+              head01={seg.head01}
+              tail01={seg.tail01}
+              waterW={waterWidthForOd(seg.waterOd)}
+              linecap={seg.linecap}
             />
-            <line
-              x1={CX - ARM}
-              y1={CY}
-              x2={CX - 18}
-              y2={CY}
-              stroke={PIPE_FILL}
-              strokeWidth={wide}
-              strokeLinecap="butt"
-            />
-            <polygon
-              points={`${CX - 18},${CY - wide / 2 - 1} ${CX + 18},${CY - thin / 2 - 1} ${CX + 18},${CY + thin / 2 + 1} ${CX - 18},${CY + wide / 2 + 1}`}
-              fill={PIPE_METAL.stroke}
-            />
-            <polygon
-              points={`${CX - 18},${CY - wide / 2} ${CX + 18},${CY - thin / 2} ${CX + 18},${CY + thin / 2} ${CX - 18},${CY + wide / 2}`}
-              fill={PIPE_FILL}
-            />
-            <line
-              x1={CX + 18}
-              y1={CY}
-              x2={CX + ARM}
-              y2={CY}
-              stroke={stroke}
-              strokeWidth={thin + 2}
-              strokeLinecap="butt"
-            />
-            <line
-              x1={CX + 18}
-              y1={CY}
-              x2={CX + ARM}
-              y2={CY}
-              stroke={PIPE_FILL}
-              strokeWidth={thin}
-              strokeLinecap="butt"
-            />
-          </>
-        ) : null}
-
-        {waterSegs.map((seg) => (
-          <FittingWaterStroke
-            key={seg.key}
-            d={seg.d}
-            head01={seg.head01}
-            tail01={seg.tail01}
-            waterW={waterWidthForOd(seg.waterOd)}
-            linecap={seg.linecap}
-          />
-        ))}
+          ))}
+        </g>
       </g>
     </svg>
   );
@@ -659,7 +585,7 @@ function FittingHandle({
   title?: string;
 }) {
   // Tip position; CSS sizes the open ring and centers it via translate.
-  // Always `source` — Loose mode + normalizePipeConnection fix polarity.
+  // Always `source` — Loose mode + the connection check set polarity.
   // Target-typed handles often refuse to start a drag, so open fork rings
   // looked connectable but could not begin a pipe.
   const style: CSSProperties = {
@@ -699,20 +625,24 @@ function useHandleBusy(handleId: string): boolean {
 }
 
 function FittingPort({
-  port,
+  id,
+  x,
+  y,
   rotation,
   editing,
 }: {
-  port: PortSpec;
+  id: string;
+  x: number;
+  y: number;
   rotation: PipeFittingRotation;
   editing: boolean;
 }) {
   const { t } = useTranslation();
-  const busy = useHandleBusy(port.id);
-  const point = rotatePoint(port.x, port.y, rotation);
+  const busy = useHandleBusy(id);
+  const point = rotatePoint(x, y, rotation);
   return (
     <FittingHandle
-      id={port.id}
+      id={id}
       x={point.x}
       y={point.y}
       connectable={editing && !busy}
@@ -726,37 +656,28 @@ export default function PipeFittingNode({
   data,
 }: NodeProps<Node<PipeFittingNodeData>>) {
   const { t } = useTranslation();
-  const { editing } = useBlueprint();
+  const { editing, pipeNetwork } = useBlueprint();
   const updateNodeInternals = useUpdateNodeInternals();
   const plantFlow = usePlantFlowVisual();
   const config = useMemo(
     () => parsePipeFittingConfig(data.device.config),
     [data.device.config]
   );
-  const ports = useMemo(() => portsFor(config), [config]);
-  const waterOd = useMemo(() => {
-    if (config.kind === "reducer") {
-      return Math.min(
-        fittingHandleOd(config, "wide"),
-        fittingHandleOd(config, "thin")
-      );
-    }
-    if (config.kind === "wye_split" || config.kind === "wye_merge") {
-      // Corridor geometry sized to the wide stem.
-      return fittingHandleOd(config, "stem");
-    }
-    return boreOd(config.bore);
-  }, [config]);
+  const seats = useMemo(() => fittingPortSeats(config), [config]);
+  const mode = isForkKind(config.kind)
+    ? (pipeNetwork?.forkModes.get(id) ?? null)
+    : null;
   // Water through each passage of this fitting, from the live plant drain.
   const waterSegs = useMemo(
-    () => fittingWaterSegments(id, config, plantFlow, waterOd),
-    [id, config, plantFlow, waterOd]
+    () => fittingWaterSegments(id, config, plantFlow),
+    [id, config, plantFlow]
   );
+  const branchCount = forkBranchIds(config).length;
 
   // Handles move when the fitting rotates; tell React Flow to remeasure.
   useEffect(() => {
     updateNodeInternals(id);
-  }, [id, config.rotation, updateNodeInternals]);
+  }, [id, config.rotation, config.flip, branchCount, updateNodeInternals]);
 
   const onRotate = (event: MouseEvent) => {
     event.stopPropagation();
@@ -772,16 +693,18 @@ export default function PipeFittingNode({
 
   return (
     <div className={`bp-fitting ${editing ? "is-editing" : ""}`}>
-      <FittingDrawing config={config} waterSegs={waterSegs} />
-      {ports.map((port) => (
+      <FittingDrawing config={config} mode={mode} waterSegs={waterSegs} />
+      {seats.map((seat) => (
         <FittingPort
-          key={port.id}
-          port={port}
+          key={seat.id}
+          id={seat.id}
+          x={seat.x}
+          y={seat.y}
           rotation={config.rotation}
           editing={editing}
         />
       ))}
-      {editing && (config.kind === "wye_split" || config.kind === "wye_merge") ? (
+      {editing && isForkKind(config.kind) ? (
         <button
           type="button"
           className="bp-fitting__rotate nodrag nopan"

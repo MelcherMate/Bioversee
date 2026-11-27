@@ -234,16 +234,23 @@ export default function PipeShape({
   const coneLen = reducerLength;
   const totalFlowLen = bodyLen + coneLen + stubLen;
 
-  // Map edge progress onto body → cone → thin stub for reducer runs.
+  // Map edge progress onto the reducer run in flow order: body → cone → thin
+  // stub with the stored direction, stub → cone → body against it.
   const headDist = flowHead * totalFlowLen;
   const tailDist = flowTail * totalFlowLen;
-  const bodyHead = Math.min(1, Math.max(0, headDist / bodyLen));
-  const bodyTail = Math.min(bodyHead, Math.max(0, tailDist / bodyLen));
+  const bodyStart = flowAlongSource ? 0 : stubLen + coneLen;
+  const coneStart = flowAlongSource ? bodyLen : stubLen;
+  const stubStart = flowAlongSource ? bodyLen + coneLen : 0;
+  const wetShare = (dist: number, start: number, sectionLen: number) =>
+    sectionLen > 0 ? Math.min(1, Math.max(0, (dist - start) / sectionLen)) : 0;
+  const bodyHead = wetShare(headDist, bodyStart, bodyLen);
+  const bodyTail = Math.min(bodyHead, wetShare(tailDist, bodyStart, bodyLen));
   const bodySpan = bodyHead - bodyTail;
-  const coneVisible = Boolean(reducer && headDist > bodyLen && tailDist < bodyLen + coneLen);
-  const stubStart = bodyLen + coneLen;
-  const stubHead = Math.min(1, Math.max(0, (headDist - stubStart) / stubLen));
-  const stubTail = Math.min(stubHead, Math.max(0, (tailDist - stubStart) / stubLen));
+  const coneVisible = Boolean(
+    reducer && headDist > coneStart && tailDist < coneStart + coneLen
+  );
+  const stubHead = wetShare(headDist, stubStart, stubLen);
+  const stubTail = Math.min(stubHead, wetShare(tailDist, stubStart, stubLen));
   const stubSpan = stubHead - stubTail;
 
   const waterPath = flowAlongSource ? path : polyline([...points].reverse());

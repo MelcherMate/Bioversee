@@ -239,6 +239,7 @@ function DeviceLibrary({ open }: DeviceLibraryProps) {
                     }
                     onDragEnd={onTileDragEnd}
                     aria-label={t(tile.labelKey)}
+                    title={t(tile.hintKey)}
                   >
                     <span className="bp-library__tile-figure">
                       <PipeFittingSkeleton

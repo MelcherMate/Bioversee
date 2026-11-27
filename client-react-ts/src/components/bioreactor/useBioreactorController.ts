@@ -6,11 +6,16 @@ import {
   fillUnitsToPercent,
   fillUnitsToStoredPercent,
   storedPercentToFillUnits,
-  VESSEL_FILL_DRAIN_RATE,
   VESSEL_MAX_FILL_UNITS,
 } from "../pressure-vessel/constants";
-import { useDrainAnimation } from "../pressure-vessel/useDrainAnimation";
-import { useInletFillAnimation } from "../pressure-vessel/useInletFillAnimation";
+import {
+  drainPipeSpeed,
+  useDrainAnimation,
+} from "../pressure-vessel/useDrainAnimation";
+import {
+  useInletFillAnimation,
+  type InletFeedMode,
+} from "../pressure-vessel/useInletFillAnimation";
 import {
   getLatestSliderState,
   getLatestSwitchState,
@@ -28,15 +33,20 @@ import {
   type LevelTransferSnapshot,
 } from "../../lib/levelTransferJobs";
 import {
-  cancelPlantDrainTransfer,
   getPlantFlowGraph,
+  hasPlantLevelProbe,
   isDeviceInPlantDrain,
   patchPlantDrainSinkLevels,
+  registerPlantLevelProbe,
+  releasePlantDrainSource,
+  shiftPlantSinkLevel,
   startPlantDrainTransfer,
   subscribePlantSinkLevel,
+  type PlantSinkLevelEvent,
 } from "../../lib/plantTransferJobs";
 import {
   liveDrainRateForFront,
+  PLANT_DRAWING_SCALE,
   resolveDrainFlow,
 } from "../../lib/plantFlow";
 import {
@@ -59,6 +69,21 @@ import type { AppUser } from "../../lib/user";
 const WATER_LEVEL_KEY = "water_level";
 /** Fallback tank size when device config has no working volume. */
 const DEFAULT_TANK_CAPACITY_L = 1000;
+/**
+ * A plant transfer writes the receiving tank's level itself. Ignore stored
+ * levels for this long after its last delivery, so neither the echo of those
+ * writes nor a poll of an older value replays as a second fill or a drain.
+ */
+const PLANT_FEED_SUPPRESS_MS = 4000;
+
+/** Plant pipe pouring into this vessel's inlet (see useInletFillAnimation). */
+type PlantFeed = {
+  mode: InletFeedMode;
+  /** Arriving water in this tank's fill-units / s. */
+  rate: number;
+  /** Water speed handed over from the plant pipe, drawing px / s. */
+  pipeSpeed: number;
+};
 
 export type PushToast = (tone: ToastTone, title: string, detail?: string) => unknown;
 
@@ -192,6 +217,26 @@ export function useBioreactorController(
   drainTargetUnitsRef.current = drainTargetUnits;
   const plantDrainRateRef = useRef<number | null>(null);
   plantDrainRateRef.current = plantDrainRate;
+  /** Non-null while a plant pipe pours into this vessel's inlet. */
+  const [plantFeed, setPlantFeedState] = useState<PlantFeed | null>(null);
+  const plantFeedRef = useRef<PlantFeed | null>(null);
+  const setPlantFeed = useCallback((next: PlantFeed | null) => {
+    // The ref answers within the same frame, before React re-renders.
+    plantFeedRef.current = next;
+    setPlantFeedState((current) =>
+      current &&
+      next &&
+      current.mode === next.mode &&
+      Math.abs(current.rate - next.rate) < 0.01 &&
+      Math.abs(current.pipeSpeed - next.pipeSpeed) < 0.01
+        ? current
+        : next,
+    );
+  }, []);
+  /** Latest plant delivery that came in while this vessel was draining itself. */
+  const missedPlantLevelRef = useRef<PlantSinkLevelEvent | null>(null);
+  /** Level the plant transfer booked for this tank when its stream ended. */
+  const plantSettledUnitsRef = useRef<number | null>(null);
   const [transferAmountText, setTransferAmountText] = useState("");
   const [pumpsHydrated, setPumpsHydrated] = useState(false);
   const fillUnitsRef = useRef(fillUnits);
@@ -372,6 +417,9 @@ export function useBioreactorController(
   );
 
   const finishFillJob = useCallback(() => {
+    // A plant pipe owns the stream: catching up with the level it has poured
+    // so far is not the end — finishPlantFeed closes the inlet when it runs dry.
+    if (plantFeedRef.current) return;
     if (remoteLevelAnimRef.current) {
       // Phone may still be streaming — wait briefly before closing the inlet.
       clearRemoteEndTimer();
@@ -395,6 +443,33 @@ export function useBioreactorController(
     suppressRemoteWater,
   ]);
 
+  /** The plant pipe ran dry and the last water in the inlet has landed. */
+  const finishPlantFeed = useCallback(() => {
+    if (!plantFeedRef.current) return;
+    setPlantFeed(null);
+    setIsFillHeld(false);
+    setFillTargetUnits(null);
+    remoteLevelAnimRef.current = false;
+    suppressRemoteWater(PLANT_FEED_SUPPRESS_MS);
+    // Levels are stored in whole liters; end on the level the transfer wrote
+    // for this tank, so a later read of it is not taken for a remote change.
+    const settled = plantSettledUnitsRef.current ?? fillUnitsRef.current;
+    plantSettledUnitsRef.current = null;
+    if (device && acceptsLevelTicksRef.current) {
+      const capacityL = tankCapacityLiters(
+        parseBioreactorConfig(device.config).volume_m3,
+      );
+      const stored = storedPercentToFillUnits(
+        fillUnitsToStoredPercent(settled, capacityL),
+        capacityL,
+      );
+      if (stored !== fillUnitsRef.current) {
+        fillUnitsRef.current = stored;
+        setFillUnitsState(stored);
+      }
+    }
+  }, [device, setPlantFeed, suppressRemoteWater]);
+
   const finishDrainJob = useCallback(() => {
     // Leave the plant transfer running so volume still in the pipes can finish
     // traveling into connected reactors after this tank hits its drain target.
@@ -410,11 +485,26 @@ export function useBioreactorController(
       return;
     }
     setIsDrainHeld(false);
+    isDrainHeldRef.current = false;
     setDrainTargetUnits(null);
-    // Keep plantDrainRate until the pipe job completes (or a new drain starts).
+    // Keep plantDrainRate until the outlet has emptied (or a new drain starts).
     notifyTransferComplete("drain");
     suppressRemoteWater(2500);
     persistWaterLevel(fillUnitsRef.current);
+
+    // Plant water that arrived while this tank was draining: a stream that is
+    // still pouring picks up by itself, one that already ended is taken in now.
+    const missed = missedPlantLevelRef.current;
+    missedPlantLevelRef.current = null;
+    if (
+      missed &&
+      !missed.feeding &&
+      acceptsLevelTicksRef.current &&
+      missed.units > fillUnitsRef.current + 0.05
+    ) {
+      setFillTargetUnits(Math.min(VESSEL_MAX_FILL_UNITS, missed.units));
+      setIsFillHeld(true);
+    }
   }, [
     clearRemoteEndTimer,
     notifyTransferComplete,
@@ -430,6 +520,11 @@ export function useBioreactorController(
     {
       targetFillUnits: fillTargetUnits,
       onTargetReached: finishFillJob,
+      // Plant water arrives at the pipe's own pace and speed.
+      feed: plantFeed?.mode ?? null,
+      onFeedReleased: finishPlantFeed,
+      fillRate: plantFeed && plantFeed.rate > 0.01 ? plantFeed.rate : undefined,
+      pipeSpeed: plantFeed?.pipeSpeed,
     },
   );
   const drainAnim = useDrainAnimation(
@@ -516,6 +611,8 @@ export function useBioreactorController(
       setIsDrainHeld(false);
       setFillTargetUnits(null);
       setDrainTargetUnits(null);
+      setPlantFeed(null);
+      setPlantDrainRate(null);
       suppressRemoteWaterUntilRef.current = 0;
       lastStreamPersistAtRef.current = 0;
       lastStreamPercentRef.current = null;
@@ -626,6 +723,8 @@ export function useBioreactorController(
       if (cancelled) return;
       // Background job (possibly started on this vessel earlier) owns DB writes.
       if (hasLevelTransfer(device.id)) return;
+      // A plant pipe is pouring in; its transfer job owns the stored level.
+      if (plantFeedRef.current) return;
       // Local dose (and its write echoes) own the level on this tab.
       if (Date.now() < suppressRemoteWaterUntilRef.current) return;
 
@@ -717,8 +816,15 @@ export function useBioreactorController(
     const minDeltaUnits = 0.05;
     return subscribePlantSinkLevel(device.id, (event) => {
       if (!acceptsLevelTicksRef.current) return;
-      // Source tank owns the drain; don't fight it with a fill.
-      if (isDrainHeldRef.current) return;
+      // Source tank owns the drain; don't fight it with a fill. The delivery
+      // is picked up once the drain is done (see finishDrainJob).
+      if (isDrainHeldRef.current) {
+        missedPlantLevelRef.current = event;
+        return;
+      }
+      missedPlantLevelRef.current = null;
+      // The transfer job stores this tank's level while it pours.
+      suppressRemoteWater(PLANT_FEED_SUPPRESS_MS);
 
       const next = Math.min(VESSEL_MAX_FILL_UNITS, Math.max(0, event.units));
       // Chase the shared plant sink — dual drains accumulate into one level.
@@ -728,8 +834,39 @@ export function useBioreactorController(
         fillUnitsRef.current,
         fillTargetUnitsRef.current ?? 0,
       );
-      if (next <= current + minDeltaUnits) return;
+      const target = Math.max(next, current);
+      const feed = plantFeedRef.current;
 
+      if (event.feeding) {
+        // Water is at the inlet: open the stream at the pipe's pace, even
+        // before the first liter has been booked onto the level.
+        plantSettledUnitsRef.current = null;
+        remoteLevelAnimRef.current = true;
+        transferJobRef.current = null;
+        clearRemoteEndTimer();
+        setDrainTargetUnits(null);
+        setIsDrainHeld(false);
+        setFillTargetUnits(target);
+        setIsFillHeld(true);
+        setPlantFeed({
+          mode: "hold",
+          rate: event.rate > 0.01 ? event.rate : (feed?.rate ?? 0),
+          pipeSpeed: event.pipeSpeed / PLANT_DRAWING_SCALE,
+        });
+        return;
+      }
+
+      if (feed) {
+        // The pipe ran dry: the water already in the inlet lands, then it
+        // closes on the level the transfer booked for this tank.
+        plantSettledUnitsRef.current = next;
+        setFillTargetUnits(Math.max(next, fillUnitsRef.current));
+        if (feed.mode !== "release") setPlantFeed({ ...feed, mode: "release" });
+        return;
+      }
+
+      // A level change with no stream open (rounding top-up after the end).
+      if (next <= current + minDeltaUnits) return;
       remoteLevelAnimRef.current = true;
       transferJobRef.current = null;
       clearRemoteEndTimer();
@@ -738,7 +875,27 @@ export function useBioreactorController(
       setFillTargetUnits(next);
       setIsFillHeld(true);
     });
-  }, [clearRemoteEndTimer, device, pumpsHydrated]);
+  }, [clearRemoteEndTimer, device, pumpsHydrated, setPlantFeed, suppressRemoteWater]);
+
+  // A drain into this vessel starts from the level it shows (or is draining
+  // down to), not from a stored value that may lag behind.
+  useEffect(() => {
+    const id = device?.id;
+    if (!id || !pumpsHydrated) return;
+    return registerPlantLevelProbe(id, () =>
+      isDrainHeldRef.current && drainTargetUnitsRef.current != null
+        ? drainTargetUnitsRef.current
+        : Math.max(fillUnitsRef.current, fillTargetUnitsRef.current ?? 0),
+    );
+  }, [device?.id, pumpsHydrated]);
+
+  // A drain whose vessel leaves the screen stops feeding the pipes; the water
+  // already in them still reaches the receivers.
+  useEffect(() => {
+    const id = device?.id;
+    if (!id) return;
+    return () => releasePlantDrainSource(id);
+  }, [device?.id]);
 
   // Publish live water_level while this tab runs a local fill/drain so the phone
   // can animate in parallel (sensor history still written once at the end).
@@ -832,8 +989,6 @@ export function useBioreactorController(
 
   const startDrain = () => {
     if (!device || !canOperateDevice(device.role)) return;
-    // Clear any stuck plant companion from a previous attempt.
-    cancelPlantDrainTransfer(device.id);
     if (hasLevelTransfer(device.id)) return;
     // Unstick a frozen drain (earlier plant-flow mode could leave the button wedged).
     if (isDrainHeld) {
@@ -880,6 +1035,8 @@ export function useBioreactorController(
     setPlantDrainRate(null);
     setDrainTargetUnits(target);
     setIsDrainHeld(true);
+    // Plant water on its way into this tank builds on the drained level.
+    shiftPlantSinkLevel(device.id, target - startUnits);
 
     // Plant pipes are a companion: local drain always owns the tank level.
     const graph = getPlantFlowGraph(device.plant_id);
@@ -899,16 +1056,15 @@ export function useBioreactorController(
     }
 
     // Start the pipe companion immediately — waiting on peer slider reads used
-    // to lose the whole transfer when a short drain finished first.
-    const sinkLevels: Record<string, { capacityL: number; units: number }> =
-      {};
+    // to lose the whole transfer when a short drain finished first. Reactors on
+    // screen report their own level to the transfer job.
+    const sinkLevels: Record<string, { capacityL: number }> = {};
     for (const peer of graph.devices) {
       if (peer.type !== "bioreactor" || peer.id === device.id) continue;
       sinkLevels[peer.id] = {
         capacityL: tankCapacityLiters(
           parseBioreactorConfig(peer.config).volume_m3,
         ),
-        units: 0,
       };
     }
 
@@ -922,25 +1078,26 @@ export function useBioreactorController(
       getSourceUnits: () => fillUnitsRef.current,
       getOutletPrimed: () => drainOutletPrimedRef.current,
       getOutletCleared: () => drainOutletClearedRef.current,
+      // The front leaves the outlet at the pace the drain column moves at.
+      pipeSpeed: drainPipeSpeed(flowGeom.drain) * PLANT_DRAWING_SCALE,
       startUnits,
       targetUnits: target,
       requestedUnits: (liters / capacityL) * VESSEL_MAX_FILL_UNITS,
       onLiveRate: (rate) => setPlantDrainRate(rate),
-      onComplete: () => {
-        setPlantDrainRate(null);
-      },
+      // The outlet has emptied at the pipes' pace; the vessel is free again.
+      onSourceReleased: () => setPlantDrainRate(null),
     });
 
+    // Reactors that are not on screen start from their stored level.
+    const offscreen = Object.keys(sinkLevels).filter(
+      (id) => !hasPlantLevelProbe(id),
+    );
+    if (offscreen.length === 0) return;
     void (async () => {
       const next: Record<string, { capacityL: number; units: number }> = {};
       await Promise.all(
-        Object.keys(sinkLevels).map(async (id) => {
-          const peer = graph.devices.find((d) => d.id === id);
-          const peerCap =
-            sinkLevels[id]?.capacityL ??
-            tankCapacityLiters(
-              parseBioreactorConfig(peer?.config).volume_m3,
-            );
+        offscreen.map(async (id) => {
+          const peerCap = sinkLevels[id]?.capacityL ?? DEFAULT_TANK_CAPACITY_L;
           try {
             const percent = await getLatestSliderState(id, WATER_LEVEL_KEY);
             next[id] = {

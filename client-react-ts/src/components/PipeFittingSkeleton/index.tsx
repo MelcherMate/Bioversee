@@ -58,6 +58,41 @@ function chevron(x: number, y: number, angle: number, key: string) {
   );
 }
 
+/**
+ * Fork preview: wide stem on top, thin branches below. No flow arrows — a
+ * fork splits or joins depending on the first pipe connected to it.
+ */
+function ForkPreview({
+  branches,
+  wide,
+  thin,
+}: {
+  branches: 2 | 3;
+  wide: number;
+  thin: number;
+}) {
+  const cx = 36;
+  const leg = branches === 3 ? 20 : 14;
+  const barY = 34;
+  const bend = 8;
+  const stemFace = wide / 2;
+  const arm = (side: -1 | 1) =>
+    [
+      `M ${cx + side * leg} 64`,
+      `V ${barY + bend}`,
+      `A ${bend} ${bend} 0 0 ${side < 0 ? 1 : 0} ${cx + side * (leg - bend)} ${barY}`,
+      `H ${cx + side * stemFace}`,
+    ].join(" ");
+  return (
+    <>
+      {paintRun(arm(-1), thin)}
+      {paintRun(arm(1), thin)}
+      {branches === 3 ? paintRun(`M ${cx} 64 V ${barY}`, thin) : null}
+      {paintRun(`M ${cx} ${barY + thin / 2 + 1} V 8`, wide, "bevel")}
+    </>
+  );
+}
+
 /** Compact SVG preview for device-library piping tiles. */
 export default function PipeFittingSkeleton({
   kind,
@@ -66,41 +101,6 @@ export default function PipeFittingSkeleton({
 }: PipeFittingSkeletonProps) {
   const { od, wide, thin } = previewBores(bore);
   const cx = 36;
-  const stemFace = wide / 2;
-  const leg = 14;
-  const barY = 34;
-  const bend = 8;
-  const armIn = stemFace + 7;
-
-  // Splitter: wide stem in (top) → thin U legs out (bottom).
-  const splitLeft = [
-    `M ${cx - leg} 64`,
-    `V ${barY + bend}`,
-    `A ${bend} ${bend} 0 0 1 ${cx - leg + bend} ${barY}`,
-    `H ${cx - stemFace}`,
-  ].join(" ");
-  const splitRight = [
-    `M ${cx + leg} 64`,
-    `V ${barY + bend}`,
-    `A ${bend} ${bend} 0 0 0 ${cx + leg - bend} ${barY}`,
-    `H ${cx + stemFace}`,
-  ].join(" ");
-  const splitStem = `M ${cx} ${barY + thin / 2 + 1} V 8`;
-
-  // Merger: thin U legs in (top) → wide stem out (bottom).
-  const mergeLeft = [
-    `M ${cx - leg} 8`,
-    `V ${barY - bend}`,
-    `A ${bend} ${bend} 0 0 0 ${cx - leg + bend} ${barY}`,
-    `H ${cx - stemFace}`,
-  ].join(" ");
-  const mergeRight = [
-    `M ${cx + leg} 8`,
-    `V ${barY - bend}`,
-    `A ${bend} ${bend} 0 0 1 ${cx + leg - bend} ${barY}`,
-    `H ${cx + stemFace}`,
-  ].join(" ");
-  const mergeStem = `M ${cx} ${barY - thin / 2 - 1} V 64`;
 
   return (
     <svg
@@ -117,27 +117,9 @@ export default function PipeFittingSkeleton({
         </>
       ) : null}
 
-      {kind === "wye_split" ? (
-        <>
-          {paintRun(splitLeft, thin)}
-          {paintRun(splitRight, thin)}
-          {paintRun(splitStem, wide, "bevel")}
-          {chevron(cx, 18, 90, "s-stem")}
-          {chevron(cx - armIn, barY, 180, "s-l")}
-          {chevron(cx + armIn, barY, 0, "s-r")}
-        </>
-      ) : null}
+      {kind === "fork2" ? <ForkPreview branches={2} wide={wide} thin={thin} /> : null}
 
-      {kind === "wye_merge" ? (
-        <>
-          {paintRun(mergeLeft, thin)}
-          {paintRun(mergeRight, thin)}
-          {paintRun(mergeStem, wide, "bevel")}
-          {chevron(cx - armIn, barY, 0, "m-l")}
-          {chevron(cx + armIn, barY, 180, "m-r")}
-          {chevron(cx, 52, 90, "m-stem")}
-        </>
-      ) : null}
+      {kind === "fork3" ? <ForkPreview branches={3} wide={wide} thin={thin} /> : null}
 
       {kind === "reducer" ? (
         <>

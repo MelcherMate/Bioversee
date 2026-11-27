@@ -83,6 +83,22 @@ function riseEnd(fillUnits: number, columnHeight: number) {
   return riseHeight(fillUnits, columnHeight);
 }
 
+/** Speed of water along a vessel's drain path at the full drain rate, drawing px / s. */
+export function drainPipeSpeed(geometry: DrainFlowGeometry): number {
+  return geometry.columnHeight > 0
+    ? (DRAIN_PIPE_WATER_SPEED * geometry.columnHeight) / VESSEL_COMPOSITE_HEIGHT
+    : DRAIN_PIPE_WATER_SPEED;
+}
+
+/**
+ * How fast the outlet empties after valve close, as a share of drainPipeSpeed.
+ * Pipes that throttle the drain hold the water back in the outlet as well, so
+ * its trailing edge leaves at the pace the plant pipes take over with.
+ */
+export function drainRetreatFactor(drainRate: number): number {
+  return Math.min(1, Math.max(0.15, drainRate / VESSEL_FILL_DRAIN_RATE));
+}
+
 export function useDrainAnimation(
   fillUnits: number,
   onFillUnitsChange: (value: number) => void,
@@ -272,10 +288,7 @@ export function useDrainAnimation(
       const atEmpty = fillUnitsRef.current <= 0;
       const pathEnd = totalHead(fillUnitsRef.current, geom);
       const nozzleEnd = riseEnd(fillUnitsRef.current, geom.columnHeight);
-      const pipeSpeed =
-        geom.columnHeight > 0
-          ? (DRAIN_PIPE_WATER_SPEED * geom.columnHeight) / VESSEL_COMPOSITE_HEIGHT
-          : DRAIN_PIPE_WATER_SPEED;
+      const pipeSpeed = drainPipeSpeed(geom);
       let phase = phaseRef.current;
 
       if (phase === "idle" && active && !atEmpty) {
@@ -355,7 +368,10 @@ export function useDrainAnimation(
           headRef.current = releaseHeadRef.current;
           tailRef.current = Math.min(
             headRef.current,
-            tailRef.current + pipeSpeed * deltaSeconds,
+            tailRef.current +
+              pipeSpeed *
+                drainRetreatFactor(drainRateRef.current) *
+                deltaSeconds,
           );
 
           if (tailRef.current >= headRef.current - 0.5) {

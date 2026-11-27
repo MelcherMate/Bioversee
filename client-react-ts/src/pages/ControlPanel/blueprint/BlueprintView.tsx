@@ -67,11 +67,19 @@ import {
   defaultPipeFittingConfig,
   fittingDisplayNameKey,
   isPipeFittingDeviceType,
+  isPipeFittingKind,
   parsePipeFittingConfig,
+  pipeFittingConfigPatch,
   type PipeBore,
   type PipeFittingRotation,
   type PipeFittingTileKind,
 } from "../../../lib/pipeFittings";
+import {
+  checkPipeConnection,
+  inferPipeNetwork,
+  type NetworkDevice,
+  type NetworkEdge,
+} from "../../../lib/pipeNetwork";
 import { registerPlantFlowGraph } from "../../../lib/plantTransferJobs";
 import type { FlowGraph } from "../../../lib/plantFlow";
 import type { AppUser } from "../../../lib/user";
@@ -86,7 +94,11 @@ import DeviceLibrary, {
   DEVICE_LIBRARY_MIME,
   type DeviceLibraryPayload,
 } from "./DeviceLibrary";
-import PipeEdge, { PipeConnectionLine, type PipeEdgeType } from "./PipeEdge";
+import PipeEdge, {
+  PipeConnectionLine,
+  pipeRouteBetween,
+  type PipeEdgeType,
+} from "./PipeEdge";
 import PipeFittingNode, {
   type PipeFittingNodeData,
 } from "./PipeFittingNode";
@@ -130,10 +142,7 @@ function parseLibraryPayload(raw: string): DeviceLibraryPayload | null {
     }
     if (
       parsed.type === "pipe_fitting" &&
-      (parsed.kind === "cross" ||
-        parsed.kind === "wye_split" ||
-        parsed.kind === "wye_merge" ||
-        parsed.kind === "reducer") &&
+      isPipeFittingKind(parsed.kind) &&
       (parsed.bore === "wide" || parsed.bore === "thin")
     ) {
       return { type: "pipe_fitting", kind: parsed.kind, bore: parsed.bore };
@@ -249,7 +258,8 @@ function toPipeEdge(
   source: string,
   target: string,
   sourceHandle = "outlet",
-  targetHandle = "inlet"
+  targetHandle = "inlet",
+  createdAt: string = new Date().toISOString()
 ): PipeEdgeType {
   return {
     id,
@@ -260,7 +270,29 @@ function toPipeEdge(
     targetHandle,
     deletable: false,
     focusable: false,
+    // Oldest pipe decides a fork's direction (lib/pipeNetwork).
+    data: { createdAt },
   };
+}
+
+function toNetworkDevices(nodes: Node<BlueprintNodeData>[]): NetworkDevice[] {
+  return nodes.map((n) => ({
+    id: n.data.device.id,
+    type: n.data.device.type,
+    config: n.data.device.config ?? {},
+  }));
+}
+
+function toNetworkEdges(edges: PipeEdgeType[]): NetworkEdge[] {
+  return edges.map((e) => ({
+    id: String(e.id),
+    source: e.source,
+    sourceHandle: e.sourceHandle || "outlet",
+    target: e.target,
+    targetHandle: e.targetHandle || "inlet",
+    createdAt:
+      typeof e.data?.createdAt === "string" ? e.data.createdAt : undefined,
+  }));
 }
 
 /** Horizontal spacing sized for reactor nodes (≈240 px wide). */
@@ -300,7 +332,9 @@ type BlueprintInnerProps = {
 function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
   const { t } = useTranslation();
   const plantCtx = useOptionalPlantContext();
-  const { fitView, screenToFlowPosition } = useReactFlow();
+  const { fitView, screenToFlowPosition, getInternalNode } = useReactFlow();
+  const getInternalNodeRef = useRef(getInternalNode);
+  getInternalNodeRef.current = getInternalNode;
   const fitViewRef = useRef(fitView);
   fitViewRef.current = fitView;
   const { toasts, push, dismiss } = useToasts();
@@ -406,7 +440,8 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
             c.source_device_id,
             c.target_device_id,
             c.source_handle,
-            c.target_handle
+            c.target_handle,
+            c.created_at
           )
         )
       );
@@ -501,11 +536,7 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
               name,
               plantId,
             });
-            await updateMyDeviceConfig(deviceId, {
-              kind: config.kind,
-              ...(config.bore ? { bore: config.bore } : {}),
-              rotation: config.rotation,
-            });
+            await updateMyDeviceConfig(deviceId, pipeFittingConfigPatch(config));
             await upsertPlantLayout({ plantId, deviceId, x, y });
             notifyDevicesChanged();
           } catch (err) {
@@ -531,7 +562,8 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
   );
 
   const onAddDeviceCreated = useCallback(
-    async (deviceId: string, _type: DeviceType) => {
+    async (deviceId: string, _deviceType: DeviceType) => {
+      void _deviceType;
       const drop = pendingDropRef.current;
       if (drop) {
         try {
@@ -591,16 +623,29 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
         type: n.data.device.type,
         config: n.data.device.config ?? {},
       }));
-      const edges = edgesRef.current
-        .filter((e) => e.source && e.target && !String(e.id).startsWith(PENDING_PIPE))
-        .map((e) => ({
-          id: String(e.id),
-          sourceDeviceId: e.source,
-          sourceHandle: e.sourceHandle || "outlet",
-          targetDeviceId: e.target,
-          targetHandle: e.targetHandle || "inlet",
-        }));
-      return { devices, edges };
+      const live = edgesRef.current.filter(
+        (e) => e.source && e.target && !String(e.id).startsWith(PENDING_PIPE)
+      );
+      const edges = live.map((e) => ({
+        id: String(e.id),
+        sourceDeviceId: e.source,
+        sourceHandle: e.sourceHandle || "outlet",
+        targetDeviceId: e.target,
+        targetHandle: e.targetHandle || "inlet",
+      }));
+      // Drawn route lengths so water keeps one speed through every pipe.
+      const edgeLengths: Record<string, number> = {};
+      const getNode = getInternalNodeRef.current;
+      for (const e of live) {
+        const route = pipeRouteBetween(
+          getNode(e.source),
+          e.sourceHandle,
+          getNode(e.target),
+          e.targetHandle
+        );
+        if (route && route.length > 0) edgeLengths[String(e.id)] = route.length;
+      }
+      return { devices, edges, edgeLengths };
     };
     return registerPlantFlowGraph(plantId, provider);
   }, [plantId]);
@@ -753,46 +798,64 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
     []
   );
 
-  // Each open pipe end takes one pipe; drag either direction (then normalize).
+  /**
+   * Each open pipe end takes one pipe; drag either direction. The stored pipe
+   * runs the way water will flow: a reactor outlet or a fitting port already
+   * sending water out is the source. Two ends that both push water out (or
+   * both take it in) cannot be joined — e.g. a second drain on a fork branch
+   * once a drain feeds its stem.
+   */
+  const planPipe = useCallback(
+    (
+      source: string,
+      target: string,
+      sourceHandle: string,
+      targetHandle: string
+    ) => {
+      const devices = toNetworkDevices(nodesRef.current);
+      const edges = toNetworkEdges(edgesRef.current);
+      const check = checkPipeConnection(
+        devices,
+        edges,
+        { deviceId: source, handleId: sourceHandle },
+        { deviceId: target, handleId: targetHandle }
+      );
+      if (!check.ok) return null;
+      const reversed = check.forward === false;
+      const normalized = normalizePipeConnection(
+        reversed ? target : source,
+        reversed ? source : target,
+        reversed ? targetHandle : sourceHandle,
+        reversed ? sourceHandle : targetHandle,
+        deviceByNodeId
+      );
+      if (!normalized) return null;
+      if (
+        handleBusy(edgesRef.current, normalized.source, normalized.sourceHandle) ||
+        handleBusy(edgesRef.current, normalized.target, normalized.targetHandle)
+      ) {
+        return null;
+      }
+      return normalized;
+    },
+    [deviceByNodeId]
+  );
+
   const isValidConnection: IsValidConnection<PipeEdgeType> = useCallback(
     (connection) => {
       const { source, target, sourceHandle, targetHandle } = connection;
       if (!source || !target || source === target) return false;
       if (!sourceHandle || !targetHandle) return false;
-      const normalized = normalizePipeConnection(
-        source,
-        target,
-        sourceHandle,
-        targetHandle,
-        deviceByNodeId
-      );
-      if (!normalized) return false;
-      return (
-        !handleBusy(
-          edgesRef.current,
-          normalized.source,
-          normalized.sourceHandle
-        ) &&
-        !handleBusy(
-          edgesRef.current,
-          normalized.target,
-          normalized.targetHandle
-        )
-      );
+      return planPipe(source, target, sourceHandle, targetHandle) != null;
     },
-    [deviceByNodeId]
+    [planPipe]
   );
 
   const onConnect: OnConnect = useCallback(
     ({ source, target, sourceHandle, targetHandle }) => {
       if (!source || !target || !sourceHandle || !targetHandle) return;
-      const normalized = normalizePipeConnection(
-        source,
-        target,
-        sourceHandle,
-        targetHandle,
-        deviceByNodeId
-      );
+      if (source === target) return;
+      const normalized = planPipe(source, target, sourceHandle, targetHandle);
       if (!normalized) return;
       const {
         source: src,
@@ -822,7 +885,8 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
               src,
               tgt,
               created.source_handle,
-              created.target_handle
+              created.target_handle,
+              created.created_at
             ),
           ]);
           setSelectedPipeId((current) =>
@@ -839,7 +903,7 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
           );
         });
     },
-    [deviceByNodeId, plantId, push, setEdges, t]
+    [planPipe, plantId, push, setEdges, t]
   );
 
   const removePipe = useCallback(
@@ -896,17 +960,9 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
               : n
           )
         );
-      replaceConfig({
-        ...device.config,
-        kind: nextConfig.kind,
-        ...(nextConfig.bore ? { bore: nextConfig.bore } : {}),
-        rotation: nextConfig.rotation,
-      });
-      updateMyDeviceConfig(detail.deviceId, {
-        kind: nextConfig.kind,
-        ...(nextConfig.bore ? { bore: nextConfig.bore } : {}),
-        rotation: nextConfig.rotation,
-      })
+      const patch = pipeFittingConfigPatch(nextConfig);
+      replaceConfig({ ...device.config, ...patch });
+      updateMyDeviceConfig(detail.deviceId, patch)
         .then(() => notifyDeviceUpdated(detail.deviceId))
         .catch((err: unknown) => {
           replaceConfig(device.config);
@@ -945,6 +1001,12 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
     return () => document.removeEventListener("keydown", onKey);
   }, [selectedId, selectedPipeId, removePipe]);
 
+  // Flow direction through pipes and forks, for arrows and fork chevrons.
+  const pipeNetwork = useMemo(
+    () => inferPipeNetwork(toNetworkDevices(nodes), toNetworkEdges(edges)),
+    [nodes, edges]
+  );
+
   const context = useMemo<BlueprintContextValue>(
     () => ({
       user,
@@ -958,6 +1020,7 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
       nameFocus,
       selectedPipeId,
       removePipe,
+      pipeNetwork,
       push,
     }),
     [
@@ -972,6 +1035,7 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
       nameFocus,
       selectedPipeId,
       removePipe,
+      pipeNetwork,
       push,
     ]
   );

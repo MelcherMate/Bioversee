@@ -16,7 +16,7 @@ import { odVolumetricRate } from "../../../lib/plantFlow";
 import type { AccessibleDevice } from "../../../lib/devices";
 import { useBlueprint } from "./BlueprintContext";
 import PipeShape from "./PipeShape";
-import { routePipe } from "./pipeRoute";
+import { routePipe, type PipeRoute } from "./pipeRoute";
 import { PORT_PIPE_OD, REACTOR_SCALE, isPipePort } from "./ReactorNode";
 import { usePlantFlowVisual } from "./usePlantFlowVisual";
 
@@ -101,6 +101,40 @@ function handleTip(
   };
 }
 
+function handleBound(
+  node: InternalNode | null | undefined,
+  handleId: string | null | undefined
+) {
+  if (!node || !handleId) return null;
+  return (
+    [
+      ...(node.internals.handleBounds?.source ?? []),
+      ...(node.internals.handleBounds?.target ?? []),
+    ].find((b) => b.id === handleId) ?? null
+  );
+}
+
+/**
+ * The same square-turn route PipeEdge draws, from measured nodes only.
+ * Null until both handles have been measured.
+ */
+export function pipeRouteBetween(
+  sourceNode: InternalNode | null | undefined,
+  sourceHandleId: string | null | undefined,
+  targetNode: InternalNode | null | undefined,
+  targetHandleId: string | null | undefined
+): PipeRoute | null {
+  const sourceBound = handleBound(sourceNode, sourceHandleId);
+  const targetBound = handleBound(targetNode, targetHandleId);
+  if (!sourceBound || !targetBound) return null;
+  const sourceTip = handleTip(sourceNode, sourceHandleId, 0, 0);
+  const targetTip = handleTip(targetNode, targetHandleId, 0, 0);
+  return routePipe(
+    { ...sourceTip, position: sourceBound.position, box: nodeBox(sourceNode) },
+    { ...targetTip, position: targetBound.position, box: nodeBox(targetNode) }
+  );
+}
+
 /** Outlet → inlet pipe between two units, routed with square turns. */
 export default function PipeEdge({
   id,
@@ -116,7 +150,7 @@ export default function PipeEdge({
   targetHandleId,
 }: EdgeProps<PipeEdgeType>) {
   const { t } = useTranslation();
-  const { editing, selectedPipeId, removePipe } = useBlueprint();
+  const { editing, selectedPipeId, removePipe, pipeNetwork } = useBlueprint();
   const sourceNode = useInternalNode(source);
   const targetNode = useInternalNode(target);
   const sourceBox = nodeBox(sourceNode);
@@ -164,6 +198,10 @@ export default function PipeEdge({
         }
       : null;
 
+  // Edit-mode arrow follows the water, which may run against the drag order
+  // between two fittings; no arrow while no reactor decides the direction.
+  const flowForward = pipeNetwork?.edgeForward.get(id);
+
   const onRemove = (event: MouseEvent) => {
     // The edge wrapper would select the removed pipe again on the way up.
     event.stopPropagation();
@@ -191,7 +229,16 @@ export default function PipeEdge({
             d={route.path}
             strokeWidth={Math.max(sourceOd, targetOd) * REACTOR_SCALE + 10}
           />
-          <PipeFlowArrow at={route.label} dir={route.labelDir} />
+          {flowForward !== undefined ? (
+            <PipeFlowArrow
+              at={route.label}
+              dir={
+                flowForward
+                  ? route.labelDir
+                  : { x: -route.labelDir.x, y: -route.labelDir.y }
+              }
+            />
+          ) : null}
         </>
       ) : null}
       <EdgeToolbar
