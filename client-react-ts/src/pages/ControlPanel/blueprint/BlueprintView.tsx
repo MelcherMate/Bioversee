@@ -44,11 +44,13 @@ import {
   isVesselShapeId,
   LEGACY_OUTER_HEIGHT_PX,
   LEGACY_OUTER_WIDTH_PX,
+  litersFromM3,
   parseBioreactorConfig,
   toBioreactorConfigPatch,
   type BioreactorPiping,
   type VesselShapeId,
 } from "../../../lib/bioreactorGeometry";
+import { VESSEL_MAX_FILL_UNITS } from "../../../components/pressure-vessel/constants";
 import { notifyDeviceUpdated } from "../../../lib/deviceEvents";
 import {
   DEVICES_CHANGED_EVENT,
@@ -82,8 +84,14 @@ import {
   type NetworkDevice,
   type NetworkEdge,
 } from "../../../lib/pipeNetwork";
-import { registerPlantFlowGraph } from "../../../lib/plantTransferJobs";
-import type { FlowGraph } from "../../../lib/plantFlow";
+import {
+  getPlantFlowGraph,
+  probePlantLevelUnits,
+  registerPlantFlowGraph,
+  startWaterSourceSupply,
+  stopWaterSourceSupply,
+} from "../../../lib/plantTransferJobs";
+import type { FlowGraph, VesselHydraulicState } from "../../../lib/plantFlow";
 import type { AppUser } from "../../../lib/user";
 import DeviceTypeGlyph from "../DeviceTypeGlyph";
 import {
@@ -643,7 +651,7 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
   const pipingSaves = useRef(new Map<string, number>());
   const nameSaves = useRef(new Map<string, number>());
 
-  // Live plant graph for drain → pipe → fill / sprinkle transfers.
+  // Live plant graph with real canvas elevations, bends, tank levels & fluid viscosity.
   useEffect(() => {
     const provider = (): FlowGraph => {
       const devices = nodesRef.current.map((n) => ({
@@ -662,9 +670,55 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
         targetDeviceId: e.target,
         targetHandle: e.targetHandle || "inlet",
       }));
-      // Drawn route lengths so water keeps one speed through every pipe.
+
       const edgeLengths: Record<string, number> = {};
+      const edgeBends: Record<string, number> = {};
+      const portPositions: Record<string, { x: number; y: number }> = {};
+      const vesselStates: Record<string, VesselHydraulicState> = {};
+
       const getNode = getInternalNodeRef.current;
+
+      for (const n of nodesRef.current) {
+        const internal = getNode(n.id);
+        if (internal) {
+          const { x: ax, y: ay } = internal.internals.positionAbsolute;
+          const allHandles = [
+            ...(internal.internals.handleBounds?.source ?? []),
+            ...(internal.internals.handleBounds?.target ?? []),
+          ];
+          for (const h of allHandles) {
+            if (!h.id) continue;
+            portPositions[`${n.id}::${h.id}`] = {
+              x: ax + h.x + h.width / 2,
+              y: ay + h.y + h.height / 2,
+            };
+          }
+        }
+
+        if (n.data.device.type === "bioreactor") {
+          const cfg = parseBioreactorConfig(n.data.device.config);
+          const capL = Math.max(
+            50,
+            Math.round(
+              cfg.volume_m3 != null && cfg.volume_m3 > 0
+                ? litersFromM3(cfg.volume_m3)
+                : 1000
+            )
+          );
+          const probed = probePlantLevelUnits(n.id);
+          const fill01 =
+            probed != null
+              ? Math.min(1, Math.max(0, probed / VESSEL_MAX_FILL_UNITS))
+              : 0.5;
+          vesselStates[n.id] = {
+            fill01,
+            capacityL: capL,
+            densityKgM3: cfg.fluid.density_kg_m3 || 998,
+            viscosityCp: cfg.fluid.viscosity_cP || 1,
+          };
+        }
+      }
+
       for (const e of live) {
         const route = pipeRouteBetween(
           getNode(e.source),
@@ -672,12 +726,65 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
           getNode(e.target),
           e.targetHandle
         );
-        if (route && route.length > 0) edgeLengths[String(e.id)] = route.length;
+        if (route && route.length > 0) {
+          edgeLengths[String(e.id)] = route.length;
+          edgeBends[String(e.id)] = Math.max(0, route.points.length - 2);
+        }
       }
-      return { devices, edges, edgeLengths };
+
+      return {
+        devices,
+        edges,
+        edgeLengths,
+        edgeBends,
+        portPositions,
+        vesselStates,
+      };
     };
     return registerPlantFlowGraph(plantId, provider);
   }, [plantId]);
+
+  // Drive continuous utility water supply whenever a Water Source is open.
+  useEffect(() => {
+    const sinkLevels: Record<string, { capacityL: number; units?: number }> = {};
+    for (const n of nodes) {
+      if (n.data.device.type !== "bioreactor") continue;
+      const cfg = parseBioreactorConfig(n.data.device.config);
+      const capL = Math.max(
+        50,
+        Math.round(
+          cfg.volume_m3 != null && cfg.volume_m3 > 0
+            ? litersFromM3(cfg.volume_m3)
+            : 1000
+        )
+      );
+      const probed = probePlantLevelUnits(n.id);
+      sinkLevels[n.id] = {
+        capacityL: capL,
+        ...(probed != null ? { units: probed } : {}),
+      };
+    }
+
+    for (const n of nodes) {
+      if (!isInlineFittingDevice(n.data.device)) continue;
+      const cfg = parsePipeFittingConfig(n.data.device.config, n.data.device);
+      if (cfg.kind !== "water_source") continue;
+      if (cfg.open) {
+        const graph = getPlantFlowGraph(plantId);
+        if (graph) {
+          startWaterSourceSupply({
+            sourceDeviceId: n.id,
+            userId: user.id,
+            plantId,
+            graph,
+            sinkLevels,
+          });
+        }
+      } else {
+        stopWaterSourceSupply(n.id);
+      }
+    }
+  }, [nodes, edges, plantId, user.id]);
 
   const setPiping = useCallback(
     (deviceId: string, piping: BioreactorPiping) => {

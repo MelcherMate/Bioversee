@@ -15,6 +15,7 @@ import {
   profileRateAt,
   resolveDrainFlow,
   sinkFlowProfiles,
+  type DrainBlockReason,
   type FlowGraph,
   type FlowSink,
   type ResolvedFlow,
@@ -172,7 +173,9 @@ type InternalJob = {
   age: number;
   baselineWait: number;
   lastEmittedRate: number;
+  isWaterSource?: boolean;
   onLiveRate?: (rate: number) => void;
+  onBlockedMidDrain?: (reason: DrainBlockReason) => void;
   onSourceReleased?: () => void;
   onComplete?: (snap: PlantTransferSnapshot) => void;
 };
@@ -238,6 +241,11 @@ export function registerPlantLevelProbe(
 
 export function hasPlantLevelProbe(deviceId: string): boolean {
   return levelProbes.has(deviceId);
+}
+
+export function probePlantLevelUnits(deviceId: string): number | null {
+  const probe = levelProbes.get(deviceId);
+  return probe ? clampUnits(probe()) : null;
 }
 
 /**
@@ -307,6 +315,7 @@ function mergeVisualSnapshot(): PlantTransferSnapshot | null {
   const fittingProgress: Record<string, number> = {};
   const fittingTail: Record<string, number> = {};
   const edgeRates: Record<string, number> = {};
+  const edgeLitersPerSec: Record<string, number> = {};
   const edgeOd: Record<string, number> = {};
   const edgeAlongSource: Record<string, boolean> = {};
   const sinks: FlowSink[] = [];
@@ -316,9 +325,6 @@ function mergeVisualSnapshot(): PlantTransferSnapshot | null {
   let currentSourceUnits = 0;
   let sprinkleOnly = true;
 
-  // A pipe or fitting holds water while any drain still has a slug in it.
-  // Skip empty spans entirely: a drain that already cleared a pipe must not
-  // stretch the merged head back over it (the pipe would refill on screen).
   const mergeSpans = (
     heads: Record<string, number>,
     tails: Record<string, number>,
@@ -350,6 +356,9 @@ function mergeVisualSnapshot(): PlantTransferSnapshot | null {
 
     for (const [id, rate] of Object.entries(job.flow.edgeRates)) {
       edgeRates[id] = (edgeRates[id] ?? 0) + rate;
+    }
+    for (const [id, ls] of Object.entries(job.flow.edgeLitersPerSec ?? {})) {
+      edgeLitersPerSec[id] = (edgeLitersPerSec[id] ?? 0) + ls;
     }
     for (const [id, od] of Object.entries(job.flow.edgeOd)) {
       edgeOd[id] = Math.max(edgeOd[id] ?? 0, od);
@@ -385,6 +394,7 @@ function mergeVisualSnapshot(): PlantTransferSnapshot | null {
       totalRate,
       sinks,
       edgeRates,
+      edgeLitersPerSec,
       edgeOd,
       edgeAlongSource,
       sprinkleOnly,
@@ -730,7 +740,10 @@ function refreshFlow(job: InternalJob) {
   const live = job.plantId ? getPlantFlowGraph(job.plantId) : null;
   if (live) job.graph = live;
 
-  const base = resolveDrainFlow(job.graph, job.sourceDeviceId);
+  const fill01 = job.isWaterSource
+    ? 1
+    : clamp01(job.lastSourceUnits / VESSEL_MAX_FILL_UNITS);
+  const base = resolveDrainFlow(job.graph, job.sourceDeviceId, fill01);
   const blocked = new Set<string>();
   for (const sink of base.sinks) {
     if (sink.kind !== "reactor") continue;
@@ -744,6 +757,9 @@ function refreshFlow(job: InternalJob) {
     }
   }
   job.flow = applySinkBlocks(base, blocked);
+  if (job.flow.pipeSpeedPxPerS && job.flow.pipeSpeedPxPerS > 0) {
+    job.pipeSpeed = job.flow.pipeSpeedPxPerS;
+  }
   job.profiles = sinkFlowProfiles(job.flow);
 }
 
@@ -770,32 +786,49 @@ function tick(job: InternalJob, now: number) {
   const profiles = job.profiles;
   const longest = longestRoute(job);
 
-  // --- Source vessel --------------------------------------------------------
+  // --- Source vessel or pressurized Water Source ----------------------------
   if (!job.released) {
-    const gone = job.sourceGone;
-    const sourceUnits = gone
-      ? job.lastSourceUnits
-      : clampUnits(job.getSourceUnits());
-    const cleared = gone || job.getOutletCleared();
-    if (!cleared) job.outletSeenBusy = true;
+    if (job.isWaterSource) {
+      const srcDev = job.graph.devices.find((d) => d.id === job.sourceDeviceId);
+      const srcShut = !srcDev || job.flow.blockedReason === "closed_valve" && srcDev.config?.open === false;
+      if (job.sourceGone || srcShut) {
+        releaseSource(job);
+      } else if (job.flow.totalRate > 0.01) {
+        job.outletPrimed = true;
+        job.outletSeenBusy = true;
+        const liveRate = liveDrainRateForFront(job.flow, job.front, profiles);
+        const pouredLiters = unitsToLiters(liveRate * dt, job.sourceCapacityL);
+        if (pouredLiters > 0) pourIntoPipes(job, pouredLiters);
+      }
+    } else {
+      // Mid-drain line shutoff: if a downstream valve closed, a pump stopped,
+      // or gravity head reached equilibrium, stop draining the source tank now.
+      if (job.flow.sinks.length === 0 && job.flow.blockedReason) {
+        job.onBlockedMidDrain?.(job.flow.blockedReason);
+        releaseSource(job);
+      } else {
+        const gone = job.sourceGone;
+        const sourceUnits = gone
+          ? job.lastSourceUnits
+          : clampUnits(job.getSourceUnits());
+        const cleared = gone || job.getOutletCleared();
+        if (!cleared) job.outletSeenBusy = true;
 
-    // Every unit the tank loses is in the pipes from that moment on. Reading
-    // the level itself (not a rate) keeps the ledger exact to the last drop.
-    const lost = Math.max(0, job.lastSourceUnits - sourceUnits);
-    job.lastSourceUnits = sourceUnits;
-    if (lost > 0) pourIntoPipes(job, unitsToLiters(lost, job.sourceCapacityL));
+        const lost = Math.max(0, job.lastSourceUnits - sourceUnits);
+        job.lastSourceUnits = sourceUnits;
+        if (lost > 0) pourIntoPipes(job, unitsToLiters(lost, job.sourceCapacityL));
 
-    // Sequence: the metal outlet fills first, then the front enters the pipes.
-    if (lost > 0 || (!gone && job.getOutletPrimed())) job.outletPrimed = true;
+        if (lost > 0 || (!gone && job.getOutletPrimed())) job.outletPrimed = true;
 
-    // Sequence on close: the metal outlet empties first, then the pipes trail.
-    const idleAfterRun = job.outletSeenBusy && cleared;
-    const neverStarted = !job.outletSeenBusy && job.age > SOURCE_START_GRACE;
-    if (gone || idleAfterRun || neverStarted) releaseSource(job);
+        const idleAfterRun = job.outletSeenBusy && cleared;
+        const neverStarted = !job.outletSeenBusy && job.age > SOURCE_START_GRACE;
+        if (gone || idleAfterRun || neverStarted) releaseSource(job);
+      }
+    }
   }
 
-  // --- Water front: one speed through every pipe and fitting ----------------
-  if (job.outletPrimed) {
+  // --- Water front: hydraulic speed through every pipe and fitting ----------
+  if (job.outletPrimed && (profiles.length > 0 || job.released)) {
     job.front = Math.min(longest, job.front + job.pipeSpeed * dt);
   }
 
@@ -817,10 +850,6 @@ function tick(job: InternalJob, now: number) {
   }
 
   // --- Deliveries -----------------------------------------------------------
-  // A sink receives water from the moment the front arrives until the tail
-  // does. What pours out each tick is the matching share of the water still
-  // in the pipes, so the stream ends exactly when the pipe runs dry and every
-  // liter that left the source lands, whatever the frame timing was.
   const litersPerSourceUnit = unitsToLiters(1, job.sourceCapacityL);
   for (const profile of profiles) {
     const sink = profile.sink;
@@ -834,13 +863,11 @@ function tick(job: InternalJob, now: number) {
     const held =
       profileHeldVolume(profile, tail, job.front, job.pipeSpeed) *
       litersPerSourceUnit;
-    // Liters per second leaving the pipe end right now.
     const outflow =
       held > 1e-9 ? Math.min((pending / held) * nominal, nominal * 4) : nominal;
     const give = drained || held <= 1e-9 ? pending : Math.min(pending, outflow * dt);
 
     if (sink.kind === "sprinkle" || sink.kind === "drain") {
-      // Atmosphere / drain sump: volume leaves the pipes, nothing to store.
       if (give > 0) {
         job.volumeDelivered += give;
         job.inTransit.set(key, Math.max(0, pending - give));
@@ -848,7 +875,6 @@ function tick(job: InternalJob, now: number) {
       continue;
     }
 
-    // A full receiver keeps its share queued; finish() drops what never fit.
     const blocked = sink.rate < 0.01;
     let got = 0;
     if (!blocked && give > 0) {
@@ -870,17 +896,13 @@ function tick(job: InternalJob, now: number) {
       const poured = job.touched.has(sink.deviceId);
       if (poured) settleSink(job, sink.deviceId);
       emitSinkLevel(sink.deviceId);
-      // Store the settled level right away: a later read of an older value
-      // would replay as a drain followed by a second fill.
       if (poured) persistFinal(job, sink.deviceId);
     }
   }
 
   updateSpans(job);
 
-  // Throttle the vessel drain once the front reaches a narrower bore. The
-  // outlet keeps following it while it empties after valve close.
-  if (!job.released) {
+  if (!job.released && !job.isWaterSource) {
     const liveRate = liveDrainRateForFront(job.flow, job.front, profiles);
     if (Math.abs(liveRate - job.lastEmittedRate) > 0.05) {
       job.lastEmittedRate = liveRate;
@@ -916,41 +938,33 @@ export type StartPlantDrainInput = {
   graph: FlowGraph;
   /** Source tank capacity: receivers are filled in liters, not fill units. */
   sourceCapacityL: number;
-  /**
-   * Tank size of every reactor the drain may reach. `units` is its level when
-   * known; reactors on screen report their own (see registerPlantLevelProbe),
-   * anything else can follow through patchPlantDrainSinkLevels.
-   */
   sinkLevels: Record<string, { capacityL: number; units?: number }>;
   getSourceUnits: () => number;
-  /** Defaults to always-true when the vessel has no outlet animation. */
   getOutletPrimed?: () => boolean;
   getOutletCleared?: () => boolean;
-  /**
-   * Water speed in the plant pipes, canvas units/s: the speed of the vessel's
-   * own drain column, so the front leaves the outlet without changing pace.
-   */
   pipeSpeed?: number;
   startUnits: number;
   targetUnits: number;
   requestedUnits: number;
-  /** Fired when the front hits a narrower bore and drain should slow. */
   onLiveRate?: (rate: number) => void;
-  /** Fired once the vessel outlet is empty and the vessel is free again. */
+  /** Fired if a downstream valve closes, pump stops, or gravity head zeroes mid-drain. */
+  onBlockedMidDrain?: (reason: DrainBlockReason) => void;
   onSourceReleased?: () => void;
-  /** Fired when the last water has left the pipes. */
   onComplete?: (snap: PlantTransferSnapshot) => void;
 };
 
 export function startPlantDrainTransfer(
   input: StartPlantDrainInput
 ): ResolvedFlow {
-  // A drain this vessel is still pouring hands its water over at once; one
-  // that already left the vessel keeps traveling on its own.
   const previous = attachedJobs.get(input.sourceDeviceId);
   if (previous) finish(previous);
 
-  const flow = resolveDrainFlow(input.graph, input.sourceDeviceId);
+  const initialFill01 = clamp01(input.startUnits / VESSEL_MAX_FILL_UNITS);
+  const flow = resolveDrainFlow(
+    input.graph,
+    input.sourceDeviceId,
+    initialFill01
+  );
   if (flow.totalRate <= 0.01 && flow.sinks.length === 0) {
     return flow;
   }
@@ -965,9 +979,11 @@ export function startPlantDrainTransfer(
   }
 
   const pipeSpeed =
-    input.pipeSpeed != null && input.pipeSpeed > 0
-      ? input.pipeSpeed
-      : DEFAULT_PLANT_PIPE_SPEED;
+    flow.pipeSpeedPxPerS != null && flow.pipeSpeedPxPerS > 0
+      ? flow.pipeSpeedPxPerS
+      : input.pipeSpeed != null && input.pipeSpeed > 0
+        ? input.pipeSpeed
+        : DEFAULT_PLANT_PIPE_SPEED;
   const profiles = sinkFlowProfiles(flow);
   const job: InternalJob = {
     id: nextJobId++,
@@ -1014,16 +1030,15 @@ export function startPlantDrainTransfer(
     baselineWait: 0,
     lastEmittedRate: liveDrainRateForFront(flow, 0, profiles),
     onLiveRate: input.onLiveRate,
+    onBlockedMidDrain: input.onBlockedMidDrain,
     onSourceReleased: input.onSourceReleased,
     onComplete: input.onComplete,
   };
   jobs.set(job.id, job);
   attachedJobs.set(job.sourceDeviceId, job);
-  // Take each receiver's level now, before any water is on its way.
   for (const sink of flow.sinks) {
     if (sink.kind === "reactor") levelFor(job, sink.deviceId);
   }
-  // Start at wide-outlet rate; tick() will drop when the front hits a reducer.
   input.onLiveRate?.(job.lastEmittedRate);
   notify(job);
   job.raf = requestAnimationFrame((t) => tick(job, t));
@@ -1031,9 +1046,95 @@ export function startPlantDrainTransfer(
 }
 
 /**
- * Stop the drain this vessel is pouring and hand the water in its pipes to the
- * receivers at once. Water that already left the vessel is never dropped.
+ * Start or keep running a continuous pressurized utility supply from an open
+ * `water_source` node into connected downstream vessels/drains.
  */
+export function startWaterSourceSupply(input: {
+  sourceDeviceId: string;
+  userId: string;
+  plantId: string;
+  graph: FlowGraph;
+  sinkLevels: Record<string, { capacityL: number; units?: number }>;
+}): void {
+  const existing = attachedJobs.get(input.sourceDeviceId);
+  if (existing && !existing.released) return;
+  if (existing) finish(existing);
+
+  const flow = resolveDrainFlow(input.graph, input.sourceDeviceId, 1);
+  const capacities = new Map<string, number>();
+  const fallbackUnits = new Map<string, number>();
+  for (const [id, level] of Object.entries(input.sinkLevels)) {
+    capacities.set(id, level.capacityL);
+    if (level.units != null) fallbackUnits.set(id, level.units);
+    const shared = sharedSinkLevels.get(id);
+    if (shared && level.capacityL > 0) shared.capacityL = level.capacityL;
+  }
+
+  const pipeSpeed =
+    flow.pipeSpeedPxPerS != null && flow.pipeSpeedPxPerS > 0
+      ? flow.pipeSpeedPxPerS
+      : DEFAULT_PLANT_PIPE_SPEED;
+  const profiles = sinkFlowProfiles(flow);
+  const job: InternalJob = {
+    id: nextJobId++,
+    userId: input.userId,
+    sourceDeviceId: input.sourceDeviceId,
+    plantId: input.plantId,
+    graph: input.graph,
+    capacities,
+    fallbackUnits,
+    sourceCapacityL: 1000,
+    getSourceUnits: () => VESSEL_MAX_FILL_UNITS,
+    getOutletPrimed: () => true,
+    getOutletCleared: () => true,
+    pipeSpeed,
+    outletPrimed: flow.totalRate > 0.01,
+    outletSeenBusy: flow.totalRate > 0.01,
+    released: false,
+    sourceGone: false,
+    startSourceUnits: VESSEL_MAX_FILL_UNITS,
+    lastSourceUnits: VESSEL_MAX_FILL_UNITS,
+    targetSourceUnits: 0,
+    requestedUnits: VESSEL_MAX_FILL_UNITS,
+    flow,
+    profiles,
+    front: 0,
+    tails: new Map(),
+    feeds: new Map(),
+    inTransit: new Map(),
+    volumeOut: 0,
+    volumeDelivered: 0,
+    touched: new Set(),
+    deliveredTo: new Map(),
+    settled: new Map(),
+    finalWrites: new Map(),
+    edgeProgress: {},
+    edgeTail: {},
+    fittingProgress: {},
+    fittingTail: {},
+    done: false,
+    listeners: new Set(),
+    raf: 0,
+    lastTime: 0,
+    age: 0,
+    baselineWait: 0,
+    lastEmittedRate: 0,
+    isWaterSource: true,
+  };
+  jobs.set(job.id, job);
+  attachedJobs.set(job.sourceDeviceId, job);
+  for (const sink of flow.sinks) {
+    if (sink.kind === "reactor") levelFor(job, sink.deviceId);
+  }
+  notify(job);
+  job.raf = requestAnimationFrame((t) => tick(job, t));
+}
+
+export function stopWaterSourceSupply(sourceDeviceId: string): void {
+  const job = attachedJobs.get(sourceDeviceId);
+  if (job && !job.released) releaseSource(job);
+}
+
 export function cancelPlantDrainTransfer(sourceDeviceId: string): void {
   const job = attachedJobs.get(sourceDeviceId);
   if (job) finish(job);

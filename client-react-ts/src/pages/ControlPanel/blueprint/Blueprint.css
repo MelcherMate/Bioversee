@@ -355,6 +355,19 @@
   animation: bp-water-pulse 0.65s linear infinite;
 }
 
+.bp-pipe__rate-badge rect {
+  fill: color-mix(in srgb, var(--bv-card, #ffffff) 92%, #dbeafe);
+  stroke: #3b82f6;
+  stroke-width: 1.2;
+}
+
+.bp-pipe__rate-badge text {
+  fill: #1d4ed8;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
 .bp-pipe__halo {
   fill: none;
   stroke: var(--cp-edit);

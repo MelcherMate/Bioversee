@@ -768,38 +768,45 @@ export default function PipeFittingNode({
     event.stopPropagation();
     if (config.kind === "valve") {
       dispatchPatch({ open: config.open === false });
+    } else if (config.kind === "water_source") {
+      dispatchPatch({ open: !config.open });
     } else if (config.kind === "pump") {
       dispatchPatch({ running: config.running === false });
     }
   };
 
   const isValve = config.kind === "valve";
+  const isSource = config.kind === "water_source";
   const isPump = config.kind === "pump";
   const activeState = isValve
     ? config.open !== false
-    : isPump
-      ? config.running !== false
-      : null;
+    : isSource
+      ? Boolean(config.open)
+      : isPump
+        ? config.running !== false
+        : null;
 
-  const statusLabel = isValve
-    ? activeState
-      ? t("piping.stateOpen")
-      : t("piping.stateClosed")
-    : isPump
+  const statusLabel =
+    isValve || isSource
       ? activeState
-        ? t("piping.stateOn")
-        : t("piping.stateOff")
-      : null;
+        ? t("piping.stateOpen")
+        : t("piping.stateClosed")
+      : isPump
+        ? activeState
+          ? t("piping.stateOn")
+          : t("piping.stateOff")
+        : null;
 
-  const actionLabel = isValve
-    ? activeState
-      ? t("piping.actionClose")
-      : t("piping.actionOpen")
-    : isPump
+  const actionLabel =
+    isValve || isSource
       ? activeState
-        ? t("piping.actionStop")
-        : t("piping.actionStart")
-      : null;
+        ? t("piping.actionClose")
+        : t("piping.actionOpen")
+      : isPump
+        ? activeState
+          ? t("piping.actionStop")
+          : t("piping.actionStart")
+        : null;
 
   const canRotate = config.kind !== "cross";
   const canFlip = isForkKind(config.kind) || config.kind === "pump";

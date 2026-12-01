@@ -177,6 +177,7 @@ export default function PipeEdge({
   const selected = editing && selectedPipeId === id;
   const plantFlow = usePlantFlowVisual();
   const edgeRate = plantFlow?.flow.edgeRates[id] ?? 0;
+  const edgeLitersPerSec = plantFlow?.flow.edgeLitersPerSec?.[id] ?? 0;
   const edgeProgress = plantFlow?.edgeProgress[id] ?? 0;
   const edgeTail = plantFlow?.edgeTail[id] ?? 0;
   const blendToInlet = Boolean(
@@ -188,11 +189,8 @@ export default function PipeEdge({
     )
   );
   const boreOd = plantFlow?.flow.edgeOd[id] ?? Math.min(sourceOd, targetOd);
-  // Combined drains sum into edgeRates — grow the water stroke toward the bore.
   const pipeCap = odVolumetricRate(boreOd);
   const rateFill = pipeCap > 0.01 ? Math.min(2, edgeRate / pipeCap) : 1;
-  // Show the slug whenever the edge still holds water — even if the sink is
-  // full and edgeRates were zeroed (otherwise the U goes dry mid-merge).
   const flow =
     plantFlow && edgeProgress - edgeTail > 0.01
       ? {
@@ -206,12 +204,12 @@ export default function PipeEdge({
         }
       : null;
 
-  // Edit-mode arrow follows the water, which may run against the drag order
-  // between two fittings; no arrow while no reactor decides the direction.
   const flowForward = pipeNetwork?.edgeForward.get(id);
+  const showRateBadge = Boolean(
+    !editing && flow && edgeRate > 0.01 && edgeLitersPerSec > 0.02
+  );
 
   const onRemove = (event: MouseEvent) => {
-    // The edge wrapper would select the removed pipe again on the way up.
     event.stopPropagation();
     removePipe(id);
   };
@@ -223,13 +221,25 @@ export default function PipeEdge({
         sourceOd={sourceOd}
         targetOd={targetOd}
         scale={REACTOR_SCALE}
-        // Units already paint their own nozzle; a second flange left a visible
-        // gap between plant pipe and tip. Overlap alone makes a flush joint.
         sourceJoint={false}
         targetJoint={false}
         selected={selected}
         flow={flow}
       />
+      {showRateBadge ? (
+        <g
+          className="bp-pipe__rate-badge"
+          transform={`translate(${route.label.x} ${route.label.y - 18})`}
+          style={{ pointerEvents: "none" }}
+        >
+          <rect x={-30} y={-10} width={60} height={20} rx={10} />
+          <text x={0} y={3.8} textAnchor="middle">
+            {edgeLitersPerSec >= 10
+              ? `${edgeLitersPerSec.toFixed(1)} L/s`
+              : `${edgeLitersPerSec.toFixed(2)} L/s`}
+          </text>
+        </g>
+      ) : null}
       {editing ? (
         <>
           <path

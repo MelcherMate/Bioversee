@@ -214,7 +214,8 @@ export function defaultPipeFittingConfig(
   if (kind === "cross") return { kind, bore, rotation: 0 };
   if (kind === "valve") return { kind, bore, rotation: 0, open: true };
   if (kind === "pump") return { kind, bore, rotation: 0, running: true };
-  if (kind === "water_source" || kind === "water_sink") {
+  if (kind === "water_source") return { kind, bore, rotation: 0, open: false };
+  if (kind === "water_sink") {
     return { kind, bore, rotation: 0 };
   }
   return { kind, rotation: 0 };
@@ -249,7 +250,11 @@ export function parsePipeFittingConfig(
         : raw?.closed === true
           ? false
           : true
-      : undefined;
+      : kind === "water_source"
+        ? typeof raw?.open === "boolean"
+          ? raw.open
+          : false
+        : undefined;
   const running =
     kind === "pump"
       ? typeof raw?.running === "boolean"
@@ -283,6 +288,7 @@ export function pipeFittingConfigPatch(
     rotation: config.rotation,
     ...(canFlip ? { flip: Boolean(config.flip) } : {}),
     ...(config.kind === "valve" ? { open: config.open !== false } : {}),
+    ...(config.kind === "water_source" ? { open: Boolean(config.open) } : {}),
     ...(config.kind === "pump" ? { running: config.running !== false } : {}),
   };
 }

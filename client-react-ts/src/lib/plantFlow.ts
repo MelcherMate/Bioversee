@@ -2,7 +2,10 @@ import {
   FILL_PIPE_OD,
   OUTFLOW_PIPE_OD,
 } from "../components/Canvas/bioreactorLayout";
-import { VESSEL_FILL_DRAIN_RATE } from "../components/pressure-vessel/constants";
+import {
+  VESSEL_FILL_DRAIN_RATE,
+  VESSEL_MAX_FILL_UNITS,
+} from "../components/pressure-vessel/constants";
 import {
   FITTING_CANVAS_SCALE,
   fittingHandleOd,
@@ -15,6 +18,14 @@ import {
   parsePipeFittingConfig,
   type PipeFittingConfig,
 } from "./pipeFittings";
+import {
+  DEFAULT_WATER_PROPS,
+  PX_PER_METER,
+  solveRouteHydraulics,
+  vesselLiquidColumnHeightM,
+  WATER_SOURCE_HEAD_M,
+  type HydraulicLegInput,
+} from "./plantHydraulics";
 
 /**
  * Vessel and fitting drawing px → canvas units: a plant draws its reactors and
@@ -44,6 +55,21 @@ export type FlowGraphEdge = {
   targetHandle: string;
 };
 
+export type VesselHydraulicState = {
+  /** Current liquid fraction 0..1 in the vessel. */
+  fill01: number;
+  /** Working tank volume in liters. */
+  capacityL: number;
+  densityKgM3: number;
+  viscosityCp: number;
+};
+
+export type DrainBlockReason =
+  | "closed_valve"
+  | "stopped_pump"
+  | "uphill_no_head"
+  | "dead_end";
+
 export type FlowGraph = {
   devices: FlowGraphDevice[];
   edges: FlowGraphEdge[];
@@ -52,6 +78,12 @@ export type FlowGraph = {
    * at one speed through short and long pipes alike.
    */
   edgeLengths?: Record<string, number>;
+  /** Number of 90° elbows along each drawn pipe edge. */
+  edgeBends?: Record<string, number>;
+  /** Canvas position of `${deviceId}::${handleId}` for hydrostatic elevation Δz. */
+  portPositions?: Record<string, { x: number; y: number }>;
+  /** Live vessel fill & fluid physical properties keyed by device id. */
+  vesselStates?: Record<string, VesselHydraulicState>;
 };
 
 type PortRef = { deviceId: string; handleId: string };
@@ -142,6 +174,12 @@ export type ResolvedFlow = {
   totalRate: number;
   sinks: FlowSink[];
   edgeRates: Record<string, number>;
+  /** Physical volumetric flow rate (L/s) on each active pipe edge. */
+  edgeLitersPerSec?: Record<string, number>;
+  /** Characteristic hydraulic velocity in canvas units/s for front/slug motion. */
+  pipeSpeedPxPerS?: number;
+  /** Non-null when a piped outlet cannot flow (closed valve, stopped pump, uphill). */
+  blockedReason?: DrainBlockReason | null;
   edgeOd: Record<string, number>;
   /** True when water travels React Flow source → target on that edge. */
   edgeAlongSource: Record<string, boolean>;
@@ -661,13 +699,70 @@ function capacityFromPort(
   return { capacity: totalCap, sinks, edgeCaps, edgeOd, edgeAlongSource };
 }
 
+function isWaterSourceDevice(device: FlowGraphDevice | undefined): boolean {
+  if (!device || !isInlineFittingDevice(device)) return false;
+  return parsePipeFittingConfig(device.config, device).kind === "water_source";
+}
+
+function detectShutEquipmentAlongGraph(
+  byId: Map<string, FlowGraphDevice>,
+  linksByPort: Map<string, Link[]>,
+  handlesByDevice: Map<string, Set<string>>,
+  startPort: PortRef
+): DrainBlockReason {
+  const visitedPorts = new Set<string>();
+  const queue: PortRef[] = [startPort];
+  let sawClosedValve = false;
+  let sawStoppedPump = false;
+
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    const pk = portKey(cur);
+    if (visitedPorts.has(pk)) continue;
+    visitedPorts.add(pk);
+
+    for (const link of linksByPort.get(pk) ?? []) {
+      const next =
+        link.a.deviceId === cur.deviceId && link.a.handleId === cur.handleId
+          ? link.b
+          : link.a;
+      const dev = byId.get(next.deviceId);
+      if (!dev || !isInlineFittingDevice(dev)) continue;
+      const cfg = parsePipeFittingConfig(dev.config, dev);
+      if (cfg.kind === "valve" && cfg.open === false) {
+        sawClosedValve = true;
+        continue;
+      }
+      if (cfg.kind === "pump" && cfg.running === false) {
+        sawStoppedPump = true;
+        continue;
+      }
+      for (const h of [
+        ...fittingPortIds(cfg),
+        ...(handlesByDevice.get(next.deviceId) ?? []),
+      ]) {
+        if (h !== next.handleId) {
+          queue.push({ deviceId: next.deviceId, handleId: h });
+        }
+      }
+    }
+  }
+
+  if (sawClosedValve) return "closed_valve";
+  if (sawStoppedPump) return "stopped_pump";
+  return "dead_end";
+}
+
 export function resolveDrainFlow(
   graph: FlowGraph,
-  sourceDeviceId: string
+  sourceDeviceId: string,
+  overrideSourceFill01?: number
 ): ResolvedFlow {
   const { byId, linksByPort, handlesByDevice } = buildLinks(graph);
   const source = byId.get(sourceDeviceId);
-  if (!source || source.type !== "bioreactor") {
+  const isSourceUnit = isWaterSourceDevice(source);
+
+  if (!source || (source.type !== "bioreactor" && !isSourceUnit)) {
     return {
       sourceDeviceId,
       totalRate: 0,
@@ -679,7 +774,26 @@ export function resolveDrainFlow(
     };
   }
 
+  if (isSourceUnit) {
+    const srcCfg = parsePipeFittingConfig(source.config, source);
+    if (srcCfg.open === false) {
+      return {
+        sourceDeviceId,
+        totalRate: 0,
+        sinks: [],
+        edgeRates: {},
+        edgeOd: {},
+        edgeAlongSource: {},
+        blockedReason: "closed_valve",
+        sprinkleOnly: false,
+      };
+    }
+  }
+
   const outlet: PortRef = { deviceId: sourceDeviceId, handleId: "outlet" };
+  const outletLinks = linksByPort.get(portKey(outlet)) ?? [];
+  const outletPiped = outletLinks.length > 0;
+
   const branch = capacityFromPort(
     byId,
     linksByPort,
@@ -690,36 +804,198 @@ export function resolveDrainFlow(
     []
   );
 
-  const outletCap = odVolumetricRate(OUTFLOW_PIPE_OD);
-  const totalRate = Math.min(outletCap, branch.capacity);
-  const scale = branch.capacity > 0 ? totalRate / branch.capacity : 0;
+  const hasHydraulics = Boolean(graph.portPositions || graph.vesselStates);
 
-  const sinks: FlowSink[] = branch.sinks
-    .map((s) => ({
-      kind: s.kind,
-      deviceId: s.deviceId,
-      handleId: s.handleId,
-      edgeIds: s.edgeIds,
-      steps: s.steps,
-      rate: s.capacity * scale,
-      capacity: s.capacity * scale,
-    }))
-    .filter((s) => s.rate > 0.001);
+  // Baseline geometric mode (used by bare unit tests without canvas layout).
+  if (!hasHydraulics) {
+    const outletCap = odVolumetricRate(OUTFLOW_PIPE_OD);
+    const totalRate = Math.min(outletCap, branch.capacity);
+    const scale = branch.capacity > 0 ? totalRate / branch.capacity : 0;
 
+    const sinks: FlowSink[] = branch.sinks
+      .map((s) => ({
+        kind: s.kind,
+        deviceId: s.deviceId,
+        handleId: s.handleId,
+        edgeIds: s.edgeIds,
+        steps: s.steps,
+        rate: s.capacity * scale,
+        capacity: s.capacity * scale,
+      }))
+      .filter((s) => s.rate > 0.001);
+
+    const edgeRates: Record<string, number> = {};
+    for (const [id, c] of Object.entries(branch.edgeCaps)) {
+      const rate = c * scale;
+      if (rate > 0.001) edgeRates[id] = rate;
+    }
+
+    const hasReactor = sinks.some((s) => s.kind === "reactor");
+    const sprinkleOnly = sinks.length > 0 && !hasReactor;
+
+    return {
+      sourceDeviceId,
+      totalRate,
+      sinks,
+      edgeRates,
+      blockedReason:
+        sinks.length === 0 && outletPiped
+          ? detectShutEquipmentAlongGraph(
+              byId,
+              linksByPort,
+              handlesByDevice,
+              outlet
+            )
+          : null,
+      edgeOd: { ...branch.edgeOd },
+      edgeAlongSource: { ...branch.edgeAlongSource },
+      sprinkleOnly,
+    };
+  }
+
+  // --- Full physical hydraulics (Bernoulli + Darcy–Weisbach + Poiseuille) ---
+  const vState = graph.vesselStates?.[sourceDeviceId];
+  const sourceCapL = Math.max(50, vState?.capacityL ?? 1000);
+  const fill01 = Math.min(
+    1,
+    Math.max(0, overrideSourceFill01 ?? vState?.fill01 ?? 1)
+  );
+  const fluid = vState
+    ? { densityKgM3: vState.densityKgM3, viscosityCp: vState.viscosityCp }
+    : DEFAULT_WATER_PROPS;
+  const sourceOutletPos = graph.portPositions?.[`${sourceDeviceId}::outlet`];
+
+  let sawUphillNoHead = false;
+  const solvedRoutes = branch.sinks.map((rawSink) => {
+    const sinkPos =
+      graph.portPositions?.[`${rawSink.deviceId}::${rawSink.handleId}`];
+    const deltaZM =
+      sourceOutletPos && sinkPos
+        ? (sinkPos.y - sourceOutletPos.y) / PX_PER_METER
+        : 0;
+    const baseHeadM = isSourceUnit
+      ? WATER_SOURCE_HEAD_M
+      : vesselLiquidColumnHeightM(sourceCapL) * Math.max(0.03, fill01);
+    const staticHeadM = baseHeadM + deltaZM;
+
+    let runningPumps = 0;
+    const legs: HydraulicLegInput[] = [];
+    for (const step of rawSink.steps) {
+      if (step.kind === "edge") {
+        const elbows = graph.edgeBends?.[step.edgeId] ?? 0;
+        step.sections.forEach((sec, idx) => {
+          legs.push({
+            lengthPx: sec.length,
+            od: sec.od,
+            elbows: idx === 0 ? elbows : 0,
+          });
+        });
+      } else {
+        const fitDev = byId.get(step.deviceId);
+        const fitCfg = fitDev
+          ? parsePipeFittingConfig(fitDev.config, fitDev)
+          : null;
+        if (fitCfg?.kind === "pump" && fitCfg.running !== false) {
+          runningPumps += 1;
+        }
+        step.sections.forEach((sec, idx) => {
+          legs.push({
+            lengthPx: sec.length,
+            od: sec.od,
+            fittingKind: idx === 0 ? fitCfg?.kind : undefined,
+          });
+        });
+      }
+    }
+    if (legs.length === 0) {
+      legs.push({ lengthPx: 60, od: OUTFLOW_PIPE_OD });
+    }
+
+    const hyd = solveRouteHydraulics({
+      staticHeadM,
+      runningPumps,
+      fluid,
+      legs,
+    });
+    if (hyd.netHeadM <= 1e-4) sawUphillNoHead = true;
+
+    const unitsPerSec =
+      (hyd.simLitersPerSec / sourceCapL) * VESSEL_MAX_FILL_UNITS;
+
+    return {
+      rawSink,
+      hyd,
+      unitsPerSec,
+    };
+  });
+
+  // Shared trunk throttling: when N branches share the first pipe, cap total
+  // flow to 1.35× the strongest single branch unless separate trunks feed them.
+  const rawSumUnits = solvedRoutes.reduce((s, r) => s + r.unitsPerSec, 0);
+  const maxSingleUnits = solvedRoutes.reduce(
+    (m, r) => Math.max(m, r.unitsPerSec),
+    0
+  );
+  const trunkCap =
+    solvedRoutes.length > 1 ? maxSingleUnits * 1.35 : rawSumUnits;
+  const shareScale =
+    rawSumUnits > trunkCap && rawSumUnits > 0 ? trunkCap / rawSumUnits : 1;
+
+  const sinks: FlowSink[] = [];
   const edgeRates: Record<string, number> = {};
-  for (const [id, c] of Object.entries(branch.edgeCaps)) {
-    const rate = c * scale;
-    if (rate > 0.001) edgeRates[id] = rate;
+  const edgeLitersPerSec: Record<string, number> = {};
+  let weightedSpeed = 0;
+
+  for (const r of solvedRoutes) {
+    const rate = r.unitsPerSec * shareScale;
+    const realLS = r.hyd.realLitersPerSec * shareScale;
+    if (rate <= 0.005) continue;
+
+    sinks.push({
+      kind: r.rawSink.kind,
+      deviceId: r.rawSink.deviceId,
+      handleId: r.rawSink.handleId,
+      edgeIds: r.rawSink.edgeIds,
+      steps: r.rawSink.steps,
+      rate,
+      capacity: rate,
+    });
+
+    for (const edgeId of r.rawSink.edgeIds) {
+      edgeRates[edgeId] = (edgeRates[edgeId] ?? 0) + rate;
+      edgeLitersPerSec[edgeId] = (edgeLitersPerSec[edgeId] ?? 0) + realLS;
+    }
+    weightedSpeed += r.hyd.pipeSpeedPxPerS * rate;
+  }
+
+  const totalRate = sinks.reduce((s, sink) => s + sink.rate, 0);
+  const pipeSpeedPxPerS =
+    totalRate > 0 ? weightedSpeed / totalRate : undefined;
+
+  let blockedReason: DrainBlockReason | null = null;
+  if (sinks.length === 0 && outletPiped) {
+    blockedReason = sawUphillNoHead
+      ? "uphill_no_head"
+      : detectShutEquipmentAlongGraph(
+          byId,
+          linksByPort,
+          handlesByDevice,
+          outlet
+        );
   }
 
   const hasReactor = sinks.some((s) => s.kind === "reactor");
-  const sprinkleOnly = sinks.length > 0 && !hasReactor;
+  const hasDrainSump = sinks.some((s) => s.kind === "drain");
+  const sprinkleOnly = sinks.length > 0 && !hasReactor && !hasDrainSump;
 
   return {
     sourceDeviceId,
     totalRate,
     sinks,
     edgeRates,
+    edgeLitersPerSec,
+    pipeSpeedPxPerS,
+    blockedReason,
     edgeOd: { ...branch.edgeOd },
     edgeAlongSource: { ...branch.edgeAlongSource },
     sprinkleOnly,
@@ -737,11 +1013,6 @@ export type FlowProfileSection = {
   upstream: number;
 };
 
-/**
- * A sink's route as bore sections. Water on its way to the sink moves like a
- * plug: the front lays it down at the tightest bore it has entered so far, and
- * it leaves through the tightest bore still ahead of it.
- */
 export type SinkFlowProfile = {
   sink: FlowSink;
   /** Timeline length of the route, canvas units. */
@@ -752,7 +1023,6 @@ export type SinkFlowProfile = {
 };
 
 export function sinkFlowProfiles(flow: ResolvedFlow): SinkFlowProfile[] {
-  // Sinks behind the same section share its bore in proportion to their flow.
   const through = new Map<string, number>();
   for (const sink of flow.sinks) {
     for (const step of sink.steps) {
@@ -765,9 +1035,24 @@ export function sinkFlowProfiles(flow: ResolvedFlow): SinkFlowProfile[] {
     }
   }
 
+  const isHydraulic = flow.pipeSpeedPxPerS != null;
+
   return flow.sinks.map((sink) => {
     const sections: FlowProfileSection[] = [];
     let start = 0;
+    let minGeom = Infinity;
+    for (const step of sink.steps) {
+      for (const section of step.sections) {
+        const total = through.get(section.key) ?? 0;
+        const share = total > 0 ? sink.capacity / total : 1;
+        minGeom = Math.min(minGeom, odVolumetricRate(section.od) * share);
+      }
+    }
+    const hydFactor =
+      isHydraulic && Number.isFinite(minGeom) && minGeom > 0.01
+        ? sink.capacity / minGeom
+        : 1;
+
     let upstream = Infinity;
     for (const step of sink.steps) {
       const span = flowStepSpan(step);
@@ -779,7 +1064,7 @@ export function sinkFlowProfiles(flow: ResolvedFlow): SinkFlowProfile[] {
         if (length <= 0) continue;
         const total = through.get(section.key) ?? 0;
         const share = total > 0 ? sink.capacity / total : 1;
-        const capacity = odVolumetricRate(section.od) * share;
+        const capacity = odVolumetricRate(section.od) * share * hydFactor;
         upstream = Math.min(upstream, capacity);
         sections.push({ start: at, end: at + length, capacity, upstream });
         at += length;
@@ -796,7 +1081,6 @@ export function profileRateAt(profile: SinkFlowProfile, front: number): number {
   if (sections.length === 0 || front >= profile.length) return steady;
   let rate = sections[0]!.upstream;
   for (const section of sections) {
-    // Entering a narrower bore throttles the flow from that moment on.
     if (section.start > front) break;
     rate = section.upstream;
   }
@@ -819,10 +1103,6 @@ export function profileWetCapacity(
   return Number.isFinite(capacity) ? capacity : profile.steady;
 }
 
-/**
- * Source fill-units held between `tail` and `front`, for a front that moved at
- * `speed` (canvas units/s) while the source poured at the route's rate.
- */
 export function profileHeldVolume(
   profile: SinkFlowProfile,
   tail: number,
@@ -840,10 +1120,6 @@ export function profileHeldVolume(
   return volume / speed;
 }
 
-/**
- * Speed of the trailing edge at `tail` as a share of the front speed: a wide
- * run that feeds a tighter bore empties slower than the water moves in it.
- */
 export function profileTailFactor(
   profile: SinkFlowProfile,
   tail: number,
@@ -867,7 +1143,6 @@ export function profileTailFactor(
   return Math.min(1, Math.max(0.15, leaving / laid));
 }
 
-/** Move a slug's trailing edge for `seconds`; it never passes the front or the far end. */
 export function profileAdvanceTail(
   profile: SinkFlowProfile,
   tail: number,
@@ -878,7 +1153,6 @@ export function profileAdvanceTail(
   const reach = Math.min(front, profile.length);
   let at = tail;
   let left = seconds;
-  // Step section by section: the tail changes speed where the bore does.
   for (let guard = 0; guard < 32 && left > 1e-6 && at < reach; guard++) {
     const section = profile.sections.find((s) => at < s.end);
     const limit = Math.min(reach, section ? section.end : reach);
@@ -896,32 +1170,24 @@ export function profileAdvanceTail(
   return Math.min(reach, Math.max(tail, at));
 }
 
-/**
- * Vessel drain rate while the water front is at `front` on the sinkPathSpan
- * timeline. The source pours at its outlet capacity until the front enters a
- * narrower bore, then only as fast as that bore (each branch its own) carries.
- */
 export function liveDrainRateForFront(
   flow: ResolvedFlow,
   front: number,
   profiles: SinkFlowProfile[] = sinkFlowProfiles(flow)
 ): number {
-  const outletCap = odVolumetricRate(OUTFLOW_PIPE_OD);
-  if (profiles.length === 0) return outletCap;
-  // A full receiver takes nothing; with every receiver full the drain keeps
-  // its pipe rate so the dose still completes.
+  if (profiles.length === 0) {
+    return flow.blockedReason ? 0 : odVolumetricRate(OUTFLOW_PIPE_OD);
+  }
   const open = profiles.filter((p) => p.sink.rate >= 0.01);
   const pool = open.length > 0 ? open : profiles;
   const total = pool.reduce((sum, p) => sum + profileRateAt(p, front), 0);
-  return Math.min(outletCap, Math.max(1, total));
+  const maxCap = Math.max(
+    odVolumetricRate(OUTFLOW_PIPE_OD),
+    flow.totalRate * 1.35
+  );
+  return Math.min(maxCap, Math.max(0.4, total));
 }
 
-/**
- * A full receiving tank cannot take more water. We used to rewrite it as a
- * "sprinkle" on the inlet handle — that sprayed out the top of the fill pipe.
- * Instead: keep the reactor sink but zero its rate so delivery stops. Atmosphere
- * spray stays reserved for true open pipe ends (fittings), never tank nozzles.
- */
 export function applySinkBlocks(
   flow: ResolvedFlow,
   blockedReactorIds: Set<string>

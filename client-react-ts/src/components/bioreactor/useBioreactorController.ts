@@ -48,6 +48,7 @@ import {
   liveDrainRateForFront,
   PLANT_DRAWING_SCALE,
   resolveDrainFlow,
+  type DrainBlockReason,
 } from "../../lib/plantFlow";
 import {
   defaultBioreactorGeometry,
@@ -1019,6 +1020,58 @@ export function useBioreactorController(
       (targetLiters / capacityL) * 100,
       capacityL,
     );
+    const notifyDrainBlock = (reason: DrainBlockReason | null | undefined) => {
+      if (reason === "closed_valve") {
+        push(
+          "warning",
+          t("piping.blockedClosedValveTitle"),
+          t("piping.blockedClosedValveDetail"),
+        );
+      } else if (reason === "stopped_pump") {
+        push(
+          "warning",
+          t("piping.blockedStoppedPumpTitle"),
+          t("piping.blockedStoppedPumpDetail"),
+        );
+      } else if (reason === "uphill_no_head") {
+        push(
+          "warning",
+          t("piping.blockedUphillTitle"),
+          t("piping.blockedUphillDetail"),
+        );
+      } else {
+        push(
+          "warning",
+          t("piping.blockedDeadEndTitle"),
+          t("piping.blockedDeadEndDetail"),
+        );
+      }
+    };
+
+    // Check downstream hydraulics BEFORE draining if the outlet has a plant pipe.
+    const graph = getPlantFlowGraph(device.plant_id);
+    const outletPiped = Boolean(
+      graph?.edges.some(
+        (e) =>
+          (e.sourceDeviceId === device.id && e.sourceHandle === "outlet") ||
+          (e.targetDeviceId === device.id && e.targetHandle === "outlet"),
+      ),
+    );
+    const preview =
+      graph && graph.edges.length > 0
+        ? resolveDrainFlow(graph, device.id, startUnits / VESSEL_MAX_FILL_UNITS)
+        : null;
+
+    if (
+      outletPiped &&
+      preview &&
+      preview.totalRate <= 0.01 &&
+      preview.sinks.length === 0
+    ) {
+      notifyDrainBlock(preview.blockedReason);
+      return;
+    }
+
     remoteLevelAnimRef.current = false;
     clearRemoteEndTimer();
     lastStreamPersistAtRef.current = 0;
@@ -1035,16 +1088,11 @@ export function useBioreactorController(
     setPlantDrainRate(null);
     setDrainTargetUnits(target);
     setIsDrainHeld(true);
-    // Plant water on its way into this tank builds on the drained level.
     shiftPlantSinkLevel(device.id, target - startUnits);
 
-    // Plant pipes are a companion: local drain always owns the tank level.
-    const graph = getPlantFlowGraph(device.plant_id);
-    if (!graph || graph.edges.length === 0) return;
+    if (!graph || graph.edges.length === 0 || !preview) return;
 
-    const preview = resolveDrainFlow(graph, device.id);
     if (preview.totalRate > 0.01 || preview.sinks.length > 0) {
-      // Wide outlet rate first; slows when the front hits a thinner bore.
       setPlantDrainRate(liveDrainRateForFront(preview, 0));
       if (preview.sprinkleOnly) {
         push(
@@ -1055,9 +1103,6 @@ export function useBioreactorController(
       }
     }
 
-    // Start the pipe companion immediately — waiting on peer slider reads used
-    // to lose the whole transfer when a short drain finished first. Reactors on
-    // screen report their own level to the transfer job.
     const sinkLevels: Record<string, { capacityL: number }> = {};
     for (const peer of graph.devices) {
       if (peer.type !== "bioreactor" || peer.id === device.id) continue;
@@ -1078,13 +1123,18 @@ export function useBioreactorController(
       getSourceUnits: () => fillUnitsRef.current,
       getOutletPrimed: () => drainOutletPrimedRef.current,
       getOutletCleared: () => drainOutletClearedRef.current,
-      // The front leaves the outlet at the pace the drain column moves at.
       pipeSpeed: drainPipeSpeed(flowGeom.drain) * PLANT_DRAWING_SCALE,
       startUnits,
       targetUnits: target,
       requestedUnits: (liters / capacityL) * VESSEL_MAX_FILL_UNITS,
       onLiveRate: (rate) => setPlantDrainRate(rate),
-      // The outlet has emptied at the pipes' pace; the vessel is free again.
+      onBlockedMidDrain: (reason) => {
+        const halted = fillUnitsRef.current;
+        setDrainTargetUnits(halted);
+        setIsDrainHeld(false);
+        setPlantDrainRate(null);
+        notifyDrainBlock(reason);
+      },
       onSourceReleased: () => setPlantDrainRate(null),
     });
 
