@@ -11,7 +11,7 @@ import {
   forkBranchIds,
   forkRunLength,
   isForkKind,
-  isPipeFittingDeviceType,
+  isInlineFittingDevice,
   parsePipeFittingConfig,
   type PipeFittingConfig,
 } from "./pipeFittings";
@@ -32,6 +32,7 @@ export function odVolumetricRate(od: number): number {
 export type FlowGraphDevice = {
   id: string;
   type: string;
+  name?: string;
   config: Record<string, unknown>;
 };
 
@@ -125,6 +126,15 @@ export type FlowSink =
       capacity: number;
       edgeIds: string[];
       steps: FlowStep[];
+    }
+  | {
+      kind: "drain";
+      deviceId: string;
+      handleId: string;
+      rate: number;
+      capacity: number;
+      edgeIds: string[];
+      steps: FlowStep[];
     };
 
 export type ResolvedFlow = {
@@ -177,8 +187,8 @@ function handleOd(device: FlowGraphDevice | undefined, handleId: string): number
     if (handleId === "inlet") return FILL_PIPE_OD;
     return FILL_PIPE_OD;
   }
-  if (isPipeFittingDeviceType(device.type)) {
-    return fittingHandleOd(parsePipeFittingConfig(device.config), handleId);
+  if (isInlineFittingDevice(device)) {
+    return fittingHandleOd(parsePipeFittingConfig(device.config, device), handleId);
   }
   return FILL_PIPE_OD;
 }
@@ -190,6 +200,7 @@ function formalPorts(config: PipeFittingConfig): string[] {
 /**
  * Ports water may leave through after arriving on `arrived`.
  * Cross is non-mixing: only the opposite port (N↔S, E↔W).
+ * Closed valves and stopped pumps block downstream flow.
  */
 export function fittingExitHandles(
   config: PipeFittingConfig,
@@ -202,8 +213,6 @@ export function fittingExitHandles(
   switch (config.kind) {
     case "fork2":
     case "fork3": {
-      // Direction-free fork: arriving on the stem splits into every branch,
-      // arriving on a branch joins into the stem.
       const branches = forkBranchIds(config);
       if (arrived === "stem") return branches;
       if (branches.includes(arrived)) return ["stem"];
@@ -214,17 +223,28 @@ export function fittingExitHandles(
       if (arrived === "thin") return ["wide"];
       break;
     case "cross": {
-      // Two independent passages — never leak into the crossing axis.
       if (arrived === "n") return ["s"];
       if (arrived === "s") return ["n"];
       if (arrived === "e") return ["w"];
       if (arrived === "w") return ["e"];
       break;
     }
+    case "valve": {
+      if (config.open === false) return [];
+      if (arrived === "inlet") return ["outlet"];
+      if (arrived === "outlet") return ["inlet"];
+      return [];
+    }
+    case "pump": {
+      if (config.running === false) return [];
+      if (arrived === "inlet") return ["outlet"];
+      return [];
+    }
+    case "water_source":
+    case "water_sink":
+      return [];
   }
 
-  // Unknown / mis-labeled arrival: only leave via other formal ports that are
-  // opposite-ish; never fan out a cross into every discovered handle.
   if (config.kind === "cross") return [];
   return all.filter((h) => h !== arrived);
 }
@@ -429,7 +449,7 @@ function capacityFromPort(
         edgeAlongSource: {},
       };
     }
-    if (isPipeFittingDeviceType(device.type) || device.type === "unknown") {
+    if (isInlineFittingDevice(device) || device.type === "unknown") {
       const od = handleOd(device, port.handleId);
       const cap = odVolumetricRate(od);
       if (cap <= 0) return emptyBranch();
@@ -506,10 +526,29 @@ function capacityFromPort(
         };
       }
     } else if (
-      isPipeFittingDeviceType(nextDevice.type) ||
+      isInlineFittingDevice(nextDevice) ||
       nextDevice.type === "unknown"
     ) {
-      const config = parsePipeFittingConfig(nextDevice.config);
+      const config = parsePipeFittingConfig(nextDevice.config, nextDevice);
+      if (config.kind === "water_sink") {
+        const cap = link.capacity;
+        branch = {
+          capacity: cap,
+          sinks: [
+            {
+              kind: "drain",
+              deviceId: next.deviceId,
+              handleId: next.handleId || "inlet",
+              edgeIds: path,
+              steps,
+              capacity: cap,
+            },
+          ],
+          edgeCaps: { [link.edgeId]: cap },
+          edgeOd: { [link.edgeId]: link.od },
+          edgeAlongSource: { [link.edgeId]: alongSource },
+        };
+      } else {
       const discovered = [
         ...(handlesByDevice.get(next.deviceId) ?? []),
       ];
@@ -551,9 +590,12 @@ function capacityFromPort(
           )
         );
       }
-      // Mis-labeled connections (non-cross only): try other discovered handles.
+      // Mis-labeled connections (non-cross / non-shutoff only): try other discovered handles.
       if (
         config.kind !== "cross" &&
+        config.kind !== "valve" &&
+        config.kind !== "pump" &&
+        config.kind !== "water_source" &&
         childBranches.every((b) => b.capacity <= 0) &&
         discovered.length > 0
       ) {
@@ -602,6 +644,7 @@ function capacityFromPort(
         edgeOd: mergedOd,
         edgeAlongSource: mergedAlong,
       };
+      }
     } else {
       branch = emptyBranch();
     }

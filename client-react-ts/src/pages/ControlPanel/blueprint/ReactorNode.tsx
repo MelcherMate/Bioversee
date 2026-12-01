@@ -39,8 +39,8 @@ import { canAdminDevice, type AccessibleDevice } from "../../../lib/devices";
 import { useBlueprint } from "./BlueprintContext";
 import PipeDirectionPicker from "./PipeDirectionPicker";
 
-/** Reactor drawing is authored at 800 px wide; this fits it into a canvas node. */
-export const REACTOR_SCALE = 0.3;
+/** Reactor drawing is authored at 800 px wide; 0.6 renders vessels + instruments at 2× scale. */
+export const REACTOR_SCALE = 0.6;
 
 /**
  * React Flow dragHandle: chamber + sensors + painted SVG shapes only.

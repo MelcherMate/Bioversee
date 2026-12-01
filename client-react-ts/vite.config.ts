@@ -94,6 +94,7 @@ export default defineConfig(({ mode }) => ({
   plugins: [react(), bioverseePiSetupPlugin(mode)],
   server: {
     port: 5173,
+    allowedHosts: true,
   },
   build: {
     outDir: resolve(__dirname, "dist"),

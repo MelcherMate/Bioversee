@@ -11,7 +11,11 @@ import {
   type XYPosition,
 } from "@xyflow/react";
 import { TrashOutline } from "react-ionicons";
-import { parsePipeFittingConfig, fittingHandleOd } from "../../../lib/pipeFittings";
+import {
+  fittingHandleOd,
+  isInlineFittingDevice,
+  parsePipeFittingConfig,
+} from "../../../lib/pipeFittings";
 import { odVolumetricRate } from "../../../lib/plantFlow";
 import type { AccessibleDevice } from "../../../lib/devices";
 import { useBlueprint } from "./BlueprintContext";
@@ -60,8 +64,11 @@ function portOd(
   handleId: string | null | undefined,
   device?: AccessibleDevice | null
 ): number {
-  if (device?.type === "pipe_fitting") {
-    return fittingHandleOd(parsePipeFittingConfig(device.config), handleId);
+  if (device && isInlineFittingDevice(device)) {
+    return fittingHandleOd(
+      parsePipeFittingConfig(device.config, device),
+      handleId
+    );
   }
   return isPipePort(handleId) ? PORT_PIPE_OD[handleId] : PORT_PIPE_OD.outlet;
 }
@@ -193,6 +200,7 @@ export default function PipeEdge({
           tail01: edgeTail,
           od: boreOd,
           rateFill01: edgeRate > 0.01 ? rateFill : 1,
+          flowing: edgeRate > 0.01,
           alongSource: plantFlow.flow.edgeAlongSource[id] !== false,
           blendToInlet,
         }

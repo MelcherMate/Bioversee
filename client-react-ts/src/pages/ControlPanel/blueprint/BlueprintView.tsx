@@ -66,16 +66,18 @@ import {
 import {
   defaultPipeFittingConfig,
   fittingDisplayNameKey,
-  isPipeFittingDeviceType,
+  fittingDrawSize,
+  isInlineFittingDevice,
   isPipeFittingKind,
   parsePipeFittingConfig,
   pipeFittingConfigPatch,
   type PipeBore,
-  type PipeFittingRotation,
+  type PipeFittingConfig,
   type PipeFittingTileKind,
 } from "../../../lib/pipeFittings";
 import {
   checkPipeConnection,
+  fixedPortRole,
   inferPipeNetwork,
   type NetworkDevice,
   type NetworkEdge,
@@ -123,7 +125,6 @@ function PlantFlowOverlay() {
 /** Approximate reactor node size so a drop centers the vessel on the cursor. */
 const DROP_NODE_W = LEGACY_OUTER_WIDTH_PX * REACTOR_SCALE;
 const DROP_NODE_H = LEGACY_OUTER_HEIGHT_PX * REACTOR_SCALE + 28;
-const DROP_FITTING = 160 * REACTOR_SCALE;
 
 type PendingDrop = {
   vesselShape: VesselShapeId;
@@ -154,7 +155,10 @@ function parseLibraryPayload(raw: string): DeviceLibraryPayload | null {
 }
 
 function canBePipeSource(device: AccessibleDevice): boolean {
-  if (isPipeFittingDeviceType(device.type)) return true;
+  if (isInlineFittingDevice(device)) {
+    const cfg = parsePipeFittingConfig(device.config, device);
+    return cfg.kind !== "water_sink";
+  }
   if (device.type === "bioreactor") {
     return parseBioreactorConfig(device.config).equipment.outflow;
   }
@@ -162,7 +166,10 @@ function canBePipeSource(device: AccessibleDevice): boolean {
 }
 
 function canBePipeTarget(device: AccessibleDevice): boolean {
-  if (isPipeFittingDeviceType(device.type)) return true;
+  if (isInlineFittingDevice(device)) {
+    const cfg = parsePipeFittingConfig(device.config, device);
+    return cfg.kind !== "water_source";
+  }
   return device.type === "bioreactor";
 }
 
@@ -180,9 +187,8 @@ function handleBusy(
 }
 
 /**
- * Drag may start on either end (Loose mode). Stored edges always run
- * bioreactor outlet → inlet when a vessel is involved; fittings keep the
- * drag order unless a swap is needed for that polarity.
+ * Drag may start on either end (Loose mode). Stored edges run out → in when a
+ * directed unit (reactor, pump, source, sink) is involved.
  */
 function normalizePipeConnection(
   source: string,
@@ -207,15 +213,17 @@ function normalizePipeConnection(
   let sDev = sourceDevice;
   let tDev = targetDevice;
 
-  const shouldSwap =
-    (sDev.type === "bioreactor" && sh === "inlet") ||
-    (tDev.type === "bioreactor" && th === "outlet");
+  const sRole = fixedPortRole(sDev, sh);
+  const tRole = fixedPortRole(tDev, th);
+  const shouldSwap = sRole === "in" || tRole === "out";
   if (shouldSwap) {
     [s, t, sh, th, sDev, tDev] = [t, s, th, sh, tDev, sDev];
   }
 
   if (sDev.type === "bioreactor" && sh !== "outlet") return null;
   if (tDev.type === "bioreactor" && th !== "inlet") return null;
+  if (fixedPortRole(sDev, sh) === "in") return null;
+  if (fixedPortRole(tDev, th) === "out") return null;
   if (!canBePipeSource(sDev) || !canBePipeTarget(tDev)) return null;
 
   return { source: s, target: t, sourceHandle: sh, targetHandle: th };
@@ -279,6 +287,7 @@ function toNetworkDevices(nodes: Node<BlueprintNodeData>[]): NetworkDevice[] {
   return nodes.map((n) => ({
     id: n.data.device.id,
     type: n.data.device.type,
+    name: n.data.device.name,
     config: n.data.device.config ?? {},
   }));
 }
@@ -295,8 +304,8 @@ function toNetworkEdges(edges: PipeEdgeType[]): NetworkEdge[] {
   }));
 }
 
-/** Horizontal spacing sized for reactor nodes (≈240 px wide). */
-const COLUMN_STEP = 340;
+/** Horizontal spacing sized for 2× reactor nodes (≈480 px wide). */
+const COLUMN_STEP = 640;
 
 type BlueprintNodeData = ReactorNodeData | DeviceNodeData | PipeFittingNodeData;
 
@@ -304,7 +313,7 @@ function toNode(
   device: AccessibleDevice,
   position: { x: number; y: number }
 ): Node<BlueprintNodeData> {
-  const type = isPipeFittingDeviceType(device.type)
+  const type = isInlineFittingDevice(device)
     ? "fitting"
     : device.type === "bioreactor"
       ? "reactor"
@@ -505,28 +514,14 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
     event.dataTransfer.dropEffect = "copy";
   }, []);
 
-  const onLibraryDrop = useCallback(
-    (event: ReactDragEvent) => {
-      if (!editing) return;
-      const raw = event.dataTransfer.getData(DEVICE_LIBRARY_MIME);
-      const plain = event.dataTransfer.getData("text/plain");
-      const payload =
-        parseLibraryPayload(raw) ??
-        (isVesselShapeId(plain)
-          ? { type: "bioreactor" as const, vesselShape: plain }
-          : null);
-      if (!payload) return;
-      event.preventDefault();
-      const flow = screenToFlowPosition({
-        x: event.clientX,
-        y: event.clientY,
-      });
-
+  const placePayloadAt = useCallback(
+    (payload: DeviceLibraryPayload, flowX: number, flowY: number) => {
       if (payload.type === "pipe_fitting") {
         if (droppingFitting.current) return;
         droppingFitting.current = true;
-        const x = flow.x - DROP_FITTING / 2;
-        const y = flow.y - DROP_FITTING / 2;
+        const dropSpan = fittingDrawSize({ kind: payload.kind }) * REACTOR_SCALE;
+        const x = flowX - dropSpan / 2;
+        const y = flowY - dropSpan / 2;
         const config = defaultPipeFittingConfig(payload.kind, payload.bore);
         const name = t(fittingDisplayNameKey(config));
         void (async () => {
@@ -554,11 +549,44 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
 
       setPendingDrop({
         vesselShape: payload.vesselShape,
-        x: flow.x - DROP_NODE_W / 2,
-        y: flow.y - DROP_NODE_H / 2,
+        x: flowX - DROP_NODE_W / 2,
+        y: flowY - DROP_NODE_H / 2,
       });
     },
-    [editing, plantId, push, screenToFlowPosition, t]
+    [plantId, push, t]
+  );
+
+  const onLibraryDrop = useCallback(
+    (event: ReactDragEvent) => {
+      if (!editing) return;
+      const raw = event.dataTransfer.getData(DEVICE_LIBRARY_MIME);
+      const plain = event.dataTransfer.getData("text/plain");
+      const payload =
+        parseLibraryPayload(raw) ??
+        (isVesselShapeId(plain)
+          ? { type: "bioreactor" as const, vesselShape: plain }
+          : null);
+      if (!payload) return;
+      event.preventDefault();
+      const flow = screenToFlowPosition({
+        x: event.clientX,
+        y: event.clientY,
+      });
+      placePayloadAt(payload, flow.x, flow.y);
+    },
+    [editing, placePayloadAt, screenToFlowPosition]
+  );
+
+  const onQuickPlacePayload = useCallback(
+    (payload: DeviceLibraryPayload) => {
+      if (!editing) return;
+      const flow = screenToFlowPosition({
+        x: window.innerWidth / 2,
+        y: window.innerHeight / 2 - 40,
+      });
+      placePayloadAt(payload, flow.x, flow.y);
+    },
+    [editing, placePayloadAt, screenToFlowPosition]
   );
 
   const onAddDeviceCreated = useCallback(
@@ -621,6 +649,7 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
       const devices = nodesRef.current.map((n) => ({
         id: n.data.device.id,
         type: n.data.device.type,
+        name: n.data.device.name,
         config: n.data.device.config ?? {},
       }));
       const live = edgesRef.current.filter(
@@ -935,17 +964,19 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
   );
 
   useEffect(() => {
-    const onRotate = (event: Event) => {
-      const detail = (event as CustomEvent<{
-        deviceId: string;
-        rotation: PipeFittingRotation;
-      }>).detail;
-      if (!detail?.deviceId) return;
+    const onPatchFitting = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{
+          deviceId: string;
+          patch: Partial<PipeFittingConfig>;
+        }>
+      ).detail;
+      if (!detail?.deviceId || !detail.patch) return;
       const device = nodesRef.current.find((n) => n.id === detail.deviceId)
         ?.data.device;
-      if (!device || !isPipeFittingDeviceType(device.type)) return;
-      const previous = parsePipeFittingConfig(device.config);
-      const nextConfig = { ...previous, rotation: detail.rotation };
+      if (!device || !isInlineFittingDevice(device)) return;
+      const previous = parsePipeFittingConfig(device.config, device);
+      const nextConfig: PipeFittingConfig = { ...previous, ...detail.patch };
       const replaceConfig = (config: Record<string, unknown>) =>
         setNodes((nds) =>
           nds.map((n) =>
@@ -973,8 +1004,8 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
           );
         });
     };
-    window.addEventListener("bp-rotate-fitting", onRotate);
-    return () => window.removeEventListener("bp-rotate-fitting", onRotate);
+    window.addEventListener("bp-patch-fitting", onPatchFitting);
+    return () => window.removeEventListener("bp-patch-fitting", onPatchFitting);
   }, [push, setNodes, t]);
 
   const onEdgeClick = useCallback((_event: ReactMouseEvent, edge: PipeEdgeType) => {
@@ -1104,8 +1135,8 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
             snapToGrid={snapToGrid}
             snapGrid={[CANVAS_GRID_GAP, CANVAS_GRID_GAP]}
             fitView
-            fitViewOptions={{ padding: 0.25, maxZoom: 0.9 }}
-            minZoom={0.2}
+            fitViewOptions={{ padding: 0.22, maxZoom: 0.85 }}
+            minZoom={0.1}
             proOptions={{ hideAttribution: true }}
           >
             <Background
@@ -1135,7 +1166,7 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
             </div>
           ) : null}
 
-          <DeviceLibrary open={editing} />
+          <DeviceLibrary open={editing} onPlacePayload={onQuickPlacePayload} />
 
           <AddDevicePanel
             open={Boolean(pendingDrop)}

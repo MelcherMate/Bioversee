@@ -20,19 +20,33 @@ import {
 import { waterWidthForOd } from "../../../components/Canvas/bioreactorLayout";
 import { APPLE_DEPTH_COLORS } from "../../../components/pressure-vessel/apple-depth-style";
 import { PIPE_FILL, PIPE_METAL } from "../../../components/pressure-vessel/pipe-style";
-import type { AccessibleDevice } from "../../../lib/devices";
+import {
+  CentrifugalPumpGlyph,
+  ControlValveGlyph,
+  WaterSinkGlyph,
+  WaterSourceGlyph,
+} from "../../../components/process-equipment/ProcessEquipment";
+import { PUMP_DISCHARGE_DX } from "../../../components/process-equipment/geometry";
+import {
+  canAdminDevice,
+  canOperateDevice,
+  type AccessibleDevice,
+} from "../../../lib/devices";
 import { fittingStepKey } from "../../../lib/plantFlow";
 import type { PlantTransferSnapshot } from "../../../lib/plantTransferJobs";
 import {
   boreOd,
+  fittingDrawSize,
   fittingHandleOd,
   fittingPortSeats,
   forkBranchIds,
   forkGeometry,
   forkRunLength,
+  isEquipmentKind,
   isForkKind,
   nextFittingRotation,
   parsePipeFittingConfig,
+  rotateBoxPoint,
   type PipeFittingConfig,
   type PipeFittingRotation,
 } from "../../../lib/pipeFittings";
@@ -46,36 +60,15 @@ export type PipeFittingNodeData = { device: AccessibleDevice };
 
 export const FITTING_SCALE = REACTOR_SCALE;
 
-/** Authoring size; rendered at FITTING_SCALE. */
-const SIZE = 160;
-const CX = SIZE / 2;
-const CY = SIZE / 2;
-/** Pipe ends sit on the node edge so routed pipes meet flush. */
-const ARM = SIZE / 2;
-
-function rotatePoint(
-  x: number,
-  y: number,
-  rotation: PipeFittingRotation
-): { x: number; y: number } {
-  const dx = x - CX;
-  const dy = y - CY;
-  switch (rotation) {
-    case 90:
-      return { x: CX - dy, y: CY + dx };
-    case 180:
-      return { x: CX - dx, y: CY - dy };
-    case 270:
-      return { x: CX + dy, y: CY - dx };
-    default:
-      return { x, y };
-  }
-}
-
-/** Leave-direction from where the end sits on the node, after rotation. */
-function positionForPoint(x: number, y: number): Position {
-  const dx = x - CX;
-  const dy = y - CY;
+/** Leave-direction from where the port sits on the square node boundary. */
+function positionForPoint(x: number, y: number, size: number): Position {
+  const eps = 1.5;
+  if (x <= eps) return Position.Left;
+  if (x >= size - eps) return Position.Right;
+  if (y <= eps) return Position.Top;
+  if (y >= size - eps) return Position.Bottom;
+  const dx = x - size / 2;
+  const dy = y - size / 2;
   if (Math.abs(dx) >= Math.abs(dy)) {
     return dx >= 0 ? Position.Right : Position.Left;
   }
@@ -88,7 +81,6 @@ type FittingWaterSeg = {
   head01: number;
   tail01: number;
   waterOd: number;
-  /** Fork runs butt together at the tee; a single corridor keeps round ends. */
   linecap: "butt" | "round";
 };
 
@@ -96,15 +88,8 @@ function clamp01(n: number): number {
   return Math.min(1, Math.max(0, n));
 }
 
-/** One stretch of water inside a fork, drawn in flow direction. */
 type ForkRun = { key: string; d: string; length: number; waterOd: number };
 
-/**
- * Fork water in unflipped, unrotated coords (stem on top). The stem run
- * (wide bore, wide water) reaches across the crossbar; each branch run (thin
- * bore) starts on the centerline under it, so butt ends meet inside the stem's
- * water with no seam and no T-blob.
- */
 function forkRuns(config: PipeFittingConfig) {
   const g = forkGeometry(config);
   const stemOd = fittingHandleOd(config, "stem");
@@ -118,7 +103,6 @@ function forkRuns(config: PipeFittingConfig) {
     const length = forkRunLength(config, id);
     const key = `${id}:${towardTee ? "in" : "out"}`;
     if (seat.x === g.cx) {
-      // 1→3 center branch: straight drop below the tee.
       return {
         key,
         d: towardTee
@@ -131,7 +115,6 @@ function forkRuns(config: PipeFittingConfig) {
     const sx = seat.x < g.cx ? -1 : 1;
     const elbowX = g.cx + sx * (g.leg - g.bend);
     const elbowY = g.barY + g.bend;
-    // Elbow sweep when running from the branch port toward the tee.
     const sweepIn = sx < 0 ? 1 : 0;
     return {
       key,
@@ -155,7 +138,6 @@ function forkRuns(config: PipeFittingConfig) {
   return { branch, stem };
 }
 
-/** Stem ↔ branch passage through a fork as runs in flow order (null otherwise). */
 function forkPassageRuns(
   config: PipeFittingConfig,
   from: string,
@@ -174,19 +156,17 @@ function forkPassageRuns(
   return null;
 }
 
-/**
- * Continuous centerline from one port to another through the junction.
- * Drawn as a single path so water can dash in/out without T-junction blobs.
- */
 function corridorPath(
   config: PipeFittingConfig,
   from: string,
   to: string
 ): string | null {
   if (from === to) return null;
+  const size = fittingDrawSize(config);
+  const cx = size / 2;
+  const cy = size / 2;
 
   if (isForkKind(config.kind)) {
-    // Branch → other branch through the tee (water with nowhere else to go).
     const { branch } = forkRuns(config);
     const into = branch(from, true);
     const out = branch(to, false);
@@ -198,14 +178,10 @@ function corridorPath(
     const ns = new Set(["n", "s"]);
     const ew = new Set(["e", "w"]);
     if (ns.has(from) && ns.has(to)) {
-      return from === "n"
-        ? `M ${CX} ${CY - ARM} V ${CY + ARM}`
-        : `M ${CX} ${CY + ARM} V ${CY - ARM}`;
+      return from === "n" ? `M ${cx} 0 V ${size}` : `M ${cx} ${size} V 0`;
     }
     if (ew.has(from) && ew.has(to)) {
-      return from === "w"
-        ? `M ${CX - ARM} ${CY} H ${CX + ARM}`
-        : `M ${CX + ARM} ${CY} H ${CX - ARM}`;
+      return from === "w" ? `M 0 ${cy} H ${size}` : `M ${size} ${cy} H 0`;
     }
     return null;
   }
@@ -215,20 +191,32 @@ function corridorPath(
       (from === "wide" && to === "thin") ||
       (from === "thin" && to === "wide")
     ) {
-      return from === "wide"
-        ? `M ${CX - ARM} ${CY} H ${CX + ARM}`
-        : `M ${CX + ARM} ${CY} H ${CX - ARM}`;
+      return from === "wide" ? `M 0 ${cy} H ${size}` : `M ${size} ${cy} H 0`;
     }
   }
+
+  if (config.kind === "valve") {
+    if (
+      (from === "inlet" && to === "outlet") ||
+      (from === "outlet" && to === "inlet")
+    ) {
+      return from === "inlet" ? `M 0 ${cy} H ${size}` : `M ${size} ${cy} H 0`;
+    }
+  }
+
+  if (config.kind === "pump") {
+    const disX = cx + PUMP_DISCHARGE_DX;
+    if (from === "inlet" && to === "outlet") {
+      return `M 0 ${cy} H ${disX} V 0`;
+    }
+    if (from === "outlet" && to === "inlet") {
+      return `M ${disX} 0 V ${cy} H 0`;
+    }
+  }
+
   return null;
 }
 
-/**
- * Water inside this fitting from the live plant drain. Each passage
- * (arrival port → exit port) is its own step on the flow timeline, between
- * the pipe that feeds it and the pipe it feeds, so the slug enters only when
- * the incoming pipe is full and the next pipe starts only once it is through.
- */
 function fittingWaterSegments(
   nodeId: string,
   config: PipeFittingConfig,
@@ -238,7 +226,6 @@ function fittingWaterSegments(
   const segments: FittingWaterSeg[] = [];
   const passages = new Set<string>();
 
-  // Shared runs (the stem of a split feeds every branch) keep the widest span.
   const upsert = (seg: FittingWaterSeg) => {
     if (seg.head01 - seg.tail01 < 0.01) return;
     const existing = segments.find((s) => s.key === seg.key);
@@ -263,7 +250,6 @@ function fittingWaterSegments(
 
       const runs = forkPassageRuns(config, step.from, step.to);
       if (runs) {
-        // Split the passage by run length so the slug keeps one speed.
         const total = runs.reduce((sum, run) => sum + run.length, 0) || 1;
         let start = 0;
         for (const run of runs) {
@@ -301,7 +287,6 @@ function fittingWaterSegments(
   return segments;
 }
 
-/** Dash the water slug along a fitting corridor (same model as PipeShape). */
 function FittingWaterStroke({
   d,
   head01,
@@ -341,7 +326,6 @@ function FittingWaterStroke({
   );
 }
 
-/** Small chevron on the pipe bore — angle 0 = pointing +X in local space. */
 function flowChevron(x: number, y: number, angleDeg: number, key: string) {
   return (
     <g
@@ -354,29 +338,15 @@ function flowChevron(x: number, y: number, angleDeg: number, key: string) {
   );
 }
 
-/** Metal body of a fork in unflipped coords: thin branches first, wide stem over the tee. */
-function ForkBody({
-  config,
-  mode,
-}: {
-  config: PipeFittingConfig;
-  mode: ForkMode | null;
-}) {
-  const g = forkGeometry(config);
-  const wide = fittingHandleOd(config, "stem");
-  const thin = fittingHandleOd(config, "left");
-  const stroke = PIPE_METAL.stroke;
-  // Thin branches stop at the wide stem wall (reducing tee); the stem covers the T.
-  const stemFace = wide / 2;
-  const stemOverlap = thin / 2 + 1;
-
-  const paint = (d: string, od: number, key: string) => (
-    <g key={key}>
+/** Coaxial 3-layer brushed steel pipe run inside a junction fitting. */
+function CoaxialRun({ d, od }: { d: string; od: number }) {
+  return (
+    <>
       <path
         d={d}
         fill="none"
-        stroke={stroke}
-        strokeWidth={od + 2}
+        stroke={PIPE_METAL.stroke}
+        strokeWidth={od + 3.4}
         strokeLinecap="butt"
         strokeLinejoin="round"
       />
@@ -388,8 +358,59 @@ function ForkBody({
         strokeLinecap="butt"
         strokeLinejoin="round"
       />
-    </g>
+      <path
+        d={d}
+        fill="none"
+        stroke={PIPE_METAL.core}
+        strokeWidth={Math.max(2.6, od * 0.36)}
+        strokeLinecap="butt"
+        strokeLinejoin="round"
+        opacity={0.78}
+      />
+    </>
   );
+}
+
+function PortCollar({
+  x,
+  y,
+  od,
+  orient,
+}: {
+  x: number;
+  y: number;
+  od: number;
+  orient: "h" | "v";
+}) {
+  const span = od + 6;
+  const thick = 4.2;
+  const rect =
+    orient === "h"
+      ? { x: x - thick / 2, y: y - span / 2, width: thick, height: span }
+      : { x: x - span / 2, y: y - thick / 2, width: span, height: thick };
+  return (
+    <rect
+      {...rect}
+      rx={1.2}
+      fill={PIPE_METAL.flange}
+      stroke={PIPE_METAL.stroke}
+      strokeWidth={1.4}
+    />
+  );
+}
+
+function ForkBody({
+  config,
+  mode,
+}: {
+  config: PipeFittingConfig;
+  mode: ForkMode | null;
+}) {
+  const g = forkGeometry(config);
+  const wide = fittingHandleOd(config, "stem");
+  const thin = fittingHandleOd(config, "left");
+  const stemFace = wide / 2;
+  const stemOverlap = thin / 2 + 1;
 
   const branchPaths = g.branches.map((b) => {
     if (b.x === g.cx) return { id: b.id, d: `M ${g.cx} ${g.portY} V ${g.barY}` };
@@ -406,7 +427,6 @@ function ForkBody({
   });
   const stemPath = `M ${g.cx} ${g.barY + stemOverlap} V ${g.stemTopY}`;
 
-  // Chevrons only once a pipe has decided which way water runs through here.
   const marks: JSX.Element[] = [];
   if (mode) {
     const toTee = mode === "split";
@@ -429,8 +449,14 @@ function ForkBody({
 
   return (
     <>
-      {branchPaths.map((p) => paint(p.d, thin, p.id))}
-      {paint(stemPath, wide, "stem")}
+      {branchPaths.map((p) => (
+        <CoaxialRun key={p.id} d={p.d} od={thin} />
+      ))}
+      <CoaxialRun d={stemPath} od={wide} />
+      <PortCollar x={g.cx} y={g.stemTopY + 3} od={wide} orient="v" />
+      {g.branches.map((b) => (
+        <PortCollar key={b.id} x={b.x} y={g.portY - 3} od={thin} orient="v" />
+      ))}
       {marks}
     </>
   );
@@ -445,62 +471,64 @@ function FittingDrawing({
   mode: ForkMode | null;
   waterSegs: FittingWaterSeg[];
 }) {
+  const size = fittingDrawSize(config);
+  const cx = size / 2;
+  const cy = size / 2;
   const fork = isForkKind(config.kind);
+  const equipment = isEquipmentKind(config.kind);
   const od = config.kind === "cross" ? boreOd(config.bore) : null;
+  const equipOd = equipment ? boreOd(config.bore ?? "wide") : boreOd("wide");
   const wide = fittingHandleOd(config, "wide");
   const thin = fittingHandleOd(config, "thin");
-  const stroke = PIPE_METAL.stroke;
-  // Mirror top↔bottom first (legacy merger forks), then rotate.
-  const flipTransform = fork && config.flip ? `matrix(1 0 0 -1 0 ${2 * CY})` : undefined;
+
+  // Legacy merger forks mirror top↔bottom; pumps mirror left↔right.
+  const flipTransform =
+    fork && config.flip
+      ? `matrix(1 0 0 -1 0 ${2 * cy})`
+      : config.kind === "pump" && config.flip
+        ? `matrix(-1 0 0 1 ${2 * cx} 0)`
+        : undefined;
+
+  const waterElements = waterSegs.map((seg) => (
+    <FittingWaterStroke
+      key={seg.key}
+      d={seg.d}
+      head01={seg.head01}
+      tail01={seg.tail01}
+      waterW={waterWidthForOd(seg.waterOd)}
+      linecap={seg.linecap}
+    />
+  ));
 
   return (
     <svg
       className="bp-fitting__svg"
-      width={SIZE * FITTING_SCALE}
-      height={SIZE * FITTING_SCALE}
-      viewBox={`0 0 ${SIZE} ${SIZE}`}
+      width={size * FITTING_SCALE}
+      height={size * FITTING_SCALE}
+      viewBox={`0 0 ${size} ${size}`}
       aria-hidden="true"
     >
-      <g transform={`rotate(${config.rotation} ${CX} ${CY})`}>
+      <g transform={`rotate(${config.rotation} ${cx} ${cy})`}>
         <g transform={flipTransform}>
           {config.kind === "cross" && od != null ? (
             <>
-              <line
-                x1={CX - ARM}
-                y1={CY}
-                x2={CX + ARM}
-                y2={CY}
-                stroke={stroke}
-                strokeWidth={od + 2}
-                strokeLinecap="butt"
+              <CoaxialRun d={`M 0 ${cy} H ${size}`} od={od} />
+              <CoaxialRun d={`M ${cx} 0 V ${size}`} od={od} />
+              <rect
+                x={cx - od / 2 - 4}
+                y={cy - od / 2 - 4}
+                width={od + 8}
+                height={od + 8}
+                rx={4}
+                fill={PIPE_METAL.flange}
+                stroke={PIPE_METAL.stroke}
+                strokeWidth={1.5}
+                opacity={0.42}
               />
-              <line
-                x1={CX - ARM}
-                y1={CY}
-                x2={CX + ARM}
-                y2={CY}
-                stroke={PIPE_FILL}
-                strokeWidth={od}
-                strokeLinecap="butt"
-              />
-              <line
-                x1={CX}
-                y1={CY - ARM}
-                x2={CX}
-                y2={CY + ARM}
-                stroke={stroke}
-                strokeWidth={od + 2}
-                strokeLinecap="butt"
-              />
-              <line
-                x1={CX}
-                y1={CY - ARM}
-                x2={CX}
-                y2={CY + ARM}
-                stroke={PIPE_FILL}
-                strokeWidth={od}
-                strokeLinecap="butt"
-              />
+              <PortCollar x={3} y={cy} od={od} orient="h" />
+              <PortCollar x={size - 3} y={cy} od={od} orient="h" />
+              <PortCollar x={cx} y={3} od={od} orient="v" />
+              <PortCollar x={cx} y={size - 3} od={od} orient="v" />
             </>
           ) : null}
 
@@ -508,63 +536,101 @@ function FittingDrawing({
 
           {config.kind === "reducer" ? (
             <>
-              <line
-                x1={CX - ARM}
-                y1={CY}
-                x2={CX - 18}
-                y2={CY}
-                stroke={stroke}
-                strokeWidth={wide + 2}
-                strokeLinecap="butt"
-              />
-              <line
-                x1={CX - ARM}
-                y1={CY}
-                x2={CX - 18}
-                y2={CY}
-                stroke={PIPE_FILL}
-                strokeWidth={wide}
-                strokeLinecap="butt"
-              />
+              <CoaxialRun d={`M 0 ${cy} H ${cx - 20}`} od={wide} />
               <polygon
-                points={`${CX - 18},${CY - wide / 2 - 1} ${CX + 18},${CY - thin / 2 - 1} ${CX + 18},${CY + thin / 2 + 1} ${CX - 18},${CY + wide / 2 + 1}`}
+                points={`${cx - 20},${cy - wide / 2 - 1.7} ${cx + 20},${cy - thin / 2 - 1.7} ${cx + 20},${cy + thin / 2 + 1.7} ${cx - 20},${cy + wide / 2 + 1.7}`}
                 fill={PIPE_METAL.stroke}
               />
               <polygon
-                points={`${CX - 18},${CY - wide / 2} ${CX + 18},${CY - thin / 2} ${CX + 18},${CY + thin / 2} ${CX - 18},${CY + wide / 2}`}
+                points={`${cx - 20},${cy - wide / 2} ${cx + 20},${cy - thin / 2} ${cx + 20},${cy + thin / 2} ${cx - 20},${cy + wide / 2}`}
                 fill={PIPE_FILL}
               />
-              <line
-                x1={CX + 18}
-                y1={CY}
-                x2={CX + ARM}
-                y2={CY}
-                stroke={stroke}
-                strokeWidth={thin + 2}
-                strokeLinecap="butt"
+              <polygon
+                points={`${cx - 20},${cy - wide * 0.18} ${cx + 20},${cy - thin * 0.18} ${cx + 20},${cy + thin * 0.18} ${cx - 20},${cy + wide * 0.18}`}
+                fill={PIPE_METAL.core}
+                opacity={0.78}
               />
-              <line
-                x1={CX + 18}
-                y1={CY}
-                x2={CX + ARM}
-                y2={CY}
-                stroke={PIPE_FILL}
-                strokeWidth={thin}
-                strokeLinecap="butt"
-              />
+              <CoaxialRun d={`M ${cx + 20} ${cy} H ${size}`} od={thin} />
+              <PortCollar x={cx - 20} y={cy} od={wide} orient="h" />
+              <PortCollar x={cx + 20} y={cy} od={thin} orient="h" />
             </>
           ) : null}
 
-          {waterSegs.map((seg) => (
-            <FittingWaterStroke
-              key={seg.key}
-              d={seg.d}
-              head01={seg.head01}
-              tail01={seg.tail01}
-              waterW={waterWidthForOd(seg.waterOd)}
-              linecap={seg.linecap}
-            />
-          ))}
+          {/* Equipment renders its forged body over the stub water corridor. */}
+          {equipment ? (
+            <>
+              <g transform={`translate(${cx} ${cy})`}>
+                {config.kind === "valve" ? (
+                  <ControlValveGlyph open={config.open !== false} pipeOd={equipOd} />
+                ) : null}
+                {config.kind === "pump" ? (
+                  <CentrifugalPumpGlyph
+                    running={config.running !== false}
+                    discharge="top"
+                    pipeOd={equipOd}
+                  />
+                ) : null}
+                {config.kind === "water_source" ? (
+                  <WaterSourceGlyph pipeOd={equipOd} />
+                ) : null}
+                {config.kind === "water_sink" ? (
+                  <WaterSinkGlyph pipeOd={equipOd} />
+                ) : null}
+              </g>
+              {waterElements}
+              {/* Repaint closed globe / pump casing above the water line so only stubs show fluid */}
+              {config.kind === "valve" ? (
+                <g
+                  transform={`translate(${cx} ${cy})`}
+                  stroke={PIPE_METAL.stroke}
+                  strokeWidth={2}
+                >
+                  <path
+                    d="M-50 -16C-35 -16 -34 -33 0 -33S35 -16 50 -16V16C35 16 34 33 0 33S-35 16 -50 16Z"
+                    fill={PIPE_METAL.base}
+                  />
+                  <path
+                    d="M-46 -6C-32 -6 -28 -14 0 -14S32 -6 46 -6V6C32 6 28 14 0 14S-32 6 -46 6Z"
+                    fill={PIPE_METAL.core}
+                    opacity={0.55}
+                    stroke="none"
+                  />
+                  <rect
+                    x={-61}
+                    y={-Math.max(52, equipOd + 24) / 2}
+                    width={11}
+                    height={Math.max(52, equipOd + 24)}
+                    rx={2}
+                    fill={PIPE_METAL.flange}
+                  />
+                  <rect
+                    x={50}
+                    y={-Math.max(52, equipOd + 24) / 2}
+                    width={11}
+                    height={Math.max(52, equipOd + 24)}
+                    rx={2}
+                    fill={PIPE_METAL.flange}
+                  />
+                </g>
+              ) : null}
+              {config.kind === "pump" ? (
+                <g
+                  transform={`translate(${cx} ${cy})`}
+                  stroke={PIPE_METAL.stroke}
+                  strokeWidth={2}
+                >
+                  <path
+                    d="M-71 -18C-66 -18 -65 -44 -50 -47L-36 -47C-25 -47 -19 -38 -19 -24L-19 28C-19 41 -27 46 -41 46C-58 46 -68 34 -71 18Z"
+                    fill={PIPE_METAL.base}
+                  />
+                  <circle cx={-45} cy={2} r={8} fill={PIPE_METAL.flange} />
+                  <circle cx={-45} cy={2} r={3.2} fill={PIPE_METAL.light} stroke="none" />
+                </g>
+              ) : null}
+            </>
+          ) : (
+            waterElements
+          )}
         </g>
       </g>
     </svg>
@@ -575,19 +641,17 @@ function FittingHandle({
   id,
   x,
   y,
+  size,
   connectable,
   title,
 }: {
   id: string;
   x: number;
   y: number;
+  size: number;
   connectable: boolean;
   title?: string;
 }) {
-  // Tip position; CSS sizes the open ring and centers it via translate.
-  // Always `source` — Loose mode + the connection check set polarity.
-  // Target-typed handles often refuse to start a drag, so open fork rings
-  // looked connectable but could not begin a pipe.
   const style: CSSProperties = {
     left: x * FITTING_SCALE,
     top: y * FITTING_SCALE,
@@ -597,7 +661,7 @@ function FittingHandle({
     <Handle
       id={id}
       type="source"
-      position={positionForPoint(x, y)}
+      position={positionForPoint(x, y, size)}
       isConnectable={connectable}
       isConnectableStart={connectable}
       isConnectableEnd={connectable}
@@ -609,11 +673,6 @@ function FittingHandle({
   );
 }
 
-/**
- * True when THIS node's handle already has a plant pipe.
- * sourceHandle/targetHandle alone are not enough — they also name the
- * other end's seat on the remote node.
- */
 function useHandleBusy(handleId: string): boolean {
   const nodeId = useNodeId();
   const connections = useNodeConnections();
@@ -628,23 +687,26 @@ function FittingPort({
   id,
   x,
   y,
+  size,
   rotation,
   editing,
 }: {
   id: string;
   x: number;
   y: number;
+  size: number;
   rotation: PipeFittingRotation;
   editing: boolean;
 }) {
   const { t } = useTranslation();
   const busy = useHandleBusy(id);
-  const point = rotatePoint(x, y, rotation);
+  const point = rotateBoxPoint(x, y, size, rotation);
   return (
     <FittingHandle
       id={id}
       x={point.x}
       y={point.y}
+      size={size}
       connectable={editing && !busy}
       title={t("controlPanel.fittingPortHint")}
     />
@@ -656,65 +718,168 @@ export default function PipeFittingNode({
   data,
 }: NodeProps<Node<PipeFittingNodeData>>) {
   const { t } = useTranslation();
-  const { editing, pipeNetwork } = useBlueprint();
+  const { editing, selectedId, pipeNetwork } = useBlueprint();
   const updateNodeInternals = useUpdateNodeInternals();
   const plantFlow = usePlantFlowVisual();
   const config = useMemo(
-    () => parsePipeFittingConfig(data.device.config),
-    [data.device.config]
+    () => parsePipeFittingConfig(data.device.config, data.device),
+    [data.device]
   );
+  const size = fittingDrawSize(config);
   const seats = useMemo(() => fittingPortSeats(config), [config]);
   const mode = isForkKind(config.kind)
     ? (pipeNetwork?.forkModes.get(id) ?? null)
     : null;
-  // Water through each passage of this fitting, from the live plant drain.
   const waterSegs = useMemo(
     () => fittingWaterSegments(id, config, plantFlow),
     [id, config, plantFlow]
   );
   const branchCount = forkBranchIds(config).length;
+  const selected = selectedId === id;
+  const canOperate = canOperateDevice(data.device.role);
+  const canAdmin = canAdminDevice(data.device.role);
 
-  // Handles move when the fitting rotates; tell React Flow to remeasure.
   useEffect(() => {
     updateNodeInternals(id);
-  }, [id, config.rotation, config.flip, branchCount, updateNodeInternals]);
+  }, [id, size, config.rotation, config.flip, branchCount, updateNodeInternals]);
 
-  const onRotate = (event: MouseEvent) => {
-    event.stopPropagation();
+  const dispatchPatch = (patch: Partial<PipeFittingConfig>) => {
     window.dispatchEvent(
-      new CustomEvent("bp-rotate-fitting", {
+      new CustomEvent("bp-patch-fitting", {
         detail: {
           deviceId: id,
-          rotation: nextFittingRotation(config.rotation),
+          patch,
         },
       })
     );
   };
 
+  const onRotate = (event: MouseEvent) => {
+    event.stopPropagation();
+    dispatchPatch({ rotation: nextFittingRotation(config.rotation) });
+  };
+
+  const onFlip = (event: MouseEvent) => {
+    event.stopPropagation();
+    dispatchPatch({ flip: !config.flip });
+  };
+
+  const onToggleEquipment = (event: MouseEvent) => {
+    event.stopPropagation();
+    if (config.kind === "valve") {
+      dispatchPatch({ open: config.open === false });
+    } else if (config.kind === "pump") {
+      dispatchPatch({ running: config.running === false });
+    }
+  };
+
+  const isValve = config.kind === "valve";
+  const isPump = config.kind === "pump";
+  const activeState = isValve
+    ? config.open !== false
+    : isPump
+      ? config.running !== false
+      : null;
+
+  const statusLabel = isValve
+    ? activeState
+      ? t("piping.stateOpen")
+      : t("piping.stateClosed")
+    : isPump
+      ? activeState
+        ? t("piping.stateOn")
+        : t("piping.stateOff")
+      : null;
+
+  const actionLabel = isValve
+    ? activeState
+      ? t("piping.actionClose")
+      : t("piping.actionOpen")
+    : isPump
+      ? activeState
+        ? t("piping.actionStop")
+        : t("piping.actionStart")
+      : null;
+
+  const canRotate = config.kind !== "cross";
+  const canFlip = isForkKind(config.kind) || config.kind === "pump";
+  void canAdmin;
+
   return (
-    <div className={`bp-fitting ${editing ? "is-editing" : ""}`}>
+    <div
+      className={[
+        "bp-fitting",
+        isEquipmentKind(config.kind) ? "is-equipment" : "",
+        `is-kind-${config.kind}`,
+        editing ? "is-editing" : "",
+        selected ? "is-selected" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      style={{
+        width: size * FITTING_SCALE,
+        height: size * FITTING_SCALE,
+      }}
+    >
+      {statusLabel ? (
+        <span
+          className={`bp-fitting__status ${activeState ? "is-positive" : "is-negative"}`}
+        >
+          {statusLabel}
+        </span>
+      ) : null}
+
       <FittingDrawing config={config} mode={mode} waterSegs={waterSegs} />
+
       {seats.map((seat) => (
         <FittingPort
           key={seat.id}
           id={seat.id}
           x={seat.x}
           y={seat.y}
+          size={size}
           rotation={config.rotation}
           editing={editing}
         />
       ))}
-      {editing && isForkKind(config.kind) ? (
+
+      {!editing && actionLabel && canOperate ? (
         <button
           type="button"
-          className="bp-fitting__rotate nodrag nopan"
-          onClick={onRotate}
-          title={t("piping.rotate")}
-          aria-label={t("piping.rotate")}
+          className="bp-fitting__action nodrag nopan"
+          onClick={onToggleEquipment}
         >
-          ↻
+          {actionLabel}
         </button>
       ) : null}
+
+      {editing && (canRotate || canFlip) ? (
+        <div className="bp-fitting__tools nodrag nopan">
+          {canRotate ? (
+            <button
+              type="button"
+              className="bp-fitting__rotate"
+              onClick={onRotate}
+              title={t("piping.rotate")}
+              aria-label={t("piping.rotate")}
+            >
+              ↻
+            </button>
+          ) : null}
+          {canFlip ? (
+            <button
+              type="button"
+              className="bp-fitting__rotate"
+              onClick={onFlip}
+              title={t("piping.flip")}
+              aria-label={t("piping.flip")}
+            >
+              ⇄
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       <p className="bp-fitting__name">{data.device.name}</p>
     </div>
   );

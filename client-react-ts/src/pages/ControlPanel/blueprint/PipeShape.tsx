@@ -5,23 +5,14 @@ import { APPLE_DEPTH_COLORS } from "../../../components/pressure-vessel/apple-de
 import { PIPE_FILL, PIPE_METAL } from "../../../components/pressure-vessel/pipe-style";
 import type { PipeRoute } from "./pipeRoute";
 
-function polyLength(pts: XYPosition[]): number {
-  let total = 0;
-  for (let i = 1; i < pts.length; i++) {
-    const a = pts[i - 1]!;
-    const b = pts[i]!;
-    total += Math.hypot(b.x - a.x, b.y - a.y);
-  }
-  return total;
-}
-
 /** Fitting sizes in drawing px, the units of the reactor pipes before `scale`. */
-const FLANGE_THICK = 7;
-const FLANGE_OVERHANG = 5;
+const FLANGE_THICK = 7.5;
+const FLANGE_OVERHANG = 5.5;
 const COLLAR_THICK = 4;
-const COLLAR_OVERHANG = 2;
-/** Short collar at the tip — long mid-run cones looked wrong into fittings. */
-const REDUCER_LENGTH = 16;
+const COLLAR_OVERHANG = 2.4;
+const REDUCER_LENGTH = 18;
+/** Nominal elbow sweep radius in drawing px (pre-scale). */
+const ELBOW_RADIUS = 26;
 
 export type PipeFlowVisual = {
   /** Leading edge 0..1 along the flow direction. */
@@ -35,6 +26,8 @@ export type PipeFlowVisual = {
    * 2 = two drains merged). Grows the water stroke toward the pipe walls.
    */
   rateFill01?: number;
+  /** True while liquid is actively moving (drives stream pulse dashes). */
+  flowing?: boolean;
   /** When false, water enters at the target end (path is drawn reversed). */
   alongSource?: boolean;
   /** Last edge into a reactor inlet — blend outlet blue → inlet cyan. */
@@ -57,7 +50,6 @@ type PipeShapeProps = {
   flow?: PipeFlowVisual | null;
 };
 
-/** Plant pipe water — outlet blue; inlet approach blends to cyan. */
 const PIPE_WATER_OUTLET = APPLE_DEPTH_COLORS.blue;
 const PIPE_WATER_INLET = APPLE_DEPTH_COLORS.cyan;
 
@@ -70,8 +62,100 @@ function along(point: XYPosition, dir: XYPosition, distance: number): XYPosition
   return { x: point.x + dir.x * distance, y: point.y + dir.y * distance };
 }
 
-function polyline(points: XYPosition[]): string {
-  return points.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" ");
+type SeamRing = { at: XYPosition; dir: XYPosition };
+
+type SweptPath = {
+  d: string;
+  length: number;
+  seams: SeamRing[];
+};
+
+/**
+ * Turn an orthogonal polyline into a smooth swept-elbow SVG path (`M … L … A …`)
+ * with exact arc-length accounting and weld/collar seam positions at each bend.
+ */
+function buildSweptPath(
+  pts: XYPosition[],
+  maxRadius: number,
+  collectSeams = true
+): SweptPath {
+  if (pts.length === 0) return { d: "", length: 0, seams: [] };
+  if (pts.length === 1) {
+    return { d: `M ${pts[0]!.x} ${pts[0]!.y}`, length: 0, seams: [] };
+  }
+
+  const parts: string[] = [`M ${pts[0]!.x} ${pts[0]!.y}`];
+  const seams: SeamRing[] = [];
+  let cursor = pts[0]!;
+  let total = 0;
+
+  for (let i = 1; i < pts.length - 1; i++) {
+    const prev = pts[i - 1]!;
+    const corner = pts[i]!;
+    const next = pts[i + 1]!;
+    const lenIn = Math.hypot(corner.x - prev.x, corner.y - prev.y);
+    const lenOut = Math.hypot(next.x - corner.x, next.y - corner.y);
+    const dirIn = towards(prev, corner);
+    const dirOut = towards(corner, next);
+    const cross = dirIn.x * dirOut.y - dirIn.y * dirOut.x;
+    const dot = dirIn.x * dirOut.x + dirIn.y * dirOut.y;
+
+    // Collinear or tiny jog: keep straight vertex.
+    if (Math.abs(cross) < 0.05 || lenIn < 2 || lenOut < 2) {
+      parts.push(`L ${corner.x} ${corner.y}`);
+      total += Math.hypot(corner.x - cursor.x, corner.y - cursor.y);
+      cursor = corner;
+      continue;
+    }
+
+    const halfAngle = Math.acos(Math.min(1, Math.max(-1, dot))) / 2;
+    const tanHalf = Math.tan(halfAngle) || 1;
+    const maxTrim = Math.min(lenIn * 0.44, lenOut * 0.44);
+    const r = Math.min(maxRadius, maxTrim / tanHalf);
+    const trim = r * tanHalf;
+
+    if (r < 2) {
+      parts.push(`L ${corner.x} ${corner.y}`);
+      total += Math.hypot(corner.x - cursor.x, corner.y - cursor.y);
+      cursor = corner;
+      continue;
+    }
+
+    const t1 = along(corner, dirIn, -trim);
+    const t2 = along(corner, dirOut, trim);
+    const sweep = cross > 0 ? 1 : 0;
+    const arcAngle = Math.PI - 2 * halfAngle;
+
+    parts.push(`L ${t1.x} ${t1.y}`);
+    total += Math.hypot(t1.x - cursor.x, t1.y - cursor.y);
+
+    parts.push(`A ${r} ${r} 0 0 ${sweep} ${t2.x} ${t2.y}`);
+    total += r * Math.max(0.1, arcAngle);
+    cursor = t2;
+
+    if (collectSeams && r >= 5) {
+      seams.push({ at: t1, dir: dirIn }, { at: t2, dir: dirOut });
+    }
+  }
+
+  const end = pts[pts.length - 1]!;
+  parts.push(`L ${end.x} ${end.y}`);
+  total += Math.hypot(end.x - cursor.x, end.y - cursor.y);
+
+  // Add intermediate union couplings on very long straight headers.
+  if (collectSeams) {
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1]!;
+      const b = pts[i]!;
+      const segLen = Math.hypot(b.x - a.x, b.y - a.y);
+      if (segLen >= 300) {
+        const dir = towards(a, b);
+        seams.push({ at: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, dir });
+      }
+    }
+  }
+
+  return { d: parts.join(" "), length: Math.max(1, total), seams };
 }
 
 /** Concentric reducer outline from the `wide` end centre to the `narrow` one. */
@@ -93,7 +177,38 @@ function cone(
     .join(" ");
 }
 
-/** Flange + collar on a joint, reaching from `at` along `dir`, like the vessel nozzles. */
+/** Machined weld/socket collar perpendicular to the pipe axis at `at`. */
+function WeldCollar({
+  at,
+  dir,
+  od,
+  scale,
+}: {
+  at: XYPosition;
+  dir: XYPosition;
+  od: number;
+  scale: number;
+}) {
+  const half = (od / 2 + COLLAR_OVERHANG) * scale;
+  const thick = COLLAR_THICK * scale;
+  const a = along(at, dir, -thick / 2);
+  const b = along(at, dir, thick / 2);
+  const rect =
+    Math.abs(dir.x) > Math.abs(dir.y)
+      ? { x: Math.min(a.x, b.x), y: at.y - half, width: thick, height: half * 2 }
+      : { x: at.x - half, y: Math.min(a.y, b.y), width: half * 2, height: thick };
+  return (
+    <rect
+      {...rect}
+      rx={0.9 * scale}
+      fill={PIPE_METAL.flange}
+      stroke={PIPE_METAL.stroke}
+      strokeWidth={1.1 * scale}
+    />
+  );
+}
+
+/** Bolted flange + hub collar on a joint. */
 function JointFlange({
   at,
   dir,
@@ -105,37 +220,51 @@ function JointFlange({
   od: number;
   scale: number;
 }) {
-  const plate = (thick: number, overhang: number, inset: number) => {
-    const half = (od / 2 + overhang) * scale;
-    const a = along(at, dir, inset * scale);
-    const b = along(at, dir, (inset + thick) * scale);
-    return Math.abs(dir.x) > Math.abs(dir.y)
-      ? { x: Math.min(a.x, b.x), y: at.y - half, width: thick * scale, height: half * 2 }
-      : { x: at.x - half, y: Math.min(a.y, b.y), width: half * 2, height: thick * scale };
-  };
+  const half = (od / 2 + FLANGE_OVERHANG) * scale;
+  const thick = FLANGE_THICK * scale;
+  const horiz = Math.abs(dir.x) > Math.abs(dir.y);
+  const a = along(at, dir, 0);
+  const b = along(at, dir, thick);
+  const plate = horiz
+    ? { x: Math.min(a.x, b.x), y: at.y - half, width: thick, height: half * 2 }
+    : { x: at.x - half, y: Math.min(a.y, b.y), width: half * 2, height: thick };
+  const mid = along(at, dir, thick / 2);
+  const boltOffset = Math.max(half - 2.6 * scale, (od / 2) * scale);
+  const bolts: XYPosition[] = horiz
+    ? [
+        { x: mid.x, y: mid.y - boltOffset },
+        { x: mid.x, y: mid.y + boltOffset },
+      ]
+    : [
+        { x: mid.x - boltOffset, y: mid.y },
+        { x: mid.x + boltOffset, y: mid.y },
+      ];
   return (
     <>
       <rect
-        {...plate(FLANGE_THICK, FLANGE_OVERHANG, 0)}
+        {...plate}
         rx={1.5 * scale}
-        fill={PIPE_FILL}
+        fill={PIPE_METAL.flange}
         stroke={PIPE_METAL.stroke}
         strokeWidth={1.5 * scale}
       />
-      <rect
-        {...plate(COLLAR_THICK, COLLAR_OVERHANG, (FLANGE_THICK - COLLAR_THICK) / 2)}
-        rx={scale}
-        fill={PIPE_METAL.mid}
-        stroke={PIPE_METAL.stroke}
-        strokeWidth={scale}
-      />
+      {bolts.map((p, idx) => (
+        <circle
+          key={idx}
+          cx={p.x}
+          cy={p.y}
+          r={1.3 * scale}
+          fill={PIPE_METAL.bolt}
+        />
+      ))}
     </>
   );
 }
 
 /**
- * A plant pipe drawn like the reactor pipes. Ends with different bores get a
- * concentric reducer on the run into the target end.
+ * Industrial brushed-stainless plant pipe with swept 90° elbows, coaxial
+ * cylindrical highlight, elbow weld collars, concentric bore reducers, and
+ * animated process-water flow.
  */
 export default function PipeShape({
   route,
@@ -149,17 +278,16 @@ export default function PipeShape({
   flow = null,
 }: PipeShapeProps) {
   const filterId = `bp-pipe-${useId().replace(/:/g, "")}`;
-  const { points, path, length } = route;
+  const { points } = route;
   const first = points[0]!;
   const last = points[points.length - 1]!;
   const beforeLast = points[points.length - 2] ?? first;
   const outDir = towards(first, points[1] ?? last);
   const inDir = towards(beforeLast, last);
   const backDir = { x: -inDir.x, y: -inDir.y };
+  const bendRadius = ELBOW_RADIUS * scale;
 
   const lastRun = Math.hypot(last.x - beforeLast.x, last.y - beforeLast.y);
-  // Reach past the tip into the unit's painted nozzle so plant + unit meet flush.
-  // Bury a bit deeper into the thinner fitting ports so the OD step sits inside.
   const tipOverlap = Math.max(
     3 * scale,
     0.45 * Math.min(sourceOd, targetOd) * scale,
@@ -173,7 +301,6 @@ export default function PipeShape({
           0,
           Math.min(REDUCER_LENGTH * scale, lastRun - flangeLength - tipOverlap - 2 * scale)
         );
-  // Cone ends at the tip; a short target-OD stub continues into the nozzle.
   const reducer =
     reducerLength > 0
       ? {
@@ -184,17 +311,18 @@ export default function PipeShape({
   const tipStubEnd = along(last, inDir, tipOverlap);
   const tipStub =
     reducer && flangeLength === 0
-      ? polyline([reducer.narrow, tipStubEnd])
+      ? `M ${reducer.narrow.x} ${reducer.narrow.y} L ${tipStubEnd.x} ${tipStubEnd.y}`
       : null;
-  const body = polyline([
+
+  const bodyPts = [
     along(first, outDir, -tipOverlap),
     ...points.slice(1, -1),
-    reducer
-      ? along(reducer.wide, inDir, 0.5 * scale)
-      : tipStubEnd,
-  ]);
+    reducer ? along(reducer.wide, inDir, 0.5 * scale) : tipStubEnd,
+  ];
+  const bodySwept = buildSweptPath(bodyPts, bendRadius, true);
+  const fullSwept = buildSweptPath(points, bendRadius, false);
 
-  const pad = (Math.max(sourceOd, targetOd) / 2 + FLANGE_OVERHANG + 8) * scale;
+  const pad = (Math.max(sourceOd, targetOd) / 2 + FLANGE_OVERHANG + 10) * scale;
   const xs = points.map((p) => p.x);
   const ys = points.map((p) => p.y);
   const minX = Math.min(...xs) - pad;
@@ -204,27 +332,18 @@ export default function PipeShape({
   const flowHead = Math.min(1, Math.max(0, flow?.progress01 ?? 0));
   const flowTail = Math.min(flowHead, Math.max(0, flow?.tail01 ?? 0));
   const flowSpan = flowHead - flowTail;
-  const showFlow = Boolean(flow && flowSpan > 0.01 && length > 0);
+  const showFlow = Boolean(flow && flowSpan > 0.01 && fullSwept.length > 0);
 
-  // Same fill ratio as the vessel outflow (water/OD = 20/30) on every bore.
   const sourceWater = Math.max(2, waterWidthForOd(sourceOd) * scale);
   const targetWater = Math.max(2, waterWidthForOd(targetOd) * scale);
   const bore = flow?.od ?? Math.min(sourceOd, targetOd);
   const nominalWater = Math.max(2, waterWidthForOd(bore) * scale);
-  // Single stream keeps the nominal stroke; merged drains thicken toward the bore.
   const rateFill = Math.min(2, Math.max(0, flow?.rateFill01 ?? 1));
   const maxWater = Math.max(nominalWater, bore * scale * 0.88);
   const uniformWater =
     nominalWater + (maxWater - nominalWater) * Math.max(0, rateFill - 1);
 
-  const bodyPts = [
-    along(first, outDir, -tipOverlap),
-    ...points.slice(1, -1),
-    reducer
-      ? along(reducer.wide, inDir, 0.5 * scale)
-      : tipStubEnd,
-  ];
-  const bodyLen = Math.max(1, polyLength(bodyPts));
+  const bodyLen = bodySwept.length;
   const stubLen = reducer
     ? Math.max(
         1,
@@ -234,8 +353,6 @@ export default function PipeShape({
   const coneLen = reducerLength;
   const totalFlowLen = bodyLen + coneLen + stubLen;
 
-  // Map edge progress onto the reducer run in flow order: body → cone → thin
-  // stub with the stored direction, stub → cone → body against it.
   const headDist = flowHead * totalFlowLen;
   const tailDist = flowTail * totalFlowLen;
   const bodyStart = flowAlongSource ? 0 : stubLen + coneLen;
@@ -253,24 +370,36 @@ export default function PipeShape({
   const stubTail = Math.min(stubHead, wetShare(tailDist, stubStart, stubLen));
   const stubSpan = stubHead - stubTail;
 
-  const waterPath = flowAlongSource ? path : polyline([...points].reverse());
-  const bodyWaterPath = flowAlongSource ? body : polyline([...bodyPts].reverse());
+  const waterSwept = flowAlongSource
+    ? fullSwept
+    : buildSweptPath([...points].reverse(), bendRadius, false);
+  const bodyWaterSwept = flowAlongSource
+    ? bodySwept
+    : buildSweptPath([...bodyPts].reverse(), bendRadius, false);
   const stubPath = reducer
     ? flowAlongSource
-      ? polyline([reducer.narrow, tipStubEnd])
-      : polyline([tipStubEnd, reducer.narrow])
+      ? `M ${reducer.narrow.x} ${reducer.narrow.y} L ${tipStubEnd.x} ${tipStubEnd.y}`
+      : `M ${tipStubEnd.x} ${tipStubEnd.y} L ${reducer.narrow.x} ${reducer.narrow.y}`
     : "";
 
   const blendToInlet = Boolean(flow?.blendToInlet);
   const gradId = `${filterId}-inlet`;
+  const flowClipId = `${filterId}-wclip`;
   const gradFrom = flowAlongSource ? first : last;
   const gradTo = flowAlongSource ? last : first;
   const waterPaint = blendToInlet ? `url(#${gradId})` : PIPE_WATER_OUTLET;
+  const wallStroke = (sourceOd + 3.4) * scale;
+  const coreStroke = Math.max(2.2, sourceOd * 0.36 * scale);
+  const targetWallStroke = (targetOd + 3.4) * scale;
+  const targetCoreStroke = Math.max(2, targetOd * 0.36 * scale);
 
   return (
-    <g className={["bp-pipe", selected ? "is-selected" : "", className].filter(Boolean).join(" ")}>
+    <g
+      className={["bp-pipe", selected ? "is-selected" : "", className]
+        .filter(Boolean)
+        .join(" ")}
+    >
       <defs>
-        {/* User-space region: a straight run has a zero-height bounding box. */}
         <filter
           id={filterId}
           filterUnits="userSpaceOnUse"
@@ -280,11 +409,11 @@ export default function PipeShape({
           height={Math.max(...ys) + pad - minY}
         >
           <feDropShadow
-            dx={scale}
-            dy={2 * scale}
-            stdDeviation={1.1 * scale}
-            floodColor="#000"
-            floodOpacity="0.18"
+            dx={0.8 * scale}
+            dy={2.2 * scale}
+            stdDeviation={1.4 * scale}
+            floodColor="#0f172a"
+            floodOpacity="0.2"
           />
         </filter>
         {blendToInlet ? (
@@ -301,20 +430,37 @@ export default function PipeShape({
             <stop offset="100%" stopColor={PIPE_WATER_INLET} />
           </linearGradient>
         ) : null}
+        {showFlow && !reducer ? (
+          <clipPath id={flowClipId}>
+            <path
+              d={waterSwept.d}
+              fill="none"
+              stroke="#fff"
+              strokeWidth={uniformWater}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeDasharray={`${flowSpan * waterSwept.length} ${waterSwept.length}`}
+              strokeDashoffset={-flowTail * waterSwept.length}
+            />
+          </clipPath>
+        ) : null}
       </defs>
+
       {selected ? (
         <path
           className="bp-pipe__halo"
-          d={route.path}
+          d={fullSwept.d}
           strokeWidth={(Math.max(sourceOd, targetOd) + 22) * scale}
         />
       ) : null}
+
       <g filter={`url(#${filterId})`}>
+        {/* 1. Outer structural steel wall */}
         <path
-          d={body}
+          d={bodySwept.d}
           fill="none"
           stroke={PIPE_METAL.stroke}
-          strokeWidth={(sourceOd + 2) * scale}
+          strokeWidth={wallStroke}
           strokeLinecap="butt"
           strokeLinejoin="round"
         />
@@ -323,8 +469,8 @@ export default function PipeShape({
             points={cone(
               reducer.wide,
               reducer.narrow,
-              (sourceOd / 2 + 1) * scale,
-              (targetOd / 2 + 1) * scale
+              (sourceOd / 2 + 1.7) * scale,
+              (targetOd / 2 + 1.7) * scale
             )}
             fill={PIPE_METAL.stroke}
           />
@@ -334,12 +480,14 @@ export default function PipeShape({
             d={tipStub}
             fill="none"
             stroke={PIPE_METAL.stroke}
-            strokeWidth={(targetOd + 2) * scale}
+            strokeWidth={targetWallStroke}
             strokeLinecap="butt"
           />
         ) : null}
+
+        {/* 2. Brushed stainless barrel */}
         <path
-          d={body}
+          d={bodySwept.d}
           fill="none"
           stroke={PIPE_FILL}
           strokeWidth={sourceOd * scale}
@@ -348,7 +496,12 @@ export default function PipeShape({
         />
         {reducer ? (
           <polygon
-            points={cone(reducer.wide, reducer.narrow, (sourceOd / 2) * scale, (targetOd / 2) * scale)}
+            points={cone(
+              reducer.wide,
+              reducer.narrow,
+              (sourceOd / 2) * scale,
+              (targetOd / 2) * scale
+            )}
             fill={PIPE_FILL}
           />
         ) : null}
@@ -361,29 +514,98 @@ export default function PipeShape({
             strokeLinecap="butt"
           />
         ) : null}
-        {sourceJoint ? <JointFlange at={first} dir={outDir} od={sourceOd} scale={scale} /> : null}
-        {targetJoint ? <JointFlange at={last} dir={backDir} od={targetOd} scale={scale} /> : null}
-      </g>
-      {showFlow && !reducer ? (
+
+        {/* 3. Coaxial cylindrical specular highlight */}
         <path
-          className="bp-pipe__water"
-          d={waterPath}
+          d={bodySwept.d}
           fill="none"
-          stroke={waterPaint}
-          strokeWidth={uniformWater}
-          strokeLinecap="round"
+          stroke={PIPE_METAL.core}
+          strokeWidth={coreStroke}
+          strokeLinecap="butt"
           strokeLinejoin="round"
-          strokeDasharray={`${flowSpan * length} ${length}`}
-          strokeDashoffset={-flowTail * length}
-          opacity={1}
-          style={{ pointerEvents: "none" }}
+          opacity={0.78}
         />
+        {reducer ? (
+          <polygon
+            points={cone(
+              reducer.wide,
+              reducer.narrow,
+              coreStroke / 2,
+              targetCoreStroke / 2
+            )}
+            fill={PIPE_METAL.core}
+            opacity={0.78}
+          />
+        ) : null}
+        {tipStub ? (
+          <path
+            d={tipStub}
+            fill="none"
+            stroke={PIPE_METAL.core}
+            strokeWidth={targetCoreStroke}
+            strokeLinecap="butt"
+            opacity={0.78}
+          />
+        ) : null}
+
+        {/* 4. Elbow socket-weld collars & reducer rings */}
+        {bodySwept.seams.map((seam, idx) => (
+          <WeldCollar
+            key={idx}
+            at={seam.at}
+            dir={seam.dir}
+            od={sourceOd}
+            scale={scale}
+          />
+        ))}
+        {reducer ? (
+          <>
+            <WeldCollar at={reducer.wide} dir={inDir} od={sourceOd} scale={scale} />
+            <WeldCollar at={reducer.narrow} dir={inDir} od={targetOd} scale={scale} />
+          </>
+        ) : null}
+        {sourceJoint ? (
+          <JointFlange at={first} dir={outDir} od={sourceOd} scale={scale} />
+        ) : null}
+        {targetJoint ? (
+          <JointFlange at={last} dir={backDir} od={targetOd} scale={scale} />
+        ) : null}
+      </g>
+
+      {/* Live water stream + animated velocity pulse */}
+      {showFlow && !reducer ? (
+        <g style={{ pointerEvents: "none" }}>
+          <path
+            className="bp-pipe__water"
+            d={waterSwept.d}
+            fill="none"
+            stroke={waterPaint}
+            strokeWidth={uniformWater}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeDasharray={`${flowSpan * waterSwept.length} ${waterSwept.length}`}
+            strokeDashoffset={-flowTail * waterSwept.length}
+          />
+          {flow?.flowing ? (
+            <path
+              className="bp-pipe__water-pulse"
+              d={waterSwept.d}
+              clipPath={`url(#${flowClipId})`}
+              fill="none"
+              stroke="rgba(224, 242, 254, 0.7)"
+              strokeWidth={Math.max(1.6, uniformWater * 0.34)}
+              strokeLinecap="round"
+              strokeDasharray={`${14 * scale} ${26 * scale}`}
+            />
+          ) : null}
+        </g>
       ) : null}
+
       {showFlow && reducer ? (
         <g className="bp-pipe__water" style={{ pointerEvents: "none" }}>
           {bodySpan > 0.01 ? (
             <path
-              d={bodyWaterPath}
+              d={bodyWaterSwept.d}
               fill="none"
               stroke={waterPaint}
               strokeWidth={sourceWater}

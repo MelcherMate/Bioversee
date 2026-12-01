@@ -138,14 +138,14 @@
   position: relative;
   z-index: 1;
   max-width: 100%;
-  /* Sit close under the vessel; leave room for the bottom outlet ring. */
-  margin-top: -24px;
-  padding: 2px 10px;
+  /* Sit close under the 2× vessel; leave room for the bottom outlet ring. */
+  margin-top: -42px;
+  padding: 3px 12px;
   border-radius: 999px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 700;
   color: var(--bv-text);
   pointer-events: auto;
@@ -313,11 +313,11 @@
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 20px;
-  height: 20px;
-  margin: -10px 0 0 -10px;
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
   box-sizing: border-box;
-  border: 1.5px solid transparent;
+  border: 2px solid transparent;
   border-radius: 50%;
   background: transparent;
   pointer-events: none;
@@ -343,6 +343,16 @@
   .react-flow__handle.bp-port.bp-port--open.connectionindicator:hover::after {
   border-color: var(--cp-edit);
   background: var(--cp-edit-soft);
+}
+
+@keyframes bp-water-pulse {
+  to {
+    stroke-dashoffset: -48px;
+  }
+}
+
+.bp-pipe__water-pulse {
+  animation: bp-water-pulse 0.65s linear infinite;
 }
 
 .bp-pipe__halo {

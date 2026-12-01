@@ -1,7 +1,7 @@
 .bp-fitting {
   position: relative;
-  width: calc(160px * 0.3);
-  height: calc(160px * 0.3);
+  width: calc(160px * 0.6);
+  height: calc(160px * 0.6);
   line-height: 0;
   overflow: visible;
 }
@@ -9,47 +9,160 @@
 .bp-fitting__svg {
   display: block;
   overflow: visible;
+  filter: drop-shadow(0 2px 4px rgba(15, 23, 42, 0.14));
+}
+
+.bp-fitting.is-selected .bp-fitting__svg {
+  filter:
+    drop-shadow(0 0 0.5px var(--bv-accent))
+    drop-shadow(0 3px 8px color-mix(in srgb, var(--bv-accent) 32%, transparent));
+}
+
+.cp-line__canvas.is-editing .bp-fitting.is-selected .bp-fitting__svg {
+  filter:
+    drop-shadow(0 0 1px var(--cp-edit))
+    drop-shadow(0 3px 8px color-mix(in srgb, var(--cp-edit) 38%, transparent));
 }
 
 .bp-fitting__water {
   pointer-events: none;
 }
 
+/* Status badge above control valve & pump ("Open" / "Closed", "On" / "Off"). */
+.bp-fitting__status {
+  position: absolute;
+  left: 50%;
+  top: -14px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 56px;
+  height: 24px;
+  padding: 0 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  transform: translate(-50%, -100%);
+  pointer-events: none;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+.bp-fitting.is-kind-valve .bp-fitting__status {
+  top: -32px;
+}
+
+.bp-fitting__status.is-positive {
+  background: #dcf2e5;
+  border: 1px solid #8ec9a6;
+  color: #1c6b3d;
+}
+
+.bp-fitting__status.is-negative {
+  background: #f8e2dc;
+  border: 1px solid #dea698;
+  color: #9e3823;
+}
+
+/* Operate-mode pill button ("Open" / "Close", "Start" / "Stop"). */
+.bp-fitting__action {
+  position: absolute;
+  left: calc(100% + 8px);
+  top: 50%;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 66px;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--bv-glass-border, rgba(148, 163, 184, 0.38));
+  border-radius: 999px;
+  background: var(--bv-card, #ffffff);
+  color: var(--bv-text, #1e293b);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transform: translateY(-50%);
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.1);
+  transition:
+    background 0.15s var(--bv-ease, ease),
+    border-color 0.15s var(--bv-ease, ease),
+    transform 0.12s var(--bv-ease, ease),
+    box-shadow 0.15s var(--bv-ease, ease);
+}
+
+.bp-fitting__action:hover {
+  background: var(--bv-fill, #f1f5f9);
+  border-color: var(--bv-accent, #0d9488);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.15);
+}
+
+.bp-fitting__action:active {
+  transform: translateY(-50%) scale(0.97);
+}
+
 .bp-fitting__name {
   position: absolute;
   left: 50%;
-  bottom: -18px;
+  bottom: -22px;
   margin: 0;
-  max-width: 120px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  max-width: 168px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   transform: translateX(-50%);
-  font-size: 11px;
-  font-weight: 650;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.3;
   color: var(--bv-text-secondary);
   pointer-events: none;
 }
 
+.bp-fitting.is-selected .bp-fitting__name {
+  background: var(--bv-accent);
+  color: #fff;
+}
+
+.cp-line__canvas.is-editing .bp-fitting.is-selected .bp-fitting__name {
+  background: var(--cp-edit);
+  color: #1d1d1f;
+}
+
 /* Centered under the label so it stays attached across rotations. */
-.bp-fitting__rotate {
+.bp-fitting__tools {
   position: absolute;
   left: 50%;
-  top: calc(100% + 20px);
-  z-index: 2;
+  top: calc(100% + 26px);
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transform: translateX(-50%);
+}
+
+.bp-fitting__rotate {
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
   padding: 0;
   border: 1px solid var(--bv-line);
   border-radius: 8px;
   background: var(--bv-card);
   color: var(--bv-text-secondary);
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1;
   cursor: pointer;
-  transform: translateX(-50%);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
 }
 
 .bp-fitting__rotate:hover {

@@ -1,20 +1,32 @@
-/** Geometry for the process-equipment drawings (drawing units: pipe OD = 20). */
+/**
+ * Geometry for inline process-equipment drawings in node authoring coordinates.
+ * Equipment boxes are 240 × 240 (center at 120, 120; half-span 120) so at
+ * `REACTOR_SCALE = 0.6` each unit renders at 144 × 144 px on the canvas.
+ */
 
 export type Pt = { x: number; y: number };
 export type ViewBox = { x: number; y: number; w: number; h: number };
 
-export const VALVE_VIEWBOX: ViewBox = { x: -76, y: -120, w: 152, h: 146 };
-export const VALVE_PORTS = { inlet: { x: -72, y: 0 }, outlet: { x: 72, y: 0 } };
+export const EQUIPMENT_DRAW_SIZE = 240;
+export const EQUIPMENT_HALF = EQUIPMENT_DRAW_SIZE / 2;
+/** X offset of the pump's top discharge nozzle relative to center (before flip/rotation). */
+export const PUMP_DISCHARGE_DX = -42;
 
-export const PUMP_VIEWBOX: ViewBox = { x: -106, y: -98, w: 202, h: 154 };
+export const VALVE_VIEWBOX: ViewBox = { x: -120, y: -120, w: 240, h: 240 };
+export const VALVE_PORTS = {
+  inlet: { x: -EQUIPMENT_HALF, y: 0 },
+  outlet: { x: EQUIPMENT_HALF, y: 0 },
+};
+
+export const PUMP_VIEWBOX: ViewBox = { x: -120, y: -120, w: 240, h: 240 };
 export const PUMP_PORTS = {
-  suction: { x: -104, y: 0 }, // faces left
-  dischargeTop: { x: -60, y: -84 }, // faces up   (discharge="top")
-  dischargeRight: { x: 94, y: -84 }, // faces right (discharge="right")
+  suction: { x: -EQUIPMENT_HALF, y: 0 },
+  dischargeTop: { x: PUMP_DISCHARGE_DX, y: -EQUIPMENT_HALF },
+  dischargeRight: { x: EQUIPMENT_HALF, y: -EQUIPMENT_HALF + 36 },
 };
 
 /** Port position in px relative to the top-left of the rendered <svg>. */
-export const portPx = (p: Pt, vb: ViewBox, scale = 0.55) => ({
+export const portPx = (p: Pt, vb: ViewBox, scale = 0.6) => ({
   x: (p.x - vb.x) * scale,
   y: (p.y - vb.y) * scale,
 });

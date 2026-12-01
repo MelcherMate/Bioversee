@@ -1,7 +1,7 @@
 import {
   forkBranchIds,
   isForkKind,
-  isPipeFittingDeviceType,
+  isInlineFittingDevice,
   parsePipeFittingConfig,
   type PipeFittingConfig,
 } from "./pipeFittings";
@@ -18,6 +18,7 @@ export type ForkMode = "split" | "join";
 export type NetworkDevice = {
   id: string;
   type: string;
+  name?: string;
   config: Record<string, unknown>;
 };
 
@@ -49,22 +50,35 @@ function opposite(role: PortRole): PortRole {
   return role === "in" ? "out" : "in";
 }
 
-/** Fixed direction of a reactor nozzle; fittings have none of their own. */
-function vesselRole(device: NetworkDevice | undefined, handleId: string): PortRole | null {
-  if (device?.type !== "bioreactor") return null;
-  if (handleId === "outlet") return "out";
-  if (handleId === "inlet") return "in";
+/** Fixed direction of a vessel / pump / source / sink port; passive fittings have none. */
+export function fixedPortRole(
+  device: NetworkDevice | undefined,
+  handleId: string
+): PortRole | null {
+  if (!device) return null;
+  if (device.type === "bioreactor") {
+    if (handleId === "outlet") return "out";
+    if (handleId === "inlet") return "in";
+    return null;
+  }
+  if (isInlineFittingDevice(device)) {
+    const cfg = parsePipeFittingConfig(device.config, device);
+    if (cfg.kind === "pump") {
+      if (handleId === "outlet") return "out";
+      if (handleId === "inlet") return "in";
+    }
+    if (cfg.kind === "water_source" && handleId === "outlet") return "out";
+    if (cfg.kind === "water_sink" && handleId === "inlet") return "in";
+  }
   return null;
 }
 
 const CROSS_PARTNER: Record<string, string> = { n: "s", s: "n", e: "w", w: "e" };
 
 /**
- * Infer flow direction through the plant from the reactor nozzles.
- * Water leaves a reactor at its outlet and enters at its inlet; a pipe carries
- * it from an "out" port to an "in" port; reducers and cross axes pass it
- * straight through; forks either split or join, decided by the first pipe
- * that brings direction to them. Pipes are applied oldest first.
+ * Infer flow direction through the plant from directed nozzles (reactors, pumps,
+ * sources, sinks). Reducers, valves, and cross axes pass flow straight through;
+ * forks either split or join, decided by the first pipe that brings direction.
  */
 export function inferPipeNetwork(
   devices: NetworkDevice[],
@@ -74,10 +88,10 @@ export function inferPipeNetwork(
   const configs = new Map<string, PipeFittingConfig>();
   const fittingConfig = (deviceId: string): PipeFittingConfig | null => {
     const device = byId.get(deviceId);
-    if (!device || !isPipeFittingDeviceType(device.type)) return null;
+    if (!device || !isInlineFittingDevice(device)) return null;
     let config = configs.get(deviceId);
     if (!config) {
-      config = parsePipeFittingConfig(device.config);
+      config = parsePipeFittingConfig(device.config, device);
       configs.set(deviceId, config);
     }
     return config;
@@ -119,13 +133,25 @@ export function inferPipeNetwork(
       const deviceId = key.slice(0, split);
       const handleId = key.slice(split + 2);
 
-      // A pipe carries water from its "out" end to its "in" end.
       for (const { other } of edgesAt.get(key) ?? []) assign(other, opposite(role));
 
       const config = fittingConfig(deviceId);
       if (!config) continue;
       if (config.kind === "reducer") {
         assign(portKey(deviceId, handleId === "wide" ? "thin" : "wide"), opposite(role));
+      } else if (config.kind === "valve") {
+        if (handleId === "inlet" || handleId === "outlet") {
+          assign(
+            portKey(deviceId, handleId === "inlet" ? "outlet" : "inlet"),
+            opposite(role)
+          );
+        }
+      } else if (config.kind === "pump") {
+        if (handleId === "inlet" && role === "in") {
+          assign(portKey(deviceId, "outlet"), "out");
+        } else if (handleId === "outlet" && role === "out") {
+          assign(portKey(deviceId, "inlet"), "in");
+        }
       } else if (config.kind === "cross") {
         const partner = CROSS_PARTNER[handleId];
         if (partner) assign(portKey(deviceId, partner), opposite(role));
@@ -147,7 +173,6 @@ export function inferPipeNetwork(
     }
   };
 
-  // Oldest pipe first, so the first connection decides a fork's direction.
   const ordered = edges
     .map((edge, index) => ({ edge, index }))
     .sort((x, y) => {
@@ -163,7 +188,7 @@ export function inferPipeNetwork(
       [edge.source, edge.sourceHandle],
       [edge.target, edge.targetHandle],
     ] as const) {
-      const role = vesselRole(byId.get(deviceId), handleId);
+      const role = fixedPortRole(byId.get(deviceId), handleId);
       if (role) assign(portKey(deviceId, handleId), role);
     }
     propagate();
@@ -182,11 +207,6 @@ export function inferPipeNetwork(
 
 export type PortRef = { deviceId: string; handleId: string };
 
-/**
- * Can a new pipe join these two ports, and which way will water run?
- * `forward` is true when water flows a → b, false for b → a, null while the
- * direction is still open (two fittings that no reactor reaches yet).
- */
 export function checkPipeConnection(
   devices: NetworkDevice[],
   edges: NetworkEdge[],
@@ -196,12 +216,11 @@ export function checkPipeConnection(
   const byId = new Map(devices.map((d) => [d.id, d]));
   const before = inferPipeNetwork(devices, edges);
   const roleOf = (p: PortRef) =>
-    vesselRole(byId.get(p.deviceId), p.handleId) ??
+    fixedPortRole(byId.get(p.deviceId), p.handleId) ??
     before.roles.get(portKey(p.deviceId, p.handleId)) ??
     null;
   const ra = roleOf(a);
   const rb = roleOf(b);
-  // Two ends pushing water into each other, or two ends both waiting for it.
   if (ra && rb && ra === rb) return { ok: false, forward: null };
 
   const candidate: NetworkEdge = {

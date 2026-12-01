@@ -9,7 +9,7 @@ import type { AccessibleDevice } from "../../../lib/devices";
 import {
   fittingHandleOutward,
   fittingHandlePoint,
-  isPipeFittingDeviceType,
+  isInlineFittingDevice,
   parsePipeFittingConfig,
 } from "../../../lib/pipeFittings";
 import { fittingStepKey, type FlowSink } from "../../../lib/plantFlow";
@@ -96,8 +96,8 @@ function sprinklePointForSink(
 
   let dx = 0;
   let dy = 1;
-  if (device && isPipeFittingDeviceType(device.type)) {
-    const config = parsePipeFittingConfig(device.config);
+  if (device && isInlineFittingDevice(device)) {
+    const config = parsePipeFittingConfig(device.config, device);
     const dir = fittingHandleOutward(config, handleId);
     dx = dir.dx;
     dy = dir.dy;
@@ -125,8 +125,8 @@ function sprinklePointForSink(
     };
   }
 
-  if (device && isPipeFittingDeviceType(device.type)) {
-    const config = parsePipeFittingConfig(device.config);
+  if (device && isInlineFittingDevice(device)) {
+    const config = parsePipeFittingConfig(device.config, device);
     const point = fittingHandlePoint(config, handleId);
     if (point) {
       return {

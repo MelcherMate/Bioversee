@@ -1,7 +1,7 @@
 import { Position, type Rect, type XYPosition } from "@xyflow/react";
 
 /** Straight run past a unit's box before the route may turn (canvas units). */
-export const PIPE_ROUTE_OFFSET = 16;
+export const PIPE_ROUTE_OFFSET = 26;
 
 export type PipeEnd = XYPosition & {
   position: Position;

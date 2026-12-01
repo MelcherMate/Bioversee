@@ -839,8 +839,8 @@ function tick(job: InternalJob, now: number) {
       held > 1e-9 ? Math.min((pending / held) * nominal, nominal * 4) : nominal;
     const give = drained || held <= 1e-9 ? pending : Math.min(pending, outflow * dt);
 
-    if (sink.kind === "sprinkle") {
-      // Atmosphere: volume leaves the pipes, nothing to store.
+    if (sink.kind === "sprinkle" || sink.kind === "drain") {
+      // Atmosphere / drain sump: volume leaves the pipes, nothing to store.
       if (give > 0) {
         job.volumeDelivered += give;
         job.inTransit.set(key, Math.max(0, pending - give));
