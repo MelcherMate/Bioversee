@@ -4,7 +4,14 @@ import "./Toast.css";
 
 export type ToastTone = "info" | "success" | "warning" | "error";
 
-export type ToastItem = {
+export type ToastActions = {
+  acceptLabel?: string;
+  declineLabel?: string;
+  onAccept?: () => void;
+  onDecline?: () => void;
+};
+
+export type ToastItem = ToastActions & {
   id: string;
   tone: ToastTone;
   title: string;
@@ -16,7 +23,7 @@ type ToastStackProps = {
   onDismiss: (id: string) => void;
 };
 
-const AUTO_MS = 3200;
+const AUTO_MS = 3800;
 
 export function ToastStack({ toasts, onDismiss }: ToastStackProps) {
   return (
@@ -36,18 +43,51 @@ function ToastCard({
   onDismiss: (id: string) => void;
 }) {
   const { t } = useTranslation();
+  const interactive = Boolean(toast.onAccept || toast.onDecline);
 
   useEffect(() => {
-    if (toast.tone === "info") return;
+    if (toast.tone === "info" || interactive) return;
     const timer = window.setTimeout(() => onDismiss(toast.id), AUTO_MS);
     return () => window.clearTimeout(timer);
-  }, [toast.id, toast.tone, onDismiss]);
+  }, [interactive, toast.id, toast.tone, onDismiss]);
+
+  const handleAccept = () => {
+    onDismiss(toast.id);
+    toast.onAccept?.();
+  };
+
+  const handleDecline = () => {
+    onDismiss(toast.id);
+    toast.onDecline?.();
+  };
 
   return (
-    <div className={`bv-toast bv-toast--${toast.tone}`}>
+    <div
+      className={`bv-toast bv-toast--${toast.tone}${interactive ? " is-interactive" : ""}`}
+    >
       <div className="bv-toast__body">
         <p className="bv-toast__title">{toast.title}</p>
-        {toast.detail && <p className="bv-toast__detail">{toast.detail}</p>}
+        {toast.detail ? <p className="bv-toast__detail">{toast.detail}</p> : null}
+        {interactive ? (
+          <div className="bv-toast__actions">
+            {toast.onAccept ? (
+              <button
+                type="button"
+                className="bv-toast__btn bv-toast__btn--accept"
+                onClick={handleAccept}
+              >
+                {toast.acceptLabel || t("piping.toastAccept")}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="bv-toast__btn bv-toast__btn--decline"
+              onClick={handleDecline}
+            >
+              {toast.declineLabel || t("piping.toastDecline")}
+            </button>
+          </div>
+        ) : null}
       </div>
       <button
         type="button"
@@ -57,7 +97,9 @@ function ToastCard({
       >
         ×
       </button>
-      {toast.tone !== "info" && <span className="bv-toast__timer" />}
+      {toast.tone !== "info" && !interactive ? (
+        <span className="bv-toast__timer" />
+      ) : null}
     </div>
   );
 }
@@ -69,11 +111,22 @@ export function useToasts() {
     setToasts((current) => current.filter((toast) => toast.id !== id));
   }, []);
 
-  const push = useCallback((tone: ToastTone, title: string, detail?: string) => {
-    const id = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-    setToasts((current) => [...current, { id, tone, title, detail }]);
-    return id;
-  }, []);
+  const push = useCallback(
+    (
+      tone: ToastTone,
+      title: string,
+      detail?: string,
+      actions?: ToastActions
+    ) => {
+      const id = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+      setToasts((current) => [
+        ...current,
+        { id, tone, title, detail, ...actions },
+      ]);
+      return id;
+    },
+    []
+  );
 
   const replace = useCallback(
     (id: string, tone: ToastTone, title: string, detail?: string) => {

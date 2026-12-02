@@ -354,7 +354,15 @@
     "blockedDeadEndTitle": "Ablaufleitung blockiert",
     "blockedDeadEndDetail": "Kein offener Fließweg zu einem Zielreaktor oder Ablauf.",
     "drainAtmosphereTitle": "Ablauf in die Umgebung",
-    "drainAtmosphereDetail": "Kein angeschlossener Reaktor nimmt den Strom auf — Wasser spritzt an offenen Rohrenden."
+    "drainAtmosphereDetail": "Kein angeschlossener Reaktor nimmt den Strom auf — Wasser spritzt an offenen Rohrenden.",
+    "toastAccept": "Akzeptieren",
+    "toastDecline": "Ablehnen",
+    "fixPromptTitle": "Armatur in der Leitung inaktiv",
+    "fixPromptDetail": "{{names}} blockiert den Vorgang. Aktivieren und Prozess starten?",
+    "blockedNoSourceTitle": "Zulaufleitung ohne Quelle",
+    "blockedNoSourceDetail": "Verbinden Sie eine Wasserquelle oder einen gefüllten Reaktor mit der Zulaufleitung.",
+    "blockedUpstreamEmptyTitle": "Quellreaktor leer",
+    "blockedUpstreamEmptyDetail": "Der vorgeschaltete Reaktor enthält keine Flüssigkeit für die Überführung."
   },
   "controlPanel": {
     "plant": "Anlage",

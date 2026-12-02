@@ -434,13 +434,14 @@ export default function PipeShape({
           <clipPath id={flowClipId}>
             <path
               d={waterSwept.d}
+              pathLength={1}
               fill="none"
               stroke="#fff"
               strokeWidth={uniformWater}
               strokeLinecap="round"
               strokeLinejoin="round"
-              strokeDasharray={`${flowSpan * waterSwept.length} ${waterSwept.length}`}
-              strokeDashoffset={-flowTail * waterSwept.length}
+              strokeDasharray={`${flowSpan} 2`}
+              strokeDashoffset={-flowTail}
             />
           </clipPath>
         ) : null}
@@ -578,13 +579,14 @@ export default function PipeShape({
           <path
             className="bp-pipe__water"
             d={waterSwept.d}
+            pathLength={1}
             fill="none"
             stroke={waterPaint}
             strokeWidth={uniformWater}
             strokeLinecap="round"
             strokeLinejoin="round"
-            strokeDasharray={`${flowSpan * waterSwept.length} ${waterSwept.length}`}
-            strokeDashoffset={-flowTail * waterSwept.length}
+            strokeDasharray={`${flowSpan} 2`}
+            strokeDashoffset={-flowTail}
           />
           {flow?.flowing ? (
             <path
@@ -606,13 +608,14 @@ export default function PipeShape({
           {bodySpan > 0.01 ? (
             <path
               d={bodyWaterSwept.d}
+              pathLength={1}
               fill="none"
               stroke={waterPaint}
               strokeWidth={sourceWater}
               strokeLinecap="round"
               strokeLinejoin="round"
-              strokeDasharray={`${bodySpan * bodyLen} ${bodyLen}`}
-              strokeDashoffset={-bodyTail * bodyLen}
+              strokeDasharray={`${bodySpan} 2`}
+              strokeDashoffset={-bodyTail}
             />
           ) : null}
           {coneVisible ? (
@@ -629,13 +632,14 @@ export default function PipeShape({
           {stubSpan > 0.01 ? (
             <path
               d={stubPath}
+              pathLength={1}
               fill="none"
               stroke={blendToInlet ? PIPE_WATER_INLET : waterPaint}
               strokeWidth={targetWater}
               strokeLinecap="round"
               strokeLinejoin="round"
-              strokeDasharray={`${stubSpan * stubLen} ${stubLen}`}
-              strokeDashoffset={-stubTail * stubLen}
+              strokeDasharray={`${stubSpan} 2`}
+              strokeDashoffset={-stubTail}
             />
           ) : null}
         </g>

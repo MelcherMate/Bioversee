@@ -14,6 +14,7 @@ import {
   profileHeldVolume,
   profileRateAt,
   resolveDrainFlow,
+  resolveSourceFillFlow,
   sinkFlowProfiles,
   type DrainBlockReason,
   type FlowGraph,
@@ -174,6 +175,8 @@ type InternalJob = {
   baselineWait: number;
   lastEmittedRate: number;
   isWaterSource?: boolean;
+  targetReactorId?: string;
+  targetDoseLiters?: number;
   onLiveRate?: (rate: number) => void;
   onBlockedMidDrain?: (reason: DrainBlockReason) => void;
   onSourceReleased?: () => void;
@@ -199,6 +202,8 @@ const sinkFeeders = new Map<
 const lastStreamPersistAt = new Map<string, number>();
 /** Live tank level (fill units) of the reactors that are on screen. */
 const levelProbes = new Map<string, () => number>();
+/** Mounted reactor drain triggers so downstream Fill can pull from an upstream reactor. */
+const peerDrainTriggers = new Map<string, (liters: number) => boolean>();
 
 function clampUnits(value: number) {
   return Math.min(VESSEL_MAX_FILL_UNITS, Math.max(0, value));
@@ -743,7 +748,14 @@ function refreshFlow(job: InternalJob) {
   const fill01 = job.isWaterSource
     ? 1
     : clamp01(job.lastSourceUnits / VESSEL_MAX_FILL_UNITS);
-  const base = resolveDrainFlow(job.graph, job.sourceDeviceId, fill01);
+  const base = job.targetReactorId
+    ? resolveSourceFillFlow(
+        job.graph,
+        job.sourceDeviceId,
+        job.targetReactorId,
+        fill01
+      )
+    : resolveDrainFlow(job.graph, job.sourceDeviceId, fill01);
   const blocked = new Set<string>();
   for (const sink of base.sinks) {
     if (sink.kind !== "reactor") continue;
@@ -789,10 +801,38 @@ function tick(job: InternalJob, now: number) {
   // --- Source vessel or pressurized Water Source ----------------------------
   if (!job.released) {
     if (job.isWaterSource) {
-      const srcDev = job.graph.devices.find((d) => d.id === job.sourceDeviceId);
-      const srcShut = !srcDev || job.flow.blockedReason === "closed_valve" && srcDev.config?.open === false;
-      if (job.sourceGone || srcShut) {
+      if (
+        job.sourceGone ||
+        (job.flow.sinks.length === 0 && job.flow.blockedReason)
+      ) {
+        if (!job.sourceGone && job.flow.blockedReason) {
+          job.onBlockedMidDrain?.(job.flow.blockedReason);
+        }
         releaseSource(job);
+      } else if (job.targetDoseLiters != null) {
+        const remaining = Math.max(0, job.targetDoseLiters - job.volumeOut);
+        if (remaining <= 1e-6 || job.flow.totalRate <= 0.005) {
+          releaseSource(job);
+        } else {
+          job.outletPrimed = true;
+          job.outletSeenBusy = true;
+          const liveRate = liveDrainRateForFront(job.flow, job.front, profiles);
+          const stepLiters = Math.min(
+            remaining,
+            unitsToLiters(liveRate * dt, job.sourceCapacityL)
+          );
+          if (stepLiters > 0) {
+            pourIntoPipes(job, stepLiters);
+            job.lastSourceUnits = Math.max(
+              0,
+              job.startSourceUnits -
+                litersToUnits(job.volumeOut, job.sourceCapacityL)
+            );
+          }
+          if (job.volumeOut >= job.targetDoseLiters - 1e-6) {
+            releaseSource(job);
+          }
+        }
       } else if (job.flow.totalRate > 0.01) {
         job.outletPrimed = true;
         job.outletSeenBusy = true;
@@ -1133,6 +1173,140 @@ export function startWaterSourceSupply(input: {
 export function stopWaterSourceSupply(sourceDeviceId: string): void {
   const job = attachedJobs.get(sourceDeviceId);
   if (job && !job.released) releaseSource(job);
+}
+
+/**
+ * Meter a specific dose (`requestedLiters`) out of a pressurized `water_source`
+ * along the pipeline route feeding `targetReactorId`. Water starts at the
+ * `water_source` standpipe, travels through every pipe and fitting in sequence,
+ * and only begins filling `targetReactorId`'s inlet once the front arrives.
+ */
+export function startPlantSourceDoseTransfer(input: {
+  sourceDeviceId: string;
+  targetReactorId: string;
+  requestedLiters: number;
+  userId: string;
+  plantId: string | null;
+  graph: FlowGraph;
+  sinkLevels: Record<string, { capacityL: number; units?: number }>;
+  onBlockedMidDrain?: (reason: DrainBlockReason) => void;
+  onComplete?: (snap: PlantTransferSnapshot) => void;
+}): ResolvedFlow {
+  for (const existing of [...jobs.values()]) {
+    if (
+      !existing.done &&
+      existing.sourceDeviceId === input.sourceDeviceId &&
+      existing.targetReactorId === input.targetReactorId
+    ) {
+      finish(existing);
+    }
+  }
+
+  const flow = resolveSourceFillFlow(
+    input.graph,
+    input.sourceDeviceId,
+    input.targetReactorId,
+    1
+  );
+  if (flow.totalRate <= 0.01 && flow.sinks.length === 0) {
+    return flow;
+  }
+
+  const capacities = new Map<string, number>();
+  const fallbackUnits = new Map<string, number>();
+  for (const [id, level] of Object.entries(input.sinkLevels)) {
+    capacities.set(id, level.capacityL);
+    if (level.units != null) fallbackUnits.set(id, level.units);
+    const shared = sharedSinkLevels.get(id);
+    if (shared && level.capacityL > 0) shared.capacityL = level.capacityL;
+  }
+
+  const pipeSpeed =
+    flow.pipeSpeedPxPerS != null && flow.pipeSpeedPxPerS > 0
+      ? flow.pipeSpeedPxPerS
+      : DEFAULT_PLANT_PIPE_SPEED;
+  const profiles = sinkFlowProfiles(flow);
+  const sourceCapacityL = 1000;
+  const doseUnits = clampUnits(
+    litersToUnits(input.requestedLiters, sourceCapacityL)
+  );
+  const job: InternalJob = {
+    id: nextJobId++,
+    userId: input.userId,
+    sourceDeviceId: input.sourceDeviceId,
+    plantId: input.plantId,
+    graph: input.graph,
+    capacities,
+    fallbackUnits,
+    sourceCapacityL,
+    getSourceUnits: () => job.lastSourceUnits,
+    getOutletPrimed: () => true,
+    getOutletCleared: () => true,
+    pipeSpeed,
+    outletPrimed: true,
+    outletSeenBusy: true,
+    released: false,
+    sourceGone: false,
+    startSourceUnits: doseUnits,
+    lastSourceUnits: doseUnits,
+    targetSourceUnits: 0,
+    requestedUnits: doseUnits,
+    flow,
+    profiles,
+    front: 0,
+    tails: new Map(),
+    feeds: new Map(),
+    inTransit: new Map(),
+    volumeOut: 0,
+    volumeDelivered: 0,
+    touched: new Set(),
+    deliveredTo: new Map(),
+    settled: new Map(),
+    finalWrites: new Map(),
+    edgeProgress: {},
+    edgeTail: {},
+    fittingProgress: {},
+    fittingTail: {},
+    done: false,
+    listeners: new Set(),
+    raf: 0,
+    lastTime: 0,
+    age: 0,
+    baselineWait: 0,
+    lastEmittedRate: liveDrainRateForFront(flow, 0, profiles),
+    isWaterSource: true,
+    targetReactorId: input.targetReactorId,
+    targetDoseLiters: input.requestedLiters,
+    onBlockedMidDrain: input.onBlockedMidDrain,
+    onComplete: input.onComplete,
+  };
+  jobs.set(job.id, job);
+  for (const sink of flow.sinks) {
+    if (sink.kind === "reactor") levelFor(job, sink.deviceId);
+  }
+  notify(job);
+  job.raf = requestAnimationFrame((t) => tick(job, t));
+  return flow;
+}
+
+export function registerPlantPeerDrainTrigger(
+  deviceId: string,
+  trigger: (liters: number) => boolean
+): () => void {
+  peerDrainTriggers.set(deviceId, trigger);
+  return () => {
+    if (peerDrainTriggers.get(deviceId) === trigger) {
+      peerDrainTriggers.delete(deviceId);
+    }
+  };
+}
+
+export function triggerPlantPeerDrain(
+  deviceId: string,
+  liters: number
+): boolean {
+  const trigger = peerDrainTriggers.get(deviceId);
+  return trigger ? trigger(liters) : false;
 }
 
 export function cancelPlantDrainTransfer(sourceDeviceId: string): void {

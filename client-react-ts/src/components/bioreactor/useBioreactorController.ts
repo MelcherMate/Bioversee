@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { ToastTone } from "../Toast";
+import type { ToastActions, ToastTone } from "../Toast";
 import {
   fillUnitsToLiters,
   fillUnitsToPercent,
@@ -38,17 +38,22 @@ import {
   isDeviceInPlantDrain,
   patchPlantDrainSinkLevels,
   registerPlantLevelProbe,
+  registerPlantPeerDrainTrigger,
   releasePlantDrainSource,
   shiftPlantSinkLevel,
   startPlantDrainTransfer,
+  startPlantSourceDoseTransfer,
   subscribePlantSinkLevel,
+  triggerPlantPeerDrain,
   type PlantSinkLevelEvent,
 } from "../../lib/plantTransferJobs";
 import {
   liveDrainRateForFront,
+  planDownstreamDrain,
   PLANT_DRAWING_SCALE,
-  resolveDrainFlow,
-  type DrainBlockReason,
+  planUpstreamFill,
+  type EquipmentFixItem,
+  type FillBlockReason,
 } from "../../lib/plantFlow";
 import {
   defaultBioreactorGeometry,
@@ -86,7 +91,12 @@ type PlantFeed = {
   pipeSpeed: number;
 };
 
-export type PushToast = (tone: ToastTone, title: string, detail?: string) => unknown;
+export type PushToast = (
+  tone: ToastTone,
+  title: string,
+  detail?: string,
+  actions?: ToastActions,
+) => unknown;
 
 function tankCapacityLiters(volume_m3: number | null): number {
   if (volume_m3 != null && volume_m3 > 0) return litersFromM3(volume_m3);
@@ -238,6 +248,7 @@ export function useBioreactorController(
   const missedPlantLevelRef = useRef<PlantSinkLevelEvent | null>(null);
   /** Level the plant transfer booked for this tank when its stream ended. */
   const plantSettledUnitsRef = useRef<number | null>(null);
+  const [isPipelineFeedPending, setIsPipelineFeedPending] = useState(false);
   const [transferAmountText, setTransferAmountText] = useState("");
   const [pumpsHydrated, setPumpsHydrated] = useState(false);
   const fillUnitsRef = useRef(fillUnits);
@@ -448,7 +459,9 @@ export function useBioreactorController(
   const finishPlantFeed = useCallback(() => {
     if (!plantFeedRef.current) return;
     setPlantFeed(null);
+    isFillHeldRef.current = false;
     setIsFillHeld(false);
+    setIsPipelineFeedPending(false);
     setFillTargetUnits(null);
     remoteLevelAnimRef.current = false;
     suppressRemoteWater(PLANT_FEED_SUPPRESS_MS);
@@ -469,7 +482,8 @@ export function useBioreactorController(
         setFillUnitsState(stored);
       }
     }
-  }, [device, setPlantFeed, suppressRemoteWater]);
+    notifyTransferComplete("fill");
+  }, [device, notifyTransferComplete, setPlantFeed, suppressRemoteWater]);
 
   const finishDrainJob = useCallback(() => {
     // Leave the plant transfer running so volume still in the pipes can finish
@@ -549,6 +563,7 @@ export function useBioreactorController(
   const levelBusy =
     isFillHeld ||
     isDrainHeld ||
+    isPipelineFeedPending ||
     inletFill.isAnimating ||
     drainAnim.isAnimating;
   levelBusyRef.current = levelBusy;
@@ -610,6 +625,7 @@ export function useBioreactorController(
       transferJobRef.current = null;
       setIsFillHeld(false);
       setIsDrainHeld(false);
+      setIsPipelineFeedPending(false);
       setFillTargetUnits(null);
       setDrainTargetUnits(null);
       setPlantFeed(null);
@@ -843,7 +859,10 @@ export function useBioreactorController(
         // before the first liter has been booked onto the level.
         plantSettledUnitsRef.current = null;
         remoteLevelAnimRef.current = true;
-        transferJobRef.current = null;
+        if (transferJobRef.current?.kind !== "fill") {
+          transferJobRef.current = null;
+        }
+        setIsPipelineFeedPending(false);
         clearRemoteEndTimer();
         setDrainTargetUnits(null);
         setIsDrainHeld(false);
@@ -943,133 +962,116 @@ export function useBioreactorController(
     setTransferAmountText(clampTransferAmountInput(value, capacityL));
   };
 
-  const startFill = () => {
-    if (!device || !canOperateDevice(device.role)) return;
-    if (hasLevelTransfer(device.id) || isDeviceInPlantDrain(device.id)) return;
-    if (isFillHeld || isDrainHeld || inletFill.isAnimating || drainAnim.isAnimating) {
-      return;
+  const notifyFlowBlock = (reason: FillBlockReason | null | undefined) => {
+    if (reason === "closed_valve") {
+      push(
+        "warning",
+        t("piping.blockedClosedValveTitle"),
+        t("piping.blockedClosedValveDetail"),
+      );
+    } else if (reason === "stopped_pump") {
+      push(
+        "warning",
+        t("piping.blockedStoppedPumpTitle"),
+        t("piping.blockedStoppedPumpDetail"),
+      );
+    } else if (reason === "uphill_no_head") {
+      push(
+        "warning",
+        t("piping.blockedUphillTitle"),
+        t("piping.blockedUphillDetail"),
+      );
+    } else if (reason === "no_source") {
+      push(
+        "warning",
+        t("piping.blockedNoSourceTitle"),
+        t("piping.blockedNoSourceDetail"),
+      );
+    } else if (reason === "upstream_empty") {
+      push(
+        "warning",
+        t("piping.blockedUpstreamEmptyTitle"),
+        t("piping.blockedUpstreamEmptyDetail"),
+      );
+    } else {
+      push(
+        "warning",
+        t("piping.blockedDeadEndTitle"),
+        t("piping.blockedDeadEndDetail"),
+      );
     }
-    const capacityL = tankCapacityLiters(
-      parseBioreactorConfig(device.config).volume_m3,
-    );
-    const liters = parseTransferLiters(capacityL);
-    if (liters == null) return;
-    const startUnits = fillUnitsRef.current;
-    if (startUnits >= VESSEL_MAX_FILL_UNITS - 0.05) {
-      push("warning", t("process.tankFullTitle"), t("process.tankFullDetail"));
-      return;
-    }
-    // Snap dose targets to whole liters so 1 L lands exactly.
-    const startLiters = fillUnitsToLiters(startUnits, capacityL);
-    const targetLiters = Math.min(capacityL, startLiters + liters);
-    if (targetLiters <= startLiters) {
-      push("warning", t("process.tankFullTitle"), t("process.tankFullDetail"));
-      return;
-    }
-    const target = storedPercentToFillUnits(
-      (targetLiters / capacityL) * 100,
-      capacityL,
-    );
-    remoteLevelAnimRef.current = false;
-    clearRemoteEndTimer();
-    lastStreamPersistAtRef.current = 0;
-    lastStreamPercentRef.current = null;
-    // Block echo/poll from reversing this dose for its whole duration.
-    suppressRemoteWater(300_000);
-    transferJobRef.current = {
-      kind: "fill",
-      startUnits,
-      requestedLiters: liters,
-      capacityL,
-    };
-    setDrainTargetUnits(null);
-    setIsDrainHeld(false);
-    setFillTargetUnits(target);
-    setIsFillHeld(true);
   };
 
-  const startDrain = () => {
-    if (!device || !canOperateDevice(device.role)) return;
-    if (hasLevelTransfer(device.id)) return;
-    // Unstick a frozen drain (earlier plant-flow mode could leave the button wedged).
-    if (isDrainHeld) {
+  const promptEquipmentFixes = (
+    fixes: EquipmentFixItem[],
+    onAccepted: () => void,
+  ) => {
+    const names = fixes
+      .map((f) => {
+        const stateLabel =
+          f.kind === "pump" ? t("piping.stateOff") : t("piping.stateClosed");
+        return `${f.name} (${stateLabel})`;
+      })
+      .join(", ");
+    push(
+      "warning",
+      t("piping.fixPromptTitle"),
+      t("piping.fixPromptDetail", { names }),
+      {
+        acceptLabel: t("piping.toastAccept"),
+        declineLabel: t("piping.toastDecline"),
+        onAccept: () => {
+          for (const fix of fixes) {
+            window.dispatchEvent(
+              new CustomEvent("bp-patch-fitting", {
+                detail: { deviceId: fix.deviceId, patch: fix.patch },
+              }),
+            );
+          }
+          onAccepted();
+        },
+      },
+    );
+  };
+
+  const runDrainNow = (litersToDrain: number): boolean => {
+    if (!device || !canOperateDevice(device.role)) return false;
+    if (hasLevelTransfer(device.id)) return false;
+    if (isDrainHeldRef.current) {
+      isDrainHeldRef.current = false;
       setIsDrainHeld(false);
       setDrainTargetUnits(null);
       setPlantDrainRate(null);
     }
-    if (isFillHeld || inletFill.isAnimating || drainAnim.isAnimating) {
-      return;
+    if (
+      isFillHeldRef.current ||
+      inletAnimatingRef.current ||
+      drainAnimatingRef.current
+    ) {
+      return false;
     }
     const capacityL = tankCapacityLiters(
       parseBioreactorConfig(device.config).volume_m3,
     );
-    const liters = parseTransferLiters(capacityL);
-    if (liters == null) return;
     const startUnits = fillUnitsRef.current;
-    if (startUnits <= 0.05) {
-      push("warning", t("process.tankEmptyTitle"), t("process.tankEmptyDetail"));
-      return;
-    }
+    if (startUnits <= 0.05) return false;
     const startLiters = fillUnitsToLiters(startUnits, capacityL);
-    const targetLiters = Math.max(0, startLiters - liters);
-    if (targetLiters >= startLiters) {
-      push("warning", t("process.tankEmptyTitle"), t("process.tankEmptyDetail"));
-      return;
-    }
+    const targetLiters = Math.max(0, startLiters - litersToDrain);
+    if (targetLiters >= startLiters) return false;
+    const actualDrainLiters = startLiters - targetLiters;
     const target = storedPercentToFillUnits(
       (targetLiters / capacityL) * 100,
       capacityL,
     );
-    const notifyDrainBlock = (reason: DrainBlockReason | null | undefined) => {
-      if (reason === "closed_valve") {
-        push(
-          "warning",
-          t("piping.blockedClosedValveTitle"),
-          t("piping.blockedClosedValveDetail"),
-        );
-      } else if (reason === "stopped_pump") {
-        push(
-          "warning",
-          t("piping.blockedStoppedPumpTitle"),
-          t("piping.blockedStoppedPumpDetail"),
-        );
-      } else if (reason === "uphill_no_head") {
-        push(
-          "warning",
-          t("piping.blockedUphillTitle"),
-          t("piping.blockedUphillDetail"),
-        );
-      } else {
-        push(
-          "warning",
-          t("piping.blockedDeadEndTitle"),
-          t("piping.blockedDeadEndDetail"),
-        );
-      }
-    };
 
-    // Check downstream hydraulics BEFORE draining if the outlet has a plant pipe.
     const graph = getPlantFlowGraph(device.plant_id);
-    const outletPiped = Boolean(
-      graph?.edges.some(
-        (e) =>
-          (e.sourceDeviceId === device.id && e.sourceHandle === "outlet") ||
-          (e.targetDeviceId === device.id && e.targetHandle === "outlet"),
-      ),
+    const plan = planDownstreamDrain(
+      graph,
+      device.id,
+      startUnits / VESSEL_MAX_FILL_UNITS,
     );
-    const preview =
-      graph && graph.edges.length > 0
-        ? resolveDrainFlow(graph, device.id, startUnits / VESSEL_MAX_FILL_UNITS)
-        : null;
-
-    if (
-      outletPiped &&
-      preview &&
-      preview.totalRate <= 0.01 &&
-      preview.sinks.length === 0
-    ) {
-      notifyDrainBlock(preview.blockedReason);
-      return;
+    if (plan.status === "blocked" || plan.status === "needs_fix") {
+      return false;
     }
 
     remoteLevelAnimRef.current = false;
@@ -1080,18 +1082,20 @@ export function useBioreactorController(
     transferJobRef.current = {
       kind: "drain",
       startUnits,
-      requestedLiters: liters,
+      requestedLiters: actualDrainLiters,
       capacityL,
     };
     setFillTargetUnits(null);
     setIsFillHeld(false);
     setPlantDrainRate(null);
     setDrainTargetUnits(target);
+    isDrainHeldRef.current = true;
     setIsDrainHeld(true);
     shiftPlantSinkLevel(device.id, target - startUnits);
 
-    if (!graph || graph.edges.length === 0 || !preview) return;
+    if (plan.status !== "ready" || !graph) return true;
 
+    const preview = plan.flow;
     if (preview.totalRate > 0.01 || preview.sinks.length > 0) {
       setPlantDrainRate(liveDrainRateForFront(preview, 0));
       if (preview.sprinkleOnly) {
@@ -1126,14 +1130,15 @@ export function useBioreactorController(
       pipeSpeed: drainPipeSpeed(flowGeom.drain) * PLANT_DRAWING_SCALE,
       startUnits,
       targetUnits: target,
-      requestedUnits: (liters / capacityL) * VESSEL_MAX_FILL_UNITS,
+      requestedUnits: (actualDrainLiters / capacityL) * VESSEL_MAX_FILL_UNITS,
       onLiveRate: (rate) => setPlantDrainRate(rate),
       onBlockedMidDrain: (reason) => {
         const halted = fillUnitsRef.current;
         setDrainTargetUnits(halted);
+        isDrainHeldRef.current = false;
         setIsDrainHeld(false);
         setPlantDrainRate(null);
-        notifyDrainBlock(reason);
+        notifyFlowBlock(reason);
       },
       onSourceReleased: () => setPlantDrainRate(null),
     });
@@ -1142,7 +1147,7 @@ export function useBioreactorController(
     const offscreen = Object.keys(sinkLevels).filter(
       (id) => !hasPlantLevelProbe(id),
     );
-    if (offscreen.length === 0) return;
+    if (offscreen.length === 0) return true;
     void (async () => {
       const next: Record<string, { capacityL: number; units: number }> = {};
       await Promise.all(
@@ -1161,6 +1166,232 @@ export function useBioreactorController(
       );
       patchPlantDrainSinkLevels(device.id, next);
     })();
+    return true;
+  };
+
+  const runDrainNowRef = useRef(runDrainNow);
+  runDrainNowRef.current = runDrainNow;
+
+  useEffect(() => {
+    const id = device?.id;
+    if (!id || !pumpsHydrated) return;
+    return registerPlantPeerDrainTrigger(id, (requestedLiters) =>
+      runDrainNowRef.current(requestedLiters),
+    );
+  }, [device?.id, pumpsHydrated]);
+
+  const runFillNow = (litersToFill: number): boolean => {
+    if (!device || !canOperateDevice(device.role)) return false;
+    if (hasLevelTransfer(device.id) || isDeviceInPlantDrain(device.id)) {
+      return false;
+    }
+    if (
+      isFillHeldRef.current ||
+      isDrainHeldRef.current ||
+      inletAnimatingRef.current ||
+      drainAnimatingRef.current
+    ) {
+      return false;
+    }
+    const capacityL = tankCapacityLiters(
+      parseBioreactorConfig(device.config).volume_m3,
+    );
+    const startUnits = fillUnitsRef.current;
+    if (startUnits >= VESSEL_MAX_FILL_UNITS - 0.05) return false;
+    const startLiters = fillUnitsToLiters(startUnits, capacityL);
+    const targetLiters = Math.min(capacityL, startLiters + litersToFill);
+    const actualDoseLiters = targetLiters - startLiters;
+    if (actualDoseLiters <= 0) return false;
+    const target = storedPercentToFillUnits(
+      (targetLiters / capacityL) * 100,
+      capacityL,
+    );
+
+    const graph = getPlantFlowGraph(device.plant_id);
+    const plan = planUpstreamFill(graph, device.id);
+
+    if (plan.status === "unpiped") {
+      remoteLevelAnimRef.current = false;
+      clearRemoteEndTimer();
+      lastStreamPersistAtRef.current = 0;
+      lastStreamPercentRef.current = null;
+      suppressRemoteWater(300_000);
+      transferJobRef.current = {
+        kind: "fill",
+        startUnits,
+        requestedLiters: litersToFill,
+        capacityL,
+      };
+      setDrainTargetUnits(null);
+      setIsDrainHeld(false);
+      setFillTargetUnits(target);
+      isFillHeldRef.current = true;
+      setIsFillHeld(true);
+      return true;
+    }
+
+    if (plan.status !== "ready" || !graph) return false;
+
+    clearRemoteEndTimer();
+    lastStreamPersistAtRef.current = 0;
+    lastStreamPercentRef.current = null;
+    suppressRemoteWater(300_000);
+    transferJobRef.current = {
+      kind: "fill",
+      startUnits,
+      requestedLiters: litersToFill,
+      capacityL,
+    };
+    setDrainTargetUnits(null);
+    setIsDrainHeld(false);
+    setIsPipelineFeedPending(true);
+
+    if (plan.sourceKind === "water_source") {
+      const sinkLevels: Record<string, { capacityL: number; units?: number }> =
+        {};
+      for (const peer of graph.devices) {
+        if (peer.type !== "bioreactor") continue;
+        const peerCap = tankCapacityLiters(
+          parseBioreactorConfig(peer.config).volume_m3,
+        );
+        sinkLevels[peer.id] =
+          peer.id === device.id
+            ? { capacityL: peerCap, units: startUnits }
+            : { capacityL: peerCap };
+      }
+
+      startPlantSourceDoseTransfer({
+        sourceDeviceId: plan.sourceDeviceId,
+        targetReactorId: device.id,
+        requestedLiters: actualDoseLiters,
+        userId: user.id,
+        plantId: device.plant_id,
+        graph,
+        sinkLevels,
+        onBlockedMidDrain: (reason) => {
+          setIsPipelineFeedPending(false);
+          transferJobRef.current = null;
+          notifyFlowBlock(reason);
+        },
+        onComplete: () => {
+          setIsPipelineFeedPending(false);
+        },
+      });
+      return true;
+    }
+
+    const triggered = triggerPlantPeerDrain(
+      plan.sourceDeviceId,
+      actualDoseLiters,
+    );
+    if (!triggered) {
+      setIsPipelineFeedPending(false);
+      transferJobRef.current = null;
+      notifyFlowBlock("upstream_empty");
+      return false;
+    }
+    return true;
+  };
+
+  const startFill = () => {
+    if (!device || !canOperateDevice(device.role)) return;
+    if (hasLevelTransfer(device.id) || isDeviceInPlantDrain(device.id)) return;
+    if (
+      isFillHeld ||
+      isDrainHeld ||
+      isPipelineFeedPending ||
+      inletFill.isAnimating ||
+      drainAnim.isAnimating
+    ) {
+      return;
+    }
+    const capacityL = tankCapacityLiters(
+      parseBioreactorConfig(device.config).volume_m3,
+    );
+    const liters = parseTransferLiters(capacityL);
+    if (liters == null) return;
+    const startUnits = fillUnitsRef.current;
+    if (startUnits >= VESSEL_MAX_FILL_UNITS - 0.05) {
+      push("warning", t("process.tankFullTitle"), t("process.tankFullDetail"));
+      return;
+    }
+    const startLiters = fillUnitsToLiters(startUnits, capacityL);
+    const targetLiters = Math.min(capacityL, startLiters + liters);
+    if (targetLiters <= startLiters) {
+      push("warning", t("process.tankFullTitle"), t("process.tankFullDetail"));
+      return;
+    }
+
+    const graph = getPlantFlowGraph(device.plant_id);
+    const plan = planUpstreamFill(graph, device.id);
+
+    if (plan.status === "needs_fix") {
+      promptEquipmentFixes(plan.fixes, () => {
+        runFillNow(liters);
+      });
+      return;
+    }
+    if (plan.status === "blocked") {
+      notifyFlowBlock(plan.reason);
+      return;
+    }
+
+    runFillNow(liters);
+  };
+
+  const startDrain = () => {
+    if (!device || !canOperateDevice(device.role)) return;
+    if (hasLevelTransfer(device.id)) return;
+    if (isDrainHeld) {
+      isDrainHeldRef.current = false;
+      setIsDrainHeld(false);
+      setDrainTargetUnits(null);
+      setPlantDrainRate(null);
+    }
+    if (
+      isFillHeld ||
+      isPipelineFeedPending ||
+      inletFill.isAnimating ||
+      drainAnim.isAnimating
+    ) {
+      return;
+    }
+    const capacityL = tankCapacityLiters(
+      parseBioreactorConfig(device.config).volume_m3,
+    );
+    const liters = parseTransferLiters(capacityL);
+    if (liters == null) return;
+    const startUnits = fillUnitsRef.current;
+    if (startUnits <= 0.05) {
+      push("warning", t("process.tankEmptyTitle"), t("process.tankEmptyDetail"));
+      return;
+    }
+    const startLiters = fillUnitsToLiters(startUnits, capacityL);
+    const targetLiters = Math.max(0, startLiters - liters);
+    if (targetLiters >= startLiters) {
+      push("warning", t("process.tankEmptyTitle"), t("process.tankEmptyDetail"));
+      return;
+    }
+
+    const graph = getPlantFlowGraph(device.plant_id);
+    const plan = planDownstreamDrain(
+      graph,
+      device.id,
+      startUnits / VESSEL_MAX_FILL_UNITS,
+    );
+
+    if (plan.status === "needs_fix") {
+      promptEquipmentFixes(plan.fixes, () => {
+        runDrainNow(liters);
+      });
+      return;
+    }
+    if (plan.status === "blocked") {
+      notifyFlowBlock(plan.reason);
+      return;
+    }
+
+    runDrainNow(liters);
   };
 
   // Shut off aeration only when the level drops below the sparger (edge), so
@@ -1461,7 +1692,7 @@ export function useBioreactorController(
       onDrain: startDrain,
       fillDisabled,
       drainDisabled,
-      fillActive: isFillHeld,
+      fillActive: isFillHeld || isPipelineFeedPending,
       drainActive: isDrainHeld,
       readOnly,
     },

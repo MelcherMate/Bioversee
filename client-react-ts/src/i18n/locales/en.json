@@ -354,7 +354,15 @@
     "blockedDeadEndTitle": "Outlet line blocked",
     "blockedDeadEndDetail": "No open flow path reaches a receiving vessel or drain.",
     "drainAtmosphereTitle": "Draining to atmosphere",
-    "drainAtmosphereDetail": "No connected reactor to receive the flow — water sprinkles from open pipe ends."
+    "drainAtmosphereDetail": "No connected reactor to receive the flow — water sprinkles from open pipe ends.",
+    "toastAccept": "Accept",
+    "toastDecline": "Decline",
+    "fixPromptTitle": "Pipeline equipment inactive",
+    "fixPromptDetail": "{{names}} blocking the transfer. Activate and start process?",
+    "blockedNoSourceTitle": "Inlet line has no source",
+    "blockedNoSourceDetail": "Connect a water source or filled upstream reactor to the inlet pipeline.",
+    "blockedUpstreamEmptyTitle": "Upstream reactor empty",
+    "blockedUpstreamEmptyDetail": "The connected upstream reactor has no liquid available to transfer."
   },
   "controlPanel": {
     "plant": "Plant",

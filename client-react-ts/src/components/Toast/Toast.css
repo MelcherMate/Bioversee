@@ -88,6 +88,54 @@
   color: var(--bv-text);
 }
 
+.bv-toast__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.bv-toast__btn {
+  margin: 0;
+  padding: 6px 13px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.1;
+  cursor: pointer;
+  transition:
+    background 0.14s ease,
+    border-color 0.14s ease,
+    transform 0.1s ease;
+}
+
+.bv-toast__btn:active {
+  transform: scale(0.97);
+}
+
+.bv-toast__btn--accept {
+  border: 1px solid #0d9488;
+  background: var(--bv-accent, #0d9488);
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(13, 148, 136, 0.25);
+}
+
+.bv-toast__btn--accept:hover {
+  filter: brightness(1.06);
+}
+
+.bv-toast__btn--decline {
+  border: 1px solid rgba(120, 113, 108, 0.35);
+  background: rgba(255, 255, 255, 0.78);
+  color: #44403c;
+}
+
+.bv-toast__btn--decline:hover {
+  background: #ffffff;
+}
+
 .bv-toast__timer {
   position: absolute;
   left: 0;

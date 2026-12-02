@@ -214,7 +214,7 @@ export function defaultPipeFittingConfig(
   if (kind === "cross") return { kind, bore, rotation: 0 };
   if (kind === "valve") return { kind, bore, rotation: 0, open: true };
   if (kind === "pump") return { kind, bore, rotation: 0, running: true };
-  if (kind === "water_source") return { kind, bore, rotation: 0, open: false };
+  if (kind === "water_source") return { kind, bore, rotation: 0, open: true };
   if (kind === "water_sink") {
     return { kind, bore, rotation: 0 };
   }
@@ -244,17 +244,13 @@ export function parsePipeFittingConfig(
   const canFlip = isForkKind(kind) || kind === "pump";
   const flip = canFlip && (legacyMerge || raw?.flip === true);
   const open =
-    kind === "valve"
+    kind === "valve" || kind === "water_source"
       ? typeof raw?.open === "boolean"
         ? raw.open
         : raw?.closed === true
           ? false
           : true
-      : kind === "water_source"
-        ? typeof raw?.open === "boolean"
-          ? raw.open
-          : false
-        : undefined;
+      : undefined;
   const running =
     kind === "pump"
       ? typeof raw?.running === "boolean"
@@ -287,8 +283,9 @@ export function pipeFittingConfigPatch(
     ...(usesBore && config.bore ? { bore: config.bore } : {}),
     rotation: config.rotation,
     ...(canFlip ? { flip: Boolean(config.flip) } : {}),
-    ...(config.kind === "valve" ? { open: config.open !== false } : {}),
-    ...(config.kind === "water_source" ? { open: Boolean(config.open) } : {}),
+    ...(config.kind === "valve" || config.kind === "water_source"
+      ? { open: config.open !== false }
+      : {}),
     ...(config.kind === "pump" ? { running: config.running !== false } : {}),
   };
 }

@@ -570,6 +570,25 @@ function capacityFromPort(
       const config = parsePipeFittingConfig(nextDevice.config, nextDevice);
       if (config.kind === "water_sink") {
         const cap = link.capacity;
+        const sinkOd = fittingHandleOd(config, next.handleId || "inlet");
+        const stubLen = 100 * FITTING_CANVAS_SCALE;
+        const sinkSteps: FlowStep[] = [
+          ...steps,
+          {
+            kind: "fitting",
+            deviceId: next.deviceId,
+            from: next.handleId || "inlet",
+            to: "sump",
+            length: stubLen,
+            sections: [
+              {
+                key: `f:${next.deviceId}:inlet-sump`,
+                length: stubLen,
+                od: sinkOd,
+              },
+            ],
+          },
+        ];
         branch = {
           capacity: cap,
           sinks: [
@@ -578,7 +597,7 @@ function capacityFromPort(
               deviceId: next.deviceId,
               handleId: next.handleId || "inlet",
               edgeIds: path,
-              steps,
+              steps: sinkSteps,
               capacity: cap,
             },
           ],
@@ -794,6 +813,30 @@ export function resolveDrainFlow(
   const outletLinks = linksByPort.get(portKey(outlet)) ?? [];
   const outletPiped = outletLinks.length > 0;
 
+  const initialSteps: FlowStep[] = isSourceUnit
+    ? (() => {
+        const srcCfg = parsePipeFittingConfig(source.config, source);
+        const od = fittingHandleOd(srcCfg, "outlet");
+        const stubLen = 100 * FITTING_CANVAS_SCALE;
+        return [
+          {
+            kind: "fitting" as const,
+            deviceId: sourceDeviceId,
+            from: "column",
+            to: "outlet",
+            length: stubLen,
+            sections: [
+              {
+                key: `f:${sourceDeviceId}:column-outlet`,
+                length: stubLen,
+                od,
+              },
+            ],
+          },
+        ];
+      })()
+    : [];
+
   const branch = capacityFromPort(
     byId,
     linksByPort,
@@ -801,7 +844,7 @@ export function resolveDrainFlow(
     outlet,
     new Set(),
     [],
-    []
+    initialSteps
   );
 
   const hasHydraulics = Boolean(graph.portPositions || graph.vesselStates);
@@ -1210,4 +1253,305 @@ export function applySinkBlocks(
       totalRate < 0.01 &&
       sinks.some((s) => s.kind === "sprinkle" && s.rate >= 0.01),
   };
+}
+
+/**
+ * Resolve flow from `sourceDeviceId` (`water_source` or upstream `bioreactor`)
+ * specifically along the pipeline route(s) feeding `targetReactorId::inlet`.
+ */
+export function resolveSourceFillFlow(
+  graph: FlowGraph,
+  sourceDeviceId: string,
+  targetReactorId: string,
+  overrideSourceFill01?: number
+): ResolvedFlow {
+  const base = resolveDrainFlow(graph, sourceDeviceId, overrideSourceFill01);
+  const matching = base.sinks.filter(
+    (s) => s.kind === "reactor" && s.deviceId === targetReactorId
+  );
+  if (matching.length === 0) {
+    return {
+      sourceDeviceId,
+      totalRate: 0,
+      sinks: [],
+      edgeRates: {},
+      edgeLitersPerSec: {},
+      pipeSpeedPxPerS: base.pipeSpeedPxPerS,
+      blockedReason: base.blockedReason ?? "dead_end",
+      edgeOd: base.edgeOd,
+      edgeAlongSource: base.edgeAlongSource,
+      sprinkleOnly: false,
+    };
+  }
+
+  const baseSum = base.sinks.reduce((s, k) => s + k.rate, 0) || 1;
+  const matchSum = matching.reduce((s, k) => s + k.rate, 0);
+  const ratio = matchSum > 0 ? matchSum / baseSum : 1;
+  const usedEdges = new Set<string>();
+  for (const s of matching) {
+    for (const eid of s.edgeIds) usedEdges.add(eid);
+  }
+
+  const edgeRates: Record<string, number> = {};
+  const edgeLitersPerSec: Record<string, number> = {};
+  for (const eid of usedEdges) {
+    if (base.edgeRates[eid] != null) {
+      edgeRates[eid] = base.edgeRates[eid]! * ratio;
+    }
+    if (base.edgeLitersPerSec?.[eid] != null) {
+      edgeLitersPerSec[eid] = base.edgeLitersPerSec[eid]! * ratio;
+    }
+  }
+
+  return {
+    sourceDeviceId,
+    totalRate: matchSum,
+    sinks: matching,
+    edgeRates,
+    edgeLitersPerSec,
+    pipeSpeedPxPerS: base.pipeSpeedPxPerS,
+    blockedReason: null,
+    edgeOd: base.edgeOd,
+    edgeAlongSource: base.edgeAlongSource,
+    sprinkleOnly: false,
+  };
+}
+
+export type EquipmentFixItem = {
+  deviceId: string;
+  name: string;
+  kind: "valve" | "pump" | "water_source";
+  patch: Partial<PipeFittingConfig>;
+};
+
+function buildUnlockedGraph(graph: FlowGraph): FlowGraph {
+  return {
+    ...graph,
+    devices: graph.devices.map((d) => {
+      if (!isInlineFittingDevice(d)) return d;
+      const cfg = parsePipeFittingConfig(d.config, d);
+      if (
+        (cfg.kind === "valve" || cfg.kind === "water_source") &&
+        cfg.open === false
+      ) {
+        return { ...d, config: { ...d.config, open: true } };
+      }
+      if (cfg.kind === "pump" && cfg.running === false) {
+        return { ...d, config: { ...d.config, running: true } };
+      }
+      return d;
+    }),
+  };
+}
+
+function collectFixesAlongSinks(
+  originalGraph: FlowGraph,
+  sourceDeviceId: string,
+  sinks: FlowSink[]
+): EquipmentFixItem[] {
+  const byId = new Map(originalGraph.devices.map((d) => [d.id, d]));
+  const seen = new Set<string>();
+  const fixes: EquipmentFixItem[] = [];
+
+  const maybeAdd = (deviceId: string) => {
+    if (seen.has(deviceId)) return;
+    const dev = byId.get(deviceId);
+    if (!dev || !isInlineFittingDevice(dev)) return;
+    const cfg = parsePipeFittingConfig(dev.config, dev);
+    if (
+      (cfg.kind === "valve" || cfg.kind === "water_source") &&
+      cfg.open === false
+    ) {
+      seen.add(deviceId);
+      fixes.push({
+        deviceId,
+        name: dev.name || (cfg.kind === "valve" ? "Control valve" : "Water source"),
+        kind: cfg.kind,
+        patch: { open: true },
+      });
+    } else if (cfg.kind === "pump" && cfg.running === false) {
+      seen.add(deviceId);
+      fixes.push({
+        deviceId,
+        name: dev.name || "Water pump",
+        kind: "pump",
+        patch: { running: true },
+      });
+    }
+  };
+
+  maybeAdd(sourceDeviceId);
+  for (const sink of sinks) {
+    for (const step of sink.steps) {
+      if (step.kind === "fitting") maybeAdd(step.deviceId);
+    }
+  }
+  return fixes;
+}
+
+export type DrainPlan =
+  | { status: "unpiped" }
+  | { status: "ready"; flow: ResolvedFlow }
+  | {
+      status: "needs_fix";
+      fixes: EquipmentFixItem[];
+      reason: DrainBlockReason;
+    }
+  | { status: "blocked"; reason: DrainBlockReason };
+
+export function planDownstreamDrain(
+  graph: FlowGraph | null | undefined,
+  sourceDeviceId: string,
+  sourceFill01: number
+): DrainPlan {
+  if (!graph || graph.edges.length === 0) return { status: "unpiped" };
+  const outletPiped = graph.edges.some(
+    (e) =>
+      (e.sourceDeviceId === sourceDeviceId && e.sourceHandle === "outlet") ||
+      (e.targetDeviceId === sourceDeviceId && e.targetHandle === "outlet")
+  );
+  if (!outletPiped) return { status: "unpiped" };
+
+  const ready = resolveDrainFlow(graph, sourceDeviceId, sourceFill01);
+  if (ready.totalRate > 0.01 || ready.sinks.length > 0) {
+    return { status: "ready", flow: ready };
+  }
+
+  const unlocked = resolveDrainFlow(
+    buildUnlockedGraph(graph),
+    sourceDeviceId,
+    sourceFill01
+  );
+  if (unlocked.totalRate > 0.01 && unlocked.sinks.length > 0) {
+    const fixes = collectFixesAlongSinks(
+      graph,
+      sourceDeviceId,
+      unlocked.sinks
+    );
+    if (fixes.length > 0) {
+      return {
+        status: "needs_fix",
+        fixes,
+        reason: ready.blockedReason ?? "closed_valve",
+      };
+    }
+  }
+
+  return {
+    status: "blocked",
+    reason: unlocked.blockedReason ?? ready.blockedReason ?? "dead_end",
+  };
+}
+
+export type FillBlockReason =
+  | DrainBlockReason
+  | "no_source"
+  | "upstream_empty";
+
+export type UpstreamFillPlan =
+  | { status: "unpiped" }
+  | {
+      status: "ready";
+      sourceDeviceId: string;
+      sourceKind: "water_source" | "bioreactor";
+      flow: ResolvedFlow;
+    }
+  | {
+      status: "needs_fix";
+      sourceDeviceId: string;
+      sourceKind: "water_source" | "bioreactor";
+      fixes: EquipmentFixItem[];
+      reason: FillBlockReason;
+    }
+  | { status: "blocked"; reason: FillBlockReason };
+
+/**
+ * Find the upstream source (`water_source` preferred, then `bioreactor`) that
+ * feeds `targetReactorId::inlet` along the plant pipeline.
+ */
+export function planUpstreamFill(
+  graph: FlowGraph | null | undefined,
+  targetReactorId: string
+): UpstreamFillPlan {
+  if (!graph || graph.edges.length === 0) return { status: "unpiped" };
+  const inletPiped = graph.edges.some(
+    (e) =>
+      (e.sourceDeviceId === targetReactorId && e.sourceHandle === "inlet") ||
+      (e.targetDeviceId === targetReactorId && e.targetHandle === "inlet")
+  );
+  if (!inletPiped) return { status: "unpiped" };
+
+  const waterSources = graph.devices.filter((d) => isWaterSourceDevice(d));
+  const peerReactors = graph.devices.filter(
+    (d) => d.type === "bioreactor" && d.id !== targetReactorId
+  );
+  const candidates: Array<{
+    id: string;
+    kind: "water_source" | "bioreactor";
+  }> = [
+    ...waterSources.map((d) => ({ id: d.id, kind: "water_source" as const })),
+    ...peerReactors.map((d) => ({ id: d.id, kind: "bioreactor" as const })),
+  ];
+
+  let sawEmptyReactor = false;
+  let sawUphill = false;
+
+  // 1. Check for an immediately ready open supply path.
+  for (const cand of candidates) {
+    if (cand.kind === "bioreactor") {
+      const st = graph.vesselStates?.[cand.id];
+      if (st && st.fill01 <= 0.005) {
+        const dryCheck = resolveSourceFillFlow(
+          graph,
+          cand.id,
+          targetReactorId,
+          0.5
+        );
+        if (dryCheck.sinks.length > 0) sawEmptyReactor = true;
+        continue;
+      }
+    }
+    const flow = resolveSourceFillFlow(graph, cand.id, targetReactorId);
+    if (flow.totalRate > 0.01 && flow.sinks.length > 0) {
+      return {
+        status: "ready",
+        sourceDeviceId: cand.id,
+        sourceKind: cand.kind,
+        flow,
+      };
+    }
+    if (flow.blockedReason === "uphill_no_head") sawUphill = true;
+  }
+
+  // 2. Check if opening closed valves / sources or starting stopped pumps unlocks a path.
+  const unlockedGraph = buildUnlockedGraph(graph);
+  for (const cand of candidates) {
+    if (cand.kind === "bioreactor") {
+      const st = graph.vesselStates?.[cand.id];
+      if (st && st.fill01 <= 0.005) continue;
+    }
+    const unlocked = resolveSourceFillFlow(
+      unlockedGraph,
+      cand.id,
+      targetReactorId
+    );
+    if (unlocked.totalRate > 0.01 && unlocked.sinks.length > 0) {
+      const fixes = collectFixesAlongSinks(graph, cand.id, unlocked.sinks);
+      if (fixes.length > 0) {
+        const hasPumpFix = fixes.some((f) => f.kind === "pump");
+        return {
+          status: "needs_fix",
+          sourceDeviceId: cand.id,
+          sourceKind: cand.kind,
+          fixes,
+          reason: hasPumpFix ? "stopped_pump" : "closed_valve",
+        };
+      }
+    }
+    if (unlocked.blockedReason === "uphill_no_head") sawUphill = true;
+  }
+
+  if (sawEmptyReactor) return { status: "blocked", reason: "upstream_empty" };
+  if (sawUphill) return { status: "blocked", reason: "uphill_no_head" };
+  return { status: "blocked", reason: "no_source" };
 }

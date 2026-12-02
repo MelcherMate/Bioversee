@@ -354,7 +354,15 @@
     "blockedDeadEndTitle": "A leeresztő ág zárt",
     "blockedDeadEndDetail": "Nincs szabad áramlási út fogadó tartályhoz vagy elvezetőhöz.",
     "drainAtmosphereTitle": "Ürítés a szabadba",
-    "drainAtmosphereDetail": "Nincs csatlakoztatott reaktor, ami fogadná az áramlást — a víz a nyitott csővégeken spriccel ki."
+    "drainAtmosphereDetail": "Nincs csatlakoztatott reaktor, ami fogadná az áramlást — a víz a nyitott csővégeken spriccel ki.",
+    "toastAccept": "Elfogadás",
+    "toastDecline": "Elutasítás",
+    "fixPromptTitle": "Inaktív szerelvény a csőrendszerben",
+    "fixPromptDetail": "{{names}} akadályozza a folyamatot. Aktiválja és indítja a folyamatot?",
+    "blockedNoSourceTitle": "Nincs forrás a betápláló ágon",
+    "blockedNoSourceDetail": "Csatlakoztasson vízforrást vagy töltött reaktort a betápláló csővezetékhez.",
+    "blockedUpstreamEmptyTitle": "A forrásreaktor üres",
+    "blockedUpstreamEmptyDetail": "A csatlakoztatott forrásreaktorban nincs áttölthető folyadék."
   },
   "controlPanel": {
     "plant": "Üzem",

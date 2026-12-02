@@ -214,6 +214,18 @@ function corridorPath(
     }
   }
 
+  if (config.kind === "water_source") {
+    if (from === "column" && to === "outlet") {
+      return `M ${cx + 20} ${cy} H ${size}`;
+    }
+  }
+
+  if (config.kind === "water_sink") {
+    if (to === "sump") {
+      return `M 0 ${cy} H ${cx - 20}`;
+    }
+  }
+
   return null;
 }
 
@@ -627,6 +639,38 @@ function FittingDrawing({
                   <circle cx={-45} cy={2} r={3.2} fill={PIPE_METAL.light} stroke="none" />
                 </g>
               ) : null}
+              {config.kind === "water_source" ? (
+                <g
+                  transform={`translate(${cx} ${cy})`}
+                  stroke={PIPE_METAL.stroke}
+                  strokeWidth={2}
+                >
+                  <rect
+                    x={12}
+                    y={-Math.max(24, equipOd / 2 + 12)}
+                    width={10}
+                    height={Math.max(24, equipOd / 2 + 12) * 2}
+                    rx={2}
+                    fill={PIPE_METAL.flange}
+                  />
+                </g>
+              ) : null}
+              {config.kind === "water_sink" ? (
+                <g
+                  transform={`translate(${cx} ${cy})`}
+                  stroke={PIPE_METAL.stroke}
+                  strokeWidth={2}
+                >
+                  <rect
+                    x={-22}
+                    y={-Math.max(24, equipOd / 2 + 12)}
+                    width={10}
+                    height={Math.max(24, equipOd / 2 + 12) * 2}
+                    rx={2}
+                    fill={PIPE_METAL.flange}
+                  />
+                </g>
+              ) : null}
             </>
           ) : (
             waterElements
@@ -766,10 +810,8 @@ export default function PipeFittingNode({
 
   const onToggleEquipment = (event: MouseEvent) => {
     event.stopPropagation();
-    if (config.kind === "valve") {
+    if (config.kind === "valve" || config.kind === "water_source") {
       dispatchPatch({ open: config.open === false });
-    } else if (config.kind === "water_source") {
-      dispatchPatch({ open: !config.open });
     } else if (config.kind === "pump") {
       dispatchPatch({ running: config.running === false });
     }
@@ -778,10 +820,9 @@ export default function PipeFittingNode({
   const isValve = config.kind === "valve";
   const isSource = config.kind === "water_source";
   const isPump = config.kind === "pump";
-  const activeState = isValve
-    ? config.open !== false
-    : isSource
-      ? Boolean(config.open)
+  const activeState =
+    isValve || isSource
+      ? config.open !== false
       : isPump
         ? config.running !== false
         : null;

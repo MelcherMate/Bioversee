@@ -85,11 +85,8 @@ import {
   type NetworkEdge,
 } from "../../../lib/pipeNetwork";
 import {
-  getPlantFlowGraph,
   probePlantLevelUnits,
   registerPlantFlowGraph,
-  startWaterSourceSupply,
-  stopWaterSourceSupply,
 } from "../../../lib/plantTransferJobs";
 import type { FlowGraph, VesselHydraulicState } from "../../../lib/plantFlow";
 import type { AppUser } from "../../../lib/user";
@@ -744,48 +741,6 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
     return registerPlantFlowGraph(plantId, provider);
   }, [plantId]);
 
-  // Drive continuous utility water supply whenever a Water Source is open.
-  useEffect(() => {
-    const sinkLevels: Record<string, { capacityL: number; units?: number }> = {};
-    for (const n of nodes) {
-      if (n.data.device.type !== "bioreactor") continue;
-      const cfg = parseBioreactorConfig(n.data.device.config);
-      const capL = Math.max(
-        50,
-        Math.round(
-          cfg.volume_m3 != null && cfg.volume_m3 > 0
-            ? litersFromM3(cfg.volume_m3)
-            : 1000
-        )
-      );
-      const probed = probePlantLevelUnits(n.id);
-      sinkLevels[n.id] = {
-        capacityL: capL,
-        ...(probed != null ? { units: probed } : {}),
-      };
-    }
-
-    for (const n of nodes) {
-      if (!isInlineFittingDevice(n.data.device)) continue;
-      const cfg = parsePipeFittingConfig(n.data.device.config, n.data.device);
-      if (cfg.kind !== "water_source") continue;
-      if (cfg.open) {
-        const graph = getPlantFlowGraph(plantId);
-        if (graph) {
-          startWaterSourceSupply({
-            sourceDeviceId: n.id,
-            userId: user.id,
-            plantId,
-            graph,
-            sinkLevels,
-          });
-        }
-      } else {
-        stopWaterSourceSupply(n.id);
-      }
-    }
-  }, [nodes, edges, plantId, user.id]);
-
   const setPiping = useCallback(
     (deviceId: string, piping: BioreactorPiping) => {
       const device = nodesRef.current.find((n) => n.id === deviceId)?.data.device;
@@ -1084,20 +1039,25 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
       if (!device || !isInlineFittingDevice(device)) return;
       const previous = parsePipeFittingConfig(device.config, device);
       const nextConfig: PipeFittingConfig = { ...previous, ...detail.patch };
-      const replaceConfig = (config: Record<string, unknown>) =>
-        setNodes((nds) =>
-          nds.map((n) =>
-            n.id === detail.deviceId
-              ? {
-                  ...n,
-                  data: {
-                    ...n.data,
-                    device: { ...n.data.device, config },
-                  },
-                }
-              : n
-          )
+      const applyConfig = (
+        nds: Node<BlueprintNodeData>[],
+        config: Record<string, unknown>
+      ) =>
+        nds.map((n) =>
+          n.id === detail.deviceId
+            ? {
+                ...n,
+                data: {
+                  ...n.data,
+                  device: { ...n.data.device, config },
+                },
+              }
+            : n
         );
+      const replaceConfig = (config: Record<string, unknown>) => {
+        nodesRef.current = applyConfig(nodesRef.current, config);
+        setNodes((nds) => applyConfig(nds, config));
+      };
       const patch = pipeFittingConfigPatch(nextConfig);
       replaceConfig({ ...device.config, ...patch });
       updateMyDeviceConfig(detail.deviceId, patch)
