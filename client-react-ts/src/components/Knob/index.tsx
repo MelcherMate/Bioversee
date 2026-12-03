@@ -35,6 +35,8 @@ type KnobProps = {
    */
   step?: number;
   disabled?: boolean;
+  /** Tooltip when disabled (e.g. missing utility source). */
+  title?: string;
 };
 
 /** Sweep from 7 o'clock to 5 o'clock (270° range). */
@@ -312,6 +314,7 @@ function Knob(props: KnobProps) {
       className={`bv-knob${disabled ? " bv-knob--disabled" : ""}${
         dragging ? " is-dragging" : ""
       }${freeSpin ? " bv-knob--free" : " bv-knob--stepped"}`}
+      title={props.title}
       style={
         {
           ["--bv-knob-value-ch" as string]: String(valueChars),

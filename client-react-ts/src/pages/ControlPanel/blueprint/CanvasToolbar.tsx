@@ -16,7 +16,7 @@ type CanvasToolbarProps = {
   snapToGrid: boolean;
   onSnapToGridChange: (next: boolean) => void;
   canAlign: boolean;
-  alignMode: "node" | "pipe" | "all";
+  alignMode: "node" | "pipe" | "all" | "selection";
   onAlign: () => void;
   canTagSelected: boolean;
   onAssignTagSelected: () => void;
@@ -187,11 +187,13 @@ export default function CanvasToolbar({
   }, [menuOpen]);
 
   const alignLabel =
-    alignMode === "node"
-      ? t("controlPanel.alignUpstream")
-      : alignMode === "pipe"
-        ? t("controlPanel.alignPipe")
-        : t("controlPanel.alignAllPipes");
+    alignMode === "selection"
+      ? t("controlPanel.alignSelection")
+      : alignMode === "node"
+        ? t("controlPanel.alignUpstream")
+        : alignMode === "pipe"
+          ? t("controlPanel.alignPipe")
+          : t("controlPanel.alignAllPipes");
 
   const undoTitle = undoLabel
     ? `${t("controlPanel.undoAction", { action: undoLabel })} (Ctrl+Z)`
@@ -272,7 +274,9 @@ export default function CanvasToolbar({
           <span className="bp-canvas-toolbar__text">
             {alignMode === "all"
               ? t("controlPanel.alignAllShort")
-              : t("controlPanel.alignShort")}
+              : alignMode === "selection"
+                ? t("controlPanel.alignSelectionShort")
+                : t("controlPanel.alignShort")}
           </span>
         </button>
 

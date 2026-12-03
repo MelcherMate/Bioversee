@@ -2,6 +2,7 @@ import { createContext, useContext } from "react";
 import type { PushToast } from "../../../components/bioreactor/useBioreactorController";
 import type { BioreactorPiping } from "../../../lib/bioreactorGeometry";
 import type { PipeNetworkRoles } from "../../../lib/pipeNetwork";
+import type { ReactorUtilityAvailability } from "../../../lib/reactorUtilitySupply";
 import type { AppUser } from "../../../lib/user";
 
 export type CanvasDisplayOptions = {
@@ -18,6 +19,8 @@ export type BlueprintContextValue = {
   /** Canvas edit mode: layout and wiring changes are allowed. */
   editing: boolean;
   selectedId: string | null;
+  /** All units in the current canvas selection (marquee / multi-select). */
+  selectedIds: string[];
   /** Unit whose controls fill the docks; lags selectedId while the docks slide out. */
   dockedId: string | null;
   /** Portal targets: the docked node renders its controls / charts here. */
@@ -42,6 +45,8 @@ export type BlueprintContextValue = {
   openAssignTag: (deviceId: string) => void;
   /** Flow direction through every pipe and fitting, inferred from the reactor nozzles. */
   pipeNetwork: PipeNetworkRoles | null;
+  /** Utility sources reachable to each bioreactor (jacket / air / dose). */
+  reactorUtilities: Map<string, ReactorUtilityAvailability>;
   push: PushToast;
 };
 

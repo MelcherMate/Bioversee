@@ -16,6 +16,7 @@ import {
   isInlineFittingDevice,
   parsePipeFittingConfig,
 } from "../../../lib/pipeFittings";
+import { fixedMediaOd, resolvePipeMedia } from "../../../lib/pipeMedia";
 import { odVolumetricRate } from "../../../lib/plantFlow";
 import type { AccessibleDevice } from "../../../lib/devices";
 import { useBlueprint } from "./BlueprintContext";
@@ -173,8 +174,15 @@ export default function PipeEdge({
     ?.device;
   const targetDevice = (targetNode?.data as { device?: AccessibleDevice } | undefined)
     ?.device;
-  const sourceOd = portOd(sourceHandleId, sourceDevice);
-  const targetOd = portOd(targetHandleId, targetDevice);
+  const media = resolvePipeMedia(
+    sourceDevice,
+    sourceHandleId,
+    targetDevice,
+    targetHandleId
+  );
+  const lockedOd = fixedMediaOd(media);
+  const sourceOd = lockedOd ?? portOd(sourceHandleId, sourceDevice);
+  const targetOd = lockedOd ?? portOd(targetHandleId, targetDevice);
   const selected = editing && selectedPipeId === id;
   const hasBend = route.points.length > 2;
   const plantFlow = usePlantFlowVisual();
@@ -232,6 +240,7 @@ export default function PipeEdge({
         targetJoint={false}
         selected={selected}
         flow={flow}
+        media={media}
       />
       {showRateBadge ? (
         <g
@@ -305,8 +314,17 @@ function previewForward(
   toDevice: AccessibleDevice | undefined,
   snapped: boolean
 ): boolean {
-  if (fromDevice?.type === "bioreactor") return fromId === "outlet";
-  if (snapped && toDevice?.type === "bioreactor") return toId === "inlet";
+  if (fromDevice?.type === "bioreactor") {
+    return fromId === "outlet" || fromId === "jacket_out";
+  }
+  if (snapped && toDevice?.type === "bioreactor") {
+    return (
+      toId === "inlet" ||
+      toId === "jacket_in" ||
+      toId === "air" ||
+      toId === "dose"
+    );
+  }
   return true;
 }
 
@@ -336,8 +354,17 @@ export function PipeConnectionLine({
     toDevice,
     snapped
   );
-  const fromOd = portOd(fromHandle.id, fromDevice);
-  const toOd = snapped && toHandle ? portOd(toHandle.id, toDevice) : fromOd;
+  const media = resolvePipeMedia(
+    forward ? fromDevice : toDevice,
+    forward ? fromHandle.id : toHandle?.id,
+    forward ? toDevice : fromDevice,
+    forward ? toHandle?.id : fromHandle.id
+  );
+  const lockedOd = fixedMediaOd(media);
+  const fromOd = lockedOd ?? portOd(fromHandle.id, fromDevice);
+  const toOd =
+    lockedOd ??
+    (snapped && toHandle ? portOd(toHandle.id, toDevice) : fromOd);
   const fromTip = handleTip(fromNode, fromHandle.id, fromX, fromY);
   const toTip = snapped
     ? handleTip(toNode, toHandle?.id, toX, toY)
@@ -367,6 +394,7 @@ export function PipeConnectionLine({
       sourceJoint={false}
       targetJoint={false}
       className={connectionStatus === "invalid" ? "is-invalid" : "is-preview"}
+      media={media}
     />
   );
 }

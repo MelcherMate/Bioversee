@@ -6,11 +6,16 @@ import {
   EQUIPMENT_DRAW_SIZE,
   PUMP_DISCHARGE_DX,
 } from "../components/process-equipment/geometry";
+import {
+  AIR_PIPE_OD,
+  DOSE_PIPE_OD,
+  THERMAL_PIPE_OD,
+} from "./pipeMedia";
 
 /**
  * `fork2` / `fork3`: one stem and two or three branches.
- * `valve` / `pump` / `water_source` / `water_sink`: inline process equipment
- * stored under `pipe_fitting` (and backwards-compatible with legacy rows).
+ * Inline process / utility equipment is stored under `pipe_fitting`
+ * (and backwards-compatible with legacy rows).
  */
 export type PipeFittingKind =
   | "cross"
@@ -20,13 +25,23 @@ export type PipeFittingKind =
   | "valve"
   | "pump"
   | "water_source"
-  | "water_sink";
+  | "water_sink"
+  | "air_compressor"
+  | "hot_water_source"
+  | "cold_water_source"
+  | "acid_source"
+  | "base_source";
 
 export type ProcessEquipmentKind =
   | "valve"
   | "pump"
   | "water_source"
-  | "water_sink";
+  | "water_sink"
+  | "air_compressor"
+  | "hot_water_source"
+  | "cold_water_source"
+  | "acid_source"
+  | "base_source";
 
 export type PipeJunctionKind = "cross" | "fork2" | "fork3" | "reducer";
 
@@ -122,6 +137,41 @@ export const PROCESS_EQUIPMENT_TILES: PipeFittingCatalogItem[] = [
     hintKey: "piping.waterSinkHint",
     nameKey: "piping.nameWaterSink",
   },
+  {
+    kind: "air_compressor",
+    usesBore: false,
+    labelKey: "piping.airCompressor",
+    hintKey: "piping.airCompressorHint",
+    nameKey: "piping.nameAirCompressor",
+  },
+  {
+    kind: "hot_water_source",
+    usesBore: false,
+    labelKey: "piping.hotWaterSource",
+    hintKey: "piping.hotWaterSourceHint",
+    nameKey: "piping.nameHotWaterSource",
+  },
+  {
+    kind: "cold_water_source",
+    usesBore: false,
+    labelKey: "piping.coldWaterSource",
+    hintKey: "piping.coldWaterSourceHint",
+    nameKey: "piping.nameColdWaterSource",
+  },
+  {
+    kind: "acid_source",
+    usesBore: false,
+    labelKey: "piping.acidSource",
+    hintKey: "piping.acidSourceHint",
+    nameKey: "piping.nameAcidSource",
+  },
+  {
+    kind: "base_source",
+    usesBore: false,
+    labelKey: "piping.baseSource",
+    hintKey: "piping.baseSourceHint",
+    nameKey: "piping.nameBaseSource",
+  },
 ];
 
 export function isForkKind(kind: PipeFittingKind): kind is "fork2" | "fork3" {
@@ -135,8 +185,44 @@ export function isEquipmentKind(
     kind === "valve" ||
     kind === "pump" ||
     kind === "water_source" ||
+    kind === "water_sink" ||
+    kind === "air_compressor" ||
+    kind === "hot_water_source" ||
+    kind === "cold_water_source" ||
+    kind === "acid_source" ||
+    kind === "base_source"
+  );
+}
+
+/** Valve / pump / process water ends still pick Wide/Thin; utility media fix OD. */
+export function equipmentUsesSelectableBore(kind: PipeFittingKind): boolean {
+  return (
+    kind === "valve" ||
+    kind === "pump" ||
+    kind === "water_source" ||
     kind === "water_sink"
   );
+}
+
+export function isUtilitySourceKind(
+  kind: PipeFittingKind
+): kind is
+  | "air_compressor"
+  | "hot_water_source"
+  | "cold_water_source"
+  | "acid_source"
+  | "base_source" {
+  return (
+    kind === "air_compressor" ||
+    kind === "hot_water_source" ||
+    kind === "cold_water_source" ||
+    kind === "acid_source" ||
+    kind === "base_source"
+  );
+}
+
+export function isSourceOnlyKind(kind: PipeFittingKind): boolean {
+  return kind === "water_source" || isUtilitySourceKind(kind);
 }
 
 export function isPipeFittingKind(value: unknown): value is PipeFittingKind {
@@ -148,7 +234,12 @@ export function isPipeFittingKind(value: unknown): value is PipeFittingKind {
     value === "valve" ||
     value === "pump" ||
     value === "water_source" ||
-    value === "water_sink"
+    value === "water_sink" ||
+    value === "air_compressor" ||
+    value === "hot_water_source" ||
+    value === "cold_water_source" ||
+    value === "acid_source" ||
+    value === "base_source"
   );
 }
 
@@ -218,6 +309,17 @@ export function defaultPipeFittingConfig(
   if (kind === "water_sink") {
     return { kind, bore, rotation: 0 };
   }
+  if (kind === "air_compressor") {
+    return { kind, rotation: 0, running: true };
+  }
+  if (
+    kind === "hot_water_source" ||
+    kind === "cold_water_source" ||
+    kind === "acid_source" ||
+    kind === "base_source"
+  ) {
+    return { kind, rotation: 0, open: true };
+  }
   return { kind, rotation: 0 };
 }
 
@@ -231,7 +333,9 @@ export function parsePipeFittingConfig(
   const fromLegacy = inferLegacyInlineKind(deviceHint);
   const kind: PipeFittingKind = fromConfig ?? fromLegacy ?? "cross";
 
-  const defaultBore: PipeBore = isEquipmentKind(kind) ? "wide" : "thin";
+  const defaultBore: PipeBore = equipmentUsesSelectableBore(kind)
+    ? "wide"
+    : "thin";
   const bore: PipeBore =
     raw?.bore === "wide" || raw?.bore === "thin" ? raw.bore : defaultBore;
 
@@ -243,16 +347,22 @@ export function parsePipeFittingConfig(
 
   const canFlip = isForkKind(kind) || kind === "pump";
   const flip = canFlip && (legacyMerge || raw?.flip === true);
-  const open =
-    kind === "valve" || kind === "water_source"
-      ? typeof raw?.open === "boolean"
-        ? raw.open
-        : raw?.closed === true
-          ? false
-          : true
-      : undefined;
+  const openKinds =
+    kind === "valve" ||
+    kind === "water_source" ||
+    kind === "hot_water_source" ||
+    kind === "cold_water_source" ||
+    kind === "acid_source" ||
+    kind === "base_source";
+  const open = openKinds
+    ? typeof raw?.open === "boolean"
+      ? raw.open
+      : raw?.closed === true
+        ? false
+        : true
+    : undefined;
   const running =
-    kind === "pump"
+    kind === "pump" || kind === "air_compressor"
       ? typeof raw?.running === "boolean"
         ? raw.running
         : typeof raw?.on === "boolean"
@@ -260,7 +370,7 @@ export function parsePipeFittingConfig(
           : true
       : undefined;
 
-  const usesBore = kind === "cross" || isEquipmentKind(kind);
+  const usesBore = kind === "cross" || equipmentUsesSelectableBore(kind);
 
   return {
     kind,
@@ -276,17 +386,25 @@ export function parsePipeFittingConfig(
 export function pipeFittingConfigPatch(
   config: PipeFittingConfig
 ): Record<string, unknown> {
-  const usesBore = config.kind === "cross" || isEquipmentKind(config.kind);
+  const usesBore =
+    config.kind === "cross" || equipmentUsesSelectableBore(config.kind);
   const canFlip = isForkKind(config.kind) || config.kind === "pump";
+  const openKinds =
+    config.kind === "valve" ||
+    config.kind === "water_source" ||
+    config.kind === "hot_water_source" ||
+    config.kind === "cold_water_source" ||
+    config.kind === "acid_source" ||
+    config.kind === "base_source";
   return {
     kind: config.kind,
     ...(usesBore && config.bore ? { bore: config.bore } : {}),
     rotation: config.rotation,
     ...(canFlip ? { flip: Boolean(config.flip) } : {}),
-    ...(config.kind === "valve" || config.kind === "water_source"
-      ? { open: config.open !== false }
+    ...(openKinds ? { open: config.open !== false } : {}),
+    ...(config.kind === "pump" || config.kind === "air_compressor"
+      ? { running: config.running !== false }
       : {}),
-    ...(config.kind === "pump" ? { running: config.running !== false } : {}),
   };
 }
 
@@ -311,6 +429,11 @@ export function fittingPortIds(config: PipeFittingConfig): string[] {
     case "pump":
       return ["inlet", "outlet"];
     case "water_source":
+    case "air_compressor":
+    case "hot_water_source":
+    case "cold_water_source":
+    case "acid_source":
+    case "base_source":
       return ["outlet"];
     case "water_sink":
       return ["inlet"];
@@ -332,6 +455,16 @@ export function fittingHandleOd(
   }
   if (isForkKind(config.kind)) {
     return handleId === "stem" ? OUTFLOW_PIPE_OD : FILL_PIPE_OD;
+  }
+  if (config.kind === "air_compressor") return AIR_PIPE_OD;
+  if (config.kind === "acid_source" || config.kind === "base_source") {
+    return DOSE_PIPE_OD;
+  }
+  if (
+    config.kind === "hot_water_source" ||
+    config.kind === "cold_water_source"
+  ) {
+    return THERMAL_PIPE_OD;
   }
   if (isEquipmentKind(config.kind)) {
     return boreOd(config.bore ?? "wide");
@@ -459,6 +592,11 @@ export function fittingPortSeats(config: PipeFittingConfig): FittingPortPoint[] 
       ];
     }
     case "water_source":
+    case "air_compressor":
+    case "hot_water_source":
+    case "cold_water_source":
+    case "acid_source":
+    case "base_source":
       return [{ id: "outlet", x: size, y: cy }];
     case "water_sink":
       return [{ id: "inlet", x: 0, y: cy }];
@@ -546,5 +684,15 @@ export function fittingDisplayNameKey(config: PipeFittingConfig): string {
       return "piping.nameWaterSource";
     case "water_sink":
       return "piping.nameWaterSink";
+    case "air_compressor":
+      return "piping.nameAirCompressor";
+    case "hot_water_source":
+      return "piping.nameHotWaterSource";
+    case "cold_water_source":
+      return "piping.nameColdWaterSource";
+    case "acid_source":
+      return "piping.nameAcidSource";
+    case "base_source":
+      return "piping.nameBaseSource";
   }
 }

@@ -21,8 +21,11 @@ import { waterWidthForOd } from "../../../components/Canvas/bioreactorLayout";
 import { APPLE_DEPTH_COLORS } from "../../../components/pressure-vessel/apple-depth-style";
 import { PIPE_FILL, PIPE_METAL } from "../../../components/pressure-vessel/pipe-style";
 import {
+  AirCompressorGlyph,
   CentrifugalPumpGlyph,
   ControlValveGlyph,
+  DoseSourceGlyph,
+  ThermalUtilityGlyph,
   WaterSinkGlyph,
   WaterSourceGlyph,
 } from "../../../components/process-equipment/ProcessEquipment";
@@ -44,12 +47,18 @@ import {
   forkRunLength,
   isEquipmentKind,
   isForkKind,
+  isUtilitySourceKind,
   nextFittingRotation,
   parsePipeFittingConfig,
   rotateBoxPoint,
   type PipeFittingConfig,
   type PipeFittingRotation,
 } from "../../../lib/pipeFittings";
+import {
+  AIR_PIPE_OD,
+  DOSE_PIPE_OD,
+  THERMAL_PIPE_OD,
+} from "../../../lib/pipeMedia";
 import type { ForkMode } from "../../../lib/pipeNetwork";
 import { parsePlantTag } from "../../../lib/plantTags";
 import { useBlueprint } from "./BlueprintContext";
@@ -215,7 +224,7 @@ function corridorPath(
     }
   }
 
-  if (config.kind === "water_source") {
+  if (config.kind === "water_source" || isUtilitySourceKind(config.kind)) {
     if (from === "column" && to === "outlet") {
       return `M ${cx + 20} ${cy} H ${size}`;
     }
@@ -490,7 +499,11 @@ function FittingDrawing({
   const fork = isForkKind(config.kind);
   const equipment = isEquipmentKind(config.kind);
   const od = config.kind === "cross" ? boreOd(config.bore) : null;
-  const equipOd = equipment ? boreOd(config.bore ?? "wide") : boreOd("wide");
+  const equipOd = equipment
+    ? fittingHandleOd(config, "outlet") ||
+      fittingHandleOd(config, "inlet") ||
+      boreOd(config.bore ?? "wide")
+    : boreOd("wide");
   const wide = fittingHandleOd(config, "wide");
   const thin = fittingHandleOd(config, "thin");
 
@@ -588,6 +601,24 @@ function FittingDrawing({
                 ) : null}
                 {config.kind === "water_sink" ? (
                   <WaterSinkGlyph pipeOd={equipOd} />
+                ) : null}
+                {config.kind === "air_compressor" ? (
+                  <AirCompressorGlyph
+                    running={config.running !== false}
+                    pipeOd={AIR_PIPE_OD}
+                  />
+                ) : null}
+                {config.kind === "hot_water_source" ? (
+                  <ThermalUtilityGlyph mode="hot" pipeOd={THERMAL_PIPE_OD} />
+                ) : null}
+                {config.kind === "cold_water_source" ? (
+                  <ThermalUtilityGlyph mode="cold" pipeOd={THERMAL_PIPE_OD} />
+                ) : null}
+                {config.kind === "acid_source" ? (
+                  <DoseSourceGlyph species="acid" pipeOd={DOSE_PIPE_OD} />
+                ) : null}
+                {config.kind === "base_source" ? (
+                  <DoseSourceGlyph species="base" pipeOd={DOSE_PIPE_OD} />
                 ) : null}
               </g>
               {waterElements}
@@ -766,6 +797,7 @@ export default function PipeFittingNode({
   const {
     editing,
     selectedId,
+    selectedIds,
     displayOptions,
     pipeNetwork,
     alignNode,
@@ -792,7 +824,8 @@ export default function PipeFittingNode({
     [id, config, plantFlow]
   );
   const branchCount = forkBranchIds(config).length;
-  const selected = selectedId === id;
+  const selected = selectedIds.includes(id);
+  const isPrimary = selectedId === id;
   const canOperate = canOperateDevice(data.device.role);
   const canAdmin = canAdminDevice(data.device.role);
   const hasLinks = nodeConnections.length > 0;
@@ -834,25 +867,37 @@ export default function PipeFittingNode({
 
   const onToggleEquipment = (event: MouseEvent) => {
     event.stopPropagation();
-    if (config.kind === "valve" || config.kind === "water_source") {
+    if (
+      config.kind === "valve" ||
+      config.kind === "water_source" ||
+      config.kind === "hot_water_source" ||
+      config.kind === "cold_water_source" ||
+      config.kind === "acid_source" ||
+      config.kind === "base_source"
+    ) {
       dispatchPatch({ open: config.open === false });
-    } else if (config.kind === "pump") {
+    } else if (config.kind === "pump" || config.kind === "air_compressor") {
       dispatchPatch({ running: config.running === false });
     }
   };
 
   const isValve = config.kind === "valve";
-  const isSource = config.kind === "water_source";
-  const isPump = config.kind === "pump";
+  const isOpenSource =
+    config.kind === "water_source" ||
+    config.kind === "hot_water_source" ||
+    config.kind === "cold_water_source" ||
+    config.kind === "acid_source" ||
+    config.kind === "base_source";
+  const isPump = config.kind === "pump" || config.kind === "air_compressor";
   const activeState =
-    isValve || isSource
+    isValve || isOpenSource
       ? config.open !== false
       : isPump
         ? config.running !== false
         : null;
 
   const statusLabel =
-    isValve || isSource
+    isValve || isOpenSource
       ? activeState
         ? t("piping.stateOpen")
         : t("piping.stateClosed")
@@ -863,7 +908,7 @@ export default function PipeFittingNode({
         : null;
 
   const actionLabel =
-    isValve || isSource
+    isValve || isOpenSource
       ? activeState
         ? t("piping.actionClose")
         : t("piping.actionOpen")
@@ -875,7 +920,10 @@ export default function PipeFittingNode({
 
   const canRotate = config.kind !== "cross";
   const canFlip = isForkKind(config.kind) || config.kind === "pump";
-  const showTools = editing && (canRotate || canFlip || hasLinks || canAdmin);
+  const showTools =
+    editing &&
+    isPrimary &&
+    (canRotate || canFlip || hasLinks || canAdmin);
 
   return (
     <div

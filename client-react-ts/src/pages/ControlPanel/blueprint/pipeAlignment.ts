@@ -372,6 +372,72 @@ export function alignNodeToUpstream(
 }
 
 /**
+ * Rigid-body align for a multi-selection: pick the best pipe that crosses
+ * into the selection from upstream, align that entry node, then apply the
+ * same dx/dy to every selected unit so relative layout stays intact.
+ */
+export function alignSelectionToUpstream(
+  selectedIds: string[],
+  nodes: AlignableNode[],
+  edges: AlignableEdge[],
+  pipeNetwork: PipeNetworkRoles | null
+): Map<string, XYPosition> {
+  const moves = new Map<string, XYPosition>();
+  if (selectedIds.length < 2) {
+    return selectedIds[0]
+      ? alignNodeToUpstream(selectedIds[0], nodes, edges, pipeNetwork)
+      : moves;
+  }
+
+  const selected = new Set(selectedIds);
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const geomById = new Map(
+    nodes.map((n) => [n.id, getDevicePortGeometry(n.device)])
+  );
+  const directed = toDirectedLinks(edges, pipeNetwork);
+
+  const inbound = directed.filter(
+    (l) =>
+      selected.has(l.downstreamNodeId) && !selected.has(l.upstreamNodeId)
+  );
+  if (inbound.length === 0) return moves;
+
+  const sorted = [...inbound].sort((a, b) => {
+    const aAnchor = geomById.get(a.upstreamNodeId)?.ports.get(a.upstreamHandle);
+    const aMove = geomById.get(a.downstreamNodeId)?.ports.get(a.downstreamHandle);
+    const bAnchor = geomById.get(b.upstreamNodeId)?.ports.get(b.upstreamHandle);
+    const bMove = geomById.get(b.downstreamNodeId)?.ports.get(b.downstreamHandle);
+    const aStraight =
+      aAnchor && aMove && areOppositeSides(aAnchor.side, aMove.side) ? 0 : 1;
+    const bStraight =
+      bAnchor && bMove && areOppositeSides(bAnchor.side, bMove.side) ? 0 : 1;
+    return aStraight - bStraight;
+  });
+
+  const entry = sorted[0]!;
+  const entryMoves = alignNodeToUpstream(
+    entry.downstreamNodeId,
+    nodes,
+    edges,
+    pipeNetwork
+  );
+  const entryNext = entryMoves.get(entry.downstreamNodeId);
+  const entryNode = byId.get(entry.downstreamNodeId);
+  if (!entryNext || !entryNode) return moves;
+
+  const dx = entryNext.x - entryNode.position.x;
+  const dy = entryNext.y - entryNode.position.y;
+  if (Math.abs(dx) <= 0.05 && Math.abs(dy) <= 0.05) return moves;
+
+  for (const id of selectedIds) {
+    const node = byId.get(id);
+    if (!node) continue;
+    moves.set(id, { x: node.position.x + dx, y: node.position.y + dy });
+  }
+  return moves;
+}
+
+/**
  * Align the downstream unit of a specific pipe (`edgeId`) to its upstream unit.
  */
 export function alignPipeDownstreamNode(

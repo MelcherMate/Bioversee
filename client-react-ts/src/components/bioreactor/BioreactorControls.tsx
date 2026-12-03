@@ -39,7 +39,12 @@ export default function BioreactorControls({
                     val={pumps.warm}
                     label={t("process.warmWater")}
                     user={user}
-                    disabled={readOnly}
+                    disabled={pumps.warmDisabled}
+                    title={
+                      pumps.warmDisabled && !readOnly
+                        ? t("process.needsHotWaterSource")
+                        : undefined
+                    }
                   />
                   <Switch
                     deviceId={device.id}
@@ -48,7 +53,12 @@ export default function BioreactorControls({
                     val={pumps.cold}
                     label={t("process.coldWater")}
                     user={user}
-                    disabled={readOnly}
+                    disabled={pumps.coldDisabled}
+                    title={
+                      pumps.coldDisabled && !readOnly
+                        ? t("process.needsColdWaterSource")
+                        : undefined
+                    }
                   />
                 </>
               ) : null}
@@ -61,7 +71,12 @@ export default function BioreactorControls({
                     val={pumps.acid}
                     label={t("process.acid")}
                     user={user}
-                    disabled={readOnly}
+                    disabled={pumps.acidDisabled}
+                    title={
+                      pumps.acidDisabled && !readOnly
+                        ? t("process.needsAcidSource")
+                        : undefined
+                    }
                   />
                   <Switch
                     deviceId={device.id}
@@ -70,7 +85,12 @@ export default function BioreactorControls({
                     val={pumps.base}
                     label={t("process.base")}
                     user={user}
-                    disabled={readOnly}
+                    disabled={pumps.baseDisabled}
+                    title={
+                      pumps.baseDisabled && !readOnly
+                        ? t("process.needsBaseSource")
+                        : undefined
+                    }
                   />
                 </>
               ) : null}
@@ -111,6 +131,11 @@ export default function BioreactorControls({
                     unit="%"
                     step={10}
                     disabled={aerator.disabled}
+                    title={
+                      aerator.needsAirSupply && !readOnly
+                        ? t("process.needsAirCompressor")
+                        : undefined
+                    }
                   />
                 </div>
               ) : null}

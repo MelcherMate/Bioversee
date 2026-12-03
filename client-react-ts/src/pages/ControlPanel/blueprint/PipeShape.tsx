@@ -3,6 +3,16 @@ import type { XYPosition } from "@xyflow/react";
 import { waterWidthForOd } from "../../../components/Canvas/bioreactorLayout";
 import { APPLE_DEPTH_COLORS } from "../../../components/pressure-vessel/apple-depth-style";
 import { PIPE_FILL, PIPE_METAL } from "../../../components/pressure-vessel/pipe-style";
+import {
+  mediaBarrelFill,
+  mediaUsesCoreHighlight,
+  mediaUsesDashedWall,
+  mediaUsesDottedWall,
+  mediaUsesWeldCollars,
+  mediaWallStroke,
+  PIPE_MEDIA_PAINT,
+  type PipeMedia,
+} from "../../../lib/pipeMedia";
 import type { PipeRoute } from "./pipeRoute";
 
 /** Fitting sizes in drawing px, the units of the reactor pipes before `scale`. */
@@ -48,6 +58,8 @@ type PipeShapeProps = {
   className?: string;
   /** Live water moving through this plant pipe. */
   flow?: PipeFlowVisual | null;
+  /** Process / utility media — drives liquid paint and air wall style. */
+  media?: PipeMedia;
 };
 
 const PIPE_WATER_OUTLET = APPLE_DEPTH_COLORS.blue;
@@ -276,6 +288,7 @@ export default function PipeShape({
   selected = false,
   className,
   flow = null,
+  media = "water",
 }: PipeShapeProps) {
   const filterId = `bp-pipe-${useId().replace(/:/g, "")}`;
   const { points } = route;
@@ -382,20 +395,44 @@ export default function PipeShape({
       : `M ${tipStubEnd.x} ${tipStubEnd.y} L ${reducer.narrow.x} ${reducer.narrow.y}`
     : "";
 
-  const blendToInlet = Boolean(flow?.blendToInlet);
+  const blendToInlet = Boolean(flow?.blendToInlet) && media === "water";
   const gradId = `${filterId}-inlet`;
   const flowClipId = `${filterId}-wclip`;
   const gradFrom = flowAlongSource ? first : last;
   const gradTo = flowAlongSource ? last : first;
-  const waterPaint = blendToInlet ? `url(#${gradId})` : PIPE_WATER_OUTLET;
-  const wallStroke = (sourceOd + 3.4) * scale;
+  const mediaPaint = PIPE_MEDIA_PAINT[media].liquid;
+  const waterPaint = blendToInlet ? `url(#${gradId})` : mediaPaint;
   const coreStroke = Math.max(2.2, sourceOd * 0.36 * scale);
-  const targetWallStroke = (targetOd + 3.4) * scale;
   const targetCoreStroke = Math.max(2, targetOd * 0.36 * scale);
+  const dashedWall = mediaUsesDashedWall(media);
+  const dottedWall = mediaUsesDottedWall(media);
+  const showCoreHighlight = mediaUsesCoreHighlight(media);
+  const showWeldCollars = mediaUsesWeldCollars(media);
+  const barrelFill = mediaBarrelFill(media, PIPE_FILL);
+  const wallColor = mediaWallStroke(media, PIPE_METAL.stroke);
+  /** Vessel aerator od+2; vessel dose od+1.5; plant water keeps the heavier rim. */
+  const wallPad =
+    media === "air" ? 2 : media === "dose_acid" || media === "dose_base" ? 1.5 : 3.4;
+  const wallStroke = (sourceOd + wallPad) * scale;
+  const targetWallStroke = (targetOd + wallPad) * scale;
+  const wallDash = dashedWall
+    ? `${6 * scale} ${5 * scale}`
+    : dottedWall
+      ? `${1.6 * scale} ${3.4 * scale}`
+      : undefined;
+  const doseTracer = dottedWall;
+  const isUtilityTube =
+    media === "air" || media === "dose_acid" || media === "dose_base";
+  const wallLinecap = isUtilityTube ? "round" : "butt";
 
   return (
     <g
-      className={["bp-pipe", selected ? "is-selected" : "", className]
+      className={[
+        "bp-pipe",
+        selected ? "is-selected" : "",
+        `is-media-${media}`,
+        className,
+      ]
         .filter(Boolean)
         .join(" ")}
     >
@@ -455,15 +492,17 @@ export default function PipeShape({
         />
       ) : null}
 
-      <g filter={`url(#${filterId})`}>
-        {/* 1. Outer structural steel wall */}
+      <g filter={isUtilityTube ? undefined : `url(#${filterId})`}>
+        {/* 1. Outer wall — vessel air/dose use the same rim as the painted supply */}
         <path
           d={bodySwept.d}
           fill="none"
-          stroke={PIPE_METAL.stroke}
+          stroke={wallColor}
           strokeWidth={wallStroke}
-          strokeLinecap="butt"
+          strokeLinecap={wallLinecap}
           strokeLinejoin="round"
+          strokeDasharray={wallDash}
+          opacity={media === "dose_acid" || media === "dose_base" ? 0.55 : 1}
         />
         {reducer ? (
           <polygon
@@ -473,26 +512,28 @@ export default function PipeShape({
               (sourceOd / 2 + 1.7) * scale,
               (targetOd / 2 + 1.7) * scale
             )}
-            fill={PIPE_METAL.stroke}
+            fill={wallColor}
           />
         ) : null}
         {tipStub ? (
           <path
             d={tipStub}
             fill="none"
-            stroke={PIPE_METAL.stroke}
+            stroke={wallColor}
             strokeWidth={targetWallStroke}
-            strokeLinecap="butt"
+            strokeLinecap={wallLinecap}
+            strokeDasharray={wallDash}
+            opacity={media === "dose_acid" || media === "dose_base" ? 0.55 : 1}
           />
         ) : null}
 
-        {/* 2. Brushed stainless barrel */}
+        {/* 2. Barrel — stainless air / plastic dose / brushed water */}
         <path
           d={bodySwept.d}
           fill="none"
-          stroke={PIPE_FILL}
+          stroke={barrelFill}
           strokeWidth={sourceOd * scale}
-          strokeLinecap="butt"
+          strokeLinecap={wallLinecap}
           strokeLinejoin="round"
         />
         {reducer ? (
@@ -503,63 +544,83 @@ export default function PipeShape({
               (sourceOd / 2) * scale,
               (targetOd / 2) * scale
             )}
-            fill={PIPE_FILL}
+            fill={barrelFill}
           />
         ) : null}
         {tipStub ? (
           <path
             d={tipStub}
             fill="none"
-            stroke={PIPE_FILL}
+            stroke={barrelFill}
             strokeWidth={targetOd * scale}
-            strokeLinecap="butt"
+            strokeLinecap={wallLinecap}
           />
         ) : null}
 
-        {/* 3. Coaxial cylindrical specular highlight */}
-        <path
-          d={bodySwept.d}
-          fill="none"
-          stroke={PIPE_METAL.core}
-          strokeWidth={coreStroke}
-          strokeLinecap="butt"
-          strokeLinejoin="round"
-          opacity={0.78}
-        />
-        {reducer ? (
-          <polygon
-            points={cone(
-              reducer.wide,
-              reducer.narrow,
-              coreStroke / 2,
-              targetCoreStroke / 2
-            )}
-            fill={PIPE_METAL.core}
-            opacity={0.78}
-          />
-        ) : null}
-        {tipStub ? (
+        {/* 2b. Acid/base tracer stripe so dosing never reads as water */}
+        {doseTracer ? (
           <path
-            d={tipStub}
+            d={bodySwept.d}
             fill="none"
-            stroke={PIPE_METAL.core}
-            strokeWidth={targetCoreStroke}
+            stroke={mediaPaint}
+            strokeWidth={Math.max(1.4, sourceOd * 0.22) * scale}
             strokeLinecap="butt"
-            opacity={0.78}
+            strokeLinejoin="round"
+            strokeDasharray={`${5 * scale} ${4 * scale}`}
+            opacity={0.9}
           />
         ) : null}
 
-        {/* 4. Elbow socket-weld collars & reducer rings */}
-        {bodySwept.seams.map((seam, idx) => (
-          <WeldCollar
-            key={idx}
-            at={seam.at}
-            dir={seam.dir}
-            od={sourceOd}
-            scale={scale}
-          />
-        ))}
-        {reducer ? (
+        {/* 3. Coaxial specular highlight — water/thermal only (not vessel air / dose) */}
+        {showCoreHighlight ? (
+          <>
+            <path
+              d={bodySwept.d}
+              fill="none"
+              stroke={PIPE_METAL.core}
+              strokeWidth={coreStroke}
+              strokeLinecap="butt"
+              strokeLinejoin="round"
+              opacity={0.78}
+            />
+            {reducer ? (
+              <polygon
+                points={cone(
+                  reducer.wide,
+                  reducer.narrow,
+                  coreStroke / 2,
+                  targetCoreStroke / 2
+                )}
+                fill={PIPE_METAL.core}
+                opacity={0.78}
+              />
+            ) : null}
+            {tipStub ? (
+              <path
+                d={tipStub}
+                fill="none"
+                stroke={PIPE_METAL.core}
+                strokeWidth={targetCoreStroke}
+                strokeLinecap="butt"
+                opacity={0.78}
+              />
+            ) : null}
+          </>
+        ) : null}
+
+        {/* 4. Elbow weld collars — process water only (vessel air/dose are plain tubes) */}
+        {showWeldCollars
+          ? bodySwept.seams.map((seam, idx) => (
+              <WeldCollar
+                key={idx}
+                at={seam.at}
+                dir={seam.dir}
+                od={sourceOd}
+                scale={scale}
+              />
+            ))
+          : null}
+        {showWeldCollars && reducer ? (
           <>
             <WeldCollar at={reducer.wide} dir={inDir} od={sourceOd} scale={scale} />
             <WeldCollar at={reducer.narrow} dir={inDir} od={targetOd} scale={scale} />

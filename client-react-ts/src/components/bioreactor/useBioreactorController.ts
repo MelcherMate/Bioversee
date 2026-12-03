@@ -47,6 +47,7 @@ import {
   triggerPlantPeerDrain,
   type PlantSinkLevelEvent,
 } from "../../lib/plantTransferJobs";
+import type { ReactorUtilityAvailability } from "../../lib/reactorUtilitySupply";
 import {
   liveDrainRateForFront,
   planDownstreamDrain,
@@ -170,9 +171,19 @@ export type BioreactorController = {
     setCold: (next: boolean) => void;
     setAcid: (next: boolean) => void;
     setBase: (next: boolean) => void;
+    warmDisabled: boolean;
+    coldDisabled: boolean;
+    acidDisabled: boolean;
+    baseDisabled: boolean;
   };
   rotor: { value: number; set: (value: number) => void; disabled: boolean };
-  aerator: { value: number; set: (value: number) => void; disabled: boolean };
+  aerator: {
+    value: number;
+    set: (value: number) => void;
+    disabled: boolean;
+    /** True when no air compressor is piped to the sparger inlet. */
+    needsAirSupply: boolean;
+  };
   level: {
     fillUnits: number;
     getLiveFillUnits: () => number;
@@ -195,11 +206,16 @@ export type BioreactorController = {
  * Live state + actuator writes for one bioreactor: pumps, mixing, tank level
  * with fill/drain doses, realtime sync with other clients and level guards.
  * Returns null until the device's actuator states are loaded.
+ *
+ * Pass `utilitySupply` on the plant blueprint so jacket / air / dose controls
+ * stay disabled until matching sources are piped in. Omit on the standalone
+ * bioreactor page (local actuators only).
  */
 export function useBioreactorController(
   device: DeviceWithAccess | null,
   user: AppUser,
   push: PushToast,
+  utilitySupply?: ReactorUtilityAvailability | null,
 ): BioreactorController | null {
   const { t, i18n } = useTranslation();
 
@@ -1576,6 +1592,63 @@ export function useBioreactorController(
     t,
   ]);
 
+  const gateUtilities = utilitySupply != null;
+  const hasHotWater = !gateUtilities || Boolean(utilitySupply?.hotWater);
+  const hasColdWater = !gateUtilities || Boolean(utilitySupply?.coldWater);
+  const hasAirSupply = !gateUtilities || Boolean(utilitySupply?.air);
+  const hasAcidSupply = !gateUtilities || Boolean(utilitySupply?.acid);
+  const hasBaseSupply = !gateUtilities || Boolean(utilitySupply?.base);
+
+  // Drop utility actuators when their plant source is disconnected.
+  useEffect(() => {
+    if (!device || !pumpsHydrated || !gateUtilities) return;
+    if (!canOperateDevice(device.role)) return;
+
+    if (!hasHotWater && warmWVal) {
+      setWarmWVal(false);
+      insertSwitchState(device.id, "switchWarmWaterPump", false, user.id).catch(
+        console.error,
+      );
+    }
+    if (!hasColdWater && coldWVal) {
+      setColdWVal(false);
+      insertSwitchState(device.id, "switchColdWaterPump", false, user.id).catch(
+        console.error,
+      );
+    }
+    if (!hasAcidSupply && acidVal) {
+      setAcidVal(false);
+      insertSwitchState(device.id, "switchAcidPump", false, user.id).catch(
+        console.error,
+      );
+    }
+    if (!hasBaseSupply && baseVal) {
+      setBaseVal(false);
+      insertSwitchState(device.id, "switchBasePump", false, user.id).catch(
+        console.error,
+      );
+    }
+    if (!hasAirSupply && aeratorVal > 0) {
+      setAeratorVal(0);
+      insertSliderState(device.id, "aerator", 0, user.id).catch(console.error);
+    }
+  }, [
+    acidVal,
+    aeratorVal,
+    baseVal,
+    coldWVal,
+    device,
+    gateUtilities,
+    hasAcidSupply,
+    hasAirSupply,
+    hasBaseSupply,
+    hasColdWater,
+    hasHotWater,
+    pumpsHydrated,
+    user.id,
+    warmWVal,
+  ]);
+
   if (!device || !pumpsHydrated) return null;
 
   const readOnly = !canOperateDevice(device.role);
@@ -1618,7 +1691,18 @@ export function useBioreactorController(
     );
   };
 
+  const warmDisabled = readOnly || !hasHotWater;
+  const coldDisabled = readOnly || !hasColdWater;
+  const acidDisabled = readOnly || !hasAcidSupply;
+  const baseDisabled = readOnly || !hasBaseSupply;
+  const aeratorNeedsSupply = !hasAirSupply;
+  const aeratorDisabled =
+    readOnly ||
+    aeratorNeedsSupply ||
+    levelPercent <= flowGeom.aeratorMinFillPercent;
+
   const setWarmExclusive = (next: boolean) => {
+    if (next && warmDisabled) return;
     setWarmWVal(next);
     if (next && coldWVal) {
       setColdWVal(false);
@@ -1627,6 +1711,7 @@ export function useBioreactorController(
   };
 
   const setColdExclusive = (next: boolean) => {
+    if (next && coldDisabled) return;
     setColdWVal(next);
     if (next && warmWVal) {
       setWarmWVal(false);
@@ -1635,6 +1720,7 @@ export function useBioreactorController(
   };
 
   const setAcidExclusive = (next: boolean) => {
+    if (next && acidDisabled) return;
     setAcidVal(next);
     if (next && baseVal) {
       setBaseVal(false);
@@ -1643,6 +1729,7 @@ export function useBioreactorController(
   };
 
   const setBaseExclusive = (next: boolean) => {
+    if (next && baseDisabled) return;
     setBaseVal(next);
     if (next && acidVal) {
       setAcidVal(false);
@@ -1664,6 +1751,10 @@ export function useBioreactorController(
       setCold: setColdExclusive,
       setAcid: setAcidExclusive,
       setBase: setBaseExclusive,
+      warmDisabled,
+      coldDisabled,
+      acidDisabled,
+      baseDisabled,
     },
     rotor: {
       value: rotorVal,
@@ -1676,10 +1767,12 @@ export function useBioreactorController(
     aerator: {
       value: aeratorVal,
       set: (value) => {
+        if (value > 0 && aeratorNeedsSupply) return;
         if (value > 0) aeratorLowWarnedRef.current = false;
         setAeratorVal(value);
       },
-      disabled: readOnly || levelPercent <= flowGeom.aeratorMinFillPercent,
+      disabled: aeratorDisabled,
+      needsAirSupply: aeratorNeedsSupply,
     },
     level: {
       fillUnits,

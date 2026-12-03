@@ -10,6 +10,11 @@ import {
   defaultPiping,
   vesselShapePreset,
 } from "../../lib/bioreactorGeometry";
+import {
+  AIR_PIPE_OD,
+  DOSE_PIPE_OD,
+  THERMAL_PIPE_OD,
+} from "../../lib/pipeMedia";
 
 const JACKET_THICK = 18;
 
@@ -212,10 +217,14 @@ export type BioreactorLayout = {
     joint: LocalPoint;
     meter: PipeMeterPlacement;
   };
-  /** Open ends of the fill inlet and the drain. */
+  /** Open ends of the fill inlet, drain, and utility joins. */
   ports: {
     inlet: PipePort;
     outlet: PipePort;
+    jacket_in: PipePort;
+    jacket_out: PipePort;
+    air: PipePort;
+    dose: PipePort;
   };
   /** CSS custom properties for Bioreactor.css */
   cssVars: Record<string, string>;
@@ -633,6 +642,30 @@ export function layoutFromGeometry(
         y: outflowSvgTop + outflowY1,
         side: portSide(outflowSign, "bottom"),
         pipeOd: outflowPipeOd,
+      },
+      jacket_in: {
+        x: gradX0 + 20,
+        y: jacketPipeY,
+        side: "left",
+        pipeOd: THERMAL_PIPE_OD,
+      },
+      jacket_out: {
+        x: pathEndX,
+        y: jacketPipeY,
+        side: "right",
+        pipeOd: THERMAL_PIPE_OD,
+      },
+      air: {
+        x: jacketSvgLeft + 10,
+        y: aeratorHorizY,
+        side: "left",
+        pipeOd: AIR_PIPE_OD,
+      },
+      dose: {
+        x: chamberLeft - 128 + 16,
+        y: doseSvgTop + doseHorizY,
+        side: "left",
+        pipeOd: DOSE_PIPE_OD,
       },
     },
     cssVars,

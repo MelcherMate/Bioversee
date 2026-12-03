@@ -18,6 +18,7 @@ import {
   defaultEquipment,
   defaultPiping,
 } from "../../lib/bioreactorGeometry";
+import { AIR_PIPE_OD, DOSE_PIPE_OD } from "../../lib/pipeMedia";
 import {
   layoutFromGeometry,
   layoutCssVars,
@@ -588,7 +589,7 @@ function ThermalJacket({ mode, layout }: ThermalJacketProps) {
 const DOSE_ACID = "#e11d48";
 const DOSE_BASE = "#2563eb";
 const DOSE_PATH_LENGTH = 300;
-const DOSE_TUBE_OD = 4;
+const DOSE_TUBE_OD = DOSE_PIPE_OD;
 const DOSE_WATER_WIDTH = 2.5;
 const DOSE_FLOW_DASH = 10;
 const DOSE_FLOW_GAP = 22;
@@ -856,7 +857,7 @@ function BaseAcidSupplyPipe({ mode, fillUnits, layout }: BaseAcidSupplyPipeProps
  * Sparger centered under the impeller; riser left of the blade sweep
  * (agitator left ≈ 124) and clear of the curved dish wall (~x 58 at sparger Y).
  */
-const AERATOR_PIPE_OD = Math.round(PIPE_OD * 0.75); // ~25% thinner
+const AERATOR_PIPE_OD = AIR_PIPE_OD;
 const AERATOR_SPARGER_WIDTH = 200;
 const AERATOR_SPARGER_LEFT = 221 - AERATOR_SPARGER_WIDTH / 2;
 const AERATOR_SPARGER_HEIGHT = AERATOR_PIPE_OD;

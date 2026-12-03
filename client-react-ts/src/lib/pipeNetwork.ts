@@ -57,8 +57,15 @@ export function fixedPortRole(
 ): PortRole | null {
   if (!device) return null;
   if (device.type === "bioreactor") {
-    if (handleId === "outlet") return "out";
-    if (handleId === "inlet") return "in";
+    if (handleId === "outlet" || handleId === "jacket_out") return "out";
+    if (
+      handleId === "inlet" ||
+      handleId === "jacket_in" ||
+      handleId === "air" ||
+      handleId === "dose"
+    ) {
+      return "in";
+    }
     return null;
   }
   if (isInlineFittingDevice(device)) {
@@ -67,7 +74,17 @@ export function fixedPortRole(
       if (handleId === "outlet") return "out";
       if (handleId === "inlet") return "in";
     }
-    if (cfg.kind === "water_source" && handleId === "outlet") return "out";
+    if (
+      (cfg.kind === "water_source" ||
+        cfg.kind === "air_compressor" ||
+        cfg.kind === "hot_water_source" ||
+        cfg.kind === "cold_water_source" ||
+        cfg.kind === "acid_source" ||
+        cfg.kind === "base_source") &&
+      handleId === "outlet"
+    ) {
+      return "out";
+    }
     if (cfg.kind === "water_sink" && handleId === "inlet") return "in";
   }
   return null;

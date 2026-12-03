@@ -36,6 +36,11 @@ import {
   parseBioreactorConfig,
 } from "../../../lib/bioreactorGeometry";
 import { canAdminDevice, type AccessibleDevice } from "../../../lib/devices";
+import {
+  AIR_PIPE_OD,
+  DOSE_PIPE_OD,
+  THERMAL_PIPE_OD,
+} from "../../../lib/pipeMedia";
 import { parsePlantTag } from "../../../lib/plantTags";
 import { useBlueprint } from "./BlueprintContext";
 import PipeDirectionPicker from "./PipeDirectionPicker";
@@ -59,16 +64,33 @@ export const REACTOR_DRAG_HANDLE = [
 
 export type ReactorNodeData = { device: AccessibleDevice };
 
-/** Handle ids: the drain is a connection source, the fill inlet a target. */
-export type PipePortId = "inlet" | "outlet";
+/** Handle ids for process water and utility joins on the vessel. */
+export type PipePortId =
+  | "inlet"
+  | "outlet"
+  | "jacket_in"
+  | "jacket_out"
+  | "air"
+  | "dose";
 
 export const PORT_PIPE_OD: Record<PipePortId, number> = {
   inlet: FILL_PIPE_OD,
   outlet: OUTFLOW_PIPE_OD,
+  jacket_in: THERMAL_PIPE_OD,
+  jacket_out: THERMAL_PIPE_OD,
+  air: AIR_PIPE_OD,
+  dose: DOSE_PIPE_OD,
 };
 
 export function isPipePort(id: string | null | undefined): id is PipePortId {
-  return id === "inlet" || id === "outlet";
+  return (
+    id === "inlet" ||
+    id === "outlet" ||
+    id === "jacket_in" ||
+    id === "jacket_out" ||
+    id === "air" ||
+    id === "dose"
+  );
 }
 
 const SIDE_POSITION: Record<PipePortSide, Position> = {
@@ -204,6 +226,7 @@ export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData
     user,
     editing,
     selectedId,
+    selectedIds,
     dockedId,
     controlsDock,
     chartsDock,
@@ -212,9 +235,22 @@ export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData
     nameFocus,
     alignNode,
     openAssignTag,
+    reactorUtilities,
     push,
   } = useBlueprint();
-  const controller = useBioreactorController(data.device, user, push);
+  const utilitySupply = reactorUtilities.get(id) ?? {
+    hotWater: false,
+    coldWater: false,
+    air: false,
+    acid: false,
+    base: false,
+  };
+  const controller = useBioreactorController(
+    data.device,
+    user,
+    push,
+    utilitySupply
+  );
   const config = useMemo(
     () => parseBioreactorConfig(data.device.config),
     [data.device.config]
@@ -226,38 +262,58 @@ export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData
   const shape = config.vessel_shape;
   const piping = config.piping;
   const hasOutlet = config.equipment.outflow;
+  const hasJacket = config.equipment.thermal_jacket;
+  const hasAerator = config.equipment.aerator;
+  const hasDosing = config.equipment.dosing;
   const layout = useMemo(
     () => layoutFromGeometry(defaultBioreactorGeometry(), shape, piping),
     [shape, piping]
   );
   const width = layout.cardWidth * REACTOR_SCALE;
   const height = layout.cardHeight * REACTOR_SCALE;
-  const selected = selectedId === id;
+  const selected = selectedIds.includes(id);
+  const isPrimary = selectedId === id;
   const docked = dockedId === id;
   const canAdmin = canAdminDevice(data.device.role);
-  const showPiping = editing && selected && canAdmin;
+  const showPiping = editing && isPrimary && canAdmin;
   const showName = displayOptions.showNames || nameFocus?.id === id;
   const charts = controller ? hasBioreactorCharts(controller.equipment) : false;
   // One pipe per open end on THIS node. sourceHandle/targetHandle name the
   // remote end's seat too — only count when this node owns that seat.
   const reactorLinks = useNodeConnections();
-  const inletLinked = reactorLinks.some(
-    (c) =>
-      (c.source === id && c.sourceHandle === "inlet") ||
-      (c.target === id && c.targetHandle === "inlet")
-  );
-  const outletLinked = reactorLinks.some(
-    (c) =>
-      (c.source === id && c.sourceHandle === "outlet") ||
-      (c.target === id && c.targetHandle === "outlet")
-  );
-  const hasAnyPipe = inletLinked || outletLinked;
+  const portLinked = (portId: PipePortId) =>
+    reactorLinks.some(
+      (c) =>
+        (c.source === id && c.sourceHandle === portId) ||
+        (c.target === id && c.targetHandle === portId)
+    );
+  const inletLinked = portLinked("inlet");
+  const outletLinked = portLinked("outlet");
+  const jacketInLinked = portLinked("jacket_in");
+  const jacketOutLinked = portLinked("jacket_out");
+  const airLinked = portLinked("air");
+  const doseLinked = portLinked("dose");
+  const hasAnyPipe =
+    inletLinked ||
+    outletLinked ||
+    jacketInLinked ||
+    jacketOutLinked ||
+    airLinked ||
+    doseLinked;
   const updateNodeInternals = useUpdateNodeInternals();
 
   // Handles move with the pipe directions without resizing the node.
   useEffect(() => {
     updateNodeInternals(id);
-  }, [id, layout, hasOutlet, updateNodeInternals]);
+  }, [
+    id,
+    layout,
+    hasOutlet,
+    hasJacket,
+    hasAerator,
+    hasDosing,
+    updateNodeInternals,
+  ]);
 
   return (
     <div className={`bp-reactor ${selected ? "is-selected" : ""}`}>
@@ -291,6 +347,42 @@ export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData
               title={t("controlPanel.outletPortHint")}
             />
           ) : null}
+          {hasJacket ? (
+            <>
+              <PipePortHandle
+                id="jacket_in"
+                port={layout.ports.jacket_in}
+                layout={layout}
+                connectable={editing && !jacketInLinked}
+                title={t("controlPanel.jacketInPortHint")}
+              />
+              <PipePortHandle
+                id="jacket_out"
+                port={layout.ports.jacket_out}
+                layout={layout}
+                connectable={editing && !jacketOutLinked}
+                title={t("controlPanel.jacketOutPortHint")}
+              />
+            </>
+          ) : null}
+          {hasAerator ? (
+            <PipePortHandle
+              id="air"
+              port={layout.ports.air}
+              layout={layout}
+              connectable={editing && !airLinked}
+              title={t("controlPanel.airPortHint")}
+            />
+          ) : null}
+          {hasDosing ? (
+            <PipePortHandle
+              id="dose"
+              port={layout.ports.dose}
+              layout={layout}
+              connectable={editing && !doseLinked}
+              title={t("controlPanel.dosePortHint")}
+            />
+          ) : null}
         </div>
       </div>
 
@@ -311,7 +403,7 @@ export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData
           ) : (
             <span className="bp-tag-plate">{tag.full}</span>
           )
-        ) : editing && selected && canAdmin ? (
+        ) : editing && isPrimary && canAdmin ? (
           <button
             type="button"
             className="bp-tag-plate bp-tag-plate--ghost nodrag nopan"

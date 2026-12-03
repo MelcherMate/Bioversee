@@ -16,6 +16,8 @@ type SwitchProps = {
   setVal: (value: boolean) => void;
   user: AppUser;
   disabled?: boolean;
+  /** Tooltip when disabled (e.g. missing utility source). */
+  title?: string;
 };
 
 function Switch(props: SwitchProps) {
@@ -96,6 +98,7 @@ function Switch(props: SwitchProps) {
         disabled ? " bv-switch--disabled" : ""
       }`}
       htmlFor={`${props.deviceId}-${props.name}`}
+      title={props.title}
     >
       <span className="bv-switch__title">{props.label}</span>
       <span className="bv-switch__row">
