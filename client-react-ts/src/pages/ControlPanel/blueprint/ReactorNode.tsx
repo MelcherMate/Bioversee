@@ -238,6 +238,7 @@ export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData
     reactorUtilities,
     reportJacketMode,
     reportDoseMode,
+    reportAirMode,
     push,
   } = useBlueprint();
   const utilitySupply = reactorUtilities.get(id) ?? {
@@ -262,6 +263,11 @@ export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData
     if (!controller) return;
     reportDoseMode(id, controller.vessel.doseMode);
   }, [controller, id, reportDoseMode]);
+
+  useEffect(() => {
+    if (!controller) return;
+    reportAirMode(id, (controller.vessel.aeratorVal ?? 0) > 0);
+  }, [controller, id, reportAirMode]);
   const config = useMemo(
     () => parseBioreactorConfig(data.device.config),
     [data.device.config]
@@ -334,6 +340,7 @@ export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData
             {...controller.vessel}
             jacketAwaitExternal={jacketInLinked}
             doseAwaitExternal={doseLinked}
+            airAwaitExternal={airLinked}
             translateX={-(layout.cardWidth * (1 - REACTOR_SCALE)) / 2}
             translateY={-(layout.cardHeight * (1 - REACTOR_SCALE)) / 2}
             scale={REACTOR_SCALE}

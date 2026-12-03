@@ -22,7 +22,13 @@ export type PipeMediaFamily = "water" | "air" | "dose" | "thermal";
 export const AIR_PIPE_OD = 12;
 /** Same bore as the vessel acid/base supply tube (`DOSE_TUBE_OD`). */
 export const DOSE_PIPE_OD = 4;
-export const THERMAL_PIPE_OD = 14;
+/** Same bore as the vessel thermal jacket run (`PIPE_OD = 16`). */
+export const THERMAL_PIPE_OD = 16;
+
+/** Exact inner fluid/air stroke widths from `BioreactorCard.tsx` (pre-scale px). */
+export const AIR_FLOW_WIDTH = 7;
+export const DOSE_FLOW_WIDTH = 2.5;
+export const THERMAL_FLOW_WIDTH = 10;
 
 export const PIPE_MEDIA_PAINT = {
   water: {
@@ -32,14 +38,14 @@ export const PIPE_MEDIA_PAINT = {
     barrel: null as string | null,
     wall: null as string | null,
   },
-  /** Vessel sparger look: stainless barrel, near-white air slug. */
+  /** Vessel sparger look: stainless barrel, bright white compressed air slug. */
   air: {
     liquid: "#f8fafc",
-    liquidDeep: "rgba(255, 255, 255, 0.92)",
+    liquidDeep: "rgba(186, 230, 253, 0.9)",
     barrel: null as string | null,
     wall: null as string | null,
   },
-  /** Vessel dose tube: narrow plastic hose, colored liquid only. */
+  /** Vessel dose tube: narrow translucent plastic hose, colored reagent core. */
   dose_acid: {
     liquid: "#e11d48",
     liquidDeep: "#be123c",
@@ -129,36 +135,28 @@ export function mediaFromDoseMode(
 }
 
 /** Plant air matches the vessel aerator (solid stainless, no dash). */
-export function mediaUsesDashedWall(_media: PipeMedia): boolean {
+export function mediaUsesDashedWall(media: PipeMedia): boolean {
+  void media;
   return false;
 }
 
 /** Vessel dose hose is a plain plastic tube — no dotted outline / tracer. */
-export function mediaUsesDottedWall(_media: PipeMedia): boolean {
+export function mediaUsesDottedWall(media: PipeMedia): boolean {
+  void media;
   return false;
 }
 
 /**
- * Vessel aerator / dose tubes are stroke + barrel only — no coaxial
- * specular band down the center.
+ * Vessel jacket, aerator, and dose runs are pure stroke + barrel without a
+ * coaxial specular band down the center; only process water pipes use it.
  */
 export function mediaUsesCoreHighlight(media: PipeMedia): boolean {
-  return (
-    media !== "air" &&
-    media !== "dose_acid" &&
-    media !== "dose_base" &&
-    media !== "dose_idle"
-  );
+  return media === "water";
 }
 
-/** Vessel utility runs have no elbow weld collars. */
+/** Vessel utility runs (jacket, air, dose) have no elbow weld collars. */
 export function mediaUsesWeldCollars(media: PipeMedia): boolean {
-  return (
-    media !== "air" &&
-    media !== "dose_acid" &&
-    media !== "dose_base" &&
-    media !== "dose_idle"
-  );
+  return media === "water";
 }
 
 export function mediaBarrelFill(media: PipeMedia, fallback: string): string {
@@ -169,11 +167,18 @@ export function mediaWallStroke(media: PipeMedia, fallback: string): string {
   return PIPE_MEDIA_PAINT[media].wall ?? fallback;
 }
 
-/** Fixed bore for air / dose (ignores endpoint Wide/Thin). */
+/** Fixed bore for utility lines so they join the vessel ports seamlessly. */
 export function fixedMediaOd(media: PipeMedia): number | null {
   if (media === "air") return AIR_PIPE_OD;
   if (media === "dose_acid" || media === "dose_base" || media === "dose_idle") {
     return DOSE_PIPE_OD;
+  }
+  if (
+    media === "thermal_hot" ||
+    media === "thermal_cold" ||
+    media === "thermal_idle"
+  ) {
+    return THERMAL_PIPE_OD;
   }
   return null;
 }
@@ -192,9 +197,9 @@ export function mediaFromFittingKind(kind: PipeFittingKind): PipeMedia | null {
       return "thermal_idle";
     case "water_source":
     case "water_sink":
-    case "valve":
     case "pump":
       return "water";
+    case "valve":
     default:
       return null;
   }
@@ -217,6 +222,12 @@ function kindFromDeviceConfig(
 ): PipeFittingKind | null {
   const kind = config?.kind;
   if (typeof kind !== "string") return null;
+  if (kind === "hot_water_source" || kind === "cold_water_source") {
+    return "jacket_utility";
+  }
+  if (kind === "acid_source" || kind === "base_source") {
+    return "dose_utility";
+  }
   return kind as PipeFittingKind;
 }
 

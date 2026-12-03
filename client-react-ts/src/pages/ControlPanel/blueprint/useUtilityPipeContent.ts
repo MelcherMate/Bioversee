@@ -9,9 +9,10 @@ export type UtilityPipeContent = {
   flowing: boolean;
 };
 
-/** Duty liquid media — excludes idle so empty pipes stay unpainted. */
+/** Duty utility media — excludes idle so empty pipes stay unpainted. */
 export function isDutyUtilityMedia(media: PipeMedia): boolean {
   return (
+    media === "air" ||
     media === "thermal_hot" ||
     media === "thermal_cold" ||
     media === "dose_acid" ||
@@ -20,7 +21,7 @@ export function isDutyUtilityMedia(media: PipeMedia): boolean {
 }
 
 /**
- * Vessel-style pipe slug for jacket / dose plant runs:
+ * Vessel-style pipe slug for jacket / dose / air plant runs:
  * fill on duty, clear on off, and drain-before-refill when acid↔base or warm↔cold.
  */
 export function useUtilityPipeContent(
@@ -57,8 +58,6 @@ export function useUtilityPipeContent(
 
     let frame = 0;
     let lastTime = 0;
-    // ~same relative fill time as the vessel jacket slug on a short plant run.
-    const speed = 1.15;
 
     const tick = (now: number) => {
       if (!lastTime) lastTime = now;
@@ -66,6 +65,8 @@ export function useUtilityPipeContent(
       lastTime = now;
 
       const target = targetRef.current;
+      const speed =
+        target === "air" || paintRef.current === "air" ? 2.4 : 1.15;
       let phase = phaseRef.current;
       const hasSlug = headRef.current - tailRef.current > 0.01;
       const paint = paintRef.current;

@@ -59,11 +59,23 @@ function utilityAlongSource(
 ): boolean {
   const sourceKind = fittingKindOf(sourceDevice);
   const targetKind = fittingKindOf(targetDevice);
-  if (sourceKind && (isJacketUtilityKind(sourceKind) || isDoseUtilityKind(sourceKind))) {
+  if (
+    sourceKind &&
+    (isDoseUtilityKind(sourceKind) || sourceKind === "air_compressor")
+  ) {
     return true;
   }
-  if (targetKind && (isJacketUtilityKind(targetKind) || isDoseUtilityKind(targetKind))) {
+  if (
+    targetKind &&
+    (isDoseUtilityKind(targetKind) || targetKind === "air_compressor")
+  ) {
     return false;
+  }
+  if (sourceKind && isJacketUtilityKind(sourceKind)) {
+    return sourceHandle !== "inlet";
+  }
+  if (targetKind && isJacketUtilityKind(targetKind)) {
+    return targetHandle === "inlet";
   }
   if (targetDevice?.type === "bioreactor") {
     if (
@@ -86,6 +98,35 @@ function utilityAlongSource(
     if (sourceHandle === "jacket_out") return true;
   }
   return networkForward !== false;
+}
+
+function isAirEdgeActive(
+  media: PipeMedia,
+  sourceId: string,
+  targetId: string,
+  sourceDevice: AccessibleDevice | null | undefined,
+  targetDevice: AccessibleDevice | null | undefined,
+  reactorAirModes: Map<string, boolean>,
+  airCompressorModes: Map<string, boolean>
+): boolean {
+  if (media !== "air") return false;
+  if (sourceDevice?.type === "bioreactor") {
+    return Boolean(reactorAirModes.get(sourceId));
+  }
+  if (targetDevice?.type === "bioreactor") {
+    return Boolean(reactorAirModes.get(targetId));
+  }
+  const sourceKind = fittingKindOf(sourceDevice);
+  const targetKind = fittingKindOf(targetDevice);
+  if (sourceKind === "air_compressor") {
+    return Boolean(airCompressorModes.get(sourceId));
+  }
+  if (targetKind === "air_compressor") {
+    return Boolean(airCompressorModes.get(targetId));
+  }
+  return Boolean(
+    airCompressorModes.get(sourceId) || airCompressorModes.get(targetId)
+  );
 }
 
 function thermalMediaForEdge(
@@ -308,6 +349,8 @@ export default function PipeEdge({
     jacketUtilityModes,
     reactorDoseModes,
     doseUtilityModes,
+    reactorAirModes,
+    airCompressorModes,
   } = useBlueprint();
   const sourceNode = useInternalNode(source);
   const targetNode = useInternalNode(target);
@@ -380,9 +423,25 @@ export default function PipeEdge({
       : null;
 
   const flowForward = pipeNetwork?.edgeForward.get(id);
-  const utilityFamily =
-    mediaFamily(media) === "thermal" || mediaFamily(media) === "dose";
-  const dutyMedia = isDutyUtilityMedia(media) ? media : null;
+  const fam = mediaFamily(media);
+  const utilityFamily = fam === "thermal" || fam === "dose" || fam === "air";
+  const airActive = isAirEdgeActive(
+    media,
+    source,
+    target,
+    sourceDevice,
+    targetDevice,
+    reactorAirModes,
+    airCompressorModes
+  );
+  const dutyMedia =
+    media === "air"
+      ? airActive
+        ? ("air" as const)
+        : null
+      : isDutyUtilityMedia(media)
+        ? media
+        : null;
   const utilityContent = useUtilityPipeContent(dutyMedia, utilityFamily);
   const utilityFlow =
     utilityContent.paintMedia &&
@@ -403,7 +462,7 @@ export default function PipeEdge({
           blendToInlet: false,
         }
       : null;
-  // Process-water plant transfers win; otherwise show jacket/dose duty liquid.
+  // Process-water plant transfers win; otherwise show jacket/dose/air duty stream.
   const flow = waterFlow ?? utilityFlow;
   // Keep duty color while the slug drains after off / species change.
   const paintMedia =

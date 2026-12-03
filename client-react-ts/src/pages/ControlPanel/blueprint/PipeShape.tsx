@@ -1,9 +1,12 @@
-import { useId } from "react";
+import { useId, type CSSProperties } from "react";
 import type { XYPosition } from "@xyflow/react";
 import { waterWidthForOd } from "../../../components/Canvas/bioreactorLayout";
 import { APPLE_DEPTH_COLORS } from "../../../components/pressure-vessel/apple-depth-style";
 import { PIPE_FILL, PIPE_METAL } from "../../../components/pressure-vessel/pipe-style";
 import {
+  AIR_FLOW_WIDTH,
+  DOSE_FLOW_WIDTH,
+  THERMAL_FLOW_WIDTH,
   mediaBarrelFill,
   mediaFamily,
   mediaUsesCoreHighlight,
@@ -291,6 +294,7 @@ export default function PipeShape({
   flow = null,
   media = "water",
 }: PipeShapeProps) {
+  const family = mediaFamily(media);
   const filterId = `bp-pipe-${useId().replace(/:/g, "")}`;
   const { points } = route;
   const first = points[0]!;
@@ -299,14 +303,28 @@ export default function PipeShape({
   const outDir = towards(first, points[1] ?? last);
   const inDir = towards(beforeLast, last);
   const backDir = { x: -inDir.x, y: -inDir.y };
-  const bendRadius = ELBOW_RADIUS * scale;
+  const bendRadius =
+    family === "dose"
+      ? 9 * scale
+      : family === "air"
+        ? 14 * scale
+        : family === "thermal"
+          ? 16 * scale
+          : ELBOW_RADIUS * scale;
 
   const lastRun = Math.hypot(last.x - beforeLast.x, last.y - beforeLast.y);
-  const tipOverlap = Math.max(
-    3 * scale,
-    0.45 * Math.min(sourceOd, targetOd) * scale,
-    sourceOd !== targetOd ? 0.35 * Math.max(sourceOd, targetOd) * scale : 0
-  );
+  // Zero overlap on translucent dose rim avoids double-darkening at the port seam;
+  // small butt overlap on metal utility pipes joins flush into the vessel stub.
+  const tipOverlap =
+    family === "dose"
+      ? 0
+      : family === "air" || family === "thermal"
+        ? 1.5 * scale
+        : Math.max(
+            3 * scale,
+            0.45 * Math.min(sourceOd, targetOd) * scale,
+            sourceOd !== targetOd ? 0.35 * Math.max(sourceOd, targetOd) * scale : 0
+          );
   const flangeLength = targetJoint ? FLANGE_THICK * scale : 0;
   const reducerLength =
     sourceOd === targetOd
@@ -341,6 +359,7 @@ export default function PipeShape({
   const ys = points.map((p) => p.y);
   const minX = Math.min(...xs) - pad;
   const minY = Math.min(...ys) - pad;
+  const maxY = Math.max(...ys) + pad;
 
   const flowAlongSource = flow?.alongSource !== false;
   const flowHead = Math.min(1, Math.max(0, flow?.progress01 ?? 0));
@@ -348,14 +367,20 @@ export default function PipeShape({
   const flowSpan = flowHead - flowTail;
   const showFlow = Boolean(flow && flowSpan > 0.01 && fullSwept.length > 0);
 
-  const sourceWater = Math.max(2, waterWidthForOd(sourceOd) * scale);
-  const targetWater = Math.max(2, waterWidthForOd(targetOd) * scale);
+  const sourceWater = Math.max(1.4, waterWidthForOd(sourceOd) * scale);
+  const targetWater = Math.max(1.4, waterWidthForOd(targetOd) * scale);
   const bore = flow?.od ?? Math.min(sourceOd, targetOd);
-  const nominalWater = Math.max(2, waterWidthForOd(bore) * scale);
+  const nominalWater = Math.max(1.4, waterWidthForOd(bore) * scale);
   const rateFill = Math.min(2, Math.max(0, flow?.rateFill01 ?? 1));
   const maxWater = Math.max(nominalWater, bore * scale * 0.88);
   const uniformWater =
-    nominalWater + (maxWater - nominalWater) * Math.max(0, rateFill - 1);
+    family === "dose"
+      ? DOSE_FLOW_WIDTH * scale
+      : family === "air"
+        ? AIR_FLOW_WIDTH * scale
+        : family === "thermal"
+          ? THERMAL_FLOW_WIDTH * scale
+          : nominalWater + (maxWater - nominalWater) * Math.max(0, rateFill - 1);
 
   const bodyLen = bodySwept.length;
   const stubLen = reducer
@@ -398,6 +423,7 @@ export default function PipeShape({
 
   const blendToInlet = Boolean(flow?.blendToInlet) && media === "water";
   const gradId = `${filterId}-inlet`;
+  const dosePlasticId = `${filterId}-plastic`;
   const flowClipId = `${filterId}-wclip`;
   const gradFrom = flowAlongSource ? first : last;
   const gradTo = flowAlongSource ? last : first;
@@ -409,15 +435,25 @@ export default function PipeShape({
   const dottedWall = mediaUsesDottedWall(media);
   const showCoreHighlight = mediaUsesCoreHighlight(media);
   const showWeldCollars = mediaUsesWeldCollars(media);
-  const barrelFill = mediaBarrelFill(media, PIPE_FILL);
+  const rawBarrelFill = mediaBarrelFill(media, PIPE_FILL);
+  const barrelFill =
+    family === "dose" ? `url(#${dosePlasticId})` : rawBarrelFill;
   const wallColor = mediaWallStroke(media, PIPE_METAL.stroke);
-  /** Vessel aerator od+2; vessel dose od+1.5; plant water keeps the heavier rim. */
+  /**
+   * Exact vessel wall rim thickness (`BioreactorCard.tsx`):
+   *  - aerator air (`12` px): `+2` → `14`
+   *  - thermal jacket (`16` px): `+3` → `19`
+   *  - acid/base dose (`4` px): `+1.5` → `5.5`
+   *  - plant process water: `+3.4`
+   */
   const wallPad =
-    media === "air"
+    family === "air"
       ? 2
-      : media === "dose_acid" || media === "dose_base" || media === "dose_idle"
+      : family === "dose"
         ? 1.5
-        : 3.4;
+        : family === "thermal"
+          ? 3
+          : 3.4;
   const wallStroke = (sourceOd + wallPad) * scale;
   const targetWallStroke = (targetOd + wallPad) * scale;
   const wallDash = dashedWall
@@ -426,12 +462,45 @@ export default function PipeShape({
       ? `${1.6 * scale} ${3.4 * scale}`
       : undefined;
   const doseTracer = dottedWall;
-  const isUtilityTube =
-    media === "air" ||
-    media === "dose_acid" ||
-    media === "dose_base" ||
-    media === "dose_idle";
-  const wallLinecap = isUtilityTube ? "round" : "butt";
+  const wallLinecap = "butt" as const;
+  const flowLinecap = family === "dose" ? "round" : "butt";
+
+  // Match exact vessel dash/gap lengths (`BioreactorCard.tsx`).
+  const pulseDash =
+    family === "thermal"
+      ? 28 * scale
+      : family === "air"
+        ? 12 * scale
+        : family === "dose"
+          ? 10 * scale
+          : 14 * scale;
+  const pulseGap =
+    family === "thermal"
+      ? 72 * scale
+      : family === "air"
+        ? 24 * scale
+        : family === "dose"
+          ? 22 * scale
+          : 26 * scale;
+  const pulseWidth =
+    family === "thermal"
+      ? 2.5 * scale
+      : family === "air"
+        ? 2.4 * scale
+        : family === "dose"
+          ? 1.5 * scale
+          : Math.max(1.6, uniformWater * 0.34);
+  const pulseColor =
+    family === "thermal"
+      ? "rgba(255, 255, 255, 0.55)"
+      : family === "dose"
+        ? "rgba(255, 255, 255, 0.68)"
+        : family === "air"
+          ? "rgba(56, 189, 248, 0.45)"
+          : "rgba(224, 242, 254, 0.7)";
+  const pulseStyle = {
+    "--bp-pulse-cycle": `${-(pulseDash + pulseGap)}px`,
+  } as CSSProperties;
 
   return (
     <g
@@ -451,16 +520,30 @@ export default function PipeShape({
           x={minX}
           y={minY}
           width={Math.max(...xs) + pad - minX}
-          height={Math.max(...ys) + pad - minY}
+          height={maxY - minY}
         >
           <feDropShadow
-            dx={0.8 * scale}
-            dy={2.2 * scale}
-            stdDeviation={1.4 * scale}
-            floodColor="#0f172a"
-            floodOpacity="0.2"
+            dx={1 * scale}
+            dy={2 * scale}
+            stdDeviation={1.2 * scale}
+            floodColor="#000000"
+            floodOpacity="0.18"
           />
         </filter>
+        {family === "dose" ? (
+          <linearGradient
+            id={dosePlasticId}
+            gradientUnits="userSpaceOnUse"
+            x1={minX}
+            y1={minY}
+            x2={minX}
+            y2={maxY}
+          >
+            <stop offset="0%" stopColor="#f8fafc" />
+            <stop offset="45%" stopColor="#e2e8f0" />
+            <stop offset="100%" stopColor="#cbd5e1" />
+          </linearGradient>
+        ) : null}
         {blendToInlet ? (
           <linearGradient
             id={gradId}
@@ -483,7 +566,7 @@ export default function PipeShape({
               fill="none"
               stroke="#fff"
               strokeWidth={uniformWater}
-              strokeLinecap="round"
+              strokeLinecap={flowLinecap}
               strokeLinejoin="round"
               strokeDasharray={`${flowSpan} 2`}
               strokeDashoffset={-flowTail}
@@ -500,8 +583,9 @@ export default function PipeShape({
         />
       ) : null}
 
-      <g filter={isUtilityTube ? undefined : `url(#${filterId})`}>
-        {/* 1. Outer wall — vessel air/dose use the same rim as the painted supply */}
+      {/* Vessel water, jacket, and aerator pipes all carry the subtle metal shadow; plastic dose hose does not. */}
+      <g filter={family === "dose" ? undefined : `url(#${filterId})`}>
+        {/* 1. Outer wall */}
         <path
           d={bodySwept.d}
           fill="none"
@@ -510,13 +594,7 @@ export default function PipeShape({
           strokeLinecap={wallLinecap}
           strokeLinejoin="round"
           strokeDasharray={wallDash}
-          opacity={
-            media === "dose_acid" ||
-            media === "dose_base" ||
-            media === "dose_idle"
-              ? 0.55
-              : 1
-          }
+          opacity={family === "dose" ? 0.55 : 1}
         />
         {reducer ? (
           <polygon
@@ -537,17 +615,11 @@ export default function PipeShape({
             strokeWidth={targetWallStroke}
             strokeLinecap={wallLinecap}
             strokeDasharray={wallDash}
-            opacity={
-            media === "dose_acid" ||
-            media === "dose_base" ||
-            media === "dose_idle"
-              ? 0.55
-              : 1
-          }
+            opacity={family === "dose" ? 0.55 : 1}
           />
         ) : null}
 
-        {/* 2. Barrel — stainless air / plastic dose / brushed water */}
+        {/* 2. Barrel — stainless air & jacket / plastic dose / brushed water */}
         <path
           d={bodySwept.d}
           fill="none"
@@ -577,7 +649,6 @@ export default function PipeShape({
           />
         ) : null}
 
-        {/* 2b. Acid/base tracer stripe so dosing never reads as water */}
         {doseTracer ? (
           <path
             d={bodySwept.d}
@@ -591,7 +662,7 @@ export default function PipeShape({
           />
         ) : null}
 
-        {/* 3. Coaxial specular highlight — water/thermal only (not vessel air / dose) */}
+        {/* 3. Coaxial specular highlight — process water only */}
         {showCoreHighlight ? (
           <>
             <path
@@ -628,7 +699,7 @@ export default function PipeShape({
           </>
         ) : null}
 
-        {/* 4. Elbow weld collars — process water only (vessel air/dose are plain tubes) */}
+        {/* 4. Elbow weld collars — process water only */}
         {showWeldCollars
           ? bodySwept.seams.map((seam, idx) => (
               <WeldCollar
@@ -654,7 +725,7 @@ export default function PipeShape({
         ) : null}
       </g>
 
-      {/* Live water stream + animated velocity pulse */}
+      {/* Live water / thermal / compressed-air / chemical stream + velocity dashes */}
       {showFlow && !reducer ? (
         <g style={{ pointerEvents: "none" }}>
           <path
@@ -664,7 +735,7 @@ export default function PipeShape({
             fill="none"
             stroke={waterPaint}
             strokeWidth={uniformWater}
-            strokeLinecap="round"
+            strokeLinecap={flowLinecap}
             strokeLinejoin="round"
             strokeDasharray={`${flowSpan} 2`}
             strokeDashoffset={-flowTail}
@@ -672,17 +743,14 @@ export default function PipeShape({
           {flow?.flowing ? (
             <path
               className="bp-pipe__water-pulse"
+              style={pulseStyle}
               d={waterSwept.d}
               clipPath={`url(#${flowClipId})`}
               fill="none"
-              stroke={
-                mediaFamily(media) === "thermal" || mediaFamily(media) === "dose"
-                  ? "rgba(255, 255, 255, 0.55)"
-                  : "rgba(224, 242, 254, 0.7)"
-              }
-              strokeWidth={Math.max(1.6, uniformWater * 0.34)}
+              stroke={pulseColor}
+              strokeWidth={pulseWidth}
               strokeLinecap="round"
-              strokeDasharray={`${14 * scale} ${26 * scale}`}
+              strokeDasharray={`${pulseDash} ${pulseGap}`}
             />
           ) : null}
         </g>

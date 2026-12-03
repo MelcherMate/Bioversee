@@ -49,6 +49,7 @@ type BioreactorCardProps = {
    */
   jacketAwaitExternal?: boolean;
   doseAwaitExternal?: boolean;
+  airAwaitExternal?: boolean;
   /** Optional fittings; omitted keys default to enabled. */
   equipment?: Partial<BioreactorEquipment>;
   /** Wave + bubble motion scales vs water (from fluid config). */
@@ -937,16 +938,18 @@ function aeratorDiffuserLevel(val: number) {
 type AeratorSupplyProps = {
   aeratorVal: number;
   layout: BioreactorLayout;
+  awaitExternal?: boolean;
   onAirAtSpargerChange?: (ready: boolean) => void;
 };
 
 function AeratorSupply({
   aeratorVal,
   layout,
+  awaitExternal = false,
   onAirAtSpargerChange,
 }: AeratorSupplyProps) {
   const prefix = useId().replace(/:/g, "");
-  const active = aeratorVal > 0;
+  const active = useDelayedActive(aeratorVal > 0, awaitExternal, 420);
   const { tail, head } = usePipeSlug(
     active,
     AERATOR_SUPPLY_PATH_LENGTH,
@@ -1625,6 +1628,7 @@ function BioreactorCard(props: BioreactorCardProps) {
   const doseMode = props.doseMode ?? "idle";
   const jacketAwaitExternal = Boolean(props.jacketAwaitExternal);
   const doseAwaitExternal = Boolean(props.doseAwaitExternal);
+  const airAwaitExternal = Boolean(props.airAwaitExternal);
   const equipment = { ...defaultEquipment(), ...props.equipment };
   const geometry = props.geometry ?? defaultBioreactorGeometry();
   const vesselShape = props.vesselShape ?? "capsule";
@@ -1865,6 +1869,7 @@ function BioreactorCard(props: BioreactorCardProps) {
           <AeratorSupply
             aeratorVal={aeratorVal}
             layout={layout}
+            awaitExternal={airAwaitExternal}
             onAirAtSpargerChange={setAirAtSparger}
           />
         ) : null}

@@ -67,7 +67,42 @@
   color: #9e3823;
 }
 
-/* Operate-mode pill button ("Open" / "Close", "Start" / "Stop"). */
+/* Operate-mode pill button ("Open" / "Close", "Start" / "Stop") in footer when selected. */
+.bp-fitting__action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 62px;
+  height: 27px;
+  margin-top: 2px;
+  padding: 0 12px;
+  border: 1px solid var(--bv-glass-border, rgba(148, 163, 184, 0.38));
+  border-radius: 999px;
+  background: var(--bv-card, #ffffff);
+  color: var(--bv-text, #1e293b);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.1);
+  transition:
+    background 0.15s var(--bv-ease, ease),
+    border-color 0.15s var(--bv-ease, ease),
+    transform 0.12s var(--bv-ease, ease);
+}
+
+.bp-fitting__action:hover {
+  background: var(--bv-fill, #f1f5f9);
+  border-color: var(--bv-accent, #0d9488);
+}
+
+.bp-fitting__action:active {
+  transform: scale(0.97);
+}
+
 .bp-fitting__footer {
   position: absolute;
   left: 50%;

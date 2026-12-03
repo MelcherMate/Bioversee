@@ -91,7 +91,15 @@ function sourceKindsReachableFrom(
       if (!isInlineFittingDevice(other)) continue;
 
       const cfg = parsePipeFittingConfig(other.config, other);
+      if (cfg.kind === "valve" && cfg.open === false) continue;
       if (isUtilitySourceKind(cfg.kind)) {
+        if (cfg.kind === "air_compressor" && cfg.running === false) continue;
+        if (
+          (isJacketUtilityKind(cfg.kind) || isDoseUtilityKind(cfg.kind)) &&
+          cfg.open === false
+        ) {
+          continue;
+        }
         found.add(cfg.kind);
         continue;
       }
@@ -204,6 +212,7 @@ export function jacketUtilitiesLinkedToReactor(
         if (!other || other.type === "bioreactor") continue;
         if (!isInlineFittingDevice(other)) continue;
         const cfg = parsePipeFittingConfig(other.config, other);
+        if (cfg.kind === "valve" && cfg.open === false) continue;
         if (isJacketUtilityKind(cfg.kind)) {
           ids.add(other.id);
           continue;
@@ -250,8 +259,53 @@ export function doseUtilitiesLinkedToReactor(
       if (!other || other.type === "bioreactor") continue;
       if (!isInlineFittingDevice(other)) continue;
       const cfg = parsePipeFittingConfig(other.config, other);
+      if (cfg.kind === "valve" && cfg.open === false) continue;
       if (isDoseUtilityKind(cfg.kind)) {
         ids.add(other.id);
+        continue;
+      }
+      if (isUtilitySourceKind(cfg.kind)) continue;
+      for (const portId of fittingPortIds(cfg)) {
+        if (portId === link.otherHandle) continue;
+        queue.push({ deviceId: other.id, handleId: portId });
+      }
+    }
+  }
+
+  return [...ids];
+}
+
+/**
+ * Air compressors that share an open pipe path with a reactor's `air` port,
+ * for animating the compressor and air line from `aeratorVal > 0`.
+ */
+export function airCompressorsLinkedToReactor(
+  reactorId: string,
+  devices: NetworkDevice[],
+  edges: NetworkEdge[]
+): string[] {
+  const devicesById = new Map(devices.map((d) => [d.id, d]));
+  const adj = buildAdjacency(edges);
+  const ids = new Set<string>();
+
+  const visited = new Set<string>();
+  const queue: Array<{ deviceId: string; handleId: string }> = [
+    { deviceId: reactorId, handleId: "air" },
+  ];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    const key = `${cur.deviceId}::${cur.handleId}`;
+    if (visited.has(key)) continue;
+    visited.add(key);
+    for (const link of adj.get(cur.deviceId) ?? []) {
+      if (link.selfHandle !== cur.handleId) continue;
+      const other = devicesById.get(link.otherDeviceId);
+      if (!other || other.type === "bioreactor") continue;
+      if (!isInlineFittingDevice(other)) continue;
+      const cfg = parsePipeFittingConfig(other.config, other);
+      if (cfg.kind === "valve" && cfg.open === false) continue;
+      if (cfg.kind === "air_compressor") {
+        if (cfg.running !== false) ids.add(other.id);
         continue;
       }
       if (isUtilitySourceKind(cfg.kind)) continue;

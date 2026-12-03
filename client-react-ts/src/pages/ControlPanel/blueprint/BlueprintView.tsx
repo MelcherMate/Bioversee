@@ -98,6 +98,7 @@ import {
   type NetworkEdge,
 } from "../../../lib/pipeNetwork";
 import {
+  airCompressorsLinkedToReactor,
   buildReactorUtilityMap,
   doseUtilitiesLinkedToReactor,
   jacketUtilitiesLinkedToReactor,
@@ -618,6 +619,17 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
       if (prev.get(reactorId) === mode) return prev;
       const next = new Map(prev);
       next.set(reactorId, mode);
+      return next;
+    });
+  }, []);
+  const [reactorAirModes, setReactorAirModes] = useState(
+    () => new Map<string, boolean>()
+  );
+  const reportAirMode = useCallback((reactorId: string, active: boolean) => {
+    setReactorAirModes((prev) => {
+      if (prev.get(reactorId) === active) return prev;
+      const next = new Map(prev);
+      next.set(reactorId, active);
       return next;
     });
   }, []);
@@ -1615,6 +1627,23 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
     return map;
   }, [nodes, edges, reactorDoseModes]);
 
+  const airCompressorModes = useMemo(() => {
+    const devices = toNetworkDevices(nodes);
+    const netEdges = toNetworkEdges(edges);
+    const map = new Map<string, boolean>();
+    for (const [reactorId, active] of reactorAirModes) {
+      if (!active) continue;
+      for (const utilId of airCompressorsLinkedToReactor(
+        reactorId,
+        devices,
+        netEdges
+      )) {
+        map.set(utilId, true);
+      }
+    }
+    return map;
+  }, [nodes, edges, reactorAirModes]);
+
   const toAlignableNodes = useCallback(
     (list: Node<BlueprintNodeData>[]) =>
       list.map((n) => ({
@@ -1926,6 +1955,9 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
       reactorDoseModes,
       reportDoseMode,
       doseUtilityModes,
+      reactorAirModes,
+      reportAirMode,
+      airCompressorModes,
       push,
     }),
     [
@@ -1953,6 +1985,9 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
       reactorDoseModes,
       reportDoseMode,
       doseUtilityModes,
+      reactorAirModes,
+      reportAirMode,
+      airCompressorModes,
       push,
     ]
   );

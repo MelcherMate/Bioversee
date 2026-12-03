@@ -354,7 +354,7 @@
 
 @keyframes bp-water-pulse {
   to {
-    stroke-dashoffset: -24px;
+    stroke-dashoffset: var(--bp-pulse-cycle, -40px);
   }
 }
 

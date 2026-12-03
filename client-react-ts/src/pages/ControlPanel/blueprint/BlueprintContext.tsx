@@ -61,6 +61,11 @@ export type BlueprintContextValue = {
   reportDoseMode: (reactorId: string, mode: DoseMode) => void;
   /** Dual-tank dosing skids painted from their linked reactor duty. */
   doseUtilityModes: Map<string, DoseMode>;
+  /** Live aeration duty per reactor — drives air pipe & linked compressor state. */
+  reactorAirModes: Map<string, boolean>;
+  reportAirMode: (reactorId: string, active: boolean) => void;
+  /** Air compressors driven by their linked reactor's aeration demand. */
+  airCompressorModes: Map<string, boolean>;
   push: PushToast;
 };
 

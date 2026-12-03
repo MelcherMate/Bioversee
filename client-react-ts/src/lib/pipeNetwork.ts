@@ -70,16 +70,18 @@ export function fixedPortRole(
   }
   if (isInlineFittingDevice(device)) {
     const cfg = parsePipeFittingConfig(device.config, device);
-    if (cfg.kind === "pump") {
+    if (
+      cfg.kind === "pump" ||
+      cfg.kind === "jacket_utility" ||
+      cfg.kind === "hot_water_source" ||
+      cfg.kind === "cold_water_source"
+    ) {
       if (handleId === "outlet") return "out";
       if (handleId === "inlet") return "in";
     }
     if (
       (cfg.kind === "water_source" ||
         cfg.kind === "air_compressor" ||
-        cfg.kind === "jacket_utility" ||
-        cfg.kind === "hot_water_source" ||
-        cfg.kind === "cold_water_source" ||
         cfg.kind === "dose_utility" ||
         cfg.kind === "acid_source" ||
         cfg.kind === "base_source") &&

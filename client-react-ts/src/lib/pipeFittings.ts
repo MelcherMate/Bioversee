@@ -234,7 +234,11 @@ export function isUtilitySourceKind(
 }
 
 export function isSourceOnlyKind(kind: PipeFittingKind): boolean {
-  return kind === "water_source" || isUtilitySourceKind(kind);
+  return (
+    kind === "water_source" ||
+    kind === "air_compressor" ||
+    isDoseUtilityKind(kind)
+  );
 }
 
 export function isPipeFittingKind(value: unknown): value is PipeFittingKind {
@@ -446,12 +450,12 @@ export function fittingPortIds(config: PipeFittingConfig): string[] {
       return ["stem", ...forkBranchIds(config)];
     case "valve":
     case "pump":
-      return ["inlet", "outlet"];
-    case "water_source":
-    case "air_compressor":
     case "jacket_utility":
     case "hot_water_source":
     case "cold_water_source":
+      return ["inlet", "outlet"];
+    case "water_source":
+    case "air_compressor":
     case "dose_utility":
     case "acid_source":
     case "base_source":
@@ -596,6 +600,9 @@ export function fittingPortSeats(config: PipeFittingConfig): FittingPortPoint[] 
         { id: "thin", x: size, y: cy },
       ];
     case "valve":
+    case "jacket_utility":
+    case "hot_water_source":
+    case "cold_water_source":
       return [
         { id: "inlet", x: 0, y: cy },
         { id: "outlet", x: size, y: cy },
@@ -609,9 +616,6 @@ export function fittingPortSeats(config: PipeFittingConfig): FittingPortPoint[] 
     }
     case "water_source":
     case "air_compressor":
-    case "jacket_utility":
-    case "hot_water_source":
-    case "cold_water_source":
     case "dose_utility":
     case "acid_source":
     case "base_source":

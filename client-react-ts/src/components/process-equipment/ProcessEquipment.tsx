@@ -50,8 +50,94 @@ const C = {
 
 const SPIN_STYLE = `
 @keyframes bv-hubspin { to { transform: translateY(6px); } }
+@keyframes bv-rotorspin { to { transform: rotate(360deg); } }
 .bv-spin { animation: bv-hubspin .2s linear infinite; }
+.bv-rotor-spin {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bv-rotorspin 0.9s linear infinite;
+}
 `;
+
+/**
+ * Vessel-matched flat brushed-stainless pipe stub (matches `ThermalJacket`
+ * with `wallPad = 3` and `AeratorSupply` with `wallPad = 2` on `BioreactorCard`).
+ */
+function VesselPipeStubH({
+  x,
+  y,
+  w,
+  od,
+  wallPad,
+}: {
+  x: number;
+  y: number;
+  w: number;
+  od: number;
+  wallPad: number;
+}) {
+  return (
+    <g fill="none" strokeLinecap="butt">
+      <path
+        d={`M${x} ${y}H${x + w}`}
+        stroke={C.line}
+        strokeWidth={od + wallPad}
+      />
+      <path
+        d={`M${x} ${y}H${x + w}`}
+        stroke={C.metal}
+        strokeWidth={od}
+      />
+    </g>
+  );
+}
+
+/**
+ * Vessel-matched translucent plastic dosing tube stub (matches
+ * `BaseAcidSupplyPipe` on `BioreactorCard`: `#94a3b8` rim @ `0.55` + plastic gradient).
+ */
+function DosePlasticStubH({
+  x,
+  y,
+  w,
+  od,
+}: {
+  x: number;
+  y: number;
+  w: number;
+  od: number;
+}) {
+  const gradId = `bv-dose-stub-${useId().replace(/:/g, "")}`;
+  return (
+    <g fill="none" strokeLinecap="butt">
+      <defs>
+        <linearGradient
+          id={gradId}
+          gradientUnits="userSpaceOnUse"
+          x1={x}
+          y1={y - od / 2}
+          x2={x}
+          y2={y + od / 2}
+        >
+          <stop offset="0%" stopColor="#f8fafc" />
+          <stop offset="45%" stopColor="#e2e8f0" />
+          <stop offset="100%" stopColor="#cbd5e1" />
+        </linearGradient>
+      </defs>
+      <path
+        d={`M${x} ${y}H${x + w}`}
+        stroke="#94a3b8"
+        strokeWidth={od + 1.5}
+        opacity={0.55}
+      />
+      <path
+        d={`M${x} ${y}H${x + w}`}
+        stroke={`url(#${gradId})`}
+        strokeWidth={od}
+      />
+    </g>
+  );
+}
 
 /** Coaxial horizontal pipe stub whose open end sits flush on the node boundary. */
 function CoaxialStubH({
@@ -566,138 +652,179 @@ export function WaterSinkGlyph({
 }
 
 /* ------------------------------------------------------------------ */
-/* Skid-mounted reciprocating air compressor                           */
+/* Skid-mounted twin-cylinder reciprocating air compressor             */
 /* ------------------------------------------------------------------ */
 
-/** Air compressor; discharge port sits on (+120, 0). */
+/** Air compressor; vessel-matched air discharge stub sits on (+120, 0). */
 export function AirCompressorGlyph({
-  running = true,
+  running = false,
   pipeOd = AIR_PIPE_OD,
 }: {
   running?: boolean;
   pipeOd?: number;
 }) {
-  // Layout grid: tank −90…30, cylinders/motor on tank axis, flange flush on tankR.
-  const tankL = -90;
-  const tankR = 30;
-  const tankW = tankR - tankL;
-  const tankCx = (tankL + tankR) / 2;
-  const tankT = -26;
-  const tankB = 26;
-  const tankH = tankB - tankT;
-  const flangeX = tankR;
-  const fh = Math.max(20, pipeOd / 2 + 10);
-  const footW = 18;
+  const collarX = 52;
+  const stubX = 60;
   return (
     <g stroke={C.line} strokeWidth={2} strokeLinejoin="round">
-      {/* Skid + feet centered under tank */}
-      <rect x={tankL - 8} y={64} width={tankW + 16} height={10} rx={2} fill={C.dark} />
+      <style>{SPIN_STYLE}</style>
+
+      {/* Heavy steel skid baseplate + anchor bolts */}
+      <rect x={-102} y={58} width={160} height={10} rx={2} fill={C.dark} />
       <Bolts
         pts={[
-          [tankL + 4, 69],
-          [tankCx, 69],
-          [tankR - 4, 69],
+          [-90, 63],
+          [-22, 63],
+          [46, 63],
         ]}
         r={2}
       />
-      <path
-        d={`M${tankCx - 36} 40H${tankCx - 36 + footW}L${tankCx - 36 + footW + 3} 64H${tankCx - 36 - 3}Z`}
-        fill={C.dark}
-      />
-      <path
-        d={`M${tankCx + 18} 40H${tankCx + 18 + footW}L${tankCx + 18 + footW + 3} 64H${tankCx + 18 - 3}Z`}
-        fill={C.dark}
-      />
 
-      {/* Horizontal receiver */}
-      <rect x={tankL} y={tankT} width={tankW} height={tankH} rx={tankH / 2} fill={C.metal} />
+      {/* Welded saddle supports joining receiver tank to skid (no floating gap) */}
+      <path d="M-76 42H-56L-52 58H-80Z" fill={C.dark} />
+      <path d="M2 42H22L26 58H-2Z" fill={C.dark} />
+
+      {/* Discharge regulator manifold block connecting receiver up to y = 0 */}
+      <rect x={34} y={-12} width={18} height={28} rx={3} fill={C.metal} />
+
+      {/* Horizontal pressurized air receiver tank */}
+      <rect x={-96} y={6} width={136} height={40} rx={20} fill={C.metal} />
       <rect
-        x={tankL + 16}
-        y={-8}
-        width={tankW - 32}
-        height={12}
+        x={-76}
+        y={13}
+        width={96}
+        height={10}
         rx={5}
         fill={C.core}
         opacity={0.5}
         stroke="none"
       />
+      {/* Dished-head weld seams + condensate drain boss + nameplate */}
       <path
-        d={`M${tankL} 0C${tankL} ${tankT} ${tankL + 16} ${tankT} ${tankL + 16} ${tankT}V${tankB}C${tankL + 16} ${tankB} ${tankL} ${tankB} ${tankL} 0Z`}
-        fill={C.dark}
-      />
-      <path
-        d={`M${tankR} 0C${tankR} ${tankT} ${tankR - 16} ${tankT} ${tankR - 16} ${tankT}V${tankB}C${tankR - 16} ${tankB} ${tankR} ${tankB} ${tankR} 0Z`}
-        fill={C.dark}
-      />
-      {/* Cooling fins clipped to tank interior */}
-      <path
-        d={`M${tankCx - 40} ${tankT + 2}V${tankB - 2}M${tankCx - 24} ${tankT + 2}V${tankB - 2}M${tankCx - 8} ${tankT + 2}V${tankB - 2}M${tankCx + 8} ${tankT + 2}V${tankB - 2}`}
+        d="M-76 7V45M20 7V45"
         stroke={C.deep}
-        strokeOpacity={0.35}
+        strokeOpacity={0.42}
         strokeWidth={1.6}
       />
+      <rect x={-31} y={46} width={6} height={5} rx={1} fill={C.dark} />
+      <rect x={-40} y={22} width={24} height={10} rx={1.5} fill={C.dark} />
 
-      {/* Dual cylinders centered on tank */}
-      <rect x={tankCx - 28} y={-56} width={56} height={26} rx={4} fill={C.metal} />
-      <rect x={tankCx - 22} y={-72} width={16} height={16} rx={2} fill={C.dark} />
-      <rect x={tankCx + 6} y={-72} width={16} height={16} rx={2} fill={C.dark} />
+      {/* Welded top mounting deck plate */}
+      <rect x={-84} y={1} width={104} height={6} rx={1.5} fill={C.dark} />
+
+      {/* Left on deck: finned TEFC electric drive motor + fan cowl + LED */}
       <path
-        d={`M${tankCx - 20} -76H${tankCx - 8}M${tankCx + 8} -76H${tankCx + 20}`}
-        stroke={C.deep}
-        strokeWidth={3}
-        strokeLinecap="round"
+        d="M-82 -31L-90 -28Q-95 -25 -95 -17Q-95 -9 -90 -6L-82 -3Z"
+        fill={C.dark}
       />
-
-      {/* Motor on tank top-center, left of discharge flange */}
-      <rect x={tankCx - 28} y={tankT + 4} width={36} height={32} rx={4} fill={C.metal} />
+      <rect x={-82} y={-35} width={46} height={36} rx={4} fill={C.metal} />
+      <rect
+        x={-79}
+        y={-32}
+        width={40}
+        height={7}
+        rx={2}
+        fill={C.core}
+        opacity={0.45}
+        stroke="none"
+      />
       <path
-        d={`M${tankCx - 22} ${tankT + 12}H${tankCx}M${tankCx - 22} ${tankT + 20}H${tankCx}M${tankCx - 22} ${tankT + 28}H${tankCx}`}
+        d="M-76 -24H-42M-76 -17H-42M-76 -10H-42M-76 -3H-42"
         stroke={C.deep}
         strokeOpacity={0.55}
-        strokeWidth={1.8}
+        strokeWidth={1.7}
       />
-      <rect x={tankCx - 22} y={tankT - 10} width={18} height={10} rx={2} fill={C.metal} />
-      <circle cx={tankCx - 13} cy={tankT - 5} r={2.8} fill={running ? C.on : C.idle} />
+      <rect x={-69} y={-47} width={20} height={12} rx={2} fill={C.metal} />
+      <circle cx={-59} cy={-41} r={3.2} fill={running ? C.on : C.idle} />
 
-      {/* Gauge on tank left dome */}
-      <rect x={tankL + 18} y={-42} width={6} height={14} fill={C.dark} />
-      <circle cx={tankL + 21} cy={-54} r={11} fill={C.steel} />
-      <circle cx={tankL + 21} cy={-54} r={8} fill="#f8fafc" strokeWidth={1.2} />
+      {/* Belt guard coupling motor to compressor crankcase */}
       <path
-        d={`M${tankL + 21} -54L${tankL + 26} -59`}
-        stroke={C.on}
-        strokeWidth={1.8}
+        d="M-38 -23H-16A7 7 0 0 1 -16 -9H-38A7 7 0 0 1 -38 -23Z"
+        fill={C.dark}
+      />
+      <g className={running ? "bv-rotor-spin" : undefined}>
+        <circle cx={-20} cy={-16} r={4} fill={C.steel} />
+        <path d="M-23 -16H-17M-20 -19V-13" stroke={C.deep} strokeWidth={1.4} />
+      </g>
+
+      {/* Right on deck: twin-cylinder finned reciprocating compressor block */}
+      <rect x={-18} y={-27} width={38} height={28} rx={3} fill={C.metal} />
+      <circle cx={1} cy={-13} r={5.5} fill={C.dark} />
+      <circle cx={1} cy={-13} r={2.6} fill="#d97706" stroke="none" />
+
+      {/* Left & right finned cylinder barrels + cast heads */}
+      <rect x={-17} y={-51} width={16} height={24} fill={C.metal} />
+      <rect x={3} y={-51} width={16} height={24} fill={C.metal} />
+      <path
+        d="M-19 -46H1M-19 -40H1M-19 -34H1M1 -46H21M1 -40H21M1 -34H21"
+        stroke={C.deep}
+        strokeWidth={1.7}
+      />
+      <rect x={-19} y={-60} width={19} height={9} rx={2} fill={C.dark} />
+      <rect x={2} y={-60} width={19} height={9} rx={2} fill={C.dark} />
+
+      {/* Intake air filter canister on left cylinder head */}
+      <rect x={-15} y={-70} width={11} height={10} rx={2.5} fill={C.steel} />
+      <rect x={-17} y={-74} width={15} height={4.5} rx={1.5} fill={C.dark} />
+
+      {/* Interstage discharge tube from right head down into receiver */}
+      <path
+        d="M21 -55H27Q33 -55 33 -47V9"
+        fill="none"
+        stroke={C.line}
+        strokeWidth={5.5}
+        strokeLinecap="round"
+      />
+      <path
+        d="M21 -55H27Q33 -55 33 -47V9"
+        fill="none"
+        stroke={C.steel}
+        strokeWidth={2.4}
         strokeLinecap="round"
       />
 
-      {/* Discharge flange flush on tank right, stub to +120 */}
-      <rect x={flangeX} y={-fh} width={9} height={fh * 2} rx={2} fill={C.dark} />
-      <Bolts
-        pts={[
-          [flangeX + 4.5, -fh + 4],
-          [flangeX + 4.5, fh - 4],
-        ]}
-        r={1.6}
-      />
-      <CoaxialStubH x={flangeX + 9} y={0} w={EQUIPMENT_HALF - (flangeX + 9)} od={pipeOd} />
+      {/* Bourdon pressure gauge on discharge manifold */}
+      <rect x={40} y={-22} width={6} height={10} fill={C.dark} />
+      <circle cx={43} cy={-34} r={12.5} fill={C.steel} />
+      <circle cx={43} cy={-34} r={9.2} fill="#f8fafc" strokeWidth={1.3} />
       <path
-        d={`M${flangeX + 18} -5H${flangeX + 34}M${flangeX + 22} 0H${flangeX + 38}M${flangeX + 18} 5H${flangeX + 34}`}
-        stroke={C.air}
+        d={running ? "M43 -34L48.5 -39.5" : "M43 -34L38 -29.5"}
+        stroke={running ? C.on : C.idle}
         strokeWidth={2}
         strokeLinecap="round"
-        opacity={running ? 0.9 : 0.35}
+      />
+      <circle cx={43} cy={-34} r={1.8} fill={C.deep} stroke="none" />
+
+      {/* Vessel-matched air discharge pipe stub (x = 60..120) + machined collar */}
+      <VesselPipeStubH
+        x={stubX}
+        y={0}
+        w={EQUIPMENT_HALF - stubX}
+        od={pipeOd}
+        wallPad={2}
+      />
+      <rect x={collarX} y={-14} width={8} height={28} rx={2} fill={C.dark} />
+      <Bolts
+        pts={[
+          [collarX + 4, -9],
+          [collarX + 4, 9],
+        ]}
+        r={1.5}
       />
     </g>
   );
 }
 
 /* ------------------------------------------------------------------ */
-/* Jacket utility — small tank + plate heat exchanger                  */
+/* Jacket pump & plate heat exchanger thermal control unit (TCU)       */
 /* ------------------------------------------------------------------ */
 
 export type JacketUtilityMode = "idle" | "warm" | "cold";
 
-/** Tank + HX utility; outlet on (+120, 0). Colors follow heat/cool duty. */
+/**
+ * Jacket circulation pump + plate HX TCU; return inlet on (-120, 0),
+ * supply outlet on (+120, 0), using exact vessel jacket pipe stubs.
+ */
 export function JacketUtilityGlyph({
   mode = "idle",
   pipeOd = THERMAL_PIPE_OD,
@@ -707,79 +834,126 @@ export function JacketUtilityGlyph({
 }) {
   const fluid = mode === "warm" ? C.hot : mode === "cold" ? C.cold : C.idle;
   const active = mode !== "idle";
-  // Tank left, HX pack center-right, flange on HX face.
-  const tankCx = -52;
-  const tankW = 56;
-  const tankL = tankCx - tankW / 2;
-  const tankR = tankCx + tankW / 2;
-  const tankT = -48;
-  const tankB = 52;
-  const hxL = tankR + 4;
-  const hxR = 48;
-  const hxCx = (hxL + hxR) / 2;
-  const flangeX = hxR;
-  const fh = Math.max(22, pipeOd / 2 + 11);
   return (
     <g stroke={C.line} strokeWidth={2} strokeLinejoin="round">
-      <rect x={tankL - 10} y={64} width={hxR - tankL + 20} height={10} rx={2} fill={C.dark} />
+      <style>{SPIN_STYLE}</style>
+
+      {/* Vessel-matched jacket return & supply stubs at (-120, 0) and (+120, 0) */}
+      <VesselPipeStubH x={-EQUIPMENT_HALF} y={0} w={52} od={pipeOd} wallPad={3} />
+      <VesselPipeStubH x={62} y={0} w={EQUIPMENT_HALF - 62} od={pipeOd} wallPad={3} />
+
+      {/* Heavy steel skid baseplate + anchor bolts */}
+      <rect x={-64} y={56} width={128} height={10} rx={2} fill={C.dark} />
       <Bolts
         pts={[
-          [tankL, 69],
-          [hxCx, 69],
+          [-52, 61],
+          [0, 61],
+          [52, 61],
         ]}
         r={2}
       />
 
-      {/* Utility tank */}
-      <rect x={tankL} y={tankT} width={tankW} height={tankB - tankT} rx={12} fill={C.metal} />
+      {/* Welded support feet for HX frame and circulation pump */}
+      <rect x={-58} y={42} width={9} height={14} fill={C.dark} />
+      <rect x={-9} y={42} width={9} height={14} fill={C.dark} />
+      <path d="M20 20H40L44 56H16Z" fill={C.dark} />
+
+      {/* Internal suction bridge HX → pump volute */}
+      <VesselPipeStubH x={0} y={0} w={10} od={pipeOd} wallPad={3} />
+
+      {/* Left-center: Plate-and-frame heat exchanger */}
+      <rect x={-51} y={-38} width={43} height={76} fill={C.metal} />
       <rect
-        x={tankCx - 8}
-        y={tankT + 10}
-        width={16}
-        height={tankB - tankT - 20}
-        rx={6}
+        x={-49}
+        y={-34}
+        width={39}
+        height={9}
         fill={C.core}
-        opacity={0.45}
+        opacity={0.44}
         stroke="none"
       />
-      <rect
-        x={tankCx - 6}
-        y={-8}
-        width={12}
-        height={44}
-        rx={4}
-        fill={fluid}
-        opacity={active ? 0.9 : 0.45}
+      <path
+        d="M-43 -37V37M-36 -37V37M-22 -37V37M-15 -37V37"
+        stroke={C.deep}
+        strokeOpacity={0.45}
+        strokeWidth={1.6}
       />
-      <rect x={tankCx - 8} y={-62} width={16} height={14} fill={C.metal} />
-      <rect x={tankCx - 12} y={-70} width={24} height={8} rx={2} fill={C.dark} />
+      {/* Thermal fluid sight channel glowing warm crimson / cold cyan */}
+      <rect
+        x={-32.5}
+        y={-25}
+        width={7}
+        height={50}
+        rx={3.5}
+        fill={fluid}
+        opacity={active ? 0.95 : 0.42}
+        stroke="none"
+      />
+      {/* Front & rear HX compression plates */}
+      <rect x={-59} y={-42} width={8} height={86} rx={2} fill={C.dark} />
+      <rect x={-8} y={-42} width={8} height={86} rx={2} fill={C.dark} />
 
-      {/* Bridge stub tank → HX */}
-      <CoaxialStubH x={tankR - 2} y={0} w={hxL - tankR + 4} od={pipeOd} />
+      {/* Top TCU digital temperature controller head */}
+      <rect x={-46} y={-58} width={34} height={16} rx={3} fill={C.metal} />
+      <rect
+        x={-42}
+        y={-54}
+        width={17}
+        height={8}
+        rx={1.5}
+        fill="#0f172a"
+        stroke="none"
+      />
+      <circle cx={-18} cy={-50} r={3.2} fill={active ? fluid : C.idle} stroke="none" />
 
-      {/* Plate heat exchanger pack */}
-      <rect x={hxL} y={-40} width={hxR - hxL} height={80} rx={4} fill={C.metal} />
-      {[-28, -16, -4, 8, 20].map((y) => (
+      {/* Right-center: Finned vertical motor + centrifugal jacket circulation pump */}
+      <rect x={17} y={-60} width={26} height={6} rx={2} fill={C.dark} />
+      <rect x={14} y={-54} width={32} height={30} rx={4} fill={C.metal} />
+      <path
+        d="M19 -47H41M19 -40H41M19 -33H41"
+        stroke={C.deep}
+        strokeOpacity={0.55}
+        strokeWidth={1.7}
+      />
+      <rect x={23} y={-24} width={14} height={8} fill={C.dark} />
+
+      {/* Cast centrifugal volute casing on y = 0 centerline */}
+      <path
+        d="M30 -23C43 -23 52 -14 53 -9H54V9H53C52 14 43 23 30 23C17 23 7 13 7 0C7 -13 17 -23 30 -23Z"
+        fill={C.metal}
+      />
+      <circle
+        cx={30}
+        cy={0}
+        r={15.5}
+        fill="none"
+        stroke={C.core}
+        strokeWidth={3}
+        opacity={0.48}
+      />
+      <circle cx={30} cy={0} r={9.5} fill={C.dark} />
+      <g className={active ? "bv-rotor-spin" : undefined}>
         <path
-          key={y}
-          d={`M${hxL + 4} ${y}H${hxR - 4}`}
-          stroke={active ? fluid : C.deep}
-          strokeOpacity={active ? 0.85 : 0.4}
-          strokeWidth={2.2}
+          d="M23.5 0H36.5M30 -6.5V6.5"
+          stroke={C.steel}
+          strokeWidth={1.8}
+          strokeLinecap="round"
         />
-      ))}
-      <rect x={hxCx - 8} y={-52} width={16} height={10} rx={2} fill={C.dark} />
-      <circle cx={hxCx} cy={-47} r={3} fill={active ? fluid : C.idle} stroke="none" />
+        <circle cx={30} cy={0} r={3.8} fill={active ? fluid : C.steel} stroke="none" />
+      </g>
 
-      <rect x={flangeX} y={-fh} width={10} height={fh * 2} rx={2} fill={C.dark} />
+      {/* Bolted return & supply flanges */}
+      <rect x={-68} y={-19} width={9} height={38} rx={2} fill={C.dark} />
+      <rect x={53} y={-19} width={9} height={38} rx={2} fill={C.dark} />
       <Bolts
         pts={[
-          [flangeX + 5, -fh + 5],
-          [flangeX + 5, fh - 5],
+          [-63.5, -13],
+          [-63.5, 13],
+          [57.5, -13],
+          [57.5, 13],
         ]}
-        r={1.7}
+        r={1.6}
       />
-      <CoaxialStubH x={flangeX + 10} y={0} w={EQUIPMENT_HALF - (flangeX + 10)} od={pipeOd} />
     </g>
   );
 }
@@ -801,12 +975,12 @@ export function ThermalUtilityGlyph({
 }
 
 /* ------------------------------------------------------------------ */
-/* Dual-tank dosing skid — acid + base above, one metering outlet      */
+/* Dual-reagent acid/base peristaltic metering dosing pump skid        */
 /* ------------------------------------------------------------------ */
 
 export type DoseUtilityMode = "idle" | "acid" | "base";
 
-function DoseCarboy({
+function DoseReagentBottle({
   cx,
   label,
   fluid,
@@ -817,45 +991,54 @@ function DoseCarboy({
   fluid: string;
   active: boolean;
 }) {
-  const topW = 44;
-  const botW = 38;
-  const topL = cx - topW / 2;
-  const topR = cx + topW / 2;
-  const botL = cx - botW / 2;
-  const botR = cx + botW / 2;
-  const bodyT = -78;
-  const bodyB = -8;
   return (
     <g stroke={C.line} strokeWidth={1.8} strokeLinejoin="round">
-      <path
-        d={`M${topL} ${bodyT}H${topR}L${botR} ${bodyB}H${botL}Z`}
-        fill={C.metal}
-      />
-      <path
-        d={`M${cx - 10} ${bodyT + 6}H${cx + 6}L${cx + 3} ${bodyB - 6}H${cx - 9}Z`}
-        fill={C.core}
-        opacity={0.4}
-        stroke="none"
-      />
-      <rect x={topL - 3} y={bodyT - 8} width={topW + 6} height={8} rx={2} fill={C.dark} />
-      <rect x={cx - 7} y={bodyT - 22} width={14} height={14} fill={C.metal} />
-      <rect x={cx - 10} y={bodyT - 28} width={20} height={6} rx={1.5} fill={C.dark} />
+      {/* Molded translucent reagent bottle */}
       <rect
-        x={cx - 12}
-        y={-48}
-        width={24}
-        height={28}
+        x={cx - 17}
+        y={-54}
+        width={34}
+        height={64}
+        rx={5}
+        fill="#eef2f7"
+      />
+      <rect
+        x={cx - 13.5}
+        y={-28}
+        width={27}
+        height={34}
         rx={3}
         fill={fluid}
-        opacity={active ? 0.9 : 0.4}
+        opacity={active ? 0.92 : 0.52}
+        stroke="none"
       />
+      {/* Bottle vertical sheen + volume graduation ticks */}
+      <rect
+        x={cx - 13}
+        y={-48}
+        width={5}
+        height={50}
+        rx={2.5}
+        fill="#ffffff"
+        opacity={0.65}
+        stroke="none"
+      />
+      <path
+        d={`M${cx + 8} -38H${cx + 13}M${cx + 8} -26H${cx + 13}M${cx + 8} -14H${cx + 13}M${cx + 8} -2H${cx + 13}`}
+        stroke={C.deep}
+        strokeOpacity={0.45}
+        strokeWidth={1.3}
+      />
+      {/* Neck + color-coded reagent screw cap */}
+      <rect x={cx - 6} y={-62} width={12} height={8} fill={C.metal} />
+      <rect x={cx - 9} y={-68} width={18} height={6} rx={1.8} fill={fluid} />
       <text
         x={cx}
-        y={-58}
-        fill={active ? fluid : C.idle}
+        y={-40}
+        fill={active ? fluid : C.deep}
         stroke="none"
-        fontSize={13}
-        fontWeight={700}
+        fontSize={12}
+        fontWeight={800}
         fontFamily="ui-sans-serif, system-ui, sans-serif"
         textAnchor="middle"
         dominantBaseline="middle"
@@ -866,7 +1049,10 @@ function DoseCarboy({
   );
 }
 
-/** Dual reagent tanks + shared dosing head; outlet on (+120, 0). */
+/**
+ * Dual-reagent (A/B) peristaltic dosing pump skid; compression fitting +
+ * vessel-matched translucent plastic dosing tube stub on (+120, 0).
+ */
 export function DoseUtilityGlyph({
   mode = "idle",
   pipeOd = DOSE_PIPE_OD,
@@ -876,87 +1062,119 @@ export function DoseUtilityGlyph({
 }) {
   const active = mode !== "idle";
   const discharge = mode === "acid" ? C.acid : mode === "base" ? C.base : C.idle;
-  const acidCx = -48;
-  const baseCx = 2;
-  const bodyL = -72;
-  const bodyR = 48;
-  const flangeX = bodyR;
-  const fh = Math.max(16, pipeOd / 2 + 8);
+  const acidCx = -66;
+  const baseCx = -24;
+  const acidTube = `M${acidCx} -68V-76Q${acidCx} -80 ${acidCx + 6} -80H12Q18 -80 18 -74V-36`;
+  const baseTube = `M${baseCx} -68V-72Q${baseCx} -75 ${baseCx + 6} -75H22Q28 -75 28 -69V-36`;
+
   return (
     <g stroke={C.line} strokeWidth={2} strokeLinejoin="round">
-      <rect x={bodyL - 8} y={48} width={bodyR - bodyL + 24} height={12} rx={2} fill={C.dark} />
+      <style>{SPIN_STYLE}</style>
+
+      {/* Vessel-matched translucent plastic dosing tube stub (x = 65..120) */}
+      <DosePlasticStubH x={65} y={0} w={EQUIPMENT_HALF - 65} od={pipeOd} />
+
+      {/* Containment skid baseplate + anchor bolts */}
+      <rect x={-92} y={56} width={152} height={10} rx={2} fill={C.dark} />
       <Bolts
         pts={[
-          [acidCx, 54],
-          [baseCx, 54],
-          [30, 54],
+          [-78, 61],
+          [-18, 61],
+          [44, 61],
         ]}
         r={2}
       />
 
-      <DoseCarboy
+      {/* Raised reagent bottle shelf + welded legs */}
+      <rect x={-82} y={16} width={8} height={40} fill={C.dark} />
+      <rect x={-14} y={16} width={8} height={40} fill={C.dark} />
+      <rect x={-88} y={10} width={86} height={6} rx={1.5} fill={C.dark} />
+
+      {/* Top capillary suction tubes from carboys into peristaltic manifold */}
+      <g fill="none" strokeLinecap="round">
+        <path d={acidTube} stroke="#94a3b8" strokeWidth={4.6} opacity={0.6} />
+        <path d={acidTube} stroke="#e2e8f0" strokeWidth={3} />
+        {mode === "acid" ? (
+          <path d={acidTube} stroke={C.acid} strokeWidth={2} />
+        ) : null}
+        <path d={baseTube} stroke="#94a3b8" strokeWidth={4.6} opacity={0.6} />
+        <path d={baseTube} stroke="#e2e8f0" strokeWidth={3} />
+        {mode === "base" ? (
+          <path d={baseTube} stroke={C.base} strokeWidth={2} />
+        ) : null}
+      </g>
+
+      {/* Acid (A) and Base (B) graduated reagent carboys */}
+      <DoseReagentBottle
         cx={acidCx}
         label="A"
         fluid={C.acid}
         active={mode === "acid"}
       />
-      <DoseCarboy
+      <DoseReagentBottle
         cx={baseCx}
         label="B"
         fluid={C.base}
         active={mode === "base"}
       />
 
-      {/* Drop legs into the shared dosing body */}
-      <path
-        d={`M${acidCx} -8V6`}
-        fill="none"
-        stroke={mode === "acid" ? C.acid : C.deep}
-        strokeOpacity={mode === "acid" ? 0.95 : 0.4}
-        strokeWidth={2.2}
-      />
-      <path
-        d={`M${baseCx} -8V6`}
-        fill="none"
-        stroke={mode === "base" ? C.base : C.deep}
-        strokeOpacity={mode === "base" ? 0.95 : 0.4}
-        strokeWidth={2.2}
+      {/* Peristaltic metering dosing pump cabinet */}
+      <rect x={14} y={-40} width={8} height={4} rx={1} fill={C.dark} />
+      <rect x={24} y={-40} width={8} height={4} rx={1} fill={C.dark} />
+      <rect x={0} y={-36} width={54} height={92} rx={6} fill={C.metal} />
+      <rect
+        x={4}
+        y={-32}
+        width={46}
+        height={7}
+        rx={2}
+        fill={C.core}
+        opacity={0.45}
+        stroke="none"
       />
 
-      {/* Metering / dosing machine on the outlet centerline */}
-      <rect x={bodyL} y={-18} width={bodyR - bodyL} height={36} rx={6} fill={C.metal} />
-      <rect
-        x={bodyL + 8}
-        y={-10}
-        width={28}
-        height={20}
-        rx={3}
-        fill={active ? discharge : C.dark}
-        opacity={active ? 0.85 : 1}
-      />
-      <circle cx={18} cy={0} r={9} fill={C.dark} />
-      <circle cx={18} cy={0} r={4.5} fill={active ? discharge : C.steel} stroke="none" />
+      {/* Circular peristaltic roller pump head centered at (27, -4) */}
+      <circle cx={27} cy={-4} r={19} fill={C.dark} />
+      <circle cx={27} cy={-4} r={14} fill="#dde3ec" strokeWidth={1.4} />
       <path
-        d="M18 0L24 -6"
-        stroke={C.deep}
-        strokeWidth={1.6}
+        d="M16 -4A11 11 0 1 1 38 -4"
+        fill="none"
+        stroke={active ? discharge : "#f8fafc"}
+        strokeWidth={3.6}
         strokeLinecap="round"
       />
+      <g className={active ? "bv-rotor-spin" : undefined}>
+        <circle cx={27} cy={-4} r={7.5} fill={C.metal} strokeWidth={1.5} />
+        <circle cx={27} cy={-12.5} r={2.6} fill={C.dark} stroke="none" />
+        <circle cx={19.6} cy={0.3} r={2.6} fill={C.dark} stroke="none" />
+        <circle cx={34.4} cy={0.3} r={2.6} fill={C.dark} stroke="none" />
+        <circle
+          cx={27}
+          cy={-4}
+          r={2.8}
+          fill={active ? discharge : C.deep}
+          stroke="none"
+        />
+      </g>
 
-      <rect x={flangeX} y={-fh} width={8} height={fh * 2} rx={1.8} fill={C.dark} />
-      <Bolts
-        pts={[
-          [flangeX + 4, -fh + 4],
-          [flangeX + 4, fh - 4],
-        ]}
-        r={1.4}
+      {/* Lower digital stroke controller faceplate */}
+      <rect x={8} y={22} width={38} height={24} rx={3} fill={C.dark} />
+      <rect
+        x={12}
+        y={26}
+        width={20}
+        height={9}
+        rx={1.5}
+        fill="#0f172a"
+        stroke="none"
       />
-      <CoaxialStubH
-        x={flangeX + 8}
-        y={0}
-        w={EQUIPMENT_HALF - (flangeX + 8)}
-        od={pipeOd}
-      />
+      <circle cx={39} cy={30.5} r={3.2} fill={active ? discharge : C.idle} stroke="none" />
+      <circle cx={18} cy={40} r={2.8} fill={C.steel} strokeWidth={1.2} />
+      <circle cx={28} cy={40} r={2.8} fill={C.steel} strokeWidth={1.2} />
+
+      {/* Stainless bulkhead union + compression ferrule fitting at y = 0 */}
+      <rect x={54} y={-6.5} width={5.5} height={13} rx={1.5} fill={C.dark} />
+      <rect x={59.5} y={-4.5} width={5.5} height={9} rx={1.2} fill={C.steel} />
     </g>
   );
 }
@@ -1018,7 +1236,7 @@ export function EquipmentLibraryPreview({
   }
   if (kind === "air_compressor") {
     return (
-      <svg width={height} height={height} viewBox="-110 -90 240 180" aria-hidden="true">
+      <svg width={height} height={height} viewBox="-108 -84 234 162" aria-hidden="true">
         <AirCompressorGlyph running={false} pipeOd={AIR_PIPE_OD} />
       </svg>
     );
@@ -1029,7 +1247,7 @@ export function EquipmentLibraryPreview({
     kind === "cold_water_source"
   ) {
     return (
-      <svg width={height} height={height} viewBox="-110 -90 250 180" aria-hidden="true">
+      <svg width={height} height={height} viewBox="-124 -70 248 148" aria-hidden="true">
         <JacketUtilityGlyph mode="warm" pipeOd={THERMAL_PIPE_OD} />
       </svg>
     );
@@ -1040,7 +1258,7 @@ export function EquipmentLibraryPreview({
     kind === "base_source"
   ) {
     return (
-      <svg width={height} height={height} viewBox="-110 -110 250 200" aria-hidden="true">
+      <svg width={height} height={height} viewBox="-100 -88 226 164" aria-hidden="true">
         <DoseUtilityGlyph mode="acid" pipeOd={DOSE_PIPE_OD} />
       </svg>
     );
