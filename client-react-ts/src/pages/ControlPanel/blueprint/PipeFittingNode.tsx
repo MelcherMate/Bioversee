@@ -51,6 +51,7 @@ import {
   type PipeFittingRotation,
 } from "../../../lib/pipeFittings";
 import type { ForkMode } from "../../../lib/pipeNetwork";
+import { parsePlantTag } from "../../../lib/plantTags";
 import { useBlueprint } from "./BlueprintContext";
 import { REACTOR_SCALE } from "./ReactorNode";
 import { usePlantFlowVisual } from "./usePlantFlowVisual";
@@ -762,12 +763,18 @@ export default function PipeFittingNode({
   data,
 }: NodeProps<Node<PipeFittingNodeData>>) {
   const { t } = useTranslation();
-  const { editing, selectedId, pipeNetwork } = useBlueprint();
+  const { editing, selectedId, pipeNetwork, alignNode, openAssignTag } =
+    useBlueprint();
   const updateNodeInternals = useUpdateNodeInternals();
+  const nodeConnections = useNodeConnections();
   const plantFlow = usePlantFlowVisual();
   const config = useMemo(
     () => parsePipeFittingConfig(data.device.config, data.device),
     [data.device]
+  );
+  const tag = useMemo(
+    () => parsePlantTag(data.device.config),
+    [data.device.config]
   );
   const size = fittingDrawSize(config);
   const seats = useMemo(() => fittingPortSeats(config), [config]);
@@ -782,6 +789,7 @@ export default function PipeFittingNode({
   const selected = selectedId === id;
   const canOperate = canOperateDevice(data.device.role);
   const canAdmin = canAdminDevice(data.device.role);
+  const hasLinks = nodeConnections.length > 0;
 
   useEffect(() => {
     updateNodeInternals(id);
@@ -806,6 +814,16 @@ export default function PipeFittingNode({
   const onFlip = (event: MouseEvent) => {
     event.stopPropagation();
     dispatchPatch({ flip: !config.flip });
+  };
+
+  const onAlign = (event: MouseEvent) => {
+    event.stopPropagation();
+    alignNode(id);
+  };
+
+  const onAssignTagClick = (event: MouseEvent) => {
+    event.stopPropagation();
+    openAssignTag(id);
   };
 
   const onToggleEquipment = (event: MouseEvent) => {
@@ -851,7 +869,7 @@ export default function PipeFittingNode({
 
   const canRotate = config.kind !== "cross";
   const canFlip = isForkKind(config.kind) || config.kind === "pump";
-  void canAdmin;
+  const showTools = editing && (canRotate || canFlip || hasLinks || canAdmin);
 
   return (
     <div
@@ -901,34 +919,108 @@ export default function PipeFittingNode({
         </button>
       ) : null}
 
-      {editing && (canRotate || canFlip) ? (
-        <div className="bp-fitting__tools nodrag nopan">
-          {canRotate ? (
+      <div className="bp-fitting__footer">
+        {tag ? (
+          editing && canAdmin ? (
             <button
               type="button"
-              className="bp-fitting__rotate"
-              onClick={onRotate}
-              title={t("piping.rotate")}
-              aria-label={t("piping.rotate")}
+              className="bp-tag-plate nodrag nopan"
+              title={t("tagging.assignTag")}
+              onClick={onAssignTagClick}
             >
-              ↻
+              {tag.full}
             </button>
-          ) : null}
-          {canFlip ? (
-            <button
-              type="button"
-              className="bp-fitting__rotate"
-              onClick={onFlip}
-              title={t("piping.flip")}
-              aria-label={t("piping.flip")}
-            >
-              ⇄
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+          ) : (
+            <span className="bp-tag-plate">{tag.full}</span>
+          )
+        ) : null}
 
-      <p className="bp-fitting__name">{data.device.name}</p>
+        <p className="bp-fitting__name">{data.device.name}</p>
+        {tag?.service ? (
+          <p className="bp-fitting__service">{tag.service}</p>
+        ) : null}
+
+        {showTools ? (
+          <div className="bp-fitting__tools nodrag nopan">
+            {canRotate ? (
+              <button
+                type="button"
+                className="bp-fitting__rotate"
+                onClick={onRotate}
+                title={t("piping.rotate")}
+                aria-label={t("piping.rotate")}
+              >
+                ↻
+              </button>
+            ) : null}
+            {canFlip ? (
+              <button
+                type="button"
+                className="bp-fitting__rotate"
+                onClick={onFlip}
+                title={t("piping.flip")}
+                aria-label={t("piping.flip")}
+              >
+                ⇄
+              </button>
+            ) : null}
+            {hasLinks ? (
+              <button
+                type="button"
+                className="bp-fitting__rotate"
+                onClick={onAlign}
+                title={`${t("controlPanel.alignUpstream")} (Ctrl+B)`}
+                aria-label={t("controlPanel.alignUpstream")}
+              >
+                <svg
+                  width="13"
+                  height="13"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <rect
+                    x="1.5"
+                    y="4.5"
+                    width="4"
+                    height="7"
+                    rx="1"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                  />
+                  <rect
+                    x="10.5"
+                    y="4.5"
+                    width="4"
+                    height="7"
+                    rx="1"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                  />
+                  <path
+                    d="M5.5 8H10.5M8.4 6.1L10.3 8L8.4 9.9"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+            ) : null}
+            {canAdmin ? (
+              <button
+                type="button"
+                className="bp-fitting__rotate"
+                onClick={onAssignTagClick}
+                title={t("tagging.assignTag")}
+                aria-label={t("tagging.assignTag")}
+              >
+                #
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

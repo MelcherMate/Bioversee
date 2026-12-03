@@ -36,6 +36,7 @@ import {
   parseBioreactorConfig,
 } from "../../../lib/bioreactorGeometry";
 import { canAdminDevice, type AccessibleDevice } from "../../../lib/devices";
+import { parsePlantTag } from "../../../lib/plantTags";
 import { useBlueprint } from "./BlueprintContext";
 import PipeDirectionPicker from "./PipeDirectionPicker";
 
@@ -207,11 +208,17 @@ export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData
     controlsDock,
     chartsDock,
     setPiping,
+    alignNode,
+    openAssignTag,
     push,
   } = useBlueprint();
   const controller = useBioreactorController(data.device, user, push);
   const config = useMemo(
     () => parseBioreactorConfig(data.device.config),
+    [data.device.config]
+  );
+  const tag = useMemo(
+    () => parsePlantTag(data.device.config),
     [data.device.config]
   );
   const shape = config.vessel_shape;
@@ -241,6 +248,7 @@ export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData
       (c.source === id && c.sourceHandle === "outlet") ||
       (c.target === id && c.targetHandle === "outlet")
   );
+  const hasAnyPipe = inletLinked || outletLinked;
   const updateNodeInternals = useUpdateNodeInternals();
 
   // Handles move with the pipe directions without resizing the node.
@@ -282,11 +290,44 @@ export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData
           ) : null}
         </div>
       </div>
+
+      {tag ? (
+        editing && canAdmin ? (
+          <button
+            type="button"
+            className="bp-tag-plate nodrag nopan"
+            title={t("tagging.assignTag")}
+            onClick={(e) => {
+              e.stopPropagation();
+              openAssignTag(id);
+            }}
+          >
+            {tag.full}
+          </button>
+        ) : (
+          <span className="bp-tag-plate">{tag.full}</span>
+        )
+      ) : editing && selected && canAdmin ? (
+        <button
+          type="button"
+          className="bp-tag-plate bp-tag-plate--ghost nodrag nopan"
+          onClick={(e) => {
+            e.stopPropagation();
+            openAssignTag(id);
+          }}
+        >
+          + {t("tagging.tagShort")}
+        </button>
+      ) : null}
+
       {editing && canAdmin ? (
         <NameField id={id} name={data.device.name} />
       ) : (
         <span className="bp-reactor__name">{data.device.name}</span>
       )}
+      {tag?.service ? (
+        <span className="bp-reactor__service">{tag.service}</span>
+      ) : null}
 
       <NodeToolbar
         isVisible={showPiping}
@@ -294,11 +335,23 @@ export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData
         offset={12}
         className="nodrag nopan"
       >
-        <PipeDirectionPicker
-          end="inlet"
-          value={piping.inlet}
-          onChange={(inlet) => setPiping(id, { ...piping, inlet })}
-        />
+        <div className="bp-reactor__top-tools">
+          <PipeDirectionPicker
+            end="inlet"
+            value={piping.inlet}
+            onChange={(inlet) => setPiping(id, { ...piping, inlet })}
+          />
+          {hasAnyPipe ? (
+            <button
+              type="button"
+              className="bp-reactor__tool-btn"
+              title={`${t("controlPanel.alignUpstream")} (Ctrl+B)`}
+              onClick={() => alignNode(id)}
+            >
+              {t("controlPanel.alignShort")}
+            </button>
+          ) : null}
+        </div>
       </NodeToolbar>
       {hasOutlet ? (
         <NodeToolbar

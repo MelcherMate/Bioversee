@@ -26,12 +26,14 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import AddDevicePanel from "../../../components/AddDevicePanel";
+import AssignTagModal from "../../../components/AssignTagModal";
 import DeviceContextMenu from "../../../components/DeviceContextMenu";
 import DeviceSettingsPanel from "../../../components/DeviceSettingsPanel";
 import SharePanel from "../../../components/SharePanel";
 import { ToastStack, useToasts } from "../../../components/Toast";
 import { hasBioreactorCharts } from "../../../components/bioreactor/BioreactorCharts";
 import {
+  canAdminDevice,
   createMyDevice,
   deleteMyDevice,
   listAccessibleDevicesInPlant,
@@ -85,6 +87,11 @@ import {
   type NetworkEdge,
 } from "../../../lib/pipeNetwork";
 import {
+  parsePlantTag,
+  toPlantTagPatch,
+  type PlantDeviceTag,
+} from "../../../lib/plantTags";
+import {
   probePlantLevelUnits,
   registerPlantFlowGraph,
 } from "../../../lib/plantTransferJobs";
@@ -101,6 +108,12 @@ import DeviceLibrary, {
   DEVICE_LIBRARY_MIME,
   type DeviceLibraryPayload,
 } from "./DeviceLibrary";
+import {
+  alignAllPipelines,
+  alignNodeToUpstream,
+  alignPipeDownstreamNode,
+  snapNodePositionToConnectedPorts,
+} from "./pipeAlignment";
 import PipeEdge, {
   PipeConnectionLine,
   pipeRouteBetween,
@@ -244,13 +257,16 @@ type DeviceNodeData = { device: AccessibleDevice };
 
 function DeviceFlowNode({ id, data }: NodeProps<Node<DeviceNodeData>>) {
   const selected = useBlueprint().selectedId === id;
+  const tag = parsePlantTag(data.device.config);
   return (
     <div className={`cp-flow-node ${selected ? "is-selected" : ""}`}>
       <div className="cp-flow-node__btn" title={data.device.name}>
         <span className="cp-flow-node__glyph">
           <DeviceTypeGlyph type={data.device.type} size={22} />
         </span>
-        <span className="cp-flow-node__label">{data.device.name}</span>
+        <span className="cp-flow-node__label">
+          {tag ? `${tag.full} · ${data.device.name}` : data.device.name}
+        </span>
       </div>
     </div>
   );
@@ -394,6 +410,7 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
   const [settingsDevice, setSettingsDevice] = useState<AccessibleDevice | null>(
     null,
   );
+  const [tagDevice, setTagDevice] = useState<AccessibleDevice | null>(null);
   const [shareDevice, setShareDevice] = useState<AccessibleDevice | null>(null);
   const [nameFocus, setNameFocus] = useState<{ id: string; key: number } | null>(
     null,
@@ -509,6 +526,7 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
       setPendingDrop(null);
       setContextMenu(null);
       setSettingsDevice(null);
+      setTagDevice(null);
       setShareDevice(null);
       setNameFocus(null);
     }
@@ -1080,30 +1098,214 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
     setSelectedPipeId(edge.id);
   }, []);
 
-  useEffect(() => {
-    if (!selectedId && !selectedPipeId) return;
-    const onKey = (event: KeyboardEvent) => {
-      const target = event.target;
-      if (target instanceof Element && target.closest("input, textarea, select, [contenteditable]")) {
+  // Flow direction through pipes and forks, for arrows and fork chevrons.
+  const pipeNetwork = useMemo(
+    () => inferPipeNetwork(toNetworkDevices(nodes), toNetworkEdges(edges)),
+    [nodes, edges]
+  );
+  const pipeNetworkRef = useRef(pipeNetwork);
+  pipeNetworkRef.current = pipeNetwork;
+
+  const toAlignableNodes = useCallback(
+    (list: Node<BlueprintNodeData>[]) =>
+      list.map((n) => ({
+        id: n.id,
+        position: n.position,
+        device: n.data.device,
+      })),
+    []
+  );
+
+  // Magnetic port-to-port snap while dragging so `snapToGrid` never leaves a 6px S-jog.
+  const handleNodesChange = useCallback(
+    (changes: Parameters<typeof onNodesChange>[0]) => {
+      if (!editing || edgesRef.current.length === 0) {
+        onNodesChange(changes);
         return;
       }
-      if (event.key === "Escape") {
+      const alignNodes = toAlignableNodes(nodesRef.current);
+      const nextChanges = changes.map((change) => {
+        if (change.type === "position" && change.dragging && change.position) {
+          return {
+            ...change,
+            position: snapNodePositionToConnectedPorts(
+              change.id,
+              change.position,
+              alignNodes,
+              edgesRef.current,
+              11
+            ),
+          };
+        }
+        return change;
+      });
+      onNodesChange(nextChanges);
+    },
+    [editing, onNodesChange, toAlignableNodes]
+  );
+
+  const applyAlignmentMoves = useCallback(
+    (moves: Map<string, { x: number; y: number }>) => {
+      if (moves.size === 0) {
+        push("info", t("controlPanel.alreadyAligned"));
+        return;
+      }
+      const apply = (nds: Node<BlueprintNodeData>[]) =>
+        nds.map((n) => {
+          const nextPos = moves.get(n.id);
+          return nextPos ? { ...n, position: nextPos } : n;
+        });
+      nodesRef.current = apply(nodesRef.current);
+      setNodes((nds) => apply(nds));
+      for (const [deviceId, pos] of moves) {
+        void upsertPlantLayout({
+          plantId,
+          deviceId,
+          x: pos.x,
+          y: pos.y,
+        }).catch((err: unknown) => {
+          setError(err instanceof Error ? err.message : String(err));
+        });
+      }
+      push(
+        "success",
+        t("controlPanel.alignedTitle"),
+        t("controlPanel.alignedDetail", { count: moves.size })
+      );
+    },
+    [plantId, push, setNodes, t]
+  );
+
+  const alignNode = useCallback(
+    (deviceId: string) => {
+      const moves = alignNodeToUpstream(
+        deviceId,
+        toAlignableNodes(nodesRef.current),
+        edgesRef.current,
+        pipeNetworkRef.current
+      );
+      applyAlignmentMoves(moves);
+    },
+    [applyAlignmentMoves, toAlignableNodes]
+  );
+
+  const alignPipe = useCallback(
+    (edgeId: string) => {
+      const moves = alignPipeDownstreamNode(
+        edgeId,
+        toAlignableNodes(nodesRef.current),
+        edgesRef.current,
+        pipeNetworkRef.current
+      );
+      applyAlignmentMoves(moves);
+    },
+    [applyAlignmentMoves, toAlignableNodes]
+  );
+
+  const onToolbarAlign = useCallback(() => {
+    if (selectedId) {
+      alignNode(selectedId);
+      return;
+    }
+    if (selectedPipeId) {
+      alignPipe(selectedPipeId);
+      return;
+    }
+    const moves = alignAllPipelines(
+      toAlignableNodes(nodesRef.current),
+      edgesRef.current,
+      pipeNetworkRef.current
+    );
+    applyAlignmentMoves(moves);
+  }, [
+    alignNode,
+    alignPipe,
+    applyAlignmentMoves,
+    selectedId,
+    selectedPipeId,
+    toAlignableNodes,
+  ]);
+
+  const openAssignTag = useCallback((deviceId: string) => {
+    const dev = nodesRef.current.find((n) => n.id === deviceId)?.data.device;
+    if (dev) setTagDevice(dev);
+  }, []);
+
+  const saveDeviceTag = useCallback(
+    (deviceId: string, tag: PlantDeviceTag | null) => {
+      const device = nodesRef.current.find((n) => n.id === deviceId)?.data.device;
+      if (!device) return;
+      const patch = toPlantTagPatch(tag);
+      const nextConfig: Record<string, unknown> = { ...device.config, ...patch };
+      const applyConfig = (
+        nds: Node<BlueprintNodeData>[],
+        cfg: Record<string, unknown>
+      ) =>
+        nds.map((n) =>
+          n.id === deviceId
+            ? { ...n, data: { ...n.data, device: { ...n.data.device, config: cfg } } }
+            : n
+        );
+      nodesRef.current = applyConfig(nodesRef.current, nextConfig);
+      setNodes((nds) => applyConfig(nds, nextConfig));
+      setSettingsDevice((cur) =>
+        cur?.id === deviceId ? { ...cur, config: nextConfig } : cur
+      );
+      updateMyDeviceConfig(deviceId, patch)
+        .then(() => {
+          notifyDeviceUpdated(deviceId);
+          notifyDevicesChanged();
+        })
+        .catch((err: unknown) => {
+          nodesRef.current = applyConfig(nodesRef.current, device.config);
+          setNodes((nds) => applyConfig(nds, device.config));
+          push(
+            "error",
+            t("deviceSettings.couldNotSave"),
+            err instanceof Error ? err.message : String(err)
+          );
+        });
+    },
+    [push, setNodes, t]
+  );
+
+  // Keyboard shortcuts: Escape clears selection, Delete removes selected pipe,
+  // and Ctrl+B / Cmd+B triggers Aspen Plus-style Align Blocks in edit mode.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        target.closest("input, textarea, select, [contenteditable]")
+      ) {
+        return;
+      }
+      if (
+        editing &&
+        (event.ctrlKey || event.metaKey) &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === "b"
+      ) {
+        if (edgesRef.current.length > 0) {
+          event.preventDefault();
+          onToolbarAlign();
+        }
+        return;
+      }
+      if (event.key === "Escape" && (selectedId || selectedPipeId)) {
         setSelectedId(null);
         setSelectedPipeId(null);
-      } else if (selectedPipeId && (event.key === "Delete" || event.key === "Backspace")) {
+      } else if (
+        selectedPipeId &&
+        (event.key === "Delete" || event.key === "Backspace")
+      ) {
         event.preventDefault();
         removePipe(selectedPipeId);
       }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [selectedId, selectedPipeId, removePipe]);
-
-  // Flow direction through pipes and forks, for arrows and fork chevrons.
-  const pipeNetwork = useMemo(
-    () => inferPipeNetwork(toNetworkDevices(nodes), toNetworkEdges(edges)),
-    [nodes, edges]
-  );
+  }, [editing, onToolbarAlign, removePipe, selectedId, selectedPipeId]);
 
   const context = useMemo<BlueprintContextValue>(
     () => ({
@@ -1118,6 +1320,9 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
       nameFocus,
       selectedPipeId,
       removePipe,
+      alignNode,
+      alignPipe,
+      openAssignTag,
       pipeNetwork,
       push,
     }),
@@ -1133,6 +1338,9 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
       nameFocus,
       selectedPipeId,
       removePipe,
+      alignNode,
+      alignPipe,
+      openAssignTag,
       pipeNetwork,
       push,
     ]
@@ -1141,6 +1349,24 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
   const deviceById = (id: string | null) =>
     nodes.find((n) => n.id === id)?.data.device ?? null;
   const selectedDevice = deviceById(selectedId);
+  const selectedHasPipe = Boolean(
+    selectedId &&
+      edges.some((e) => e.source === selectedId || e.target === selectedId)
+  );
+  const canAlign = selectedId
+    ? selectedHasPipe
+    : selectedPipeId
+      ? true
+      : edges.length > 0;
+  const alignMode: "node" | "pipe" | "all" = selectedId
+    ? "node"
+    : selectedPipeId
+      ? "pipe"
+      : "all";
+  const canTagSelected = Boolean(
+    selectedDevice && canAdminDevice(selectedDevice.role)
+  );
+
   // Edit mode is layout-only; keep docks closed. While open, switching units
   // only swaps content — open state follows the selection, not a per-unit flag.
   const controlsOpen =
@@ -1169,7 +1395,7 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
           <ReactFlow
             nodes={nodes}
             edges={edges}
-            onNodesChange={onNodesChange}
+            onNodesChange={handleNodesChange}
             onEdgesChange={onEdgesChange}
             onNodeDragStop={onNodeDragStop}
             onNodeClick={(_event, node) => {
@@ -1222,6 +1448,13 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
             <CanvasToolbar
               snapToGrid={snapToGrid}
               onSnapToGridChange={onSnapToGridChange}
+              canAlign={canAlign}
+              alignMode={alignMode}
+              onAlign={onToolbarAlign}
+              canTagSelected={canTagSelected}
+              onAssignTagSelected={() => {
+                if (selectedId) openAssignTag(selectedId);
+              }}
             />
           ) : null}
 
@@ -1241,6 +1474,14 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
             initialVesselShape={pendingDrop?.vesselShape}
             onClose={() => setPendingDrop(null)}
             onCreated={onAddDeviceCreated}
+          />
+
+          <AssignTagModal
+            device={tagDevice}
+            plantDevices={nodes.map((n) => n.data.device)}
+            open={Boolean(tagDevice)}
+            onClose={() => setTagDevice(null)}
+            onSave={saveDeviceTag}
           />
 
           <DeviceSettingsPanel
@@ -1298,6 +1539,16 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
               onClose={() => setContextMenu(null)}
               onSettings={(device) => setSettingsDevice(device)}
               onRename={onRenameDevice}
+              onAssignTag={(device) => setTagDevice(device)}
+              onAlignUpstream={
+                edges.some(
+                  (e) =>
+                    e.source === contextMenu.device.id ||
+                    e.target === contextMenu.device.id
+                )
+                  ? (device) => alignNode(device.id)
+                  : undefined
+              }
               onShare={(device) => setShareDevice(device)}
               onDelete={onDeleteDevice}
               onLeave={onLeaveDevice}

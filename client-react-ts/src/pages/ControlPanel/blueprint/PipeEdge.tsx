@@ -157,7 +157,8 @@ export default function PipeEdge({
   targetHandleId,
 }: EdgeProps<PipeEdgeType>) {
   const { t } = useTranslation();
-  const { editing, selectedPipeId, removePipe, pipeNetwork } = useBlueprint();
+  const { editing, selectedPipeId, removePipe, alignPipe, pipeNetwork } =
+    useBlueprint();
   const sourceNode = useInternalNode(source);
   const targetNode = useInternalNode(target);
   const sourceBox = nodeBox(sourceNode);
@@ -175,6 +176,7 @@ export default function PipeEdge({
   const sourceOd = portOd(sourceHandleId, sourceDevice);
   const targetOd = portOd(targetHandleId, targetDevice);
   const selected = editing && selectedPipeId === id;
+  const hasBend = route.points.length > 2;
   const plantFlow = usePlantFlowVisual();
   const edgeRate = plantFlow?.flow.edgeRates[id] ?? 0;
   const edgeLitersPerSec = plantFlow?.flow.edgeLitersPerSec?.[id] ?? 0;
@@ -212,6 +214,11 @@ export default function PipeEdge({
   const onRemove = (event: MouseEvent) => {
     event.stopPropagation();
     removePipe(id);
+  };
+
+  const onAlignPipe = (event: MouseEvent) => {
+    event.stopPropagation();
+    alignPipe(id);
   };
 
   return (
@@ -266,10 +273,22 @@ export default function PipeEdge({
         isVisible={selected}
         className="nodrag nopan"
       >
-        <button type="button" className="bp-pipe-remove" onClick={onRemove}>
-          <TrashOutline color="currentColor" height="14px" width="14px" />
-          {t("controlPanel.removePipe")}
-        </button>
+        <div className="bp-pipe-actions">
+          {hasBend ? (
+            <button
+              type="button"
+              className="bp-pipe-align"
+              onClick={onAlignPipe}
+              title={t("controlPanel.alignPipe")}
+            >
+              {t("controlPanel.alignShort")}
+            </button>
+          ) : null}
+          <button type="button" className="bp-pipe-remove" onClick={onRemove}>
+            <TrashOutline color="currentColor" height="14px" width="14px" />
+            {t("controlPanel.removePipe")}
+          </button>
+        </div>
       </EdgeToolbar>
     </>
   );

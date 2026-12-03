@@ -172,9 +172,16 @@ export default function Overview({
           </div>
         ) : (
           <div className="cp-overview__grid">
-            {snapshots.map((snap) => (
-              <DeviceCard key={snap.id} snapshot={snap} />
-            ))}
+            {snapshots.map((snap) => {
+              const dev = devices.find((d) => d.id === snap.id);
+              return (
+                <DeviceCard
+                  key={snap.id}
+                  snapshot={snap}
+                  config={dev?.config}
+                />
+              );
+            })}
           </div>
         )}
       </section>

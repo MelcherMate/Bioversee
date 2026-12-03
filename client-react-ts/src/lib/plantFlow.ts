@@ -26,6 +26,7 @@ import {
   WATER_SOURCE_HEAD_M,
   type HydraulicLegInput,
 } from "./plantHydraulics";
+import { formatDeviceWithTag } from "./plantTags";
 
 /**
  * Vessel and fitting drawing px → canvas units: a plant draws its reactors and
@@ -1358,6 +1359,16 @@ function collectFixesAlongSinks(
     const dev = byId.get(deviceId);
     if (!dev || !isInlineFittingDevice(dev)) return;
     const cfg = parsePipeFittingConfig(dev.config, dev);
+    const fallbackName =
+      cfg.kind === "valve"
+        ? "Control valve"
+        : cfg.kind === "water_source"
+          ? "Water source"
+          : "Water pump";
+    const displayName = formatDeviceWithTag({
+      ...dev,
+      name: dev.name || fallbackName,
+    });
     if (
       (cfg.kind === "valve" || cfg.kind === "water_source") &&
       cfg.open === false
@@ -1365,7 +1376,7 @@ function collectFixesAlongSinks(
       seen.add(deviceId);
       fixes.push({
         deviceId,
-        name: dev.name || (cfg.kind === "valve" ? "Control valve" : "Water source"),
+        name: displayName,
         kind: cfg.kind,
         patch: { open: true },
       });
@@ -1373,7 +1384,7 @@ function collectFixesAlongSinks(
       seen.add(deviceId);
       fixes.push({
         deviceId,
-        name: dev.name || "Water pump",
+        name: displayName,
         kind: "pump",
         patch: { running: true },
       });

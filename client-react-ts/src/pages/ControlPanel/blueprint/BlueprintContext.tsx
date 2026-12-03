@@ -23,6 +23,12 @@ export type BlueprintContextValue = {
   /** Connection pipe picked in edit mode; shows its remove button. */
   selectedPipeId: string | null;
   removePipe: (edgeId: string) => void;
+  /** Align a unit to its upstream process connection (Aspen Plus Align Blocks). */
+  alignNode: (deviceId: string) => void;
+  /** Straighten a pipe by aligning its downstream unit to its upstream nozzle. */
+  alignPipe: (edgeId: string) => void;
+  /** Open the AutoCAD Plant 3D-style Assign Tag dialog for a unit. */
+  openAssignTag: (deviceId: string) => void;
   /** Flow direction through every pipe and fitting, inferred from the reactor nozzles. */
   pipeNetwork: PipeNetworkRoles | null;
   push: PushToast;

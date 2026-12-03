@@ -4,6 +4,7 @@ import {
   type DeviceType,
 } from "../../lib/devices";
 import { DEVICE_TYPE_META } from "../../lib/deviceIcons";
+import { parsePlantTag } from "../../lib/plantTags";
 import DeviceTypeGlyph from "./DeviceTypeGlyph";
 
 const ONLINE_MS = 2 * 60 * 1000;
@@ -40,14 +41,16 @@ function isOnline(snapshot: DeviceCardSnapshot): boolean {
 
 type DeviceCardProps = {
   snapshot: DeviceCardSnapshot;
+  config?: Record<string, unknown>;
 };
 
-export default function DeviceCard({ snapshot }: DeviceCardProps) {
+export default function DeviceCard({ snapshot, config }: DeviceCardProps) {
   const { t } = useTranslation();
   const type = snapshot.type as DeviceType;
   const meta = DEVICE_TYPE_META[type];
   const online = isOnline(snapshot);
   const metrics = snapshot.metrics.slice(0, 3);
+  const tag = parsePlantTag(config);
 
   return (
     <article className="cp-card">
@@ -56,9 +59,16 @@ export default function DeviceCard({ snapshot }: DeviceCardProps) {
           <DeviceTypeGlyph type={type} size={26} />
         </span>
         <div className="cp-card__titles">
-          <span className="cp-card__name">{snapshot.name}</span>
+          <span className="cp-card__name">
+            {tag ? <span className="cp-card__tag">{tag.full}</span> : null}
+            {snapshot.name}
+          </span>
           <span className="cp-card__type">
-            {meta ? t(meta.labelKey) : type}
+            {tag?.service
+              ? `${meta ? t(meta.labelKey) : type} · ${tag.service}`
+              : meta
+                ? t(meta.labelKey)
+                : type}
           </span>
         </div>
         <span
