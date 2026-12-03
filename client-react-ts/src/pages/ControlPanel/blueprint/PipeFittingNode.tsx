@@ -763,8 +763,14 @@ export default function PipeFittingNode({
   data,
 }: NodeProps<Node<PipeFittingNodeData>>) {
   const { t } = useTranslation();
-  const { editing, selectedId, pipeNetwork, alignNode, openAssignTag } =
-    useBlueprint();
+  const {
+    editing,
+    selectedId,
+    displayOptions,
+    pipeNetwork,
+    alignNode,
+    openAssignTag,
+  } = useBlueprint();
   const updateNodeInternals = useUpdateNodeInternals();
   const nodeConnections = useNodeConnections();
   const plantFlow = usePlantFlowVisual();
@@ -887,7 +893,7 @@ export default function PipeFittingNode({
         height: size * FITTING_SCALE,
       }}
     >
-      {statusLabel ? (
+      {displayOptions.showStatus && statusLabel ? (
         <span
           className={`bp-fitting__status ${activeState ? "is-positive" : "is-negative"}`}
         >
@@ -920,7 +926,7 @@ export default function PipeFittingNode({
       ) : null}
 
       <div className="bp-fitting__footer">
-        {tag ? (
+        {displayOptions.showTags && tag ? (
           editing && canAdmin ? (
             <button
               type="button"
@@ -935,8 +941,10 @@ export default function PipeFittingNode({
           )
         ) : null}
 
-        <p className="bp-fitting__name">{data.device.name}</p>
-        {tag?.service ? (
+        {displayOptions.showNames ? (
+          <p className="bp-fitting__name">{data.device.name}</p>
+        ) : null}
+        {displayOptions.showTags && tag?.service ? (
           <p className="bp-fitting__service">{tag.service}</p>
         ) : null}
 

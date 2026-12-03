@@ -102,6 +102,7 @@ import {
   BlueprintContext,
   useBlueprint,
   type BlueprintContextValue,
+  type CanvasDisplayOptions,
 } from "./BlueprintContext";
 import CanvasToolbar, { CANVAS_GRID_GAP } from "./CanvasToolbar";
 import DeviceLibrary, {
@@ -128,6 +129,7 @@ import ReactorNode, {
   REACTOR_SCALE,
   type ReactorNodeData,
 } from "./ReactorNode";
+import { useEditHistory } from "./useEditHistory";
 import { usePlantFlowVisual } from "./usePlantFlowVisual";
 import "./Blueprint.css";
 
@@ -256,17 +258,20 @@ function deviceHasCharts(device: AccessibleDevice): boolean {
 type DeviceNodeData = { device: AccessibleDevice };
 
 function DeviceFlowNode({ id, data }: NodeProps<Node<DeviceNodeData>>) {
-  const selected = useBlueprint().selectedId === id;
+  const { selectedId, displayOptions } = useBlueprint();
+  const selected = selectedId === id;
   const tag = parsePlantTag(data.device.config);
+  const parts: string[] = [];
+  if (displayOptions.showTags && tag) parts.push(tag.full);
+  if (displayOptions.showNames) parts.push(data.device.name);
+  const label = parts.join(" · ");
   return (
     <div className={`cp-flow-node ${selected ? "is-selected" : ""}`}>
       <div className="cp-flow-node__btn" title={data.device.name}>
         <span className="cp-flow-node__glyph">
           <DeviceTypeGlyph type={data.device.type} size={22} />
         </span>
-        <span className="cp-flow-node__label">
-          {tag ? `${tag.full} · ${data.device.name}` : data.device.name}
-        </span>
+        {label && <span className="cp-flow-node__label">{label}</span>}
       </div>
     </div>
   );
@@ -374,6 +379,32 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
   const [edges, setEdges, onEdgesChange] = useEdgesState<PipeEdgeType>([]);
   const edgesRef = useRef(edges);
   edgesRef.current = edges;
+  const nodesRef = useRef(nodes);
+  nodesRef.current = nodes;
+  const editingRef = useRef(editing);
+  editingRef.current = editing;
+  /** Maps original created/deleted deviceIds to their latest re-created UUIDs across Undo/Redo. */
+  const idAliasRef = useRef(new Map<string, string>());
+  const resolveDeviceId = useCallback((rawId: string): string => {
+    let cur = rawId;
+    const seen = new Set<string>();
+    while (idAliasRef.current.has(cur) && !seen.has(cur)) {
+      seen.add(cur);
+      cur = idAliasRef.current.get(cur)!;
+    }
+    return cur;
+  }, []);
+
+  const history = useEditHistory(plantId, (err) => {
+    push(
+      "error",
+      t("controlPanel.undoRedoFailed"),
+      err instanceof Error ? err.message : String(err)
+    );
+  });
+  const historyRecordRef = useRef(history.record);
+  historyRecordRef.current = history.record;
+
   /** Pending pipes removed before their insert finished. */
   const cancelledPipes = useRef(new Set<string>());
   const [loading, setLoading] = useState(true);
@@ -395,6 +426,120 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
       /* ignore quota / private mode */
     }
   }, []);
+  const [displayOptions, setDisplayOptions] = useState<CanvasDisplayOptions>(() => {
+    try {
+      const raw = localStorage.getItem("bv.canvas.displayOptions");
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<CanvasDisplayOptions>;
+        return {
+          showTags: parsed.showTags !== false,
+          showNames: parsed.showNames !== false,
+          showStatus: parsed.showStatus !== false,
+        };
+      }
+    } catch {
+      /* ignore */
+    }
+    return { showTags: true, showNames: true, showStatus: true };
+  });
+  const onDisplayOptionsChange = useCallback((next: CanvasDisplayOptions) => {
+    setDisplayOptions(next);
+    try {
+      localStorage.setItem("bv.canvas.displayOptions", JSON.stringify(next));
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const applyPositionsDirect = useCallback(
+    async (posMap: Map<string, { x: number; y: number }>) => {
+      const resolved = new Map<string, { x: number; y: number }>();
+      for (const [id, pos] of posMap) {
+        resolved.set(resolveDeviceId(id), pos);
+      }
+      const apply = (nds: Node<BlueprintNodeData>[]) =>
+        nds.map((n) => {
+          const p = resolved.get(n.id);
+          return p ? { ...n, position: p } : n;
+        });
+      nodesRef.current = apply(nodesRef.current);
+      setNodes((nds) => apply(nds));
+      await Promise.all(
+        [...resolved.entries()].map(([deviceId, pos]) =>
+          upsertPlantLayout({ plantId, deviceId, x: pos.x, y: pos.y })
+        )
+      );
+    },
+    [plantId, resolveDeviceId, setNodes]
+  );
+
+  const applyConfigDirect = useCallback(
+    async (
+      rawId: string,
+      fullConfig: Record<string, unknown>,
+      dbPatch: Record<string, unknown>
+    ) => {
+      const id = resolveDeviceId(rawId);
+      const apply = (nds: Node<BlueprintNodeData>[]) =>
+        nds.map((n) =>
+          n.id === id
+            ? {
+                ...n,
+                data: {
+                  ...n.data,
+                  device: { ...n.data.device, config: fullConfig },
+                },
+              }
+            : n
+        );
+      nodesRef.current = apply(nodesRef.current);
+      setNodes((nds) => apply(nds));
+      await updateMyDeviceConfig(id, dbPatch);
+      notifyDeviceUpdated(id);
+    },
+    [resolveDeviceId, setNodes]
+  );
+
+  const recreatePipeDirect = useCallback(
+    async (srcOrig: string, tgtOrig: string, srcH: string, tgtH: string) => {
+      const src = resolveDeviceId(srcOrig);
+      const tgt = resolveDeviceId(tgtOrig);
+      const created = await createPlantConnection({
+        plantId,
+        sourceDeviceId: src,
+        targetDeviceId: tgt,
+        sourceHandle: srcH,
+        targetHandle: tgtH,
+      });
+      setEdges((eds) => [
+        ...eds.filter((e) => e.id !== created.id),
+        toPipeEdge(
+          created.id,
+          src,
+          tgt,
+          created.source_handle,
+          created.target_handle,
+          created.created_at
+        ),
+      ]);
+      return created.id;
+    },
+    [plantId, resolveDeviceId, setEdges]
+  );
+
+  const deletePipeDirect = useCallback(
+    async (edgeId: string) => {
+      setSelectedPipeId((current) => (current === edgeId ? null : current));
+      setEdges((eds) => eds.filter((e) => e.id !== edgeId));
+      if (edgeId.startsWith(PENDING_PIPE)) {
+        cancelledPipes.current.add(edgeId);
+        return;
+      }
+      await deletePlantConnection(edgeId);
+    },
+    [setEdges]
+  );
+
   const [dockedId, setDockedId] = useState<string | null>(null);
   const [controlsDock, setControlsDock] = useState<HTMLElement | null>(null);
   const [chartsDock, setChartsDock] = useState<HTMLElement | null>(null);
@@ -416,6 +561,7 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
     null,
   );
   const knownIds = useRef<Set<string> | null>(null);
+  const dragOriginRef = useRef(new Map<string, { x: number; y: number }>());
 
   // Keep dock content mounted while the panels slide closed (deselect or edit mode).
   useEffect(() => {
@@ -501,6 +647,8 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
 
   useEffect(() => {
     knownIds.current = null;
+    idAliasRef.current.clear();
+    dragOriginRef.current.clear();
     setSelectedId(null);
     setSelectedPipeId(null);
   }, [plantId]);
@@ -546,6 +694,7 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
         const x = flowX - dropSpan / 2;
         const y = flowY - dropSpan / 2;
         const config = defaultPipeFittingConfig(payload.kind, payload.bore);
+        const configPatch = pipeFittingConfigPatch(config);
         const name = t(fittingDisplayNameKey(config));
         void (async () => {
           try {
@@ -554,9 +703,29 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
               name,
               plantId,
             });
-            await updateMyDeviceConfig(deviceId, pipeFittingConfigPatch(config));
+            await updateMyDeviceConfig(deviceId, configPatch);
             await upsertPlantLayout({ plantId, deviceId, x, y });
             notifyDevicesChanged();
+            historyRecordRef.current({
+              label: name,
+              undo: async () => {
+                const curId = resolveDeviceId(deviceId);
+                setSelectedId((c) => (c === curId ? null : c));
+                await deleteMyDevice(curId);
+                notifyDevicesChanged();
+              },
+              redo: async () => {
+                const newId = await createMyDevice({
+                  type: "pipe_fitting",
+                  name,
+                  plantId,
+                });
+                idAliasRef.current.set(deviceId, newId);
+                await updateMyDeviceConfig(newId, configPatch);
+                await upsertPlantLayout({ plantId, deviceId: newId, x, y });
+                notifyDevicesChanged();
+              },
+            });
           } catch (err) {
             push(
               "error",
@@ -576,7 +745,7 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
         y: flowY - DROP_NODE_H / 2,
       });
     },
-    [plantId, push, t]
+    [plantId, push, resolveDeviceId, t]
   );
 
   const onLibraryDrop = useCallback(
@@ -613,16 +782,17 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
   );
 
   const onAddDeviceCreated = useCallback(
-    async (deviceId: string, _deviceType: DeviceType) => {
-      void _deviceType;
+    async (deviceId: string, deviceType: DeviceType) => {
       const drop = pendingDropRef.current;
+      const x = drop?.x ?? 80;
+      const y = drop?.y ?? 60;
       if (drop) {
         try {
           await upsertPlantLayout({
             plantId,
             deviceId,
-            x: drop.x,
-            y: drop.y,
+            x,
+            y,
           });
         } catch (err) {
           setError(err instanceof Error ? err.message : String(err));
@@ -630,8 +800,41 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
       }
       setPendingDrop(null);
       notifyDevicesChanged();
+
+      try {
+        const all = await listAccessibleDevicesInPlant(plantId);
+        const created = all.find((d) => d.id === deviceId);
+        if (created) {
+          const snapName = created.name;
+          const snapConfig = { ...created.config };
+          historyRecordRef.current({
+            label: snapName,
+            undo: async () => {
+              const curId = resolveDeviceId(deviceId);
+              setSelectedId((c) => (c === curId ? null : c));
+              await deleteMyDevice(curId);
+              notifyDevicesChanged();
+            },
+            redo: async () => {
+              const newId = await createMyDevice({
+                type: deviceType,
+                name: snapName,
+                plantId,
+              });
+              idAliasRef.current.set(deviceId, newId);
+              if (Object.keys(snapConfig).length > 0) {
+                await updateMyDeviceConfig(newId, snapConfig);
+              }
+              await upsertPlantLayout({ plantId, deviceId: newId, x, y });
+              notifyDevicesChanged();
+            },
+          });
+        }
+      } catch {
+        /* ignore snapshot fetch error */
+      }
     },
-    [plantId]
+    [plantId, resolveDeviceId]
   );
 
   useEffect(() => {
@@ -645,24 +848,42 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
     };
   }, [rebuild]);
 
+  const onNodeDragStart: OnNodeDrag = useCallback((_event, node) => {
+    dragOriginRef.current.set(node.id, { ...node.position });
+  }, []);
+
   const onNodeDragStop: OnNodeDrag = useCallback(
     async (_event, node) => {
+      const origId = node.id;
+      const startPos = dragOriginRef.current.get(origId);
+      dragOriginRef.current.delete(origId);
+      const endPos = { x: node.position.x, y: node.position.y };
+      if (
+        editingRef.current &&
+        startPos &&
+        Math.hypot(endPos.x - startPos.x, endPos.y - startPos.y) > 0.5
+      ) {
+        historyRecordRef.current({
+          label:
+            nodesRef.current.find((n) => n.id === origId)?.data.device.name ??
+            origId,
+          undo: () => applyPositionsDirect(new Map([[origId, startPos]])),
+          redo: () => applyPositionsDirect(new Map([[origId, endPos]])),
+        });
+      }
       try {
         await upsertPlantLayout({
           plantId,
           deviceId: node.id,
-          x: node.position.x,
-          y: node.position.y,
+          x: endPos.x,
+          y: endPos.y,
         });
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
       }
     },
-    [plantId]
+    [applyPositionsDirect, plantId]
   );
-
-  const nodesRef = useRef(nodes);
-  nodesRef.current = nodes;
   const pipingSaves = useRef(new Map<string, number>());
   const nameSaves = useRef(new Map<string, number>());
 
@@ -763,10 +984,16 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
     (deviceId: string, piping: BioreactorPiping) => {
       const device = nodesRef.current.find((n) => n.id === deviceId)?.data.device;
       if (!device) return;
+      const origId = deviceId;
+      const beforeFull = device.config;
+      const beforePatch = toBioreactorConfigPatch(
+        parseBioreactorConfig(device.config)
+      );
       const patch = toBioreactorConfigPatch({
         ...parseBioreactorConfig(device.config),
         piping,
       });
+      const afterFull = { ...device.config, ...patch };
       const replaceConfig = (config: Record<string, unknown>) =>
         setNodes((nds) =>
           nds.map((n) =>
@@ -777,7 +1004,14 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
         );
       const save = (pipingSaves.current.get(deviceId) ?? 0) + 1;
       pipingSaves.current.set(deviceId, save);
-      replaceConfig({ ...device.config, ...patch });
+      replaceConfig(afterFull);
+      if (editingRef.current) {
+        historyRecordRef.current({
+          label: device.name,
+          undo: () => applyConfigDirect(origId, beforeFull, beforePatch),
+          redo: () => applyConfigDirect(origId, afterFull, patch),
+        });
+      }
       updateMyDeviceConfig(deviceId, patch)
         .then(() => notifyDeviceUpdated(deviceId))
         .catch((err: unknown) => {
@@ -790,7 +1024,7 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
           );
         });
     },
-    [push, setNodes, t]
+    [applyConfigDirect, push, setNodes, t]
   );
 
   const patchDeviceName = useCallback(
@@ -833,9 +1067,29 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
     (deviceId: string, name: string) => {
       const device = nodesRef.current.find((n) => n.id === deviceId)?.data.device;
       if (!device || device.name === name) return;
+      const origId = deviceId;
+      const beforeName = device.name;
+      const afterName = name;
       const save = (nameSaves.current.get(deviceId) ?? 0) + 1;
       nameSaves.current.set(deviceId, save);
       patchDeviceName(deviceId, name);
+      if (editingRef.current) {
+        historyRecordRef.current({
+          label: afterName,
+          undo: async () => {
+            const id = resolveDeviceId(origId);
+            patchDeviceName(id, beforeName);
+            await renameMyDevice(id, beforeName);
+            notifyDevicesChanged();
+          },
+          redo: async () => {
+            const id = resolveDeviceId(origId);
+            patchDeviceName(id, afterName);
+            await renameMyDevice(id, afterName);
+            notifyDevicesChanged();
+          },
+        });
+      }
       renameMyDevice(deviceId, name)
         .then(() => notifyDevicesChanged())
         .catch((err: unknown) => {
@@ -848,7 +1102,7 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
           );
         });
     },
-    [patchDeviceName, push, t]
+    [patchDeviceName, push, resolveDeviceId, t]
   );
 
   const onRenameDevice = useCallback((device: AccessibleDevice) => {
@@ -859,12 +1113,70 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
     async (device: AccessibleDevice) => {
       const ok = window.confirm(t("nav.deleteConfirm", { name: device.name }));
       if (!ok) return;
+      const origId = device.id;
+      const node = nodesRef.current.find((n) => n.id === origId);
+      const pos = node ? { ...node.position } : { x: 80, y: 60 };
+      const snapType = device.type;
+      const snapName = device.name;
+      const snapConfig = { ...device.config };
+      const incidentPipes = edgesRef.current
+        .filter(
+          (e) =>
+            !String(e.id).startsWith(PENDING_PIPE) &&
+            (e.source === origId || e.target === origId)
+        )
+        .map((e) => ({
+          source: e.source,
+          target: e.target,
+          sourceHandle: e.sourceHandle || "outlet",
+          targetHandle: e.targetHandle || "inlet",
+        }));
+
       try {
-        await deleteMyDevice(device.id);
+        await deleteMyDevice(origId);
         setSettingsDevice(null);
         setShareDevice(null);
-        setSelectedId((current) => (current === device.id ? null : current));
+        setSelectedId((current) => (current === origId ? null : current));
         notifyDevicesChanged();
+
+        if (editingRef.current) {
+          historyRecordRef.current({
+            label: snapName,
+            undo: async () => {
+              const newId = await createMyDevice({
+                type: snapType,
+                name: snapName,
+                plantId,
+              });
+              idAliasRef.current.set(origId, newId);
+              if (Object.keys(snapConfig).length > 0) {
+                await updateMyDeviceConfig(newId, snapConfig);
+              }
+              await upsertPlantLayout({
+                plantId,
+                deviceId: newId,
+                x: pos.x,
+                y: pos.y,
+              });
+              for (const p of incidentPipes) {
+                await createPlantConnection({
+                  plantId,
+                  sourceDeviceId: resolveDeviceId(p.source),
+                  targetDeviceId: resolveDeviceId(p.target),
+                  sourceHandle: p.sourceHandle,
+                  targetHandle: p.targetHandle,
+                }).catch(() => {});
+              }
+              notifyDevicesChanged();
+            },
+            redo: async () => {
+              const curId = resolveDeviceId(origId);
+              setSelectedId((current) => (current === curId ? null : current));
+              await deleteMyDevice(curId);
+              notifyDevicesChanged();
+            },
+          });
+        }
       } catch (err) {
         push(
           "error",
@@ -873,7 +1185,7 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
         );
       }
     },
-    [push, t]
+    [plantId, push, resolveDeviceId, t]
   );
 
   const onLeaveDevice = useCallback(
@@ -973,6 +1285,7 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
         targetHandle: tgtH,
       } = normalized;
       const pendingId = `${PENDING_PIPE}${src}:${srcH}:${tgt}:${tgtH}`;
+      const state = { edgeId: pendingId };
       setEdges((eds) => [...eds, toPipeEdge(pendingId, src, tgt, srcH, tgtH)]);
       createPlantConnection({
         plantId,
@@ -986,6 +1299,7 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
             void deletePlantConnection(created.id).catch(() => {});
             return;
           }
+          state.edgeId = created.id;
           // A reload during the insert may already list the new row.
           setEdges((eds) => [
             ...eds.filter((e) => e.id !== pendingId && e.id !== created.id),
@@ -1001,6 +1315,17 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
           setSelectedPipeId((current) =>
             current === pendingId ? created.id : current
           );
+          if (editingRef.current) {
+            historyRecordRef.current({
+              label: t("piping.section"),
+              undo: async () => {
+                await deletePipeDirect(state.edgeId);
+              },
+              redo: async () => {
+                state.edgeId = await recreatePipeDirect(src, tgt, srcH, tgtH);
+              },
+            });
+          }
         })
         .catch((err: unknown) => {
           cancelledPipes.current.delete(pendingId);
@@ -1012,35 +1337,55 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
           );
         });
     },
-    [planPipe, plantId, push, setEdges, t]
+    [deletePipeDirect, planPipe, plantId, push, recreatePipeDirect, setEdges, t]
   );
 
   const removePipe = useCallback(
     (edgeId: string) => {
       const edge = edgesRef.current.find((e) => e.id === edgeId);
       if (!edge) return;
+      const src = edge.source;
+      const tgt = edge.target;
+      const srcH = edge.sourceHandle || "outlet";
+      const tgtH = edge.targetHandle || "inlet";
+      const state = { edgeId };
+
       setSelectedPipeId((current) => (current === edgeId ? null : current));
       setEdges((eds) => eds.filter((e) => e.id !== edgeId));
       if (edgeId.startsWith(PENDING_PIPE)) {
         cancelledPipes.current.add(edgeId);
         return;
       }
-      deletePlantConnection(edgeId).catch((err: unknown) => {
-        // Put it back unless one of its ends has been re-piped meanwhile.
-        setEdges((eds) =>
-          handleBusy(eds, edge.source, edge.sourceHandle) ||
-          handleBusy(eds, edge.target, edge.targetHandle)
-            ? eds
-            : [...eds, edge]
-        );
-        push(
-          "error",
-          t("controlPanel.pipeRemoveFailed"),
-          err instanceof Error ? err.message : String(err)
-        );
-      });
+      deletePlantConnection(edgeId)
+        .then(() => {
+          if (editingRef.current) {
+            historyRecordRef.current({
+              label: t("controlPanel.removePipe"),
+              undo: async () => {
+                state.edgeId = await recreatePipeDirect(src, tgt, srcH, tgtH);
+              },
+              redo: async () => {
+                await deletePipeDirect(state.edgeId);
+              },
+            });
+          }
+        })
+        .catch((err: unknown) => {
+          // Put it back unless one of its ends has been re-piped meanwhile.
+          setEdges((eds) =>
+            handleBusy(eds, edge.source, edge.sourceHandle) ||
+            handleBusy(eds, edge.target, edge.targetHandle)
+              ? eds
+              : [...eds, edge]
+          );
+          push(
+            "error",
+            t("controlPanel.pipeRemoveFailed"),
+            err instanceof Error ? err.message : String(err)
+          );
+        });
     },
-    [push, setEdges, t]
+    [deletePipeDirect, push, recreatePipeDirect, setEdges, t]
   );
 
   useEffect(() => {
@@ -1055,7 +1400,10 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
       const device = nodesRef.current.find((n) => n.id === detail.deviceId)
         ?.data.device;
       if (!device || !isInlineFittingDevice(device)) return;
+      const origId = detail.deviceId;
+      const beforeFull = device.config;
       const previous = parsePipeFittingConfig(device.config, device);
+      const beforePatch = pipeFittingConfigPatch(previous);
       const nextConfig: PipeFittingConfig = { ...previous, ...detail.patch };
       const applyConfig = (
         nds: Node<BlueprintNodeData>[],
@@ -1077,7 +1425,15 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
         setNodes((nds) => applyConfig(nds, config));
       };
       const patch = pipeFittingConfigPatch(nextConfig);
-      replaceConfig({ ...device.config, ...patch });
+      const afterFull = { ...device.config, ...patch };
+      replaceConfig(afterFull);
+      if (editingRef.current) {
+        historyRecordRef.current({
+          label: device.name,
+          undo: () => applyConfigDirect(origId, beforeFull, beforePatch),
+          redo: () => applyConfigDirect(origId, afterFull, patch),
+        });
+      }
       updateMyDeviceConfig(detail.deviceId, patch)
         .then(() => notifyDeviceUpdated(detail.deviceId))
         .catch((err: unknown) => {
@@ -1091,7 +1447,7 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
     };
     window.addEventListener("bp-patch-fitting", onPatchFitting);
     return () => window.removeEventListener("bp-patch-fitting", onPatchFitting);
-  }, [push, setNodes, t]);
+  }, [applyConfigDirect, push, setNodes, t]);
 
   const onEdgeClick = useCallback((_event: ReactMouseEvent, edge: PipeEdgeType) => {
     setSelectedId(null);
@@ -1150,6 +1506,15 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
         push("info", t("controlPanel.alreadyAligned"));
         return;
       }
+      const beforeMap = new Map<string, { x: number; y: number }>();
+      const afterMap = new Map<string, { x: number; y: number }>();
+      for (const [id, nextPos] of moves) {
+        const cur = nodesRef.current.find((n) => n.id === id);
+        if (cur) {
+          beforeMap.set(id, { ...cur.position });
+          afterMap.set(id, { ...nextPos });
+        }
+      }
       const apply = (nds: Node<BlueprintNodeData>[]) =>
         nds.map((n) => {
           const nextPos = moves.get(n.id);
@@ -1167,13 +1532,20 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
           setError(err instanceof Error ? err.message : String(err));
         });
       }
+      if (editingRef.current && beforeMap.size > 0) {
+        historyRecordRef.current({
+          label: t("controlPanel.alignShort"),
+          undo: () => applyPositionsDirect(beforeMap),
+          redo: () => applyPositionsDirect(afterMap),
+        });
+      }
       push(
         "success",
         t("controlPanel.alignedTitle"),
         t("controlPanel.alignedDetail", { count: moves.size })
       );
     },
-    [plantId, push, setNodes, t]
+    [applyPositionsDirect, plantId, push, setNodes, t]
   );
 
   const alignNode = useCallback(
@@ -1235,6 +1607,9 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
     (deviceId: string, tag: PlantDeviceTag | null) => {
       const device = nodesRef.current.find((n) => n.id === deviceId)?.data.device;
       if (!device) return;
+      const origId = deviceId;
+      const beforeFull = device.config;
+      const beforePatch = toPlantTagPatch(parsePlantTag(device.config));
       const patch = toPlantTagPatch(tag);
       const nextConfig: Record<string, unknown> = { ...device.config, ...patch };
       const applyConfig = (
@@ -1251,6 +1626,22 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
       setSettingsDevice((cur) =>
         cur?.id === deviceId ? { ...cur, config: nextConfig } : cur
       );
+      if (tag && !displayOptions.showTags) {
+        onDisplayOptionsChange({ ...displayOptions, showTags: true });
+      }
+      if (editingRef.current) {
+        historyRecordRef.current({
+          label: tag ? tag.full : t("tagging.clearTag"),
+          undo: async () => {
+            await applyConfigDirect(origId, beforeFull, beforePatch);
+            notifyDevicesChanged();
+          },
+          redo: async () => {
+            await applyConfigDirect(origId, nextConfig, patch);
+            notifyDevicesChanged();
+          },
+        });
+      }
       updateMyDeviceConfig(deviceId, patch)
         .then(() => {
           notifyDeviceUpdated(deviceId);
@@ -1266,11 +1657,18 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
           );
         });
     },
-    [push, setNodes, t]
+    [
+      applyConfigDirect,
+      displayOptions,
+      onDisplayOptionsChange,
+      push,
+      setNodes,
+      t,
+    ]
   );
 
-  // Keyboard shortcuts: Escape clears selection, Delete removes selected pipe,
-  // and Ctrl+B / Cmd+B triggers Aspen Plus-style Align Blocks in edit mode.
+  // Keyboard shortcuts: Ctrl+Z / Cmd+Z (Undo), Ctrl+Y / Cmd+Shift+Z (Redo),
+  // Ctrl+B / Cmd+B (Aspen Plus Align Blocks), Delete (remove pipe), Escape.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target;
@@ -1280,17 +1678,25 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
       ) {
         return;
       }
-      if (
-        editing &&
-        (event.ctrlKey || event.metaKey) &&
-        !event.shiftKey &&
-        event.key.toLowerCase() === "b"
-      ) {
-        if (edgesRef.current.length > 0) {
+      if (editing && (event.ctrlKey || event.metaKey)) {
+        const key = event.key.toLowerCase();
+        if (key === "z" && !event.shiftKey) {
           event.preventDefault();
-          onToolbarAlign();
+          void history.undo();
+          return;
         }
-        return;
+        if ((key === "z" && event.shiftKey) || (key === "y" && !event.shiftKey)) {
+          event.preventDefault();
+          void history.redo();
+          return;
+        }
+        if (key === "b" && !event.shiftKey) {
+          if (edgesRef.current.length > 0) {
+            event.preventDefault();
+            onToolbarAlign();
+          }
+          return;
+        }
       }
       if (event.key === "Escape" && (selectedId || selectedPipeId)) {
         setSelectedId(null);
@@ -1305,7 +1711,7 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [editing, onToolbarAlign, removePipe, selectedId, selectedPipeId]);
+  }, [editing, history, onToolbarAlign, removePipe, selectedId, selectedPipeId]);
 
   const context = useMemo<BlueprintContextValue>(
     () => ({
@@ -1315,6 +1721,7 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
       dockedId,
       controlsDock,
       chartsDock,
+      displayOptions,
       setPiping,
       renameDevice,
       nameFocus,
@@ -1333,6 +1740,7 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
       dockedId,
       controlsDock,
       chartsDock,
+      displayOptions,
       setPiping,
       renameDevice,
       nameFocus,
@@ -1397,6 +1805,7 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
             edges={edges}
             onNodesChange={handleNodesChange}
             onEdgesChange={onEdgesChange}
+            onNodeDragStart={onNodeDragStart}
             onNodeDragStop={onNodeDragStop}
             onNodeClick={(_event, node) => {
               setSelectedId(node.id);
@@ -1446,6 +1855,17 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
 
           {editing ? (
             <CanvasToolbar
+              canUndo={history.canUndo}
+              canRedo={history.canRedo}
+              undoLabel={history.undoLabel}
+              redoLabel={history.redoLabel}
+              historyBusy={history.busy}
+              onUndo={() => {
+                void history.undo();
+              }}
+              onRedo={() => {
+                void history.redo();
+              }}
               snapToGrid={snapToGrid}
               onSnapToGridChange={onSnapToGridChange}
               canAlign={canAlign}
@@ -1455,6 +1875,8 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
               onAssignTagSelected={() => {
                 if (selectedId) openAssignTag(selectedId);
               }}
+              displayOptions={displayOptions}
+              onDisplayOptionsChange={onDisplayOptionsChange}
             />
           ) : null}
 

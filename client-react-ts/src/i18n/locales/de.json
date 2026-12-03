@@ -444,7 +444,21 @@
     "alignAllShort": "Alle ausr.",
     "alignedTitle": "Verrohrung ausgerichtet",
     "alignedDetail": "{{count}} Einheit(en) sauber an vorgeschalteten Anschlüssen ausgerichtet.",
-    "alreadyAligned": "Anschlüsse sind bereits ausgerichtet."
+    "alreadyAligned": "Anschlüsse sind bereits ausgerichtet.",
+    "undo": "Zurück (Rückgängig)",
+    "redo": "Vorwärts (Wiederholen)",
+    "undoAction": "Zurück: {{action}}",
+    "redoAction": "Vorwärts: {{action}}",
+    "undoRedoFailed": "Verlaufsschritt fehlgeschlagen",
+    "labelsShort": "Beschriftung",
+    "labelsMenu": "Beschriftungen & Zustandsanzeigen",
+    "labelsMenuTitle": "Sichtbare Anzeigen",
+    "toggleShowTags": "Zugewiesene R&I-Tags",
+    "toggleShowTagsHint": "z. B. BR-101, FCV-101, P-101A",
+    "toggleShowNames": "Gerätenamen & Typen",
+    "toggleShowNamesHint": "z. B. Bioreaktor, Regelventil",
+    "toggleShowStatus": "Zustandsschilder",
+    "toggleShowStatusHint": "Offen / Geschlossen · Ein / Aus"
   },
   "tagging": {
     "eyebrow": "R&I-Beschriftung",

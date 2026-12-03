@@ -1,9 +1,18 @@
+import { useEffect, useRef, useState } from "react";
 import { GridOutline } from "react-ionicons";
 import { useTranslation } from "react-i18next";
+import type { CanvasDisplayOptions } from "./BlueprintContext";
 
 export const CANVAS_GRID_GAP = 18;
 
 type CanvasToolbarProps = {
+  canUndo: boolean;
+  canRedo: boolean;
+  undoLabel: string | null;
+  redoLabel: string | null;
+  historyBusy: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
   snapToGrid: boolean;
   onSnapToGridChange: (next: boolean) => void;
   canAlign: boolean;
@@ -11,7 +20,49 @@ type CanvasToolbarProps = {
   onAlign: () => void;
   canTagSelected: boolean;
   onAssignTagSelected: () => void;
+  displayOptions: CanvasDisplayOptions;
+  onDisplayOptionsChange: (next: CanvasDisplayOptions) => void;
 };
+
+function UndoIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M6.2 4.2L2.8 7.5L6.2 10.8"
+        stroke="currentColor"
+        strokeWidth="1.55"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M3.2 7.5H9.8C11.9 7.5 13.5 9.1 13.5 11.1C13.5 11.9 13.2 12.6 12.8 13.1"
+        stroke="currentColor"
+        strokeWidth="1.55"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function RedoIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M9.8 4.2L13.2 7.5L9.8 10.8"
+        stroke="currentColor"
+        strokeWidth="1.55"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M12.8 7.5H6.2C4.1 7.5 2.5 9.1 2.5 11.1C2.5 11.9 2.8 12.6 3.2 13.1"
+        stroke="currentColor"
+        strokeWidth="1.55"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
 
 /** Crisp Aspen Plus-style block/stream alignment icon (16×16). */
 function AlignUpstreamIcon() {
@@ -69,13 +120,36 @@ function TagPlateIcon() {
   );
 }
 
+function VisibilityEyeIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M1.5 8C2.8 5.1 5.2 3.6 8 3.6C10.8 3.6 13.2 5.1 14.5 8C13.2 10.9 10.8 12.4 8 12.4C5.2 12.4 2.8 10.9 1.5 8Z"
+        stroke="currentColor"
+        strokeWidth="1.45"
+        strokeLinejoin="round"
+      />
+      <circle cx="8" cy="8" r="2.1" stroke="currentColor" strokeWidth="1.45" />
+    </svg>
+  );
+}
+
 /**
  * Compact top-center canvas chrome:
- * 1. Snap to grid toggle
- * 2. Aspen Plus-style Align to upstream (`Ctrl+B`)
- * 3. AutoCAD Plant 3D-style Assign Tag (`#`)
+ * 1. Back (Undo) & Forward (Redo)
+ * 2. Snap to grid toggle
+ * 3. Aspen Plus-style Align to upstream (`Ctrl+B`)
+ * 4. AutoCAD Plant 3D-style Assign Tag (`#`)
+ * 5. Labels & Status Signs visibility menu (Tags / Device Names / On-Open-Off-Closed)
  */
 export default function CanvasToolbar({
+  canUndo,
+  canRedo,
+  undoLabel,
+  redoLabel,
+  historyBusy,
+  onUndo,
+  onRedo,
   snapToGrid,
   onSnapToGridChange,
   canAlign,
@@ -83,8 +157,34 @@ export default function CanvasToolbar({
   onAlign,
   canTagSelected,
   onAssignTagSelected,
+  displayOptions,
+  onDisplayOptionsChange,
 }: CanvasToolbarProps) {
   const { t } = useTranslation();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuWrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (
+        menuWrapRef.current &&
+        event.target instanceof Node &&
+        !menuWrapRef.current.contains(event.target)
+      ) {
+        setMenuOpen(false);
+      }
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
 
   const alignLabel =
     alignMode === "node"
@@ -93,6 +193,18 @@ export default function CanvasToolbar({
         ? t("controlPanel.alignPipe")
         : t("controlPanel.alignAllPipes");
 
+  const undoTitle = undoLabel
+    ? `${t("controlPanel.undoAction", { action: undoLabel })} (Ctrl+Z)`
+    : `${t("controlPanel.undo")} (Ctrl+Z)`;
+  const redoTitle = redoLabel
+    ? `${t("controlPanel.redoAction", { action: redoLabel })} (Ctrl+Y)`
+    : `${t("controlPanel.redo")} (Ctrl+Y)`;
+
+  const anyHidden =
+    !displayOptions.showTags ||
+    !displayOptions.showNames ||
+    !displayOptions.showStatus;
+
   return (
     <div
       className="bp-canvas-toolbar"
@@ -100,6 +212,34 @@ export default function CanvasToolbar({
       aria-label={t("controlPanel.canvasToolbar")}
     >
       <div className="bp-canvas-toolbar__group">
+        <button
+          type="button"
+          className="bp-canvas-toolbar__btn"
+          disabled={!canUndo || historyBusy}
+          aria-label={undoTitle}
+          title={undoTitle}
+          onClick={onUndo}
+        >
+          <span className="bp-canvas-toolbar__icon" aria-hidden="true">
+            <UndoIcon />
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className="bp-canvas-toolbar__btn"
+          disabled={!canRedo || historyBusy}
+          aria-label={redoTitle}
+          title={redoTitle}
+          onClick={onRedo}
+        >
+          <span className="bp-canvas-toolbar__icon" aria-hidden="true">
+            <RedoIcon />
+          </span>
+        </button>
+
+        <span className="bp-canvas-toolbar__sep" aria-hidden="true" />
+
         <button
           type="button"
           className={[
@@ -117,8 +257,6 @@ export default function CanvasToolbar({
             <GridOutline color="currentColor" height="16px" width="16px" />
           </span>
         </button>
-
-        <span className="bp-canvas-toolbar__sep" aria-hidden="true" />
 
         <button
           type="button"
@@ -157,6 +295,114 @@ export default function CanvasToolbar({
             {t("tagging.tagShort")}
           </span>
         </button>
+
+        <span className="bp-canvas-toolbar__sep" aria-hidden="true" />
+
+        <div className="bp-canvas-toolbar__menu-wrap" ref={menuWrapRef}>
+          <button
+            type="button"
+            className={[
+              "bp-canvas-toolbar__btn",
+              "bp-canvas-toolbar__btn--labeled",
+              menuOpen || anyHidden ? "is-active" : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
+            aria-expanded={menuOpen}
+            aria-haspopup="dialog"
+            aria-label={t("controlPanel.labelsMenu")}
+            title={t("controlPanel.labelsMenu")}
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            <span className="bp-canvas-toolbar__icon" aria-hidden="true">
+              <VisibilityEyeIcon />
+            </span>
+            <span className="bp-canvas-toolbar__text">
+              {t("controlPanel.labelsShort")}
+            </span>
+            {anyHidden ? (
+              <span className="bp-canvas-toolbar__dot" aria-hidden="true" />
+            ) : null}
+          </button>
+
+          {menuOpen ? (
+            <div
+              className="bp-labels-popover"
+              role="dialog"
+              aria-label={t("controlPanel.labelsMenu")}
+            >
+              <p className="bp-labels-popover__title">
+                {t("controlPanel.labelsMenuTitle")}
+              </p>
+
+              <label className="bp-labels-popover__row">
+                <span className="bp-labels-popover__copy">
+                  <span className="bp-labels-popover__name">
+                    {t("controlPanel.toggleShowTags")}
+                  </span>
+                  <span className="bp-labels-popover__hint">
+                    {t("controlPanel.toggleShowTagsHint")}
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  className="bp-labels-popover__switch"
+                  checked={displayOptions.showTags}
+                  onChange={(e) =>
+                    onDisplayOptionsChange({
+                      ...displayOptions,
+                      showTags: e.target.checked,
+                    })
+                  }
+                />
+              </label>
+
+              <label className="bp-labels-popover__row">
+                <span className="bp-labels-popover__copy">
+                  <span className="bp-labels-popover__name">
+                    {t("controlPanel.toggleShowNames")}
+                  </span>
+                  <span className="bp-labels-popover__hint">
+                    {t("controlPanel.toggleShowNamesHint")}
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  className="bp-labels-popover__switch"
+                  checked={displayOptions.showNames}
+                  onChange={(e) =>
+                    onDisplayOptionsChange({
+                      ...displayOptions,
+                      showNames: e.target.checked,
+                    })
+                  }
+                />
+              </label>
+
+              <label className="bp-labels-popover__row">
+                <span className="bp-labels-popover__copy">
+                  <span className="bp-labels-popover__name">
+                    {t("controlPanel.toggleShowStatus")}
+                  </span>
+                  <span className="bp-labels-popover__hint">
+                    {t("controlPanel.toggleShowStatusHint")}
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  className="bp-labels-popover__switch"
+                  checked={displayOptions.showStatus}
+                  onChange={(e) =>
+                    onDisplayOptionsChange({
+                      ...displayOptions,
+                      showStatus: e.target.checked,
+                    })
+                  }
+                />
+              </label>
+            </div>
+          ) : null}
+        </div>
       </div>
     </div>
   );

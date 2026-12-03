@@ -444,7 +444,21 @@
     "alignAllShort": "Align all",
     "alignedTitle": "Piping aligned",
     "alignedDetail": "Aligned {{count}} unit(s) cleanly to upstream ports.",
-    "alreadyAligned": "Ports are already aligned."
+    "alreadyAligned": "Ports are already aligned.",
+    "undo": "Back (Undo)",
+    "redo": "Forward (Redo)",
+    "undoAction": "Back: {{action}}",
+    "redoAction": "Forward: {{action}}",
+    "undoRedoFailed": "Couldn't apply history step",
+    "labelsShort": "Labels",
+    "labelsMenu": "Canvas labels & status signs",
+    "labelsMenuTitle": "Visible annotations",
+    "toggleShowTags": "Assigned P&ID tags",
+    "toggleShowTagsHint": "e.g. BR-101, FCV-101, P-101A",
+    "toggleShowNames": "Device names & types",
+    "toggleShowNamesHint": "e.g. Bioreactor, Control valve",
+    "toggleShowStatus": "State signs",
+    "toggleShowStatusHint": "Open / Closed · On / Off"
   },
   "tagging": {
     "eyebrow": "P&ID Annotation",

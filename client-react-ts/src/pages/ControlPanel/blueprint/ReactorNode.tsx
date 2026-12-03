@@ -207,7 +207,9 @@ export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData
     dockedId,
     controlsDock,
     chartsDock,
+    displayOptions,
     setPiping,
+    nameFocus,
     alignNode,
     openAssignTag,
     push,
@@ -234,6 +236,7 @@ export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData
   const docked = dockedId === id;
   const canAdmin = canAdminDevice(data.device.role);
   const showPiping = editing && selected && canAdmin;
+  const showName = displayOptions.showNames || nameFocus?.id === id;
   const charts = controller ? hasBioreactorCharts(controller.equipment) : false;
   // One pipe per open end on THIS node. sourceHandle/targetHandle name the
   // remote end's seat too — only count when this node owns that seat.
@@ -291,41 +294,45 @@ export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData
         </div>
       </div>
 
-      {tag ? (
-        editing && canAdmin ? (
+      {displayOptions.showTags ? (
+        tag ? (
+          editing && canAdmin ? (
+            <button
+              type="button"
+              className="bp-tag-plate nodrag nopan"
+              title={t("tagging.assignTag")}
+              onClick={(e) => {
+                e.stopPropagation();
+                openAssignTag(id);
+              }}
+            >
+              {tag.full}
+            </button>
+          ) : (
+            <span className="bp-tag-plate">{tag.full}</span>
+          )
+        ) : editing && selected && canAdmin ? (
           <button
             type="button"
-            className="bp-tag-plate nodrag nopan"
-            title={t("tagging.assignTag")}
+            className="bp-tag-plate bp-tag-plate--ghost nodrag nopan"
             onClick={(e) => {
               e.stopPropagation();
               openAssignTag(id);
             }}
           >
-            {tag.full}
+            + {t("tagging.tagShort")}
           </button>
-        ) : (
-          <span className="bp-tag-plate">{tag.full}</span>
-        )
-      ) : editing && selected && canAdmin ? (
-        <button
-          type="button"
-          className="bp-tag-plate bp-tag-plate--ghost nodrag nopan"
-          onClick={(e) => {
-            e.stopPropagation();
-            openAssignTag(id);
-          }}
-        >
-          + {t("tagging.tagShort")}
-        </button>
+        ) : null
       ) : null}
 
-      {editing && canAdmin ? (
-        <NameField id={id} name={data.device.name} />
-      ) : (
-        <span className="bp-reactor__name">{data.device.name}</span>
-      )}
-      {tag?.service ? (
+      {showName ? (
+        editing && canAdmin ? (
+          <NameField id={id} name={data.device.name} />
+        ) : (
+          <span className="bp-reactor__name">{data.device.name}</span>
+        )
+      ) : null}
+      {displayOptions.showTags && tag?.service ? (
         <span className="bp-reactor__service">{tag.service}</span>
       ) : null}
 

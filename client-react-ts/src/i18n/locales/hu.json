@@ -444,7 +444,21 @@
     "alignAllShort": "Mind igazít",
     "alignedTitle": "Csövezés igazítva",
     "alignedDetail": "{{count}} egység pontosan a csatlakozó csonkokhoz igazítva.",
-    "alreadyAligned": "A csonkok már egy vonalban vannak."
+    "alreadyAligned": "A csonkok már egy vonalban vannak.",
+    "undo": "Vissza (Visszavonás)",
+    "redo": "Előre (Újra)",
+    "undoAction": "Vissza: {{action}}",
+    "redoAction": "Előre: {{action}}",
+    "undoRedoFailed": "Nem sikerült végrehajtani a lépést",
+    "labelsShort": "Feliratok",
+    "labelsMenu": "Feliratok és állapotjelzések",
+    "labelsMenuTitle": "Megjelenített feliratok",
+    "toggleShowTags": "P&ID pozíciószámok (Tag)",
+    "toggleShowTagsHint": "pl. BR-101, FCV-101, P-101A",
+    "toggleShowNames": "Eszköznevek és típusok",
+    "toggleShowNamesHint": "pl. Bioreaktor, Szabályozószelep",
+    "toggleShowStatus": "Állapotjelzők",
+    "toggleShowStatusHint": "Nyitva / Zárva · Be / Ki"
   },
   "tagging": {
     "eyebrow": "P&ID jelölés",
