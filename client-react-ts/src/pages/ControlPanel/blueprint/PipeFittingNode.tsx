@@ -24,15 +24,20 @@ import {
   AirCompressorGlyph,
   CentrifugalPumpGlyph,
   ControlValveGlyph,
-  DoseSourceGlyph,
-  ThermalUtilityGlyph,
+  DoseUtilityGlyph,
+  type DoseUtilityMode,
+  JacketUtilityGlyph,
+  type JacketUtilityMode,
   WaterSinkGlyph,
   WaterSourceGlyph,
 } from "../../../components/process-equipment/ProcessEquipment";
+import {
+  isDoseUtilityKind,
+  isJacketUtilityKind,
+} from "../../../lib/pipeFittings";
 import { PUMP_DISCHARGE_DX } from "../../../components/process-equipment/geometry";
 import {
   canAdminDevice,
-  canOperateDevice,
   type AccessibleDevice,
 } from "../../../lib/devices";
 import { fittingStepKey } from "../../../lib/plantFlow";
@@ -57,6 +62,7 @@ import {
 import {
   AIR_PIPE_OD,
   DOSE_PIPE_OD,
+  PIPE_MEDIA_PAINT,
   THERMAL_PIPE_OD,
 } from "../../../lib/pipeMedia";
 import type { ForkMode } from "../../../lib/pipeNetwork";
@@ -64,6 +70,7 @@ import { parsePlantTag } from "../../../lib/plantTags";
 import { useBlueprint } from "./BlueprintContext";
 import { REACTOR_SCALE } from "./ReactorNode";
 import { usePlantFlowVisual } from "./usePlantFlowVisual";
+import { useUtilityPipeContent } from "./useUtilityPipeContent";
 import "./PipeFittingNode.css";
 
 export type PipeFittingNodeData = { device: AccessibleDevice };
@@ -315,12 +322,14 @@ function FittingWaterStroke({
   tail01,
   waterW,
   linecap,
+  color = APPLE_DEPTH_COLORS.blue,
 }: {
   d: string;
   head01: number;
   tail01: number;
   waterW: number;
   linecap: "butt" | "round";
+  color?: string;
 }) {
   const ref = useRef<SVGPathElement>(null);
   const [length, setLength] = useState(0);
@@ -337,7 +346,7 @@ function FittingWaterStroke({
       className="bp-fitting__water"
       d={d}
       fill="none"
-      stroke={APPLE_DEPTH_COLORS.blue}
+      stroke={color}
       strokeWidth={waterW}
       strokeLinecap={linecap}
       strokeLinejoin="round"
@@ -488,10 +497,14 @@ function FittingDrawing({
   config,
   mode,
   waterSegs,
+  jacketMode = "idle",
+  doseMode = "idle",
 }: {
   config: PipeFittingConfig;
   mode: ForkMode | null;
   waterSegs: FittingWaterSeg[];
+  jacketMode?: JacketUtilityMode;
+  doseMode?: DoseUtilityMode;
 }) {
   const size = fittingDrawSize(config);
   const cx = size / 2;
@@ -525,6 +538,27 @@ function FittingDrawing({
       linecap={seg.linecap}
     />
   ));
+
+  const jacketDutyMedia =
+    jacketMode === "warm"
+      ? ("thermal_hot" as const)
+      : jacketMode === "cold"
+        ? ("thermal_cold" as const)
+        : null;
+  const doseDutyMedia =
+    doseMode === "acid"
+      ? ("dose_acid" as const)
+      : doseMode === "base"
+        ? ("dose_base" as const)
+        : null;
+  const jacketStub = useUtilityPipeContent(
+    jacketDutyMedia,
+    isJacketUtilityKind(config.kind)
+  );
+  const doseStub = useUtilityPipeContent(
+    doseDutyMedia,
+    isDoseUtilityKind(config.kind)
+  );
 
   return (
     <svg
@@ -608,20 +642,39 @@ function FittingDrawing({
                     pipeOd={AIR_PIPE_OD}
                   />
                 ) : null}
-                {config.kind === "hot_water_source" ? (
-                  <ThermalUtilityGlyph mode="hot" pipeOd={THERMAL_PIPE_OD} />
+                {isJacketUtilityKind(config.kind) ? (
+                  <JacketUtilityGlyph
+                    mode={jacketMode}
+                    pipeOd={THERMAL_PIPE_OD}
+                  />
                 ) : null}
-                {config.kind === "cold_water_source" ? (
-                  <ThermalUtilityGlyph mode="cold" pipeOd={THERMAL_PIPE_OD} />
-                ) : null}
-                {config.kind === "acid_source" ? (
-                  <DoseSourceGlyph species="acid" pipeOd={DOSE_PIPE_OD} />
-                ) : null}
-                {config.kind === "base_source" ? (
-                  <DoseSourceGlyph species="base" pipeOd={DOSE_PIPE_OD} />
+                {isDoseUtilityKind(config.kind) ? (
+                  <DoseUtilityGlyph mode={doseMode} pipeOd={DOSE_PIPE_OD} />
                 ) : null}
               </g>
               {waterElements}
+              {/* Jacket / dose duty liquid leaving the utility outlet stub. */}
+              {jacketStub.paintMedia &&
+              jacketStub.head - jacketStub.tail > 0.01 ? (
+                <FittingWaterStroke
+                  d={`M ${cx + 20} ${cy} H ${size}`}
+                  head01={jacketStub.head}
+                  tail01={jacketStub.tail}
+                  waterW={waterWidthForOd(THERMAL_PIPE_OD)}
+                  linecap="round"
+                  color={PIPE_MEDIA_PAINT[jacketStub.paintMedia].liquid}
+                />
+              ) : null}
+              {doseStub.paintMedia && doseStub.head - doseStub.tail > 0.01 ? (
+                <FittingWaterStroke
+                  d={`M ${cx + 20} ${cy} H ${size}`}
+                  head01={doseStub.head}
+                  tail01={doseStub.tail}
+                  waterW={waterWidthForOd(DOSE_PIPE_OD)}
+                  linecap="round"
+                  color={PIPE_MEDIA_PAINT[doseStub.paintMedia].liquid}
+                />
+              ) : null}
               {/* Repaint closed globe / pump casing above the water line so only stubs show fluid */}
               {config.kind === "valve" ? (
                 <g
@@ -800,9 +853,14 @@ export default function PipeFittingNode({
     selectedIds,
     displayOptions,
     pipeNetwork,
+    jacketUtilityModes,
+    doseUtilityModes,
     alignNode,
     openAssignTag,
   } = useBlueprint();
+  const jacketMode: JacketUtilityMode =
+    jacketUtilityModes.get(id) ?? "idle";
+  const doseMode: DoseUtilityMode = doseUtilityModes.get(id) ?? "idle";
   const updateNodeInternals = useUpdateNodeInternals();
   const nodeConnections = useNodeConnections();
   const plantFlow = usePlantFlowVisual();
@@ -826,7 +884,6 @@ export default function PipeFittingNode({
   const branchCount = forkBranchIds(config).length;
   const selected = selectedIds.includes(id);
   const isPrimary = selectedId === id;
-  const canOperate = canOperateDevice(data.device.role);
   const canAdmin = canAdminDevice(data.device.role);
   const hasLinks = nodeConnections.length > 0;
 
@@ -865,29 +922,11 @@ export default function PipeFittingNode({
     openAssignTag(id);
   };
 
-  const onToggleEquipment = (event: MouseEvent) => {
-    event.stopPropagation();
-    if (
-      config.kind === "valve" ||
-      config.kind === "water_source" ||
-      config.kind === "hot_water_source" ||
-      config.kind === "cold_water_source" ||
-      config.kind === "acid_source" ||
-      config.kind === "base_source"
-    ) {
-      dispatchPatch({ open: config.open === false });
-    } else if (config.kind === "pump" || config.kind === "air_compressor") {
-      dispatchPatch({ running: config.running === false });
-    }
-  };
-
   const isValve = config.kind === "valve";
   const isOpenSource =
     config.kind === "water_source" ||
-    config.kind === "hot_water_source" ||
-    config.kind === "cold_water_source" ||
-    config.kind === "acid_source" ||
-    config.kind === "base_source";
+    isJacketUtilityKind(config.kind) ||
+    isDoseUtilityKind(config.kind);
   const isPump = config.kind === "pump" || config.kind === "air_compressor";
   const activeState =
     isValve || isOpenSource
@@ -905,17 +944,6 @@ export default function PipeFittingNode({
         ? activeState
           ? t("piping.stateOn")
           : t("piping.stateOff")
-        : null;
-
-  const actionLabel =
-    isValve || isOpenSource
-      ? activeState
-        ? t("piping.actionClose")
-        : t("piping.actionOpen")
-      : isPump
-        ? activeState
-          ? t("piping.actionStop")
-          : t("piping.actionStart")
         : null;
 
   const canRotate = config.kind !== "cross";
@@ -949,7 +977,13 @@ export default function PipeFittingNode({
         </span>
       ) : null}
 
-      <FittingDrawing config={config} mode={mode} waterSegs={waterSegs} />
+      <FittingDrawing
+        config={config}
+        mode={mode}
+        waterSegs={waterSegs}
+        jacketMode={jacketMode}
+        doseMode={doseMode}
+      />
 
       {seats.map((seat) => (
         <FittingPort
@@ -962,16 +996,6 @@ export default function PipeFittingNode({
           editing={editing}
         />
       ))}
-
-      {!editing && actionLabel && canOperate ? (
-        <button
-          type="button"
-          className="bp-fitting__action nodrag nopan"
-          onClick={onToggleEquipment}
-        >
-          {actionLabel}
-        </button>
-      ) : null}
 
       <div className="bp-fitting__footer">
         {displayOptions.showTags && tag ? (

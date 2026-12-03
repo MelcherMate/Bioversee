@@ -1,4 +1,8 @@
 import { createContext, useContext } from "react";
+import type {
+  DoseMode,
+  JacketMode,
+} from "../../../components/Canvas/BioreactorCard";
 import type { PushToast } from "../../../components/bioreactor/useBioreactorController";
 import type { BioreactorPiping } from "../../../lib/bioreactorGeometry";
 import type { PipeNetworkRoles } from "../../../lib/pipeNetwork";
@@ -47,6 +51,16 @@ export type BlueprintContextValue = {
   pipeNetwork: PipeNetworkRoles | null;
   /** Utility sources reachable to each bioreactor (jacket / air / dose). */
   reactorUtilities: Map<string, ReactorUtilityAvailability>;
+  /** Live jacket duty per reactor — warm/cold/idle for linked utility glyphs. */
+  reactorJacketModes: Map<string, JacketMode>;
+  reportJacketMode: (reactorId: string, mode: JacketMode) => void;
+  /** Jacket tank/HX fittings painted from their linked reactor duty. */
+  jacketUtilityModes: Map<string, JacketMode>;
+  /** Live dose duty per reactor — acid/base/idle for linked dosing skids. */
+  reactorDoseModes: Map<string, DoseMode>;
+  reportDoseMode: (reactorId: string, mode: DoseMode) => void;
+  /** Dual-tank dosing skids painted from their linked reactor duty. */
+  doseUtilityModes: Map<string, DoseMode>;
   push: PushToast;
 };
 

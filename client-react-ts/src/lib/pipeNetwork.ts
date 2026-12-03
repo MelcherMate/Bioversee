@@ -77,8 +77,10 @@ export function fixedPortRole(
     if (
       (cfg.kind === "water_source" ||
         cfg.kind === "air_compressor" ||
+        cfg.kind === "jacket_utility" ||
         cfg.kind === "hot_water_source" ||
         cfg.kind === "cold_water_source" ||
+        cfg.kind === "dose_utility" ||
         cfg.kind === "acid_source" ||
         cfg.kind === "base_source") &&
       handleId === "outlet"

@@ -1,11 +1,13 @@
 /**
  * Which utility sources can reach a bioreactor's jacket / air / dose ports.
- * Controls for warm/cold/air/acid/base stay disabled until a matching source
- * is piped in.
+ * Controls for jacket / air / acid / base stay disabled until a matching
+ * source is piped in.
  */
 import {
   fittingPortIds,
+  isDoseUtilityKind,
   isInlineFittingDevice,
+  isJacketUtilityKind,
   isUtilitySourceKind,
   parsePipeFittingConfig,
   type PipeFittingKind,
@@ -13,8 +15,8 @@ import {
 import type { NetworkDevice, NetworkEdge } from "./pipeNetwork";
 
 export type ReactorUtilityAvailability = {
-  hotWater: boolean;
-  coldWater: boolean;
+  /** Tank + HX (or legacy hot/cold utilities) on the jacket loop. */
+  jacket: boolean;
   air: boolean;
   acid: boolean;
   base: boolean;
@@ -22,8 +24,7 @@ export type ReactorUtilityAvailability = {
 
 export function emptyReactorUtilityAvailability(): ReactorUtilityAvailability {
   return {
-    hotWater: false,
-    coldWater: false,
+    jacket: false,
     air: false,
     acid: false,
     base: false,
@@ -136,12 +137,28 @@ export function reactorUtilityAvailability(
     adj
   );
 
+  let jacket = false;
+  for (const kind of jacketKinds) {
+    if (isJacketUtilityKind(kind)) {
+      jacket = true;
+      break;
+    }
+  }
+
+  let dose = false;
+  for (const kind of doseKinds) {
+    if (isDoseUtilityKind(kind)) {
+      dose = true;
+      break;
+    }
+  }
+
   return {
-    hotWater: jacketKinds.has("hot_water_source"),
-    coldWater: jacketKinds.has("cold_water_source"),
+    jacket,
     air: airKinds.has("air_compressor"),
-    acid: doseKinds.has("acid_source"),
-    base: doseKinds.has("base_source"),
+    // One dual-tank skid unlocks both acid and base actuators.
+    acid: dose,
+    base: dose,
   };
 }
 
@@ -156,4 +173,94 @@ export function buildReactorUtilityMap(
     map.set(device.id, reactorUtilityAvailability(device.id, devices, edges));
   }
   return map;
+}
+
+/**
+ * Jacket utilities that share a pipe path with a reactor, for painting the
+ * tank/HX glyph from that reactor's warm/cold duty.
+ */
+export function jacketUtilitiesLinkedToReactor(
+  reactorId: string,
+  devices: NetworkDevice[],
+  edges: NetworkEdge[]
+): string[] {
+  const devicesById = new Map(devices.map((d) => [d.id, d]));
+  const adj = buildAdjacency(edges);
+  const ids = new Set<string>();
+
+  const walk = (startHandle: string) => {
+    const visited = new Set<string>();
+    const queue: Array<{ deviceId: string; handleId: string }> = [
+      { deviceId: reactorId, handleId: startHandle },
+    ];
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      const key = `${cur.deviceId}::${cur.handleId}`;
+      if (visited.has(key)) continue;
+      visited.add(key);
+      for (const link of adj.get(cur.deviceId) ?? []) {
+        if (link.selfHandle !== cur.handleId) continue;
+        const other = devicesById.get(link.otherDeviceId);
+        if (!other || other.type === "bioreactor") continue;
+        if (!isInlineFittingDevice(other)) continue;
+        const cfg = parsePipeFittingConfig(other.config, other);
+        if (isJacketUtilityKind(cfg.kind)) {
+          ids.add(other.id);
+          continue;
+        }
+        if (isUtilitySourceKind(cfg.kind)) continue;
+        for (const portId of fittingPortIds(cfg)) {
+          if (portId === link.otherHandle) continue;
+          queue.push({ deviceId: other.id, handleId: portId });
+        }
+      }
+    }
+  };
+
+  walk("jacket_in");
+  walk("jacket_out");
+  return [...ids];
+}
+
+/**
+ * Dose utilities that share a pipe path with a reactor, for painting the
+ * dual-tank skid from that reactor's acid/base duty.
+ */
+export function doseUtilitiesLinkedToReactor(
+  reactorId: string,
+  devices: NetworkDevice[],
+  edges: NetworkEdge[]
+): string[] {
+  const devicesById = new Map(devices.map((d) => [d.id, d]));
+  const adj = buildAdjacency(edges);
+  const ids = new Set<string>();
+
+  const visited = new Set<string>();
+  const queue: Array<{ deviceId: string; handleId: string }> = [
+    { deviceId: reactorId, handleId: "dose" },
+  ];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    const key = `${cur.deviceId}::${cur.handleId}`;
+    if (visited.has(key)) continue;
+    visited.add(key);
+    for (const link of adj.get(cur.deviceId) ?? []) {
+      if (link.selfHandle !== cur.handleId) continue;
+      const other = devicesById.get(link.otherDeviceId);
+      if (!other || other.type === "bioreactor") continue;
+      if (!isInlineFittingDevice(other)) continue;
+      const cfg = parsePipeFittingConfig(other.config, other);
+      if (isDoseUtilityKind(cfg.kind)) {
+        ids.add(other.id);
+        continue;
+      }
+      if (isUtilitySourceKind(cfg.kind)) continue;
+      for (const portId of fittingPortIds(cfg)) {
+        if (portId === link.otherHandle) continue;
+        queue.push({ deviceId: other.id, handleId: portId });
+      }
+    }
+  }
+
+  return [...ids];
 }

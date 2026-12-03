@@ -43,6 +43,12 @@ type BioreactorCardProps = {
   drainAnim?: DrainVisualState;
   jacketMode?: JacketMode;
   doseMode?: DoseMode;
+  /**
+   * When plant pipes feed the jacket / dose ports, delay the vessel-side
+   * slug so liquid appears to arrive from the utility source first.
+   */
+  jacketAwaitExternal?: boolean;
+  doseAwaitExternal?: boolean;
   /** Optional fittings; omitted keys default to enabled. */
   equipment?: Partial<BioreactorEquipment>;
   /** Wave + bubble motion scales vs water (from fluid config). */
@@ -335,9 +341,32 @@ function usePipeSlug(active: boolean, pathLength: number, speed: number) {
   return { tail, head };
 }
 
+/** Hold vessel utility fill until plant pipes have had time to deliver. */
+function useDelayedActive(
+  active: boolean,
+  enabled: boolean,
+  delayMs: number
+): boolean {
+  const [ready, setReady] = useState(() => active && !enabled);
+  useEffect(() => {
+    if (!enabled) {
+      setReady(active);
+      return;
+    }
+    if (!active) {
+      setReady(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setReady(true), delayMs);
+    return () => window.clearTimeout(timer);
+  }, [active, enabled, delayMs]);
+  return ready;
+}
+
 type ThermalJacketProps = {
   mode: JacketMode;
   layout: BioreactorLayout;
+  awaitExternal?: boolean;
 };
 
 /** Yellow industrial TX with green status lamp in a black box — for pipe flowmeters. */
@@ -422,10 +451,14 @@ function PipeFlowmeter({
   );
 }
 
-function ThermalJacket({ mode, layout }: ThermalJacketProps) {
+function ThermalJacket({ mode, layout, awaitExternal = false }: ThermalJacketProps) {
   const prefix = useId().replace(/:/g, "");
-  const active = mode !== "idle";
-  const { fromColor, toColor, progress } = useJacketWaterBlend(mode);
+  const dutyOn = mode !== "idle";
+  // Wait for plant utility pipes to deliver before the vessel run fills.
+  const active = useDelayedActive(dutyOn, awaitExternal, 850);
+  const { fromColor, toColor, progress } = useJacketWaterBlend(
+    active ? mode : "idle"
+  );
   const modeClass =
     mode === "warm"
       ? "thermal-jacket--warm"
@@ -618,6 +651,7 @@ type BaseAcidSupplyPipeProps = {
   mode: DoseMode;
   fillUnits: number;
   layout: BioreactorLayout;
+  awaitExternal?: boolean;
 };
 
 function doseColor(mode: DoseMode) {
@@ -638,13 +672,21 @@ function doseDripFallPx(fillUnits: number, layout: BioreactorLayout) {
  * Dose tube sequencer: on acid↔base switch, finish draining the current
  * fluid (and drips) before the new fluid starts filling.
  */
-function BaseAcidSupplyPipe({ mode, fillUnits, layout }: BaseAcidSupplyPipeProps) {
+function BaseAcidSupplyPipe({
+  mode,
+  fillUnits,
+  layout,
+  awaitExternal = false,
+}: BaseAcidSupplyPipeProps) {
   const prefix = useId().replace(/:/g, "");
+  const dutyOn = mode === "acid" || mode === "base";
+  const feedReady = useDelayedActive(dutyOn, awaitExternal, 850);
+  const effectiveMode: DoseMode = feedReady ? mode : "idle";
   const [liquidColor, setLiquidColor] = useState(
-    () => doseColor(mode) ?? DOSE_ACID,
+    () => doseColor(effectiveMode) ?? DOSE_ACID,
   );
   const [feeding, setFeeding] = useState(
-    () => mode === "acid" || mode === "base",
+    () => effectiveMode === "acid" || effectiveMode === "base",
   );
   const liquidColorRef = useRef(liquidColor);
   const pendingRef = useRef<"acid" | "base" | "idle">("idle");
@@ -661,10 +703,10 @@ function BaseAcidSupplyPipe({ mode, fillUnits, layout }: BaseAcidSupplyPipeProps
   liquidColorRef.current = liquidColor;
 
   useEffect(() => {
-    const desiredColor = doseColor(mode);
+    const desiredColor = doseColor(effectiveMode);
     const empty = headAmtRef.current <= 0.5 && tailAmtRef.current <= 0.5;
 
-    if (mode === "idle") {
+    if (effectiveMode === "idle") {
       pendingRef.current = "idle";
       setFeeding(false);
       return;
@@ -683,10 +725,10 @@ function BaseAcidSupplyPipe({ mode, fillUnits, layout }: BaseAcidSupplyPipeProps
       pendingRef.current = "idle";
       setFeeding(true);
     } else {
-      pendingRef.current = mode;
+      pendingRef.current = effectiveMode;
       setFeeding(false);
     }
-  }, [mode]);
+  }, [effectiveMode]);
 
   useEffect(() => {
     if (head > 0.5 || tail > 0.5) return;
@@ -697,8 +739,8 @@ function BaseAcidSupplyPipe({ mode, fillUnits, layout }: BaseAcidSupplyPipeProps
     setLiquidColor(next);
     liquidColorRef.current = next;
     pendingRef.current = "idle";
-    if (mode === pending) setFeeding(true);
-  }, [head, tail, mode]);
+    if (effectiveMode === pending) setFeeding(true);
+  }, [head, tail, effectiveMode]);
 
   const segStart = Math.max(0, tail);
   const segEnd = Math.max(segStart, head);
@@ -1581,6 +1623,8 @@ function BioreactorCard(props: BioreactorCardProps) {
   const aeratorVal = props.aeratorVal ?? 0;
   const jacketMode = props.jacketMode ?? "idle";
   const doseMode = props.doseMode ?? "idle";
+  const jacketAwaitExternal = Boolean(props.jacketAwaitExternal);
+  const doseAwaitExternal = Boolean(props.doseAwaitExternal);
   const equipment = { ...defaultEquipment(), ...props.equipment };
   const geometry = props.geometry ?? defaultBioreactorGeometry();
   const vesselShape = props.vesselShape ?? "capsule";
@@ -1692,7 +1736,11 @@ function BioreactorCard(props: BioreactorCardProps) {
     >
       <div className="wrapper" style={layoutCssVars(layout)}>
         {equipment.thermal_jacket ? (
-          <ThermalJacket mode={jacketMode} layout={layout} />
+          <ThermalJacket
+            mode={jacketMode}
+            layout={layout}
+            awaitExternal={jacketAwaitExternal}
+          />
         ) : null}
 
         <div className="reaction_chamber" />
@@ -1809,6 +1857,7 @@ function BioreactorCard(props: BioreactorCardProps) {
             mode={doseMode}
             fillUnits={displayFillUnits}
             layout={layout}
+            awaitExternal={doseAwaitExternal}
           />
         ) : null}
 

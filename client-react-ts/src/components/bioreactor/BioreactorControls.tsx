@@ -34,32 +34,33 @@ export default function BioreactorControls({
                 <>
                   <Switch
                     deviceId={device.id}
-                    name="switchWarmWaterPump"
-                    setVal={pumps.setWarm}
-                    val={pumps.warm}
-                    label={t("process.warmWater")}
+                    name="switchJacketPump"
+                    setVal={pumps.setJacket}
+                    val={pumps.jacket}
+                    label={t("process.jacket")}
                     user={user}
-                    disabled={pumps.warmDisabled}
+                    disabled={pumps.jacketDisabled}
                     title={
-                      pumps.warmDisabled && !readOnly
-                        ? t("process.needsHotWaterSource")
+                      pumps.jacketDisabled && !readOnly
+                        ? t("process.needsJacketUtility")
                         : undefined
                     }
                   />
-                  <Switch
-                    deviceId={device.id}
-                    name="switchColdWaterPump"
-                    setVal={pumps.setCold}
-                    val={pumps.cold}
-                    label={t("process.coldWater")}
-                    user={user}
-                    disabled={pumps.coldDisabled}
-                    title={
-                      pumps.coldDisabled && !readOnly
-                        ? t("process.needsColdWaterSource")
-                        : undefined
-                    }
-                  />
+                  <div className="br-mixing__card">
+                    <Knob
+                      deviceId={device.id}
+                      name="temperature_setpoint"
+                      setVal={pumps.setTempSetpoint}
+                      val={pumps.tempSetpoint}
+                      label={t("process.tempSetpoint")}
+                      user={user}
+                      min={15}
+                      max={50}
+                      unit="°C"
+                      decimals={1}
+                      disabled={readOnly || pumps.jacketDisabled}
+                    />
+                  </div>
                 </>
               ) : null}
               {eq.dosing ? (
@@ -74,7 +75,7 @@ export default function BioreactorControls({
                     disabled={pumps.acidDisabled}
                     title={
                       pumps.acidDisabled && !readOnly
-                        ? t("process.needsAcidSource")
+                        ? t("process.needsDoseUtility")
                         : undefined
                     }
                   />
@@ -88,7 +89,7 @@ export default function BioreactorControls({
                     disabled={pumps.baseDisabled}
                     title={
                       pumps.baseDisabled && !readOnly
-                        ? t("process.needsBaseSource")
+                        ? t("process.needsDoseUtility")
                         : undefined
                     }
                   />

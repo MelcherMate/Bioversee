@@ -6,8 +6,8 @@
  *  - <WaterSourceGlyph pipeOd />             pressurized supply header
  *  - <WaterSinkGlyph pipeOd />               industrial drain receiver / sump
  *  - <AirCompressorGlyph running pipeOd />   skid-mounted air compressor
- *  - <ThermalUtilityGlyph mode pipeOd />     hot / cold jacket utility
- *  - <DoseSourceGlyph species pipeOd />      acid / base dosing carboy
+ *  - <JacketUtilityGlyph mode pipeOd />      tank + HX jacket utility
+ *  - <DoseUtilityGlyph mode pipeOd />        dual-tank dosing skid (A/B)
  *  - <EquipmentLibraryPreview kind />        compact 72×72 tile preview
  *
  * Glyphs use centered authoring coordinates (-120..120 on X and Y; pipe ports
@@ -41,8 +41,9 @@ const C = {
   idle: "#858b97",
   water: "#2563eb",
   air: "#94a3b8",
-  hot: "#ea580c",
-  cold: "#0ea5e9",
+  /** Match vessel jacket warm / cold liquid. */
+  hot: "#e11d48",
+  cold: "#41E0E0",
   acid: "#e11d48",
   base: "#2563eb",
 };
@@ -691,94 +692,84 @@ export function AirCompressorGlyph({
 }
 
 /* ------------------------------------------------------------------ */
-/* Jacket utility — hot / cold pressurized supply                      */
+/* Jacket utility — small tank + plate heat exchanger                  */
 /* ------------------------------------------------------------------ */
 
-/** Jacket utility header; outlet on (+120, 0). */
-export function ThermalUtilityGlyph({
-  mode,
+export type JacketUtilityMode = "idle" | "warm" | "cold";
+
+/** Tank + HX utility; outlet on (+120, 0). Colors follow heat/cool duty. */
+export function JacketUtilityGlyph({
+  mode = "idle",
   pipeOd = THERMAL_PIPE_OD,
 }: {
-  mode: "hot" | "cold";
+  mode?: JacketUtilityMode;
   pipeOd?: number;
 }) {
-  const fluid = mode === "hot" ? C.hot : C.cold;
-  // Flange sits on the column's right face; stub continues to +120.
-  const flangeX = 22;
-  const colW = 64;
-  const colR = flangeX;
-  const colL = colR - colW;
-  const colCx = (colL + colR) / 2;
-  const colT = -56;
-  const colB = 64;
+  const fluid = mode === "warm" ? C.hot : mode === "cold" ? C.cold : C.idle;
+  const active = mode !== "idle";
+  // Tank left, HX pack center-right, flange on HX face.
+  const tankCx = -52;
+  const tankW = 56;
+  const tankL = tankCx - tankW / 2;
+  const tankR = tankCx + tankW / 2;
+  const tankT = -48;
+  const tankB = 52;
+  const hxL = tankR + 4;
+  const hxR = 48;
+  const hxCx = (hxL + hxR) / 2;
+  const flangeX = hxR;
   const fh = Math.max(22, pipeOd / 2 + 11);
-  const baseL = colL - 10;
-  const baseR = colR + 10;
   return (
     <g stroke={C.line} strokeWidth={2} strokeLinejoin="round">
-      <rect x={baseL} y={64} width={baseR - baseL} height={10} rx={2} fill={C.dark} />
+      <rect x={tankL - 10} y={64} width={hxR - tankL + 20} height={10} rx={2} fill={C.dark} />
       <Bolts
         pts={[
-          [colL + 6, 69],
-          [colR - 6, 69],
+          [tankL, 69],
+          [hxCx, 69],
         ]}
         r={2}
       />
 
-      <rect x={colL} y={colT} width={colW} height={colB - colT} rx={14} fill={C.metal} />
+      {/* Utility tank */}
+      <rect x={tankL} y={tankT} width={tankW} height={tankB - tankT} rx={12} fill={C.metal} />
       <rect
-        x={colCx - 9}
-        y={colT + 10}
-        width={18}
-        height={colB - colT - 20}
+        x={tankCx - 8}
+        y={tankT + 10}
+        width={16}
+        height={tankB - tankT - 20}
         rx={6}
         fill={C.core}
-        opacity={0.48}
+        opacity={0.45}
         stroke="none"
       />
       <rect
-        x={colCx - 6}
-        y={-26}
+        x={tankCx - 6}
+        y={-8}
         width={12}
-        height={56}
-        rx={5}
+        height={44}
+        rx={4}
         fill={fluid}
-        opacity={0.88}
+        opacity={active ? 0.9 : 0.45}
       />
+      <rect x={tankCx - 8} y={-62} width={16} height={14} fill={C.metal} />
+      <rect x={tankCx - 12} y={-70} width={24} height={8} rx={2} fill={C.dark} />
 
-      {mode === "hot" ? (
-        <>
-          <path
-            d={`M${colL + 4} -40H${colR - 4}M${colL + 4} -20H${colR - 4}M${colL + 4} 0H${colR - 4}M${colL + 4} 20H${colR - 4}`}
-            stroke={C.hot}
-            strokeOpacity={0.55}
-            strokeWidth={2.2}
-          />
-          <rect x={colCx - 4} y={-72} width={8} height={16} fill={C.dark} />
-          <path
-            d={`M${colCx - 8} -78H${colCx + 8}L${colCx} -90Z`}
-            fill={C.hot}
-            stroke="none"
-          />
-        </>
-      ) : (
-        <>
-          <path
-            d={`M${colL + 8} -36C${colCx} -44 ${colR - 8} -28 ${colCx} -20C${colL + 8} -12 ${colCx} 0 ${colR - 8} 8C${colCx} 16 ${colL + 8} 24 ${colCx} 32`}
-            fill="none"
-            stroke={C.cold}
-            strokeWidth={2.4}
-            opacity={0.75}
-          />
-          <rect x={colCx - 6} y={-70} width={12} height={14} rx={2} fill={C.dark} />
-          <path
-            d={`M${colCx - 8} -74H${colCx + 8}M${colCx - 6} -78H${colCx + 6}`}
-            stroke={C.cold}
-            strokeWidth={2}
-            strokeLinecap="round"
-          />
-        </>
-      )}
+      {/* Bridge stub tank → HX */}
+      <CoaxialStubH x={tankR - 2} y={0} w={hxL - tankR + 4} od={pipeOd} />
+
+      {/* Plate heat exchanger pack */}
+      <rect x={hxL} y={-40} width={hxR - hxL} height={80} rx={4} fill={C.metal} />
+      {[-28, -16, -4, 8, 20].map((y) => (
+        <path
+          key={y}
+          d={`M${hxL + 4} ${y}H${hxR - 4}`}
+          stroke={active ? fluid : C.deep}
+          strokeOpacity={active ? 0.85 : 0.4}
+          strokeWidth={2.2}
+        />
+      ))}
+      <rect x={hxCx - 8} y={-52} width={16} height={10} rx={2} fill={C.dark} />
+      <circle cx={hxCx} cy={-47} r={3} fill={active ? fluid : C.idle} stroke="none" />
 
       <rect x={flangeX} y={-fh} width={10} height={fh * 2} rx={2} fill={C.dark} />
       <Bolts
@@ -793,95 +784,162 @@ export function ThermalUtilityGlyph({
   );
 }
 
-/* ------------------------------------------------------------------ */
-/* Acid / base dosing carboy + metering head                           */
-/* ------------------------------------------------------------------ */
-
-/** Dosing source; outlet on (+120, 0). */
-export function DoseSourceGlyph({
-  species,
-  pipeOd = DOSE_PIPE_OD,
+/** @deprecated Use JacketUtilityGlyph — kept for any leftover hot/cold previews. */
+export function ThermalUtilityGlyph({
+  mode,
+  pipeOd = THERMAL_PIPE_OD,
 }: {
-  species: "acid" | "base";
+  mode: "hot" | "cold";
   pipeOd?: number;
 }) {
-  const fluid = species === "acid" ? C.acid : C.base;
-  // Carboy axis at x = −20; metering head butts the shoulder, flange on head face.
-  const cx = -20;
-  const topW = 64;
-  const botW = 54;
+  return (
+    <JacketUtilityGlyph
+      mode={mode === "hot" ? "warm" : "cold"}
+      pipeOd={pipeOd}
+    />
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Dual-tank dosing skid — acid + base above, one metering outlet      */
+/* ------------------------------------------------------------------ */
+
+export type DoseUtilityMode = "idle" | "acid" | "base";
+
+function DoseCarboy({
+  cx,
+  label,
+  fluid,
+  active,
+}: {
+  cx: number;
+  label: string;
+  fluid: string;
+  active: boolean;
+}) {
+  const topW = 44;
+  const botW = 38;
   const topL = cx - topW / 2;
   const topR = cx + topW / 2;
   const botL = cx - botW / 2;
   const botR = cx + botW / 2;
-  const bodyT = -36;
-  const bodyB = 64;
-  const lidY = -44;
-  const neckW = 20;
-  const capW = 28;
-  const headL = topR - 4;
-  const headR = headL + 28;
-  const headCx = (headL + headR) / 2;
-  const flangeX = headR;
-  const fh = Math.max(18, pipeOd / 2 + 9);
+  const bodyT = -78;
+  const bodyB = -8;
   return (
-    <g stroke={C.line} strokeWidth={2} strokeLinejoin="round">
-      <rect x={botL - 8} y={64} width={botW + 16} height={10} rx={2} fill={C.dark} />
-      <Bolts
-        pts={[
-          [botL + 4, 69],
-          [botR - 4, 69],
-        ]}
-        r={2}
-      />
-
-      {/* Tapered carboy — top and base share axis cx */}
+    <g stroke={C.line} strokeWidth={1.8} strokeLinejoin="round">
       <path
         d={`M${topL} ${bodyT}H${topR}L${botR} ${bodyB}H${botL}Z`}
         fill={C.metal}
       />
       <path
-        d={`M${cx - 16} ${bodyT + 8}H${cx + 8}L${cx + 4} ${bodyB - 8}H${cx - 14}Z`}
+        d={`M${cx - 10} ${bodyT + 6}H${cx + 6}L${cx + 3} ${bodyB - 6}H${cx - 9}Z`}
         fill={C.core}
         opacity={0.4}
         stroke="none"
       />
-      <rect x={topL - 4} y={lidY} width={topW + 8} height={10} rx={2} fill={C.dark} />
-      <rect x={cx - neckW / 2} y={-62} width={neckW} height={18} fill={C.metal} />
-      <rect x={cx - capW / 2} y={-70} width={capW} height={8} rx={2} fill={C.dark} />
-
-      {/* Reagent + mark centered on carboy */}
+      <rect x={topL - 3} y={bodyT - 8} width={topW + 6} height={8} rx={2} fill={C.dark} />
+      <rect x={cx - 7} y={bodyT - 22} width={14} height={14} fill={C.metal} />
+      <rect x={cx - 10} y={bodyT - 28} width={20} height={6} rx={1.5} fill={C.dark} />
       <rect
-        x={cx - 18}
-        y={10}
-        width={36}
-        height={40}
-        rx={4}
+        x={cx - 12}
+        y={-48}
+        width={24}
+        height={28}
+        rx={3}
         fill={fluid}
-        opacity={0.85}
+        opacity={active ? 0.9 : 0.4}
       />
       <text
         x={cx}
-        y={-6}
-        fill={fluid}
+        y={-58}
+        fill={active ? fluid : C.idle}
         stroke="none"
-        fontSize={18}
+        fontSize={13}
         fontWeight={700}
         fontFamily="ui-sans-serif, system-ui, sans-serif"
         textAnchor="middle"
         dominantBaseline="middle"
       >
-        {species === "acid" ? "A" : "B"}
+        {label}
       </text>
+    </g>
+  );
+}
 
-      {/* Metering head on centerline y = 0, then flange + chem stub */}
-      <rect x={headL} y={-18} width={headR - headL} height={36} rx={4} fill={C.metal} />
-      <circle cx={headCx} cy={0} r={10} fill={C.dark} />
-      <circle cx={headCx} cy={0} r={5} fill={C.steel} stroke="none" />
+/** Dual reagent tanks + shared dosing head; outlet on (+120, 0). */
+export function DoseUtilityGlyph({
+  mode = "idle",
+  pipeOd = DOSE_PIPE_OD,
+}: {
+  mode?: DoseUtilityMode;
+  pipeOd?: number;
+}) {
+  const active = mode !== "idle";
+  const discharge = mode === "acid" ? C.acid : mode === "base" ? C.base : C.idle;
+  const acidCx = -48;
+  const baseCx = 2;
+  const bodyL = -72;
+  const bodyR = 48;
+  const flangeX = bodyR;
+  const fh = Math.max(16, pipeOd / 2 + 8);
+  return (
+    <g stroke={C.line} strokeWidth={2} strokeLinejoin="round">
+      <rect x={bodyL - 8} y={48} width={bodyR - bodyL + 24} height={12} rx={2} fill={C.dark} />
+      <Bolts
+        pts={[
+          [acidCx, 54],
+          [baseCx, 54],
+          [30, 54],
+        ]}
+        r={2}
+      />
+
+      <DoseCarboy
+        cx={acidCx}
+        label="A"
+        fluid={C.acid}
+        active={mode === "acid"}
+      />
+      <DoseCarboy
+        cx={baseCx}
+        label="B"
+        fluid={C.base}
+        active={mode === "base"}
+      />
+
+      {/* Drop legs into the shared dosing body */}
       <path
-        d={`M${headCx} 0L${headCx + 6} -6`}
+        d={`M${acidCx} -8V6`}
+        fill="none"
+        stroke={mode === "acid" ? C.acid : C.deep}
+        strokeOpacity={mode === "acid" ? 0.95 : 0.4}
+        strokeWidth={2.2}
+      />
+      <path
+        d={`M${baseCx} -8V6`}
+        fill="none"
+        stroke={mode === "base" ? C.base : C.deep}
+        strokeOpacity={mode === "base" ? 0.95 : 0.4}
+        strokeWidth={2.2}
+      />
+
+      {/* Metering / dosing machine on the outlet centerline */}
+      <rect x={bodyL} y={-18} width={bodyR - bodyL} height={36} rx={6} fill={C.metal} />
+      <rect
+        x={bodyL + 8}
+        y={-10}
+        width={28}
+        height={20}
+        rx={3}
+        fill={active ? discharge : C.dark}
+        opacity={active ? 0.85 : 1}
+      />
+      <circle cx={18} cy={0} r={9} fill={C.dark} />
+      <circle cx={18} cy={0} r={4.5} fill={active ? discharge : C.steel} stroke="none" />
+      <path
+        d="M18 0L24 -6"
         stroke={C.deep}
-        strokeWidth={1.8}
+        strokeWidth={1.6}
         strokeLinecap="round"
       />
 
@@ -891,10 +949,31 @@ export function DoseSourceGlyph({
           [flangeX + 4, -fh + 4],
           [flangeX + 4, fh - 4],
         ]}
-        r={1.5}
+        r={1.4}
       />
-      <CoaxialStubH x={flangeX + 8} y={0} w={EQUIPMENT_HALF - (flangeX + 8)} od={pipeOd} />
+      <CoaxialStubH
+        x={flangeX + 8}
+        y={0}
+        w={EQUIPMENT_HALF - (flangeX + 8)}
+        od={pipeOd}
+      />
     </g>
+  );
+}
+
+/** @deprecated Use DoseUtilityGlyph — kept for any leftover single-species previews. */
+export function DoseSourceGlyph({
+  species,
+  pipeOd = DOSE_PIPE_OD,
+}: {
+  species: "acid" | "base";
+  pipeOd?: number;
+}) {
+  return (
+    <DoseUtilityGlyph
+      mode={species}
+      pipeOd={pipeOd}
+    />
   );
 }
 
@@ -944,30 +1023,27 @@ export function EquipmentLibraryPreview({
       </svg>
     );
   }
-  if (kind === "hot_water_source") {
+  if (
+    kind === "jacket_utility" ||
+    kind === "hot_water_source" ||
+    kind === "cold_water_source"
+  ) {
     return (
-      <svg width={height} height={height} viewBox="-100 -100 240 190" aria-hidden="true">
-        <ThermalUtilityGlyph mode="hot" pipeOd={THERMAL_PIPE_OD} />
+      <svg width={height} height={height} viewBox="-110 -90 250 180" aria-hidden="true">
+        <JacketUtilityGlyph mode="warm" pipeOd={THERMAL_PIPE_OD} />
       </svg>
     );
   }
-  if (kind === "cold_water_source") {
+  if (
+    kind === "dose_utility" ||
+    kind === "acid_source" ||
+    kind === "base_source"
+  ) {
     return (
-      <svg width={height} height={height} viewBox="-100 -100 240 190" aria-hidden="true">
-        <ThermalUtilityGlyph mode="cold" pipeOd={THERMAL_PIPE_OD} />
+      <svg width={height} height={height} viewBox="-110 -110 250 200" aria-hidden="true">
+        <DoseUtilityGlyph mode="acid" pipeOd={DOSE_PIPE_OD} />
       </svg>
     );
   }
-  if (kind === "acid_source") {
-    return (
-      <svg width={height} height={height} viewBox="-90 -90 230 180" aria-hidden="true">
-        <DoseSourceGlyph species="acid" pipeOd={DOSE_PIPE_OD} />
-      </svg>
-    );
-  }
-  return (
-    <svg width={height} height={height} viewBox="-90 -90 230 180" aria-hidden="true">
-      <DoseSourceGlyph species="base" pipeOd={DOSE_PIPE_OD} />
-    </svg>
-  );
+  return null;
 }

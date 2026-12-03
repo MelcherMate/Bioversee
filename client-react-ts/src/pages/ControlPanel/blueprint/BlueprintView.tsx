@@ -33,6 +33,10 @@ import DeviceContextMenu from "../../../components/DeviceContextMenu";
 import DeviceSettingsPanel from "../../../components/DeviceSettingsPanel";
 import SharePanel from "../../../components/SharePanel";
 import { ToastStack, useToasts } from "../../../components/Toast";
+import type {
+  DoseMode,
+  JacketMode,
+} from "../../../components/Canvas/BioreactorCard";
 import { hasBioreactorCharts } from "../../../components/bioreactor/BioreactorCharts";
 import {
   canAdminDevice,
@@ -93,7 +97,11 @@ import {
   type NetworkDevice,
   type NetworkEdge,
 } from "../../../lib/pipeNetwork";
-import { buildReactorUtilityMap } from "../../../lib/reactorUtilitySupply";
+import {
+  buildReactorUtilityMap,
+  doseUtilitiesLinkedToReactor,
+  jacketUtilitiesLinkedToReactor,
+} from "../../../lib/reactorUtilitySupply";
 import {
   parsePlantTag,
   toPlantTagPatch,
@@ -591,6 +599,28 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
   );
   const [tagDevice, setTagDevice] = useState<AccessibleDevice | null>(null);
   const [shareDevice, setShareDevice] = useState<AccessibleDevice | null>(null);
+  const [reactorJacketModes, setReactorJacketModes] = useState(
+    () => new Map<string, JacketMode>()
+  );
+  const reportJacketMode = useCallback((reactorId: string, mode: JacketMode) => {
+    setReactorJacketModes((prev) => {
+      if (prev.get(reactorId) === mode) return prev;
+      const next = new Map(prev);
+      next.set(reactorId, mode);
+      return next;
+    });
+  }, []);
+  const [reactorDoseModes, setReactorDoseModes] = useState(
+    () => new Map<string, DoseMode>()
+  );
+  const reportDoseMode = useCallback((reactorId: string, mode: DoseMode) => {
+    setReactorDoseModes((prev) => {
+      if (prev.get(reactorId) === mode) return prev;
+      const next = new Map(prev);
+      next.set(reactorId, mode);
+      return next;
+    });
+  }, []);
   const [nameFocus, setNameFocus] = useState<{ id: string; key: number } | null>(
     null,
   );
@@ -1547,6 +1577,44 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
     [nodes, edges]
   );
 
+  const jacketUtilityModes = useMemo(() => {
+    const devices = toNetworkDevices(nodes);
+    const netEdges = toNetworkEdges(edges);
+    const map = new Map<string, JacketMode>();
+    for (const [reactorId, mode] of reactorJacketModes) {
+      for (const utilId of jacketUtilitiesLinkedToReactor(
+        reactorId,
+        devices,
+        netEdges
+      )) {
+        const prev = map.get(utilId);
+        if (!prev || prev === "idle" || mode !== "idle") {
+          map.set(utilId, mode);
+        }
+      }
+    }
+    return map;
+  }, [nodes, edges, reactorJacketModes]);
+
+  const doseUtilityModes = useMemo(() => {
+    const devices = toNetworkDevices(nodes);
+    const netEdges = toNetworkEdges(edges);
+    const map = new Map<string, DoseMode>();
+    for (const [reactorId, mode] of reactorDoseModes) {
+      for (const utilId of doseUtilitiesLinkedToReactor(
+        reactorId,
+        devices,
+        netEdges
+      )) {
+        const prev = map.get(utilId);
+        if (!prev || prev === "idle" || mode !== "idle") {
+          map.set(utilId, mode);
+        }
+      }
+    }
+    return map;
+  }, [nodes, edges, reactorDoseModes]);
+
   const toAlignableNodes = useCallback(
     (list: Node<BlueprintNodeData>[]) =>
       list.map((n) => ({
@@ -1852,6 +1920,12 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
       openAssignTag,
       pipeNetwork,
       reactorUtilities,
+      reactorJacketModes,
+      reportJacketMode,
+      jacketUtilityModes,
+      reactorDoseModes,
+      reportDoseMode,
+      doseUtilityModes,
       push,
     }),
     [
@@ -1873,6 +1947,12 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
       openAssignTag,
       pipeNetwork,
       reactorUtilities,
+      reactorJacketModes,
+      reportJacketMode,
+      jacketUtilityModes,
+      reactorDoseModes,
+      reportDoseMode,
+      doseUtilityModes,
       push,
     ]
   );

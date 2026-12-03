@@ -68,46 +68,6 @@
 }
 
 /* Operate-mode pill button ("Open" / "Close", "Start" / "Stop"). */
-.bp-fitting__action {
-  position: absolute;
-  left: calc(100% + 8px);
-  top: 50%;
-  z-index: 6;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 66px;
-  height: 32px;
-  padding: 0 14px;
-  border: 1px solid var(--bv-glass-border, rgba(148, 163, 184, 0.38));
-  border-radius: 999px;
-  background: var(--bv-card, #ffffff);
-  color: var(--bv-text, #1e293b);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 1;
-  white-space: nowrap;
-  cursor: pointer;
-  transform: translateY(-50%);
-  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.1);
-  transition:
-    background 0.15s var(--bv-ease, ease),
-    border-color 0.15s var(--bv-ease, ease),
-    transform 0.12s var(--bv-ease, ease),
-    box-shadow 0.15s var(--bv-ease, ease);
-}
-
-.bp-fitting__action:hover {
-  background: var(--bv-fill, #f1f5f9);
-  border-color: var(--bv-accent, #0d9488);
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.15);
-}
-
-.bp-fitting__action:active {
-  transform: translateY(-50%) scale(0.97);
-}
-
 .bp-fitting__footer {
   position: absolute;
   left: 50%;

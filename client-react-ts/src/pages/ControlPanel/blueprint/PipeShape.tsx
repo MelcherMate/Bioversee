@@ -5,6 +5,7 @@ import { APPLE_DEPTH_COLORS } from "../../../components/pressure-vessel/apple-de
 import { PIPE_FILL, PIPE_METAL } from "../../../components/pressure-vessel/pipe-style";
 import {
   mediaBarrelFill,
+  mediaFamily,
   mediaUsesCoreHighlight,
   mediaUsesDashedWall,
   mediaUsesDottedWall,
@@ -412,7 +413,11 @@ export default function PipeShape({
   const wallColor = mediaWallStroke(media, PIPE_METAL.stroke);
   /** Vessel aerator od+2; vessel dose od+1.5; plant water keeps the heavier rim. */
   const wallPad =
-    media === "air" ? 2 : media === "dose_acid" || media === "dose_base" ? 1.5 : 3.4;
+    media === "air"
+      ? 2
+      : media === "dose_acid" || media === "dose_base" || media === "dose_idle"
+        ? 1.5
+        : 3.4;
   const wallStroke = (sourceOd + wallPad) * scale;
   const targetWallStroke = (targetOd + wallPad) * scale;
   const wallDash = dashedWall
@@ -422,7 +427,10 @@ export default function PipeShape({
       : undefined;
   const doseTracer = dottedWall;
   const isUtilityTube =
-    media === "air" || media === "dose_acid" || media === "dose_base";
+    media === "air" ||
+    media === "dose_acid" ||
+    media === "dose_base" ||
+    media === "dose_idle";
   const wallLinecap = isUtilityTube ? "round" : "butt";
 
   return (
@@ -502,7 +510,13 @@ export default function PipeShape({
           strokeLinecap={wallLinecap}
           strokeLinejoin="round"
           strokeDasharray={wallDash}
-          opacity={media === "dose_acid" || media === "dose_base" ? 0.55 : 1}
+          opacity={
+            media === "dose_acid" ||
+            media === "dose_base" ||
+            media === "dose_idle"
+              ? 0.55
+              : 1
+          }
         />
         {reducer ? (
           <polygon
@@ -523,7 +537,13 @@ export default function PipeShape({
             strokeWidth={targetWallStroke}
             strokeLinecap={wallLinecap}
             strokeDasharray={wallDash}
-            opacity={media === "dose_acid" || media === "dose_base" ? 0.55 : 1}
+            opacity={
+            media === "dose_acid" ||
+            media === "dose_base" ||
+            media === "dose_idle"
+              ? 0.55
+              : 1
+          }
           />
         ) : null}
 
@@ -655,7 +675,11 @@ export default function PipeShape({
               d={waterSwept.d}
               clipPath={`url(#${flowClipId})`}
               fill="none"
-              stroke="rgba(224, 242, 254, 0.7)"
+              stroke={
+                mediaFamily(media) === "thermal" || mediaFamily(media) === "dose"
+                  ? "rgba(255, 255, 255, 0.55)"
+                  : "rgba(224, 242, 254, 0.7)"
+              }
               strokeWidth={Math.max(1.6, uniformWater * 0.34)}
               strokeLinecap="round"
               strokeDasharray={`${14 * scale} ${26 * scale}`}

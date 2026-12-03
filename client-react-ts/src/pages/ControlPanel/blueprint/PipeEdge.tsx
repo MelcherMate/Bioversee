@@ -13,13 +13,153 @@ import {
 import { TrashOutline } from "react-ionicons";
 import {
   fittingHandleOd,
+  isDoseUtilityKind,
   isInlineFittingDevice,
+  isJacketUtilityKind,
   parsePipeFittingConfig,
+  type PipeFittingKind,
 } from "../../../lib/pipeFittings";
-import { fixedMediaOd, resolvePipeMedia } from "../../../lib/pipeMedia";
+import {
+  fixedMediaOd,
+  mediaFamily,
+  mediaFromDoseMode,
+  mediaFromJacketMode,
+  resolvePipeMedia,
+  type PipeMedia,
+} from "../../../lib/pipeMedia";
 import { odVolumetricRate } from "../../../lib/plantFlow";
 import type { AccessibleDevice } from "../../../lib/devices";
+import type {
+  DoseMode,
+  JacketMode,
+} from "../../../components/Canvas/BioreactorCard";
 import { useBlueprint } from "./BlueprintContext";
+import {
+  isDutyUtilityMedia,
+  useUtilityPipeContent,
+} from "./useUtilityPipeContent";
+
+function fittingKindOf(
+  device: AccessibleDevice | null | undefined
+): PipeFittingKind | null {
+  if (!device || !isInlineFittingDevice(device)) return null;
+  return parsePipeFittingConfig(device.config, device).kind;
+}
+
+/**
+ * Flow along the React Flow source→target axis when utility liquid should
+ * leave a jacket/dose source and arrive at the reactor port.
+ */
+function utilityAlongSource(
+  sourceDevice: AccessibleDevice | null | undefined,
+  sourceHandle: string | null | undefined,
+  targetDevice: AccessibleDevice | null | undefined,
+  targetHandle: string | null | undefined,
+  networkForward: boolean | undefined
+): boolean {
+  const sourceKind = fittingKindOf(sourceDevice);
+  const targetKind = fittingKindOf(targetDevice);
+  if (sourceKind && (isJacketUtilityKind(sourceKind) || isDoseUtilityKind(sourceKind))) {
+    return true;
+  }
+  if (targetKind && (isJacketUtilityKind(targetKind) || isDoseUtilityKind(targetKind))) {
+    return false;
+  }
+  if (targetDevice?.type === "bioreactor") {
+    if (
+      targetHandle === "jacket_in" ||
+      targetHandle === "dose" ||
+      targetHandle === "air"
+    ) {
+      return true;
+    }
+    if (targetHandle === "jacket_out") return false;
+  }
+  if (sourceDevice?.type === "bioreactor") {
+    if (
+      sourceHandle === "jacket_in" ||
+      sourceHandle === "dose" ||
+      sourceHandle === "air"
+    ) {
+      return false;
+    }
+    if (sourceHandle === "jacket_out") return true;
+  }
+  return networkForward !== false;
+}
+
+function thermalMediaForEdge(
+  base: PipeMedia,
+  sourceId: string,
+  targetId: string,
+  sourceDevice: AccessibleDevice | null | undefined,
+  targetDevice: AccessibleDevice | null | undefined,
+  reactorJacketModes: Map<string, JacketMode>,
+  jacketUtilityModes: Map<string, JacketMode>
+): PipeMedia {
+  if (mediaFamily(base) !== "thermal") return base;
+  if (sourceDevice?.type === "bioreactor") {
+    return mediaFromJacketMode(reactorJacketModes.get(sourceId));
+  }
+  if (targetDevice?.type === "bioreactor") {
+    return mediaFromJacketMode(reactorJacketModes.get(targetId));
+  }
+  const sourceKind =
+    sourceDevice && isInlineFittingDevice(sourceDevice)
+      ? parsePipeFittingConfig(sourceDevice.config, sourceDevice).kind
+      : null;
+  const targetKind =
+    targetDevice && isInlineFittingDevice(targetDevice)
+      ? parsePipeFittingConfig(targetDevice.config, targetDevice).kind
+      : null;
+  if (sourceKind && isJacketUtilityKind(sourceKind)) {
+    return mediaFromJacketMode(jacketUtilityModes.get(sourceId));
+  }
+  if (targetKind && isJacketUtilityKind(targetKind)) {
+    return mediaFromJacketMode(jacketUtilityModes.get(targetId));
+  }
+  // Intermediate thermal run — prefer any linked utility paint on either end.
+  const fromUtil =
+    jacketUtilityModes.get(sourceId) ?? jacketUtilityModes.get(targetId);
+  if (fromUtil) return mediaFromJacketMode(fromUtil);
+  return base;
+}
+
+function doseMediaForEdge(
+  base: PipeMedia,
+  sourceId: string,
+  targetId: string,
+  sourceDevice: AccessibleDevice | null | undefined,
+  targetDevice: AccessibleDevice | null | undefined,
+  reactorDoseModes: Map<string, DoseMode>,
+  doseUtilityModes: Map<string, DoseMode>
+): PipeMedia {
+  if (mediaFamily(base) !== "dose") return base;
+  if (sourceDevice?.type === "bioreactor") {
+    return mediaFromDoseMode(reactorDoseModes.get(sourceId));
+  }
+  if (targetDevice?.type === "bioreactor") {
+    return mediaFromDoseMode(reactorDoseModes.get(targetId));
+  }
+  const sourceKind =
+    sourceDevice && isInlineFittingDevice(sourceDevice)
+      ? parsePipeFittingConfig(sourceDevice.config, sourceDevice).kind
+      : null;
+  const targetKind =
+    targetDevice && isInlineFittingDevice(targetDevice)
+      ? parsePipeFittingConfig(targetDevice.config, targetDevice).kind
+      : null;
+  if (sourceKind && isDoseUtilityKind(sourceKind)) {
+    return mediaFromDoseMode(doseUtilityModes.get(sourceId));
+  }
+  if (targetKind && isDoseUtilityKind(targetKind)) {
+    return mediaFromDoseMode(doseUtilityModes.get(targetId));
+  }
+  const fromUtil =
+    doseUtilityModes.get(sourceId) ?? doseUtilityModes.get(targetId);
+  if (fromUtil) return mediaFromDoseMode(fromUtil);
+  return base;
+}
 import PipeShape from "./PipeShape";
 import { routePipe, type PipeRoute } from "./pipeRoute";
 import { PORT_PIPE_OD, REACTOR_SCALE, isPipePort } from "./ReactorNode";
@@ -158,8 +298,17 @@ export default function PipeEdge({
   targetHandleId,
 }: EdgeProps<PipeEdgeType>) {
   const { t } = useTranslation();
-  const { editing, selectedPipeId, removePipe, alignPipe, pipeNetwork } =
-    useBlueprint();
+  const {
+    editing,
+    selectedPipeId,
+    removePipe,
+    alignPipe,
+    pipeNetwork,
+    reactorJacketModes,
+    jacketUtilityModes,
+    reactorDoseModes,
+    doseUtilityModes,
+  } = useBlueprint();
   const sourceNode = useInternalNode(source);
   const targetNode = useInternalNode(target);
   const sourceBox = nodeBox(sourceNode);
@@ -174,11 +323,27 @@ export default function PipeEdge({
     ?.device;
   const targetDevice = (targetNode?.data as { device?: AccessibleDevice } | undefined)
     ?.device;
-  const media = resolvePipeMedia(
+  const media = doseMediaForEdge(
+    thermalMediaForEdge(
+      resolvePipeMedia(
+        sourceDevice,
+        sourceHandleId,
+        targetDevice,
+        targetHandleId
+      ),
+      source,
+      target,
+      sourceDevice,
+      targetDevice,
+      reactorJacketModes,
+      jacketUtilityModes
+    ),
+    source,
+    target,
     sourceDevice,
-    sourceHandleId,
     targetDevice,
-    targetHandleId
+    reactorDoseModes,
+    doseUtilityModes
   );
   const lockedOd = fixedMediaOd(media);
   const sourceOd = lockedOd ?? portOd(sourceHandleId, sourceDevice);
@@ -201,7 +366,7 @@ export default function PipeEdge({
   const boreOd = plantFlow?.flow.edgeOd[id] ?? Math.min(sourceOd, targetOd);
   const pipeCap = odVolumetricRate(boreOd);
   const rateFill = pipeCap > 0.01 ? Math.min(2, edgeRate / pipeCap) : 1;
-  const flow =
+  const waterFlow =
     plantFlow && edgeProgress - edgeTail > 0.01
       ? {
           progress01: edgeProgress,
@@ -215,6 +380,36 @@ export default function PipeEdge({
       : null;
 
   const flowForward = pipeNetwork?.edgeForward.get(id);
+  const utilityFamily =
+    mediaFamily(media) === "thermal" || mediaFamily(media) === "dose";
+  const dutyMedia = isDutyUtilityMedia(media) ? media : null;
+  const utilityContent = useUtilityPipeContent(dutyMedia, utilityFamily);
+  const utilityFlow =
+    utilityContent.paintMedia &&
+    utilityContent.head - utilityContent.tail > 0.01
+      ? {
+          progress01: utilityContent.head,
+          tail01: utilityContent.tail,
+          od: Math.min(sourceOd, targetOd),
+          rateFill01: 1,
+          flowing: utilityContent.flowing,
+          alongSource: utilityAlongSource(
+            sourceDevice,
+            sourceHandleId,
+            targetDevice,
+            targetHandleId,
+            flowForward
+          ),
+          blendToInlet: false,
+        }
+      : null;
+  // Process-water plant transfers win; otherwise show jacket/dose duty liquid.
+  const flow = waterFlow ?? utilityFlow;
+  // Keep duty color while the slug drains after off / species change.
+  const paintMedia =
+    utilityFlow && utilityContent.paintMedia
+      ? utilityContent.paintMedia
+      : media;
   const showRateBadge = Boolean(
     !editing && flow && edgeRate > 0.01 && edgeLitersPerSec > 0.02
   );
@@ -240,7 +435,7 @@ export default function PipeEdge({
         targetJoint={false}
         selected={selected}
         flow={flow}
-        media={media}
+        media={paintMedia}
       />
       {showRateBadge ? (
         <g

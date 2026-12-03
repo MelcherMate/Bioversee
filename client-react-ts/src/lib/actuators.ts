@@ -89,6 +89,24 @@ export async function getSensorReadings(
   }));
 }
 
+/** Latest sample for one sensor channel, or null when none exist yet. */
+export async function getLatestSensorReading(
+  deviceId: string,
+  name: string,
+): Promise<number | null> {
+  const { data, error } = await supabase
+    .from("sensors")
+    .select("value")
+    .eq("device_id", deviceId)
+    .eq("name", name)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) throw error;
+  return data == null ? null : Number(data.value);
+}
+
 export async function insertSensorReading(
   deviceId: string,
   name: string,

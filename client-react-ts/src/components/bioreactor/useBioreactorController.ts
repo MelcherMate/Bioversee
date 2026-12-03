@@ -17,6 +17,7 @@ import {
   type InletFeedMode,
 } from "../pressure-vessel/useInletFillAnimation";
 import {
+  getLatestSensorReading,
   getLatestSliderState,
   getLatestSwitchState,
   insertSensorReading,
@@ -163,18 +164,18 @@ export type BioreactorController = {
   readOnly: boolean;
   equipment: BioreactorEquipment;
   pumps: {
-    warm: boolean;
-    cold: boolean;
+    /** Jacket circulation on — duty (warm/cold) is chosen from temp vs setpoint. */
+    jacket: boolean;
+    setJacket: (next: boolean) => void;
+    jacketDisabled: boolean;
     acid: boolean;
     base: boolean;
-    setWarm: (next: boolean) => void;
-    setCold: (next: boolean) => void;
     setAcid: (next: boolean) => void;
     setBase: (next: boolean) => void;
-    warmDisabled: boolean;
-    coldDisabled: boolean;
     acidDisabled: boolean;
     baseDisabled: boolean;
+    tempSetpoint: number;
+    setTempSetpoint: (value: number) => void;
   };
   rotor: { value: number; set: (value: number) => void; disabled: boolean };
   aerator: {
@@ -219,10 +220,11 @@ export function useBioreactorController(
 ): BioreactorController | null {
   const { t, i18n } = useTranslation();
 
-  const [warmWVal, setWarmWVal] = useState(false);
-  const [coldWVal, setColdWVal] = useState(false);
+  const [jacketOn, setJacketOn] = useState(false);
   const [acidVal, setAcidVal] = useState(false);
   const [baseVal, setBaseVal] = useState(false);
+  const [tempSetpoint, setTempSetpointState] = useState(37);
+  const [liveTempC, setLiveTempC] = useState<number | null>(null);
   const [rotorVal, setRotorVal] = useState(0);
   const [aeratorVal, setAeratorVal] = useState(0);
   const [fillUnits, setFillUnitsState] = useState(
@@ -676,6 +678,7 @@ export function useBioreactorController(
     };
 
     Promise.all([
+      getLatestSwitchState(device.id, "switchJacketPump"),
       getLatestSwitchState(device.id, "switchWarmWaterPump"),
       getLatestSwitchState(device.id, "switchColdWaterPump"),
       getLatestSwitchState(device.id, "switchAcidPump"),
@@ -683,13 +686,33 @@ export function useBioreactorController(
       getLatestSliderState(device.id, WATER_LEVEL_KEY),
       getLatestSliderState(device.id, "aerator"),
       getLatestSliderState(device.id, "rotor"),
+      getLatestSliderState(device.id, "temperature_setpoint"),
+      getLatestSensorReading(device.id, "temperature"),
     ])
-      .then(([warm, cold, acid, base, waterLevel, aerator, rotor]) => {
+      .then(
+        ([
+          jacket,
+          warm,
+          cold,
+          acid,
+          base,
+          waterLevel,
+          aerator,
+          rotor,
+          setpoint,
+          temperature,
+        ]) => {
         if (cancelled) return;
-        setWarmWVal(Boolean(warm));
-        setColdWVal(Boolean(cold));
+        setJacketOn(Boolean(jacket) || Boolean(warm) || Boolean(cold));
         setAcidVal(Boolean(acid));
         setBaseVal(Boolean(base));
+        const sp = Number(setpoint);
+        if (Number.isFinite(sp) && sp > 0) setTempSetpointState(sp);
+        setLiveTempC(
+          temperature == null || !Number.isFinite(temperature)
+            ? null
+            : temperature,
+        );
         acceptsLevelTicksRef.current = true;
         if (!attachBackgroundJob()) {
           const percent = Math.min(100, Math.max(0, Number(waterLevel)));
@@ -1593,27 +1616,50 @@ export function useBioreactorController(
   ]);
 
   const gateUtilities = utilitySupply != null;
-  const hasHotWater = !gateUtilities || Boolean(utilitySupply?.hotWater);
-  const hasColdWater = !gateUtilities || Boolean(utilitySupply?.coldWater);
+  const hasJacketSupply = !gateUtilities || Boolean(utilitySupply?.jacket);
   const hasAirSupply = !gateUtilities || Boolean(utilitySupply?.air);
   const hasAcidSupply = !gateUtilities || Boolean(utilitySupply?.acid);
   const hasBaseSupply = !gateUtilities || Boolean(utilitySupply?.base);
+
+  // Poll vessel temperature so the jacket can choose heat vs cool.
+  useEffect(() => {
+    if (!device || !pumpsHydrated) return;
+    if (!parseBioreactorConfig(device.config).equipment.thermal_jacket) return;
+
+    let cancelled = false;
+    const pull = () => {
+      getLatestSensorReading(device.id, "temperature")
+        .then((value) => {
+          if (cancelled) return;
+          setLiveTempC(
+            value == null || !Number.isFinite(value) ? null : value,
+          );
+        })
+        .catch(() => {});
+    };
+    pull();
+    const timer = window.setInterval(pull, 4000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [device, pumpsHydrated]);
 
   // Drop utility actuators when their plant source is disconnected.
   useEffect(() => {
     if (!device || !pumpsHydrated || !gateUtilities) return;
     if (!canOperateDevice(device.role)) return;
 
-    if (!hasHotWater && warmWVal) {
-      setWarmWVal(false);
-      insertSwitchState(device.id, "switchWarmWaterPump", false, user.id).catch(
+    if (!hasJacketSupply && jacketOn) {
+      setJacketOn(false);
+      insertSwitchState(device.id, "switchJacketPump", false, user.id).catch(
         console.error,
       );
-    }
-    if (!hasColdWater && coldWVal) {
-      setColdWVal(false);
+      insertSwitchState(device.id, "switchWarmWaterPump", false, user.id).catch(
+        () => {},
+      );
       insertSwitchState(device.id, "switchColdWaterPump", false, user.id).catch(
-        console.error,
+        () => {},
       );
     }
     if (!hasAcidSupply && acidVal) {
@@ -1636,17 +1682,15 @@ export function useBioreactorController(
     acidVal,
     aeratorVal,
     baseVal,
-    coldWVal,
     device,
     gateUtilities,
     hasAcidSupply,
     hasAirSupply,
     hasBaseSupply,
-    hasColdWater,
-    hasHotWater,
+    hasJacketSupply,
+    jacketOn,
     pumpsHydrated,
     user.id,
-    warmWVal,
   ]);
 
   if (!device || !pumpsHydrated) return null;
@@ -1654,13 +1698,15 @@ export function useBioreactorController(
   const readOnly = !canOperateDevice(device.role);
   const config = parseBioreactorConfig(device.config);
   const eq = config.equipment;
-  const jacketMode: JacketMode = eq.thermal_jacket
-    ? warmWVal
-      ? "warm"
-      : coldWVal
-        ? "cold"
-        : "idle"
-    : "idle";
+  const JACKET_DEADBAND_C = 0.4;
+  const jacketDuty = ((): JacketMode => {
+    if (!jacketOn) return "idle";
+    if (liveTempC == null) return "warm";
+    if (liveTempC < tempSetpoint - JACKET_DEADBAND_C) return "warm";
+    if (liveTempC > tempSetpoint + JACKET_DEADBAND_C) return "cold";
+    return "idle";
+  })();
+  const jacketMode: JacketMode = eq.thermal_jacket ? jacketDuty : "idle";
   const doseMode: DoseMode = eq.dosing
     ? acidVal
       ? "acid"
@@ -1691,8 +1737,7 @@ export function useBioreactorController(
     );
   };
 
-  const warmDisabled = readOnly || !hasHotWater;
-  const coldDisabled = readOnly || !hasColdWater;
+  const jacketDisabled = readOnly || !hasJacketSupply;
   const acidDisabled = readOnly || !hasAcidSupply;
   const baseDisabled = readOnly || !hasBaseSupply;
   const aeratorNeedsSupply = !hasAirSupply;
@@ -1701,21 +1746,13 @@ export function useBioreactorController(
     aeratorNeedsSupply ||
     levelPercent <= flowGeom.aeratorMinFillPercent;
 
-  const setWarmExclusive = (next: boolean) => {
-    if (next && warmDisabled) return;
-    setWarmWVal(next);
-    if (next && coldWVal) {
-      setColdWVal(false);
-      writeSwitch("switchColdWaterPump");
-    }
-  };
-
-  const setColdExclusive = (next: boolean) => {
-    if (next && coldDisabled) return;
-    setColdWVal(next);
-    if (next && warmWVal) {
-      setWarmWVal(false);
+  const setJacket = (next: boolean) => {
+    if (next && jacketDisabled) return;
+    setJacketOn(next);
+    // Clear legacy warm/cold actuators so they can't fight the unified switch.
+    if (!next) {
       writeSwitch("switchWarmWaterPump");
+      writeSwitch("switchColdWaterPump");
     }
   };
 
@@ -1737,24 +1774,29 @@ export function useBioreactorController(
     }
   };
 
+  const setTempSetpoint = (value: number) => {
+    if (readOnly) return;
+    const next = Math.min(50, Math.max(15, value));
+    setTempSetpointState(next);
+  };
+
   return {
     device,
     user,
     readOnly,
     equipment: eq,
     pumps: {
-      warm: warmWVal,
-      cold: coldWVal,
+      jacket: jacketOn,
+      setJacket,
+      jacketDisabled,
       acid: acidVal,
       base: baseVal,
-      setWarm: setWarmExclusive,
-      setCold: setColdExclusive,
       setAcid: setAcidExclusive,
       setBase: setBaseExclusive,
-      warmDisabled,
-      coldDisabled,
       acidDisabled,
       baseDisabled,
+      tempSetpoint,
+      setTempSetpoint,
     },
     rotor: {
       value: rotorVal,

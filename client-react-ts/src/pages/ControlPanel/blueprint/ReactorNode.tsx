@@ -236,11 +236,12 @@ export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData
     alignNode,
     openAssignTag,
     reactorUtilities,
+    reportJacketMode,
+    reportDoseMode,
     push,
   } = useBlueprint();
   const utilitySupply = reactorUtilities.get(id) ?? {
-    hotWater: false,
-    coldWater: false,
+    jacket: false,
     air: false,
     acid: false,
     base: false,
@@ -251,6 +252,16 @@ export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData
     push,
     utilitySupply
   );
+
+  useEffect(() => {
+    if (!controller) return;
+    reportJacketMode(id, controller.vessel.jacketMode);
+  }, [controller, id, reportJacketMode]);
+
+  useEffect(() => {
+    if (!controller) return;
+    reportDoseMode(id, controller.vessel.doseMode);
+  }, [controller, id, reportDoseMode]);
   const config = useMemo(
     () => parseBioreactorConfig(data.device.config),
     [data.device.config]
@@ -321,6 +332,8 @@ export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData
         {controller ? (
           <BioreactorCard
             {...controller.vessel}
+            jacketAwaitExternal={jacketInLinked}
+            doseAwaitExternal={doseLinked}
             translateX={-(layout.cardWidth * (1 - REACTOR_SCALE)) / 2}
             translateY={-(layout.cardHeight * (1 - REACTOR_SCALE)) / 2}
             scale={REACTOR_SCALE}

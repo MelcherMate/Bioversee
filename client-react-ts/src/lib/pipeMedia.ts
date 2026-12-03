@@ -10,8 +10,10 @@ export type PipeMedia =
   | "air"
   | "dose_acid"
   | "dose_base"
+  | "dose_idle"
   | "thermal_hot"
-  | "thermal_cold";
+  | "thermal_cold"
+  | "thermal_idle";
 
 /** Media family used for connection compatibility (acid/base share dosing). */
 export type PipeMediaFamily = "water" | "air" | "dose" | "thermal";
@@ -50,15 +52,29 @@ export const PIPE_MEDIA_PAINT = {
     barrel: "#e2e8f0",
     wall: "#94a3b8",
   },
+  dose_idle: {
+    liquid: "#94a3b8",
+    liquidDeep: "#64748b",
+    barrel: "#e2e8f0",
+    wall: "#94a3b8",
+  },
+  /** Match vessel ThermalJacket warm water (`#e11d48`). */
   thermal_hot: {
-    liquid: "#ea580c",
-    liquidDeep: "#c2410c",
+    liquid: "#e11d48",
+    liquidDeep: "#be123c",
     barrel: null as string | null,
     wall: null as string | null,
   },
+  /** Match vessel ThermalJacket cold water (APPLE cyan). */
   thermal_cold: {
-    liquid: "#0ea5e9",
-    liquidDeep: "#0284c7",
+    liquid: "#41E0E0",
+    liquidDeep: "#2bb8b8",
+    barrel: null as string | null,
+    wall: null as string | null,
+  },
+  thermal_idle: {
+    liquid: "#94a3b8",
+    liquidDeep: "#64748b",
     barrel: null as string | null,
     wall: null as string | null,
   },
@@ -66,18 +82,50 @@ export const PIPE_MEDIA_PAINT = {
 
 export function mediaFamily(media: PipeMedia): PipeMediaFamily {
   if (media === "air") return "air";
-  if (media === "dose_acid" || media === "dose_base") return "dose";
-  if (media === "thermal_hot" || media === "thermal_cold") return "thermal";
+  if (media === "dose_acid" || media === "dose_base" || media === "dose_idle") {
+    return "dose";
+  }
+  if (
+    media === "thermal_hot" ||
+    media === "thermal_cold" ||
+    media === "thermal_idle"
+  ) {
+    return "thermal";
+  }
   return "water";
 }
 
 export function mediaOd(media: PipeMedia, fallbackOd: number): number {
   if (media === "air") return AIR_PIPE_OD;
-  if (media === "dose_acid" || media === "dose_base") return DOSE_PIPE_OD;
-  if (media === "thermal_hot" || media === "thermal_cold") {
+  if (media === "dose_acid" || media === "dose_base" || media === "dose_idle") {
+    return DOSE_PIPE_OD;
+  }
+  if (
+    media === "thermal_hot" ||
+    media === "thermal_cold" ||
+    media === "thermal_idle"
+  ) {
     return THERMAL_PIPE_OD;
   }
   return fallbackOd;
+}
+
+/** Paint jacket loop pipes from the linked reactor's heat/cool duty. */
+export function mediaFromJacketMode(
+  mode: "idle" | "warm" | "cold" | null | undefined
+): PipeMedia {
+  if (mode === "warm") return "thermal_hot";
+  if (mode === "cold") return "thermal_cold";
+  return "thermal_idle";
+}
+
+/** Paint dose lines from the linked reactor's acid/base duty. */
+export function mediaFromDoseMode(
+  mode: "idle" | "acid" | "base" | null | undefined
+): PipeMedia {
+  if (mode === "acid") return "dose_acid";
+  if (mode === "base") return "dose_base";
+  return "dose_idle";
 }
 
 /** Plant air matches the vessel aerator (solid stainless, no dash). */
@@ -95,12 +143,22 @@ export function mediaUsesDottedWall(_media: PipeMedia): boolean {
  * specular band down the center.
  */
 export function mediaUsesCoreHighlight(media: PipeMedia): boolean {
-  return media !== "air" && media !== "dose_acid" && media !== "dose_base";
+  return (
+    media !== "air" &&
+    media !== "dose_acid" &&
+    media !== "dose_base" &&
+    media !== "dose_idle"
+  );
 }
 
 /** Vessel utility runs have no elbow weld collars. */
 export function mediaUsesWeldCollars(media: PipeMedia): boolean {
-  return media !== "air" && media !== "dose_acid" && media !== "dose_base";
+  return (
+    media !== "air" &&
+    media !== "dose_acid" &&
+    media !== "dose_base" &&
+    media !== "dose_idle"
+  );
 }
 
 export function mediaBarrelFill(media: PipeMedia, fallback: string): string {
@@ -114,7 +172,9 @@ export function mediaWallStroke(media: PipeMedia, fallback: string): string {
 /** Fixed bore for air / dose (ignores endpoint Wide/Thin). */
 export function fixedMediaOd(media: PipeMedia): number | null {
   if (media === "air") return AIR_PIPE_OD;
-  if (media === "dose_acid" || media === "dose_base") return DOSE_PIPE_OD;
+  if (media === "dose_acid" || media === "dose_base" || media === "dose_idle") {
+    return DOSE_PIPE_OD;
+  }
   return null;
 }
 
@@ -122,14 +182,14 @@ export function mediaFromFittingKind(kind: PipeFittingKind): PipeMedia | null {
   switch (kind) {
     case "air_compressor":
       return "air";
+    case "dose_utility":
     case "acid_source":
-      return "dose_acid";
     case "base_source":
-      return "dose_base";
+      return "dose_idle";
+    case "jacket_utility":
     case "hot_water_source":
-      return "thermal_hot";
     case "cold_water_source":
-      return "thermal_cold";
+      return "thermal_idle";
     case "water_source":
     case "water_sink":
     case "valve":
@@ -144,9 +204,9 @@ export function mediaFromReactorHandle(
   handleId: string | null | undefined
 ): PipeMedia | null {
   if (handleId === "air") return "air";
-  if (handleId === "dose") return "dose_acid";
+  if (handleId === "dose") return "dose_idle";
   if (handleId === "jacket_in" || handleId === "jacket_out") {
-    return "thermal_hot";
+    return "thermal_idle";
   }
   if (handleId === "inlet" || handleId === "outlet") return "water";
   return null;
@@ -191,10 +251,12 @@ export function resolvePipeMedia(
     if (mediaFamily(a) === "dose") {
       if (a === "dose_acid" || a === "dose_base") return a;
       if (b === "dose_acid" || b === "dose_base") return b;
+      return a === "dose_idle" ? b : a;
     }
     if (mediaFamily(a) === "thermal") {
       if (a === "thermal_hot" || a === "thermal_cold") return a;
       if (b === "thermal_hot" || b === "thermal_cold") return b;
+      return a === "thermal_idle" ? b : a;
     }
     return a;
   }
