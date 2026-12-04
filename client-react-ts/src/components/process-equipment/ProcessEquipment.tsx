@@ -18,6 +18,7 @@ import { OUTFLOW_PIPE_OD } from "../Canvas/bioreactorLayout";
 import type { ProcessEquipmentKind } from "../../lib/pipeFittings";
 import {
   AIR_PIPE_OD,
+  DOSE_FLOW_WIDTH,
   DOSE_PIPE_OD,
   THERMAL_PIPE_OD,
 } from "../../lib/pipeMedia";
@@ -53,8 +54,7 @@ const SPIN_STYLE = `
 @keyframes bv-rotorspin { to { transform: rotate(360deg); } }
 .bv-spin { animation: bv-hubspin .2s linear infinite; }
 .bv-rotor-spin {
-  transform-box: fill-box;
-  transform-origin: center;
+  transform-origin: 0 0;
   animation: bv-rotorspin 0.9s linear infinite;
 }
 `;
@@ -86,53 +86,6 @@ function VesselPipeStubH({
       <path
         d={`M${x} ${y}H${x + w}`}
         stroke={C.metal}
-        strokeWidth={od}
-      />
-    </g>
-  );
-}
-
-/**
- * Vessel-matched translucent plastic dosing tube stub (matches
- * `BaseAcidSupplyPipe` on `BioreactorCard`: `#94a3b8` rim @ `0.55` + plastic gradient).
- */
-function DosePlasticStubH({
-  x,
-  y,
-  w,
-  od,
-}: {
-  x: number;
-  y: number;
-  w: number;
-  od: number;
-}) {
-  const gradId = `bv-dose-stub-${useId().replace(/:/g, "")}`;
-  return (
-    <g fill="none" strokeLinecap="butt">
-      <defs>
-        <linearGradient
-          id={gradId}
-          gradientUnits="userSpaceOnUse"
-          x1={x}
-          y1={y - od / 2}
-          x2={x}
-          y2={y + od / 2}
-        >
-          <stop offset="0%" stopColor="#f8fafc" />
-          <stop offset="45%" stopColor="#e2e8f0" />
-          <stop offset="100%" stopColor="#cbd5e1" />
-        </linearGradient>
-      </defs>
-      <path
-        d={`M${x} ${y}H${x + w}`}
-        stroke="#94a3b8"
-        strokeWidth={od + 1.5}
-        opacity={0.55}
-      />
-      <path
-        d={`M${x} ${y}H${x + w}`}
-        stroke={`url(#${gradId})`}
         strokeWidth={od}
       />
     </g>
@@ -828,12 +781,17 @@ export type JacketUtilityMode = "idle" | "warm" | "cold";
 export function JacketUtilityGlyph({
   mode = "idle",
   pipeOd = THERMAL_PIPE_OD,
+  fluidColor,
 }: {
   mode?: JacketUtilityMode;
   pipeOd?: number;
+  /** Live temperature color from the circulating jacket loop wave. */
+  fluidColor?: string;
 }) {
-  const fluid = mode === "warm" ? C.hot : mode === "cold" ? C.cold : C.idle;
-  const active = mode !== "idle";
+  const fluid =
+    fluidColor ??
+    (mode === "warm" ? C.hot : mode === "cold" ? C.cold : C.idle);
+  const active = mode !== "idle" || Boolean(fluidColor);
   return (
     <g stroke={C.line} strokeWidth={2} strokeLinejoin="round">
       <style>{SPIN_STYLE}</style>
@@ -932,14 +890,16 @@ export function JacketUtilityGlyph({
         opacity={0.48}
       />
       <circle cx={30} cy={0} r={9.5} fill={C.dark} />
-      <g className={active ? "bv-rotor-spin" : undefined}>
-        <path
-          d="M23.5 0H36.5M30 -6.5V6.5"
-          stroke={C.steel}
-          strokeWidth={1.8}
-          strokeLinecap="round"
-        />
-        <circle cx={30} cy={0} r={3.8} fill={active ? fluid : C.steel} stroke="none" />
+      <g transform="translate(30 0)">
+        <g className={active ? "bv-rotor-spin" : undefined}>
+          <path
+            d="M-6.5 0H6.5M0 -6.5V6.5"
+            stroke={C.steel}
+            strokeWidth={1.8}
+            strokeLinecap="round"
+          />
+          <circle cx={0} cy={0} r={3.8} fill={active ? fluid : C.steel} stroke="none" />
+        </g>
       </g>
 
       {/* Bolted return & supply flanges */}
@@ -984,12 +944,10 @@ function DoseReagentBottle({
   cx,
   label,
   fluid,
-  active,
 }: {
   cx: number;
   label: string;
   fluid: string;
-  active: boolean;
 }) {
   return (
     <g stroke={C.line} strokeWidth={1.8} strokeLinejoin="round">
@@ -1009,7 +967,7 @@ function DoseReagentBottle({
         height={34}
         rx={3}
         fill={fluid}
-        opacity={active ? 0.92 : 0.52}
+        opacity={0.85}
         stroke="none"
       />
       {/* Bottle vertical sheen + volume graduation ticks */}
@@ -1035,7 +993,7 @@ function DoseReagentBottle({
       <text
         x={cx}
         y={-40}
-        fill={active ? fluid : C.deep}
+        fill={fluid}
         stroke="none"
         fontSize={12}
         fontWeight={800}
@@ -1049,30 +1007,89 @@ function DoseReagentBottle({
   );
 }
 
+/** Optional staged liquid slugs for bottle tubes / rotor track (0→1). */
+export type DoseUtilityFlow = {
+  paint: "acid" | "base" | null;
+  tubeHead: number;
+  tubeTail: number;
+  rotorHead: number;
+  rotorTail: number;
+  spinning: boolean;
+};
+
+function doseSlugDash(head: number, tail: number): {
+  dasharray: string;
+  dashoffset: number;
+} | null {
+  const span = Math.max(0, head - tail);
+  if (span < 0.01) return null;
+  return {
+    dasharray: `${span} ${1}`,
+    dashoffset: -tail,
+  };
+}
+
 /**
- * Dual-reagent (A/B) peristaltic dosing pump skid; compression fitting +
- * vessel-matched translucent plastic dosing tube stub on (+120, 0).
+ * Dual-reagent (A/B) peristaltic dosing pump skid; compression ferrule on the
+ * cabinet face — plant pipe joins at the ferrule (handle seat at DOSE_OUTLET_DX).
+ *
+ * Pass `flow` from `useDoseSkidSequence` for staged bottles→tubes→rotor fill/drain.
+ * Without `flow`, library tiles show a static full slug when mode is on.
  */
 export function DoseUtilityGlyph({
   mode = "idle",
-  pipeOd = DOSE_PIPE_OD,
+  pipeOd: _pipeOd = DOSE_PIPE_OD,
+  flow,
 }: {
   mode?: DoseUtilityMode;
   pipeOd?: number;
+  flow?: DoseUtilityFlow;
 }) {
   const active = mode !== "idle";
-  const discharge = mode === "acid" ? C.acid : mode === "base" ? C.base : C.idle;
+  const paint =
+    flow?.paint ?? (mode === "acid" || mode === "base" ? mode : null);
+  const discharge =
+    paint === "acid" ? C.acid : paint === "base" ? C.base : C.idle;
+  const spinning = flow?.spinning ?? active;
+  const tubeHead = flow ? flow.tubeHead : paint ? 1 : 0;
+  const tubeTail = flow ? flow.tubeTail : 0;
+  const rotorHead = flow ? flow.rotorHead : paint ? 1 : 0;
+  const rotorTail = flow ? flow.rotorTail : 0;
+  const tubeDash = doseSlugDash(tubeHead, tubeTail);
+  /** 0→1 liquid level on the white rotor track (rises from the bottom). */
+  const rotorLevel = Math.max(0, Math.min(1, rotorHead - rotorTail));
+  const rotorClipId = `bv-dose-rotor-${useId().replace(/:/g, "")}`;
+  const rotorCx = 27;
+  const rotorCy = -4;
+  const rotorDiskR = 14;
+  const rotorTrackR = 11;
+  const rotorTrackW = 3.6;
+  const rotorClipPad = rotorTrackR + rotorTrackW;
+  const rotorFillH = rotorClipPad * 2 * rotorLevel;
+  const rotorFillY = rotorCy + rotorClipPad - rotorFillH;
   const acidCx = -66;
   const baseCx = -24;
-  const acidTube = `M${acidCx} -68V-76Q${acidCx} -80 ${acidCx + 6} -80H12Q18 -80 18 -74V-36`;
-  const baseTube = `M${baseCx} -68V-72Q${baseCx} -75 ${baseCx + 6} -75H22Q28 -75 28 -69V-36`;
+  // Inlet stubs on the cabinet roof sit at (18, -40) and (28, -40).
+  const acidPortX = 18;
+  const basePortX = 28;
+  const portTopY = -40;
+  const acidTube = `M${acidCx} -68V-76Q${acidCx} -80 ${acidCx + 6} -80H${acidPortX - 6}Q${acidPortX} -80 ${acidPortX} -74V${portTopY}`;
+  const baseTube = `M${baseCx} -68V-72Q${baseCx} -75 ${baseCx + 6} -75H${basePortX - 6}Q${basePortX} -75 ${basePortX} -69V${portTopY}`;
+  const activeTube = paint === "acid" ? acidTube : paint === "base" ? baseTube : null;
 
   return (
     <g stroke={C.line} strokeWidth={2} strokeLinejoin="round">
       <style>{SPIN_STYLE}</style>
-
-      {/* Vessel-matched translucent plastic dosing tube stub (x = 65..120) */}
-      <DosePlasticStubH x={65} y={0} w={EQUIPMENT_HALF - 65} od={pipeOd} />
+      <defs>
+        <clipPath id={rotorClipId}>
+          <rect
+            x={rotorCx - rotorClipPad}
+            y={rotorFillY}
+            width={rotorClipPad * 2}
+            height={Math.max(0, rotorFillH)}
+          />
+        </clipPath>
+      </defs>
 
       {/* Containment skid baseplate + anchor bolts */}
       <rect x={-92} y={56} width={152} height={10} rx={2} fill={C.dark} />
@@ -1090,38 +1107,46 @@ export function DoseUtilityGlyph({
       <rect x={-14} y={16} width={8} height={40} fill={C.dark} />
       <rect x={-88} y={10} width={86} height={6} rx={1.5} fill={C.dark} />
 
-      {/* Top capillary suction tubes from carboys into peristaltic manifold */}
-      <g fill="none" strokeLinecap="round">
+      {/* Acid (A) and Base (B) graduated reagent carboys */}
+      <DoseReagentBottle cx={acidCx} label="A" fluid={C.acid} />
+      <DoseReagentBottle cx={baseCx} label="B" fluid={C.base} />
+
+      {/* Peristaltic metering dosing pump cabinet + roof inlet stubs */}
+      <rect x={0} y={-36} width={54} height={92} rx={6} fill={C.metal} />
+      <rect
+        x={acidPortX - 4}
+        y={portTopY}
+        width={8}
+        height={4}
+        rx={1}
+        fill={C.dark}
+      />
+      <rect
+        x={basePortX - 4}
+        y={portTopY}
+        width={8}
+        height={4}
+        rx={1}
+        fill={C.dark}
+      />
+
+      {/* Capillary tubes seat into the roof stubs (drawn after so ends meet ports). */}
+      <g fill="none" strokeLinecap="butt">
         <path d={acidTube} stroke="#94a3b8" strokeWidth={4.6} opacity={0.6} />
         <path d={acidTube} stroke="#e2e8f0" strokeWidth={3} />
-        {mode === "acid" ? (
-          <path d={acidTube} stroke={C.acid} strokeWidth={2} />
-        ) : null}
         <path d={baseTube} stroke="#94a3b8" strokeWidth={4.6} opacity={0.6} />
         <path d={baseTube} stroke="#e2e8f0" strokeWidth={3} />
-        {mode === "base" ? (
-          <path d={baseTube} stroke={C.base} strokeWidth={2} />
+        {activeTube && tubeDash ? (
+          <path
+            d={activeTube}
+            stroke={discharge}
+            strokeWidth={DOSE_FLOW_WIDTH}
+            pathLength={1}
+            strokeDasharray={tubeDash.dasharray}
+            strokeDashoffset={tubeDash.dashoffset}
+          />
         ) : null}
       </g>
-
-      {/* Acid (A) and Base (B) graduated reagent carboys */}
-      <DoseReagentBottle
-        cx={acidCx}
-        label="A"
-        fluid={C.acid}
-        active={mode === "acid"}
-      />
-      <DoseReagentBottle
-        cx={baseCx}
-        label="B"
-        fluid={C.base}
-        active={mode === "base"}
-      />
-
-      {/* Peristaltic metering dosing pump cabinet */}
-      <rect x={14} y={-40} width={8} height={4} rx={1} fill={C.dark} />
-      <rect x={24} y={-40} width={8} height={4} rx={1} fill={C.dark} />
-      <rect x={0} y={-36} width={54} height={92} rx={6} fill={C.metal} />
       <rect
         x={4}
         y={-32}
@@ -1133,28 +1158,43 @@ export function DoseUtilityGlyph({
         stroke="none"
       />
 
-      {/* Circular peristaltic roller pump head centered at (27, -4) */}
-      <circle cx={27} cy={-4} r={19} fill={C.dark} />
-      <circle cx={27} cy={-4} r={14} fill="#dde3ec" strokeWidth={1.4} />
-      <path
-        d="M16 -4A11 11 0 1 1 38 -4"
+      {/* Circular peristaltic roller pump head — white track fills bottom→top */}
+      <circle cx={rotorCx} cy={rotorCy} r={19} fill={C.dark} />
+      <circle cx={rotorCx} cy={rotorCy} r={rotorDiskR} fill="#dde3ec" strokeWidth={1.4} />
+      <circle
+        cx={rotorCx}
+        cy={rotorCy}
+        r={rotorTrackR}
         fill="none"
-        stroke={active ? discharge : "#f8fafc"}
-        strokeWidth={3.6}
-        strokeLinecap="round"
+        stroke="#f8fafc"
+        strokeWidth={rotorTrackW}
       />
-      <g className={active ? "bv-rotor-spin" : undefined}>
-        <circle cx={27} cy={-4} r={7.5} fill={C.metal} strokeWidth={1.5} />
-        <circle cx={27} cy={-12.5} r={2.6} fill={C.dark} stroke="none" />
-        <circle cx={19.6} cy={0.3} r={2.6} fill={C.dark} stroke="none" />
-        <circle cx={34.4} cy={0.3} r={2.6} fill={C.dark} stroke="none" />
+      {rotorLevel > 0.01 ? (
         <circle
-          cx={27}
-          cy={-4}
-          r={2.8}
-          fill={active ? discharge : C.deep}
-          stroke="none"
+          cx={rotorCx}
+          cy={rotorCy}
+          r={rotorTrackR}
+          fill="none"
+          stroke={discharge}
+          strokeWidth={rotorTrackW}
+          clipPath={`url(#${rotorClipId})`}
         />
+      ) : null}
+      {/* Hub at origin so CSS rotate spins in place (no fill-box wobble). */}
+      <g transform={`translate(${rotorCx} ${rotorCy})`}>
+        <g className={spinning ? "bv-rotor-spin" : undefined}>
+          <circle cx={0} cy={0} r={7.5} fill={C.metal} strokeWidth={1.5} />
+          <circle cx={0} cy={-8.5} r={2.6} fill={C.dark} stroke="none" />
+          <circle cx={-7.4} cy={4.3} r={2.6} fill={C.dark} stroke="none" />
+          <circle cx={7.4} cy={4.3} r={2.6} fill={C.dark} stroke="none" />
+          <circle
+            cx={0}
+            cy={0}
+            r={2.8}
+            fill={paint ? discharge : C.deep}
+            stroke="none"
+          />
+        </g>
       </g>
 
       {/* Lower digital stroke controller faceplate */}
@@ -1168,7 +1208,13 @@ export function DoseUtilityGlyph({
         fill="#0f172a"
         stroke="none"
       />
-      <circle cx={39} cy={30.5} r={3.2} fill={active ? discharge : C.idle} stroke="none" />
+      <circle
+        cx={39}
+        cy={30.5}
+        r={3.2}
+        fill={spinning ? discharge : C.idle}
+        stroke="none"
+      />
       <circle cx={18} cy={40} r={2.8} fill={C.steel} strokeWidth={1.2} />
       <circle cx={28} cy={40} r={2.8} fill={C.steel} strokeWidth={1.2} />
 

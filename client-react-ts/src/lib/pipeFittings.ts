@@ -3,6 +3,7 @@ import {
   OUTFLOW_PIPE_OD,
 } from "../components/Canvas/bioreactorLayout";
 import {
+  DOSE_OUTLET_DX,
   EQUIPMENT_DRAW_SIZE,
   PUMP_DISCHARGE_DX,
 } from "../components/process-equipment/geometry";
@@ -64,7 +65,9 @@ export type PipeFittingConfig = {
   rotation: PipeFittingRotation;
   /**
    * Fork drawn mirrored top↔bottom before rotation (legacy merger);
-   * pump drawn mirrored left↔right before rotation.
+   * pump / jacket utility mirrored left↔right before rotation — and for
+   * jacket utility, inlet/outlet seats swap sides so the loop can be
+   * rewired without crossing supply and return.
    */
   flip?: boolean;
   /** Control valve open/closed state (default true = open). */
@@ -372,7 +375,8 @@ export function parsePipeFittingConfig(
       ? rotationRaw
       : 0;
 
-  const canFlip = isForkKind(kind) || kind === "pump";
+  const canFlip =
+    isForkKind(kind) || kind === "pump" || isJacketUtilityKind(kind);
   const flip = canFlip && (legacyMerge || raw?.flip === true);
   const openKinds =
     kind === "valve" ||
@@ -413,7 +417,10 @@ export function pipeFittingConfigPatch(
 ): Record<string, unknown> {
   const usesBore =
     config.kind === "cross" || equipmentUsesSelectableBore(config.kind);
-  const canFlip = isForkKind(config.kind) || config.kind === "pump";
+  const canFlip =
+    isForkKind(config.kind) ||
+    config.kind === "pump" ||
+    isJacketUtilityKind(config.kind);
   const openKinds =
     config.kind === "valve" ||
     config.kind === "water_source" ||
@@ -600,13 +607,21 @@ export function fittingPortSeats(config: PipeFittingConfig): FittingPortPoint[] 
         { id: "thin", x: size, y: cy },
       ];
     case "valve":
-    case "jacket_utility":
-    case "hot_water_source":
-    case "cold_water_source":
       return [
         { id: "inlet", x: 0, y: cy },
         { id: "outlet", x: size, y: cy },
       ];
+    case "jacket_utility":
+    case "hot_water_source":
+    case "cold_water_source": {
+      // Flip swaps return/supply sides so the loop can be wired without
+      // crossing (glyph mirrors with the same flip flag).
+      const flipX = (x: number) => (config.flip ? size - x : x);
+      return [
+        { id: "inlet", x: flipX(0), y: cy },
+        { id: "outlet", x: flipX(size), y: cy },
+      ];
+    }
     case "pump": {
       const flipX = (x: number) => (config.flip ? size - x : x);
       return [
@@ -616,10 +631,14 @@ export function fittingPortSeats(config: PipeFittingConfig): FittingPortPoint[] 
     }
     case "water_source":
     case "air_compressor":
+      return [{ id: "outlet", x: size, y: cy }];
     case "dose_utility":
     case "acid_source":
-    case "base_source":
-      return [{ id: "outlet", x: size, y: cy }];
+    case "base_source": {
+      // Seat at the cabinet ferrule tip — plant pipe joins there (no stick-out stub).
+      const flipX = (x: number) => (config.flip ? size - x : x);
+      return [{ id: "outlet", x: flipX(cx + DOSE_OUTLET_DX), y: cy }];
+    }
     case "water_sink":
       return [{ id: "inlet", x: 0, y: cy }];
   }

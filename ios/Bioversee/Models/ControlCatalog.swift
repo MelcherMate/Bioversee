@@ -41,10 +41,10 @@ enum ControlCatalog {
         switch type {
         case .bioreactor:
             return [
-                .init(kind: .switchControl, name: "switchWarmWaterPump", label: "Warm water"),
-                .init(kind: .switchControl, name: "switchColdWaterPump", label: "Cold water"),
-                .init(kind: .switchControl, name: "switchAcidPump", label: "Acid"),
-                .init(kind: .switchControl, name: "switchBasePump", label: "Base"),
+                .init(kind: .switchControl, name: "switchJacketPump", label: "Jacket"),
+                .init(kind: .slider, name: "temperature_setpoint", label: "Temp setpoint", min: 15, max: 50, unit: "°C", step: 0.5),
+                .init(kind: .switchControl, name: "switchDoseControl", label: "Dosing"),
+                .init(kind: .slider, name: "ph_setpoint", label: "pH setpoint", min: 4, max: 10, unit: "pH", step: 0.05),
                 .init(kind: .slider, name: "rotor", label: "Mixer", min: 0, max: 300, unit: "rpm"),
                 .init(kind: .slider, name: "aerator", label: "Aerator", step: 10),
             ]

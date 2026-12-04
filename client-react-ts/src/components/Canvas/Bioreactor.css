@@ -7,12 +7,14 @@
   height: var(--br-wrapper-h, 521px);
 }
 
-/* THERMAL JACKET — SVG shell follows vessel; pipe-matched metal */
+/* THERMAL JACKET — SVG shell follows vessel; pipe-matched metal.
+ * Paint above the chamber shell so the U rim stays visible (centerline sits
+ * just outside the border-box; only the stroke overlaps the wall). */
 .thermal-jacket {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  z-index: 0;
+  z-index: 1;
 }
 
 .thermal-jacket__svg {
@@ -500,49 +502,36 @@
   }
 }
 
-/* BASE-ACID SUPPLY — thin plastic dosing tube */
-.base-acid-supply {
+/* DOSE INJECTION — compact lid valve + short drip tip */
+.dose-injection {
   position: absolute;
   inset: 0;
   pointer-events: none;
   z-index: 3;
 }
 
-.base-acid-pipe-run {
+.dose-injection__svg {
   position: absolute;
-  left: var(--br-dose-left, -108px);
-  top: var(--br-dose-top, -163px);
-  width: 280px;
-  height: var(--br-dose-h, 140px);
+  left: var(--br-dose-left, 0);
+  top: var(--br-dose-top, 0);
+  width: var(--br-dose-w, 80px);
+  height: var(--br-dose-h, 100px);
   overflow: visible;
 }
 
-.base-acid-flow-dash {
-  animation: base-acid-flow-dash 0.9s linear infinite;
-}
-
-@keyframes base-acid-flow-dash {
-  to {
-    stroke-dashoffset: -32;
-  }
-}
-
-.base-acid-drip {
+.dose-injection__drip {
   pointer-events: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .base-acid-flow-dash {
-    animation: none;
-  }
-
-  .base-acid-drip animate,
-  .base-acid-drip animateTransform {
+  .dose-injection__drip animate,
+  .dose-injection__drip animateTransform {
     display: none;
   }
 }
 
-/* AERATOR — metal supply pipe + MBR-style sparger (single SVG) */
+/* AERATOR — metal supply pipe + MBR-style sparger (single SVG).
+ * Under the water clip so the submerged riser / sparger sit in the broth. */
 .aerator-supply {
   position: absolute;
   inset: 0;

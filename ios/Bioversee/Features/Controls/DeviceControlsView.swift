@@ -1043,8 +1043,6 @@ struct DeviceControlsView: View {
         switch name {
         case "switchWarmWaterPump": return "switchColdWaterPump"
         case "switchColdWaterPump": return "switchWarmWaterPump"
-        case "switchAcidPump": return "switchBasePump"
-        case "switchBasePump": return "switchAcidPump"
         default: return nil
         }
     }

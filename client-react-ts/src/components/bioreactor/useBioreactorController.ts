@@ -168,14 +168,17 @@ export type BioreactorController = {
     jacket: boolean;
     setJacket: (next: boolean) => void;
     jacketDisabled: boolean;
+    /** Dose control on — acid/base is chosen from live pH vs setpoint. */
+    dose: boolean;
+    setDose: (next: boolean) => void;
+    doseDisabled: boolean;
+    /** Live derived pump states (for status / hardware sync). */
     acid: boolean;
     base: boolean;
-    setAcid: (next: boolean) => void;
-    setBase: (next: boolean) => void;
-    acidDisabled: boolean;
-    baseDisabled: boolean;
     tempSetpoint: number;
     setTempSetpoint: (value: number) => void;
+    phSetpoint: number;
+    setPhSetpoint: (value: number) => void;
   };
   rotor: { value: number; set: (value: number) => void; disabled: boolean };
   aerator: {
@@ -200,6 +203,10 @@ export type BioreactorController = {
     drainActive: boolean;
     readOnly: boolean;
   };
+  /** Live vessel temperature (°C); null until a reading is available. */
+  liveTempC: number | null;
+  /** Live vessel pH; null until a reading is available. */
+  livePh: number | null;
   vessel: BioreactorVesselState;
 };
 
@@ -221,10 +228,13 @@ export function useBioreactorController(
   const { t, i18n } = useTranslation();
 
   const [jacketOn, setJacketOn] = useState(false);
+  const [doseOn, setDoseOn] = useState(false);
   const [acidVal, setAcidVal] = useState(false);
   const [baseVal, setBaseVal] = useState(false);
   const [tempSetpoint, setTempSetpointState] = useState(37);
+  const [phSetpoint, setPhSetpointState] = useState(7);
   const [liveTempC, setLiveTempC] = useState<number | null>(null);
+  const [livePh, setLivePh] = useState<number | null>(null);
   const [rotorVal, setRotorVal] = useState(0);
   const [aeratorVal, setAeratorVal] = useState(0);
   const [fillUnits, setFillUnitsState] = useState(
@@ -681,38 +691,49 @@ export function useBioreactorController(
       getLatestSwitchState(device.id, "switchJacketPump"),
       getLatestSwitchState(device.id, "switchWarmWaterPump"),
       getLatestSwitchState(device.id, "switchColdWaterPump"),
+      getLatestSwitchState(device.id, "switchDoseControl"),
       getLatestSwitchState(device.id, "switchAcidPump"),
       getLatestSwitchState(device.id, "switchBasePump"),
       getLatestSliderState(device.id, WATER_LEVEL_KEY),
       getLatestSliderState(device.id, "aerator"),
       getLatestSliderState(device.id, "rotor"),
       getLatestSliderState(device.id, "temperature_setpoint"),
+      getLatestSliderState(device.id, "ph_setpoint"),
       getLatestSensorReading(device.id, "temperature"),
+      getLatestSensorReading(device.id, "ph"),
     ])
       .then(
         ([
           jacket,
           warm,
           cold,
+          doseControl,
           acid,
           base,
           waterLevel,
           aerator,
           rotor,
           setpoint,
+          phSp,
           temperature,
+          ph,
         ]) => {
         if (cancelled) return;
         setJacketOn(Boolean(jacket) || Boolean(warm) || Boolean(cold));
         setAcidVal(Boolean(acid));
         setBaseVal(Boolean(base));
+        // Master dose enable, or legacy acid/base left on from older UIs.
+        setDoseOn(Boolean(doseControl) || Boolean(acid) || Boolean(base));
         const sp = Number(setpoint);
         if (Number.isFinite(sp) && sp > 0) setTempSetpointState(sp);
+        const phSet = Number(phSp);
+        if (Number.isFinite(phSet) && phSet > 0) setPhSetpointState(phSet);
         setLiveTempC(
           temperature == null || !Number.isFinite(temperature)
             ? null
             : temperature,
         );
+        setLivePh(ph == null || !Number.isFinite(ph) ? null : ph);
         acceptsLevelTicksRef.current = true;
         if (!attachBackgroundJob()) {
           const percent = Math.min(100, Math.max(0, Number(waterLevel)));
@@ -1621,29 +1642,97 @@ export function useBioreactorController(
   const hasAcidSupply = !gateUtilities || Boolean(utilitySupply?.acid);
   const hasBaseSupply = !gateUtilities || Boolean(utilitySupply?.base);
 
-  // Poll vessel temperature so the jacket can choose heat vs cool.
+  // Poll the same temperature / pH sensor channels the charts plot so jacket
+  // and dosing track the live graph series (sensors.name = temperature | ph).
   useEffect(() => {
     if (!device || !pumpsHydrated) return;
-    if (!parseBioreactorConfig(device.config).equipment.thermal_jacket) return;
+    const eq = parseBioreactorConfig(device.config).equipment;
+    const needTemp = eq.thermal_jacket && eq.sensor_temperature;
+    const needPh = eq.dosing && eq.sensor_ph;
+    if (!needTemp && !needPh) return;
 
     let cancelled = false;
     const pull = () => {
-      getLatestSensorReading(device.id, "temperature")
-        .then((value) => {
-          if (cancelled) return;
-          setLiveTempC(
-            value == null || !Number.isFinite(value) ? null : value,
-          );
-        })
-        .catch(() => {});
+      const jobs: Promise<void>[] = [];
+      if (needTemp) {
+        jobs.push(
+          getLatestSensorReading(device.id, "temperature")
+            .then((value) => {
+              if (cancelled) return;
+              setLiveTempC(
+                value == null || !Number.isFinite(value) ? null : value,
+              );
+            })
+            .catch(() => {}),
+        );
+      }
+      if (needPh) {
+        jobs.push(
+          getLatestSensorReading(device.id, "ph")
+            .then((value) => {
+              if (cancelled) return;
+              setLivePh(
+                value == null || !Number.isFinite(value) ? null : value,
+              );
+            })
+            .catch(() => {}),
+        );
+      }
+      return Promise.all(jobs);
     };
     pull();
-    const timer = window.setInterval(pull, 4000);
+    // Match Chart's 5s refresh so control and graphs stay in step.
+    const timer = window.setInterval(pull, 5000);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
   }, [device, pumpsHydrated]);
+
+  // Drive acid/base hardware from pH setpoint control (convection of reagent).
+  useEffect(() => {
+    if (!device || !pumpsHydrated) return;
+    if (!canOperateDevice(device.role)) return;
+    if (!parseBioreactorConfig(device.config).equipment.dosing) return;
+
+    const PH_DEADBAND = 0.08;
+    let wantAcid = false;
+    let wantBase = false;
+    if (doseOn && livePh != null) {
+      if (livePh > phSetpoint + PH_DEADBAND) wantAcid = true;
+      else if (livePh < phSetpoint - PH_DEADBAND) wantBase = true;
+    }
+
+    if (wantAcid === acidVal && wantBase === baseVal) return;
+
+    if (wantAcid !== acidVal) {
+      setAcidVal(wantAcid);
+      insertSwitchState(
+        device.id,
+        "switchAcidPump",
+        wantAcid,
+        user.id,
+      ).catch(console.error);
+    }
+    if (wantBase !== baseVal) {
+      setBaseVal(wantBase);
+      insertSwitchState(
+        device.id,
+        "switchBasePump",
+        wantBase,
+        user.id,
+      ).catch(console.error);
+    }
+  }, [
+    acidVal,
+    baseVal,
+    device,
+    doseOn,
+    livePh,
+    phSetpoint,
+    pumpsHydrated,
+    user.id,
+  ]);
 
   // Drop utility actuators when their plant source is disconnected.
   useEffect(() => {
@@ -1662,16 +1751,19 @@ export function useBioreactorController(
         () => {},
       );
     }
-    if (!hasAcidSupply && acidVal) {
+    const hasDoseSupply = hasAcidSupply && hasBaseSupply;
+    if (!hasDoseSupply && doseOn) {
+      setDoseOn(false);
       setAcidVal(false);
-      insertSwitchState(device.id, "switchAcidPump", false, user.id).catch(
+      setBaseVal(false);
+      insertSwitchState(device.id, "switchDoseControl", false, user.id).catch(
         console.error,
       );
-    }
-    if (!hasBaseSupply && baseVal) {
-      setBaseVal(false);
+      insertSwitchState(device.id, "switchAcidPump", false, user.id).catch(
+        () => {},
+      );
       insertSwitchState(device.id, "switchBasePump", false, user.id).catch(
-        console.error,
+        () => {},
       );
     }
     if (!hasAirSupply && aeratorVal > 0) {
@@ -1679,10 +1771,9 @@ export function useBioreactorController(
       insertSliderState(device.id, "aerator", 0, user.id).catch(console.error);
     }
   }, [
-    acidVal,
     aeratorVal,
-    baseVal,
     device,
+    doseOn,
     gateUtilities,
     hasAcidSupply,
     hasAirSupply,
@@ -1699,6 +1790,7 @@ export function useBioreactorController(
   const config = parseBioreactorConfig(device.config);
   const eq = config.equipment;
   const JACKET_DEADBAND_C = 0.4;
+  const PH_DEADBAND = 0.08;
   const jacketDuty = ((): JacketMode => {
     if (!jacketOn) return "idle";
     if (liveTempC == null) return "warm";
@@ -1707,13 +1799,14 @@ export function useBioreactorController(
     return "idle";
   })();
   const jacketMode: JacketMode = eq.thermal_jacket ? jacketDuty : "idle";
-  const doseMode: DoseMode = eq.dosing
-    ? acidVal
-      ? "acid"
-      : baseVal
-        ? "base"
-        : "idle"
-    : "idle";
+  const doseDuty = ((): DoseMode => {
+    if (!doseOn) return "idle";
+    if (livePh == null) return "idle";
+    if (livePh > phSetpoint + PH_DEADBAND) return "acid";
+    if (livePh < phSetpoint - PH_DEADBAND) return "base";
+    return "idle";
+  })();
+  const doseMode: DoseMode = eq.dosing ? doseDuty : "idle";
 
   const atFull = fillUnits >= VESSEL_MAX_FILL_UNITS;
   const atEmpty = fillUnits <= 0;
@@ -1738,8 +1831,7 @@ export function useBioreactorController(
   };
 
   const jacketDisabled = readOnly || !hasJacketSupply;
-  const acidDisabled = readOnly || !hasAcidSupply;
-  const baseDisabled = readOnly || !hasBaseSupply;
+  const doseDisabled = readOnly || !hasAcidSupply || !hasBaseSupply;
   const aeratorNeedsSupply = !hasAirSupply;
   const aeratorDisabled =
     readOnly ||
@@ -1756,21 +1848,15 @@ export function useBioreactorController(
     }
   };
 
-  const setAcidExclusive = (next: boolean) => {
-    if (next && acidDisabled) return;
-    setAcidVal(next);
-    if (next && baseVal) {
-      setBaseVal(false);
-      writeSwitch("switchBasePump");
-    }
-  };
-
-  const setBaseExclusive = (next: boolean) => {
-    if (next && baseDisabled) return;
-    setBaseVal(next);
-    if (next && acidVal) {
+  const setDose = (next: boolean) => {
+    if (next && doseDisabled) return;
+    setDoseOn(next);
+    // Clear reagent pumps when control stops so hardware can't keep dosing.
+    if (!next) {
       setAcidVal(false);
+      setBaseVal(false);
       writeSwitch("switchAcidPump");
+      writeSwitch("switchBasePump");
     }
   };
 
@@ -1778,6 +1864,12 @@ export function useBioreactorController(
     if (readOnly) return;
     const next = Math.min(50, Math.max(15, value));
     setTempSetpointState(next);
+  };
+
+  const setPhSetpoint = (value: number) => {
+    if (readOnly) return;
+    const next = Math.min(10, Math.max(4, value));
+    setPhSetpointState(next);
   };
 
   return {
@@ -1789,14 +1881,15 @@ export function useBioreactorController(
       jacket: jacketOn,
       setJacket,
       jacketDisabled,
-      acid: acidVal,
-      base: baseVal,
-      setAcid: setAcidExclusive,
-      setBase: setBaseExclusive,
-      acidDisabled,
-      baseDisabled,
+      dose: doseOn,
+      setDose,
+      doseDisabled,
+      acid: doseMode === "acid",
+      base: doseMode === "base",
       tempSetpoint,
       setTempSetpoint,
+      phSetpoint,
+      setPhSetpoint,
     },
     rotor: {
       value: rotorVal,
@@ -1831,6 +1924,9 @@ export function useBioreactorController(
       drainActive: isDrainHeld,
       readOnly,
     },
+    /** Live vessel temperature (°C) for jacket HX convection visuals. */
+    liveTempC,
+    livePh,
     vessel: {
       rotorVal: eq.stirrer ? rotorVal : 0,
       aeratorVal: eq.aerator ? aeratorVal : 0,

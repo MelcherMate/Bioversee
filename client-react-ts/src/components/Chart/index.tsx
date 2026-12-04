@@ -4,6 +4,7 @@ import {
   Area,
   AreaChart,
   CartesianGrid,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -19,6 +20,13 @@ interface ChartProps {
   label: string;
   /** Optional unit shown beside the latest value (e.g. psi). */
   unit?: string;
+  /**
+   * Control setpoint overlaid on the sensor series (same channel the
+   * jacket / dosing loops read — temperature or pH).
+   */
+  setpoint?: number | null;
+  /** Short label for the setpoint chip / reference line (e.g. "SP"). */
+  setpointLabel?: string;
 }
 
 type ChartPoint = {
@@ -62,12 +70,23 @@ const Chart: React.FC<ChartProps> = (props) => {
     }));
   }, [data]);
 
+  const setpoint =
+    props.setpoint != null && Number.isFinite(props.setpoint)
+      ? round2(props.setpoint)
+      : null;
+  const setpointLabel = props.setpointLabel ?? "Setpoint";
+
   const { minValue, maxValue, latest } = useMemo(() => {
-    if (formattedData.length === 0) {
+    if (formattedData.length === 0 && setpoint == null) {
       return { minValue: 0, maxValue: 1, latest: null as number | null };
     }
 
     const values = formattedData.map((item) => item.value);
+    if (setpoint != null) values.push(setpoint);
+    if (values.length === 0) {
+      return { minValue: 0, maxValue: 1, latest: null as number | null };
+    }
+
     const min = Math.min(...values);
     const max = Math.max(...values);
     const span = max - min;
@@ -76,26 +95,44 @@ const Chart: React.FC<ChartProps> = (props) => {
     return {
       minValue: round2(min - pad),
       maxValue: round2(max + pad),
-      latest: values[values.length - 1] ?? null,
+      latest:
+        formattedData.length > 0
+          ? (formattedData[formattedData.length - 1]?.value ?? null)
+          : null,
     };
-  }, [formattedData]);
+  }, [formattedData, setpoint]);
 
   return (
     <div className="bv-chart">
       <div className="bv-chart__meta">
         <h3 className="bv-chart__label">{props.label}</h3>
-        {latest !== null && (
-          <div className="bv-chart__reading">
-            <AnimatedNumber
-              className="bv-chart__value"
-              value={latest}
-              decimals={2}
-            />
-            {props.unit ? (
-              <span className="bv-chart__unit">{props.unit}</span>
-            ) : null}
-          </div>
-        )}
+        <div className="bv-chart__meta-values">
+          {setpoint != null ? (
+            <div className="bv-chart__setpoint" title={setpointLabel}>
+              <span className="bv-chart__setpoint-tag">SP</span>
+              <AnimatedNumber
+                className="bv-chart__setpoint-value"
+                value={setpoint}
+                decimals={2}
+              />
+              {props.unit ? (
+                <span className="bv-chart__unit">{props.unit}</span>
+              ) : null}
+            </div>
+          ) : null}
+          {latest !== null && (
+            <div className="bv-chart__reading">
+              <AnimatedNumber
+                className="bv-chart__value"
+                value={latest}
+                decimals={2}
+              />
+              {props.unit ? (
+                <span className="bv-chart__unit">{props.unit}</span>
+              ) : null}
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="bv-chart__plot">
@@ -158,8 +195,24 @@ const Chart: React.FC<ChartProps> = (props) => {
                   strokeWidth: 1,
                   strokeDasharray: "4 4",
                 }}
-                content={<ChartTooltip labelName={props.label} unit={props.unit} />}
+                content={
+                  <ChartTooltip
+                    labelName={props.label}
+                    unit={props.unit}
+                    setpoint={setpoint}
+                    setpointLabel={setpointLabel}
+                  />
+                }
               />
+              {setpoint != null ? (
+                <ReferenceLine
+                  y={setpoint}
+                  stroke="var(--bv-text-secondary)"
+                  strokeDasharray="5 4"
+                  strokeWidth={1.5}
+                  ifOverflow="extendDomain"
+                />
+              ) : null}
               <Area
                 type="monotone"
                 dataKey="value"
@@ -194,11 +247,15 @@ function ChartTooltip({
   payload,
   labelName,
   unit,
+  setpoint,
+  setpointLabel,
 }: {
   active?: boolean;
   payload?: Array<{ value?: number | string; payload?: ChartPoint }>;
   labelName: string;
   unit?: string;
+  setpoint?: number | null;
+  setpointLabel?: string;
 }) {
   if (!active || !payload?.length) return null;
 
@@ -217,6 +274,15 @@ function ChartTooltip({
         />
         {unit ? <span className="bv-chart__unit">{unit}</span> : null}
       </div>
+      {setpoint != null ? (
+        <div className="bv-chart__tooltip-setpoint">
+          {setpointLabel ?? "SP"}{" "}
+          <span className="bv-chart__tooltip-setpoint-value">
+            {setpoint.toFixed(2)}
+            {unit ? ` ${unit}` : ""}
+          </span>
+        </div>
+      ) : null}
       {time && <div className="bv-chart__tooltip-time">{time}</div>}
     </div>
   );

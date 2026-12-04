@@ -103,6 +103,9 @@ import {
   doseUtilitiesLinkedToReactor,
   jacketUtilitiesLinkedToReactor,
 } from "../../../lib/reactorUtilitySupply";
+import { buildThermalLoopLayout } from "../../../lib/thermalLoopTopology";
+import { useThermalLoopFields } from "./useThermalLoopFields";
+import type { ThermalLoopDrive } from "../../../lib/thermalLoopColor";
 import {
   parsePlantTag,
   toPlantTagPatch,
@@ -611,6 +614,28 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
       return next;
     });
   }, []);
+  const [reactorJacketDrives, setReactorJacketDrives] = useState(
+    () => new Map<string, ThermalLoopDrive>()
+  );
+  const reportJacketThermal = useCallback(
+    (reactorId: string, drive: ThermalLoopDrive) => {
+      setReactorJacketDrives((prev) => {
+        const cur = prev.get(reactorId);
+        if (
+          cur &&
+          cur.pumpOn === drive.pumpOn &&
+          cur.setpointC === drive.setpointC &&
+          cur.vesselTempC === drive.vesselTempC
+        ) {
+          return prev;
+        }
+        const next = new Map(prev);
+        next.set(reactorId, drive);
+        return next;
+      });
+    },
+    []
+  );
   const [reactorDoseModes, setReactorDoseModes] = useState(
     () => new Map<string, DoseMode>()
   );
@@ -1608,6 +1633,29 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
     return map;
   }, [nodes, edges, reactorJacketModes]);
 
+  const jacketUtilToReactor = useMemo(() => {
+    const devices = toNetworkDevices(nodes);
+    const netEdges = toNetworkEdges(edges);
+    const map = new Map<string, string>();
+    for (const [reactorId] of reactorJacketModes) {
+      for (const utilId of jacketUtilitiesLinkedToReactor(
+        reactorId,
+        devices,
+        netEdges
+      )) {
+        if (!map.has(utilId)) map.set(utilId, reactorId);
+      }
+    }
+    return map;
+  }, [nodes, edges, reactorJacketModes]);
+
+  const thermalLoopLayout = useMemo(
+    () => buildThermalLoopLayout(toNetworkDevices(nodes), toNetworkEdges(edges)),
+    [nodes, edges]
+  );
+
+  const thermalLoopFields = useThermalLoopFields(reactorJacketDrives);
+
   const doseUtilityModes = useMemo(() => {
     const devices = toNetworkDevices(nodes);
     const netEdges = toNetworkEdges(edges);
@@ -1951,7 +1999,11 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
       reactorUtilities,
       reactorJacketModes,
       reportJacketMode,
+      reportJacketThermal,
       jacketUtilityModes,
+      thermalLoopLayout,
+      thermalLoopFields,
+      jacketUtilToReactor,
       reactorDoseModes,
       reportDoseMode,
       doseUtilityModes,
@@ -1981,7 +2033,11 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
       reactorUtilities,
       reactorJacketModes,
       reportJacketMode,
+      reportJacketThermal,
       jacketUtilityModes,
+      thermalLoopLayout,
+      thermalLoopFields,
+      jacketUtilToReactor,
       reactorDoseModes,
       reportDoseMode,
       doseUtilityModes,

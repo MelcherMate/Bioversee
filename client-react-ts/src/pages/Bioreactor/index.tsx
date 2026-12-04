@@ -84,6 +84,8 @@ function Bioreactor({ user }: BioreactorProps) {
           <BioreactorCharts
             deviceId={device.id}
             equipment={controller.equipment}
+            tempSetpoint={controller.pumps.tempSetpoint}
+            phSetpoint={controller.pumps.phSetpoint}
           />
         </aside>
       ) : null}

@@ -44,6 +44,7 @@ import {
 import { parsePlantTag } from "../../../lib/plantTags";
 import { useBlueprint } from "./BlueprintContext";
 import PipeDirectionPicker from "./PipeDirectionPicker";
+import { useDoseSpeciesBridge } from "./useDoseSpeciesBridge";
 
 /** Reactor drawing is authored at 800 px wide; 0.6 renders vessels + instruments at 2× scale. */
 export const REACTOR_SCALE = 0.6;
@@ -59,7 +60,7 @@ export const REACTOR_DRAG_HANDLE = [
   ".br-fill-inlet__svg :is(path, circle, rect, ellipse)",
   ".br-outflow__svg :is(path, circle, rect, ellipse)",
   ".aerator-supply__pipe :is(path, circle, rect, ellipse)",
-  ".base-acid-pipe-run :is(path, circle, rect, ellipse)",
+  ".dose-injection__svg :is(path, circle, rect, ellipse)",
 ].join(", ");
 
 export type ReactorNodeData = { device: AccessibleDevice };
@@ -237,10 +238,15 @@ export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData
     openAssignTag,
     reactorUtilities,
     reportJacketMode,
+    reportJacketThermal,
     reportDoseMode,
     reportAirMode,
+    thermalLoopLayout,
+    thermalLoopFields,
     push,
   } = useBlueprint();
+  const jacketTempField = thermalLoopFields.get(id) ?? null;
+  const jacketLoopSpan = thermalLoopLayout.reactorSpans.get(id) ?? null;
   const utilitySupply = reactorUtilities.get(id) ?? {
     jacket: false,
     air: false,
@@ -254,15 +260,23 @@ export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData
     utilitySupply
   );
 
-  useEffect(() => {
-    if (!controller) return;
-    reportJacketMode(id, controller.vessel.jacketMode);
-  }, [controller, id, reportJacketMode]);
+  // Acid↔base: full shut-off animation, then a fresh start for the new reagent.
+  const rawDoseMode = controller?.vessel.doseMode ?? "idle";
+  const doseMode = useDoseSpeciesBridge(rawDoseMode);
 
   useEffect(() => {
     if (!controller) return;
-    reportDoseMode(id, controller.vessel.doseMode);
-  }, [controller, id, reportDoseMode]);
+    reportJacketMode(id, controller.vessel.jacketMode);
+    reportJacketThermal(id, {
+      pumpOn: controller.pumps.jacket,
+      setpointC: controller.pumps.tempSetpoint,
+      vesselTempC: controller.liveTempC,
+    });
+  }, [controller, id, reportJacketMode, reportJacketThermal]);
+
+  useEffect(() => {
+    reportDoseMode(id, doseMode);
+  }, [id, doseMode, reportDoseMode]);
 
   useEffect(() => {
     if (!controller) return;
@@ -338,9 +352,12 @@ export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData
         {controller ? (
           <BioreactorCard
             {...controller.vessel}
+            doseMode={doseMode}
             jacketAwaitExternal={jacketInLinked}
             doseAwaitExternal={doseLinked}
             airAwaitExternal={airLinked}
+            jacketTempField={jacketTempField}
+            jacketLoopSpan={jacketLoopSpan}
             translateX={-(layout.cardWidth * (1 - REACTOR_SCALE)) / 2}
             translateY={-(layout.cardHeight * (1 - REACTOR_SCALE)) / 2}
             scale={REACTOR_SCALE}
@@ -497,6 +514,8 @@ export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData
           <BioreactorCharts
             deviceId={controller.device.id}
             equipment={controller.equipment}
+            tempSetpoint={controller.pumps.tempSetpoint}
+            phSetpoint={controller.pumps.phSetpoint}
           />
         </DockPortal>
       ) : null}

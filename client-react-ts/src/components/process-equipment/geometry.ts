@@ -11,6 +11,8 @@ export const EQUIPMENT_DRAW_SIZE = 240;
 export const EQUIPMENT_HALF = EQUIPMENT_DRAW_SIZE / 2;
 /** X offset of the pump's top discharge nozzle relative to center (before flip/rotation). */
 export const PUMP_DISCHARGE_DX = -42;
+/** X offset of the dose skid ferrule tip relative to center (before flip/rotation). */
+export const DOSE_OUTLET_DX = 65;
 
 export const VALVE_VIEWBOX: ViewBox = { x: -120, y: -120, w: 240, h: 240 };
 export const VALVE_PORTS = {

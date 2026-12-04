@@ -6,8 +6,8 @@ struct DeviceOverview: Equatable {
     var temperature: Double?
     var ph: Double?
     var pressure: Double?
-    var warmWaterOn = false
-    var coldWaterOn = false
+    var jacketOn = false
+    var doseOn = false
     var acidOn = false
     var baseOn = false
     var rotorRpm: Double = 0
@@ -16,10 +16,15 @@ struct DeviceOverview: Equatable {
 
     var activePumps: [String] {
         var names: [String] = []
-        if warmWaterOn { names.append("Warm") }
-        if coldWaterOn { names.append("Cold") }
-        if acidOn { names.append("Acid") }
-        if baseOn { names.append("Base") }
+        if jacketOn { names.append("Jacket") }
+        if doseOn {
+            if acidOn { names.append("Acid") }
+            else if baseOn { names.append("Base") }
+            else { names.append("Dose") }
+        } else {
+            if acidOn { names.append("Acid") }
+            if baseOn { names.append("Base") }
+        }
         return names
     }
 }
@@ -38,8 +43,14 @@ enum DeviceOverviewService {
             temperature: sensorMap["temperature"],
             ph: sensorMap["ph"],
             pressure: sensorMap["pressure"],
-            warmWaterOn: switchMap["switchWarmWaterPump"] ?? false,
-            coldWaterOn: switchMap["switchColdWaterPump"] ?? false,
+            jacketOn: switchMap["switchJacketPump"]
+                ?? switchMap["switchWarmWaterPump"]
+                ?? switchMap["switchColdWaterPump"]
+                ?? false,
+            doseOn: switchMap["switchDoseControl"]
+                ?? switchMap["switchAcidPump"]
+                ?? switchMap["switchBasePump"]
+                ?? false,
             acidOn: switchMap["switchAcidPump"] ?? false,
             baseOn: switchMap["switchBasePump"] ?? false,
             rotorRpm: sliderMap["rotor"] ?? 0,

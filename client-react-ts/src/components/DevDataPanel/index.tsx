@@ -83,6 +83,7 @@ const SWITCH_GROUPS: PresetGroup[] = [
     device: "Bioreactor",
     items: [
       { name: "switchJacketPump", label: "Jacket pump" },
+      { name: "switchDoseControl", label: "Dose control" },
       { name: "switchAcidPump", label: "Acid pump" },
       { name: "switchBasePump", label: "Base pump" },
     ],
@@ -309,6 +310,8 @@ function DevDataPanel({ open, onClose, user }: DevDataPanelProps) {
           );
           await insertSwitchState(id, "switchJacketPump", true, user.id);
           await insertSliderState(id, "temperature_setpoint", 37, user.id);
+          await insertSwitchState(id, "switchDoseControl", true, user.id);
+          await insertSliderState(id, "ph_setpoint", 7, user.id);
           return;
         }
 

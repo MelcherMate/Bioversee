@@ -115,6 +115,10 @@ export async function seedOnboardingSampleData(
     await insertSliderState(deviceId, "aerator", 55, userId);
     await insertSwitchState(deviceId, "switchJacketPump", false, userId);
     await insertSliderState(deviceId, "temperature_setpoint", 37, userId);
+    await insertSwitchState(deviceId, "switchDoseControl", false, userId);
+    await insertSliderState(deviceId, "ph_setpoint", 7, userId);
+    await insertSwitchState(deviceId, "switchAcidPump", false, userId);
+    await insertSwitchState(deviceId, "switchBasePump", false, userId);
   } else if (type === "pressure_vessel") {
     const level = rows[rows.length - 1]?.value ?? 50;
     await insertSliderState(deviceId, "vesselLevel", level, userId);

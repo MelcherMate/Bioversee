@@ -63,7 +63,6 @@ import {
 import {
   AIR_FLOW_WIDTH,
   AIR_PIPE_OD,
-  DOSE_FLOW_WIDTH,
   DOSE_PIPE_OD,
   PIPE_MEDIA_PAINT,
   THERMAL_FLOW_WIDTH,
@@ -71,8 +70,14 @@ import {
 } from "../../../lib/pipeMedia";
 import type { ForkMode } from "../../../lib/pipeNetwork";
 import { parsePlantTag } from "../../../lib/plantTags";
+import {
+  thermalFieldColorAt,
+  thermalFieldColorStops,
+  type ThermalLoopField,
+} from "../../../lib/thermalLoopColor";
 import { useBlueprint } from "./BlueprintContext";
 import { REACTOR_SCALE } from "./ReactorNode";
+import { useDoseSkidSequence } from "./useDoseSkidSequence";
 import { usePlantFlowVisual } from "./usePlantFlowVisual";
 import { useUtilityPipeContent } from "./useUtilityPipeContent";
 import "./PipeFittingNode.css";
@@ -327,6 +332,7 @@ function FittingWaterStroke({
   waterW,
   linecap,
   color = APPLE_DEPTH_COLORS.blue,
+  colorStops,
 }: {
   d: string;
   head01: number;
@@ -334,6 +340,8 @@ function FittingWaterStroke({
   waterW: number;
   linecap: "butt" | "round";
   color?: string;
+  /** Continuous convective temperature profile along this stub (0→1). */
+  colorStops?: Array<{ at01: number; color: string }>;
 }) {
   const ref = useRef<SVGPathElement>(null);
   const [length, setLength] = useState(0);
@@ -344,20 +352,64 @@ function FittingWaterStroke({
   }, [d]);
   const span = Math.max(0, head01 - tail01);
   if (span < 0.01) return null;
+  const profile = colorStops && colorStops.length >= 2;
   return (
-    <path
-      ref={ref}
-      className="bp-fitting__water"
-      d={d}
-      fill="none"
-      stroke={color}
-      strokeWidth={waterW}
-      strokeLinecap={linecap}
-      strokeLinejoin="round"
-      strokeDasharray={length > 0 ? `${span * length} ${length}` : undefined}
-      strokeDashoffset={length > 0 ? -tail01 * length : undefined}
-      opacity={length > 0 ? 1 : 0}
-    />
+    <>
+      {profile ? (
+        colorStops!.slice(0, -1).map((stop, idx) => {
+          const next = colorStops![idx + 1]!;
+          const a = Math.max(tail01, Math.min(head01, stop.at01));
+          const b = Math.max(tail01, Math.min(head01, next.at01));
+          const seg = b - a;
+          if (seg < 0.004) return null;
+          return (
+            <path
+              key={`fitting-thermal-${idx}`}
+              className="bp-fitting__water bp-fitting__water--thermal-profile"
+              d={d}
+              fill="none"
+              stroke={stop.color}
+              strokeWidth={waterW}
+              strokeLinecap={linecap}
+              strokeLinejoin="round"
+              strokeDasharray={
+                length > 0 ? `${seg * length} ${length}` : undefined
+              }
+              strokeDashoffset={length > 0 ? -a * length : undefined}
+              opacity={length > 0 ? 1 : 0}
+            />
+          );
+        })
+      ) : (
+        <path
+          ref={ref}
+          className="bp-fitting__water"
+          d={d}
+          fill="none"
+          stroke={color}
+          strokeWidth={waterW}
+          strokeLinecap={linecap}
+          strokeLinejoin="round"
+          strokeDasharray={
+            length > 0 ? `${span * length} ${length}` : undefined
+          }
+          strokeDashoffset={length > 0 ? -tail01 * length : undefined}
+          opacity={length > 0 ? 1 : 0}
+        />
+      )}
+      {/* Measure length even when profile painting skips the base path. */}
+      {profile ? (
+        <path
+          ref={ref}
+          d={d}
+          fill="none"
+          stroke="none"
+          strokeWidth={0}
+          opacity={0}
+          aria-hidden
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -503,6 +555,8 @@ function FittingDrawing({
   waterSegs,
   jacketMode = "idle",
   jacketReturnConnected = false,
+  jacketField = null,
+  jacketUtilSpan = null,
   doseMode = "idle",
   airActive = false,
 }: {
@@ -511,6 +565,11 @@ function FittingDrawing({
   waterSegs: FittingWaterSeg[];
   jacketMode?: JacketUtilityMode;
   jacketReturnConnected?: boolean;
+  jacketField?: ThermalLoopField | null;
+  jacketUtilSpan?: {
+    outlet: { start01: number; end01: number };
+    inlet: { start01: number; end01: number };
+  } | null;
   doseMode?: DoseUtilityMode;
   airActive?: boolean;
 }) {
@@ -528,11 +587,12 @@ function FittingDrawing({
   const wide = fittingHandleOd(config, "wide");
   const thin = fittingHandleOd(config, "thin");
 
-  // Legacy merger forks mirror top↔bottom; pumps mirror left↔right.
+  // Legacy merger forks mirror top↔bottom; pumps / jacket skids mirror left↔right.
   const flipTransform =
     fork && config.flip
       ? `matrix(1 0 0 -1 0 ${2 * cy})`
-      : config.kind === "pump" && config.flip
+      : (config.kind === "pump" || isJacketUtilityKind(config.kind)) &&
+          config.flip
         ? `matrix(-1 0 0 1 ${2 * cx} 0)`
         : undefined;
 
@@ -562,11 +622,11 @@ function FittingDrawing({
   const airDutyMedia = airActive ? ("air" as const) : null;
   const jacketStub = useUtilityPipeContent(
     jacketDutyMedia,
-    isJacketUtilityKind(config.kind)
+    isJacketUtilityKind(config.kind),
+    { retainOnStop: true }
   );
-  const doseStub = useUtilityPipeContent(
-    doseDutyMedia,
-    isDoseUtilityKind(config.kind)
+  const doseSeq = useDoseSkidSequence(
+    isDoseUtilityKind(config.kind) ? doseMode : "idle"
   );
   const airStub = useUtilityPipeContent(
     airDutyMedia,
@@ -659,10 +719,30 @@ function FittingDrawing({
                   <JacketUtilityGlyph
                     mode={jacketMode}
                     pipeOd={THERMAL_PIPE_OD}
+                    fluidColor={
+                      jacketField
+                        ? thermalFieldColorAt(
+                            jacketField,
+                            // Sight glass sits at the HX / pump — follow outlet color.
+                            jacketUtilSpan?.outlet.end01 ?? 0.05
+                          )
+                        : undefined
+                    }
                   />
                 ) : null}
                 {isDoseUtilityKind(config.kind) ? (
-                  <DoseUtilityGlyph mode={doseMode} pipeOd={DOSE_PIPE_OD} />
+                  <DoseUtilityGlyph
+                    mode={doseMode}
+                    pipeOd={DOSE_PIPE_OD}
+                    flow={{
+                      paint: doseSeq.paint,
+                      tubeHead: doseSeq.tube.head,
+                      tubeTail: doseSeq.tube.tail,
+                      rotorHead: doseSeq.rotor.head,
+                      rotorTail: doseSeq.rotor.tail,
+                      spinning: doseSeq.spinning,
+                    }}
+                  />
                 ) : null}
               </g>
               {waterElements}
@@ -680,35 +760,67 @@ function FittingDrawing({
               {jacketStub.paintMedia &&
               jacketStub.head - jacketStub.tail > 0.01 ? (
                 <>
-                  <FittingWaterStroke
-                    d={`M ${cx + 62} ${cy} H ${size}`}
-                    head01={jacketStub.head}
-                    tail01={jacketStub.tail}
-                    waterW={THERMAL_FLOW_WIDTH}
-                    linecap="butt"
-                    color={PIPE_MEDIA_PAINT[jacketStub.paintMedia].liquid}
-                  />
-                  {jacketReturnConnected ? (
-                    <FittingWaterStroke
-                      d={`M 0 ${cy} H ${cx - 68}`}
-                      head01={jacketStub.head}
-                      tail01={jacketStub.tail}
-                      waterW={THERMAL_FLOW_WIDTH}
-                      linecap="butt"
-                      color={PIPE_MEDIA_PAINT[jacketStub.paintMedia].liquid}
-                    />
-                  ) : null}
+                  {(() => {
+                    const fallback =
+                      PIPE_MEDIA_PAINT[jacketStub.paintMedia].liquid;
+                    const outletStops =
+                      jacketField && jacketUtilSpan
+                        ? thermalFieldColorStops(
+                            jacketField,
+                            jacketUtilSpan.outlet.start01,
+                            jacketUtilSpan.outlet.end01,
+                            8
+                          )
+                        : undefined;
+                    const inletStops =
+                      jacketField && jacketUtilSpan
+                        ? thermalFieldColorStops(
+                            jacketField,
+                            jacketUtilSpan.inlet.start01,
+                            jacketUtilSpan.inlet.end01,
+                            8
+                          )
+                        : undefined;
+                    return (
+                      <>
+                        <FittingWaterStroke
+                          d={`M ${cx + 62} ${cy} H ${size}`}
+                          head01={jacketStub.head}
+                          tail01={jacketStub.tail}
+                          waterW={THERMAL_FLOW_WIDTH}
+                          linecap="butt"
+                          color={
+                            jacketField
+                              ? thermalFieldColorAt(
+                                  jacketField,
+                                  jacketUtilSpan?.outlet.start01 ?? 0
+                                )
+                              : fallback
+                          }
+                          colorStops={outletStops}
+                        />
+                        {jacketReturnConnected ? (
+                          <FittingWaterStroke
+                            d={`M 0 ${cy} H ${cx - 68}`}
+                            head01={jacketStub.head}
+                            tail01={jacketStub.tail}
+                            waterW={THERMAL_FLOW_WIDTH}
+                            linecap="butt"
+                            color={
+                              jacketField
+                                ? thermalFieldColorAt(
+                                    jacketField,
+                                    jacketUtilSpan?.inlet.start01 ?? 1
+                                  )
+                                : fallback
+                            }
+                            colorStops={inletStops}
+                          />
+                        ) : null}
+                      </>
+                    );
+                  })()}
                 </>
-              ) : null}
-              {doseStub.paintMedia && doseStub.head - doseStub.tail > 0.01 ? (
-                <FittingWaterStroke
-                  d={`M ${cx + 65} ${cy} H ${size}`}
-                  head01={doseStub.head}
-                  tail01={doseStub.tail}
-                  waterW={DOSE_FLOW_WIDTH}
-                  linecap="butt"
-                  color={PIPE_MEDIA_PAINT[doseStub.paintMedia].liquid}
-                />
               ) : null}
               {/* Repaint closed globe / pump casing above the water line so only stubs show fluid */}
               {config.kind === "valve" ? (
@@ -889,6 +1001,9 @@ export default function PipeFittingNode({
     displayOptions,
     pipeNetwork,
     jacketUtilityModes,
+    thermalLoopLayout,
+    thermalLoopFields,
+    jacketUtilToReactor,
     doseUtilityModes,
     airCompressorModes,
     alignNode,
@@ -896,6 +1011,15 @@ export default function PipeFittingNode({
   } = useBlueprint();
   const jacketMode: JacketUtilityMode =
     jacketUtilityModes.get(id) ?? "idle";
+  const jacketReactorId = jacketUtilToReactor.get(id);
+  const jacketField =
+    jacketReactorId != null
+      ? thermalLoopFields.get(jacketReactorId)
+      : undefined;
+  const jacketUtilSpan =
+    jacketReactorId != null
+      ? thermalLoopLayout.utilSpans.get(id)
+      : undefined;
   const doseMode: DoseUtilityMode = doseUtilityModes.get(id) ?? "idle";
   const airDemand = airCompressorModes.get(id) ?? false;
   const updateNodeInternals = useUpdateNodeInternals();
@@ -1020,7 +1144,10 @@ export default function PipeFittingNode({
         : null;
 
   const canRotate = config.kind !== "cross";
-  const canFlip = isForkKind(config.kind) || config.kind === "pump";
+  const canFlip =
+    isForkKind(config.kind) ||
+    config.kind === "pump" ||
+    isJacketUtilityKind(config.kind);
   const showTools =
     editing &&
     isPrimary &&
@@ -1056,6 +1183,8 @@ export default function PipeFittingNode({
         waterSegs={waterSegs}
         jacketMode={jacketMode}
         jacketReturnConnected={jacketReturnConnected}
+        jacketField={jacketField ?? null}
+        jacketUtilSpan={jacketUtilSpan ?? null}
         doseMode={doseMode}
         airActive={airActive}
       />

@@ -20,6 +20,8 @@ import {
   type PipeFittingKind,
 } from "../../../lib/pipeFittings";
 import {
+  DOSE_SKID_LEAD_MS,
+  DOSE_SLUG_NORM_SPEED,
   fixedMediaOd,
   mediaFamily,
   mediaFromDoseMode,
@@ -33,6 +35,7 @@ import type {
   DoseMode,
   JacketMode,
 } from "../../../components/Canvas/BioreactorCard";
+import { thermalFieldColorStops } from "../../../lib/thermalLoopColor";
 import { useBlueprint } from "./BlueprintContext";
 import {
   isDutyUtilityMedia,
@@ -347,6 +350,9 @@ export default function PipeEdge({
     pipeNetwork,
     reactorJacketModes,
     jacketUtilityModes,
+    thermalLoopLayout,
+    thermalLoopFields,
+    jacketUtilToReactor,
     reactorDoseModes,
     doseUtilityModes,
     reactorAirModes,
@@ -442,7 +448,49 @@ export default function PipeEdge({
       : isDutyUtilityMedia(media)
         ? media
         : null;
-  const utilityContent = useUtilityPipeContent(dutyMedia, utilityFamily);
+  const utilityContent = useUtilityPipeContent(dutyMedia, utilityFamily, {
+    speed: fam === "dose" ? DOSE_SLUG_NORM_SPEED : undefined,
+    // Mirror fill: plant waits for skid (tubes→rotor) before leaving the ferrule.
+    startDelayMs: fam === "dose" ? DOSE_SKID_LEAD_MS : 0,
+    drainDelayMs: fam === "dose" ? DOSE_SKID_LEAD_MS : 0,
+    // Quick on/off: keep in-flight liquid moving toward the reactor.
+    flushOnStop: fam === "dose",
+    // Jacket loop stays charged when the TCU stops; only flow dashes pause.
+    retainOnStop: fam === "thermal",
+  });
+  const alongSource = utilityAlongSource(
+    sourceDevice,
+    sourceHandleId,
+    targetDevice,
+    targetHandleId,
+    flowForward
+  );
+  const thermalReactorId =
+    fam === "thermal"
+      ? thermalLoopLayout.edgeReactorIds.get(id) ??
+        (sourceDevice?.type === "bioreactor"
+          ? source
+          : targetDevice?.type === "bioreactor"
+            ? target
+            : jacketUtilToReactor.get(source) ??
+              jacketUtilToReactor.get(target) ??
+              null)
+      : null;
+  const thermalField =
+    thermalReactorId != null
+      ? thermalLoopFields.get(thermalReactorId)
+      : undefined;
+  const thermalSpan =
+    fam === "thermal" ? thermalLoopLayout.edgeSpans.get(id) : undefined;
+  const thermalColorStops =
+    fam === "thermal" && thermalField
+      ? thermalFieldColorStops(
+          thermalField,
+          thermalSpan?.start01 ?? 0,
+          thermalSpan?.end01 ?? 1,
+          10
+        )
+      : undefined;
   const utilityFlow =
     utilityContent.paintMedia &&
     utilityContent.head - utilityContent.tail > 0.01
@@ -452,14 +500,9 @@ export default function PipeEdge({
           od: Math.min(sourceOd, targetOd),
           rateFill01: 1,
           flowing: utilityContent.flowing,
-          alongSource: utilityAlongSource(
-            sourceDevice,
-            sourceHandleId,
-            targetDevice,
-            targetHandleId,
-            flowForward
-          ),
+          alongSource,
           blendToInlet: false,
+          colorStops: thermalColorStops,
         }
       : null;
   // Process-water plant transfers win; otherwise show jacket/dose/air duty stream.

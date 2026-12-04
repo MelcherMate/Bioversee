@@ -7,6 +7,11 @@ import type { PushToast } from "../../../components/bioreactor/useBioreactorCont
 import type { BioreactorPiping } from "../../../lib/bioreactorGeometry";
 import type { PipeNetworkRoles } from "../../../lib/pipeNetwork";
 import type { ReactorUtilityAvailability } from "../../../lib/reactorUtilitySupply";
+import type {
+  ThermalLoopDrive,
+  ThermalLoopField,
+} from "../../../lib/thermalLoopColor";
+import type { ThermalLoopLayout } from "../../../lib/thermalLoopTopology";
 import type { AppUser } from "../../../lib/user";
 
 export type CanvasDisplayOptions = {
@@ -54,8 +59,19 @@ export type BlueprintContextValue = {
   /** Live jacket duty per reactor — warm/cold/idle for linked utility glyphs. */
   reactorJacketModes: Map<string, JacketMode>;
   reportJacketMode: (reactorId: string, mode: JacketMode) => void;
+  /**
+   * Continuous jacket HX drive (pump + setpoint + vessel °C) for the convective
+   * loop temperature field.
+   */
+  reportJacketThermal: (reactorId: string, drive: ThermalLoopDrive) => void;
   /** Jacket tank/HX fittings painted from their linked reactor duty. */
   jacketUtilityModes: Map<string, JacketMode>;
+  /** Normalized HX-outlet→return stations for jacket pipes / vessel U / TCU stubs. */
+  thermalLoopLayout: ThermalLoopLayout;
+  /** Convective 1-D temperature field per reactor jacket loop. */
+  thermalLoopFields: Map<string, ThermalLoopField>;
+  /** Jacket TCU fitting id → reactor that drives its loop field. */
+  jacketUtilToReactor: Map<string, string>;
   /** Live dose duty per reactor — acid/base/idle for linked dosing skids. */
   reactorDoseModes: Map<string, DoseMode>;
   reportDoseMode: (reactorId: string, mode: DoseMode) => void;

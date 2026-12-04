@@ -18,7 +18,20 @@ import {
   defaultEquipment,
   defaultPiping,
 } from "../../lib/bioreactorGeometry";
-import { AIR_PIPE_OD, DOSE_PIPE_OD } from "../../lib/pipeMedia";
+import {
+  AIR_PIPE_OD,
+  DOSE_PIPE_OD,
+  DOSE_PIPE_SPEED,
+  DOSE_NOZZLE_PATH_LENGTH,
+  DOSE_PLANT_EDGE_MS,
+  DOSE_SKID_LEAD_MS,
+  DOSE_VESSEL_ARRIVAL_MS,
+} from "../../lib/pipeMedia";
+import {
+  thermalFieldColorAt,
+  thermalFieldColorStops,
+  type ThermalLoopField,
+} from "../../lib/thermalLoopColor";
 import {
   layoutFromGeometry,
   layoutCssVars,
@@ -50,6 +63,9 @@ type BioreactorCardProps = {
   jacketAwaitExternal?: boolean;
   doseAwaitExternal?: boolean;
   airAwaitExternal?: boolean;
+  /** Shared HX→jacket loop convective temperature field from the plant blueprint. */
+  jacketTempField?: ThermalLoopField | null;
+  jacketLoopSpan?: { start01: number; end01: number } | null;
   /** Optional fittings; omitted keys default to enabled. */
   equipment?: Partial<BioreactorEquipment>;
   /** Wave + bubble motion scales vs water (from fluid config). */
@@ -74,10 +90,10 @@ type BioreactorCardProps = {
 const JACKET_WATER_WIDTH = PIPE_OD - 6;
 /** Nominal centerline length for dash mapping (matches pathLength). */
 const JACKET_FLOW_PATH_LENGTH = 1280;
-/** Warm jacket water — previous red that read better than orange. */
+/** Warm / cold ends of the jacket temperature color scale. */
 const JACKET_WATER_WARM = "#e11d48";
 const JACKET_WATER_COLD: string = APPLE_DEPTH_COLORS.cyan;
-/** Left→right color sweep duration when switching warm ↔ cold. */
+/** Local vessel-only color travel when no plant HX loop wave is provided. */
 const JACKET_COLOR_BLEND_SECONDS = 7.5;
 
 /**
@@ -87,9 +103,11 @@ const JACKET_FLOW_DASH = 28;
 const JACKET_FLOW_GAP = 72;
 const JACKET_FLOW_CYCLE = JACKET_FLOW_DASH + JACKET_FLOW_GAP;
 const JACKET_FLOW_CYCLE_SECONDS = 0.7;
-/** Pipe fill/clear speed — 2× dash travel. */
-const JACKET_PIPE_WATER_SPEED =
-  (JACKET_FLOW_CYCLE / JACKET_FLOW_CYCLE_SECONDS) * 2;
+/**
+ * Pipe fill/clear speed — finish the vessel U in about one plant-edge beat so
+ * jacket liquid does not lag far behind the already-full plant stubs.
+ */
+const JACKET_PIPE_WATER_SPEED = JACKET_FLOW_PATH_LENGTH / 0.95;
 const JACKET_FLOW_LINE_WIDTH = 2.5;
 
 function hexToRgb(hex: string) {
@@ -111,19 +129,16 @@ function lerpHex(from: string, to: string, t: number) {
   return `#${[r, g, bl].map((n) => n.toString(16).padStart(2, "0")).join("")}`;
 }
 
-/** Soft band width as a fraction of jacket width for the L→R color front. */
-const JACKET_COLOR_SWEEP_BAND = 0.16;
-
 type JacketWaterBlend = {
   fromColor: string;
   toColor: string;
-  /** 0 → 1 left-to-right sweep; 1 means settled on toColor. */
+  /** 0 → 1 along the jacket path with the flow; 1 = settled on toColor. */
   progress: number;
 };
 
 /**
- * First pump-on snaps to target color. Warm ↔ cold sweeps new color
- * left → right over 7.5s with a soft red↔blue fade at the front.
+ * Standalone vessel fallback: warm ↔ cold travels along the jacket path
+ * (inlet → U → outlet). Plant blueprint prefers the shared HX loop wave.
  */
 function useJacketWaterBlend(mode: JacketMode): JacketWaterBlend {
   const [blend, setBlend] = useState<JacketWaterBlend>({
@@ -248,10 +263,10 @@ function buildJacketPipePath(
 
 /**
  * Pressure-vessel-style pipe water: solid slug with head advancing on pump-on
- * and tail clearing on pump-off.
+ * and tail clearing on pump-off (traveling flush into the vessel).
  *
- * If the pump is already on at mount (page load / refresh), start in the
- * steady full-flow state. Fill/drain animations still run for later toggles.
+ * Quick re-triggers finish the current flush before a new fill starts so
+ * successive pulses cannot stack corrupt head/tail state.
  */
 function usePipeSlug(active: boolean, pathLength: number, speed: number) {
   const [tail, setTail] = useState(0);
@@ -264,6 +279,7 @@ function usePipeSlug(active: boolean, pathLength: number, speed: number) {
   const activeRef = useRef(active);
   const pathLenRef = useRef(pathLength);
   const speedRef = useRef(speed);
+  const pendingOnRef = useRef(false);
   activeRef.current = active;
   pathLenRef.current = pathLength;
   speedRef.current = speed;
@@ -282,10 +298,18 @@ function usePipeSlug(active: boolean, pathLength: number, speed: number) {
       const pathEnd = pathLenRef.current;
       const spd = speedRef.current;
 
-      if (phase === "idle" && on) {
-        phase = "advance";
-        tailRef.current = 0;
-        headRef.current = 0;
+      if (on) pendingOnRef.current = true;
+      if (!on && phase !== "retreat" && phase !== "idle") {
+        pendingOnRef.current = false;
+      }
+
+      if (phase === "idle" && (on || pendingOnRef.current)) {
+        pendingOnRef.current = false;
+        if (on) {
+          phase = "advance";
+          tailRef.current = 0;
+          headRef.current = 0;
+        }
       }
 
       switch (phase) {
@@ -309,19 +333,28 @@ function usePipeSlug(active: boolean, pathLength: number, speed: number) {
           break;
         }
         case "retreat": {
-          headRef.current = pathEnd;
-          if (on) {
-            phase = "advance";
-            break;
+          // Always finish ejecting; a new on waits until idle then advances.
+          const slug = Math.max(0, headRef.current - tailRef.current);
+          if (headRef.current < pathEnd - 0.5) {
+            headRef.current = Math.min(pathEnd, headRef.current + spd * dt);
+            tailRef.current = Math.max(0, headRef.current - slug);
+          } else {
+            headRef.current = pathEnd;
+            tailRef.current = Math.min(
+              headRef.current,
+              tailRef.current + spd * dt,
+            );
           }
-          tailRef.current = Math.min(
-            headRef.current,
-            tailRef.current + spd * dt,
-          );
           if (tailRef.current >= headRef.current - 0.5) {
             tailRef.current = 0;
             headRef.current = 0;
             phase = "idle";
+            if (on || pendingOnRef.current) {
+              pendingOnRef.current = false;
+              if (on) {
+                phase = "advance";
+              }
+            }
           }
           break;
         }
@@ -342,25 +375,199 @@ function usePipeSlug(active: boolean, pathLength: number, speed: number) {
   return { tail, head };
 }
 
-/** Hold vessel utility fill until plant pipes have had time to deliver. */
+/**
+ * Hold vessel utility fill until plant pipes have had time to deliver.
+ *
+ * Pulse rules (keeps lid nozzle aligned with skid → plant):
+ * - Open only after fillDelay from the duty edge that armed it.
+ * - A timed pulse never upgrades to “sustained full” just because duty is on
+ *   again when it opens (that was desyncing the inlet from an empty skid).
+ * - When a pulse window ends while duty is still on, close and re-arm after
+ *   one plant-edge delay so the next fill waits for the current plant slug.
+ */
 function useDelayedActive(
   active: boolean,
   enabled: boolean,
-  delayMs: number
+  fillDelayMs: number,
+  drainDelayMs = 0,
+  deliverPulse = false
 ): boolean {
   const [ready, setReady] = useState(() => active && !enabled);
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
+  const fillDelayRef = useRef(fillDelayMs);
+  fillDelayRef.current = fillDelayMs;
+  const drainDelayRef = useRef(drainDelayMs);
+  drainDelayRef.current = drainDelayMs;
+  const deliverPulseRef = useRef(deliverPulse);
+  deliverPulseRef.current = deliverPulse;
+
+  const readyRef = useRef(ready);
+  readyRef.current = ready;
+  const prevActiveRef = useRef(active);
+  const onAtRef = useRef(0);
+  const openAtRef = useRef(0);
+  /** >0 ⇒ pulse burst with timed close; 0 ⇒ sustained open. */
+  const closeAtRef = useRef(0);
+  const drainAtRef = useRef(0);
+  /** Duty edge that armed the current openAt (for sustained vs pulse). */
+  const armedOnAtRef = useRef(0);
+
+  const pulseFeedMs = (onDurSec: number) =>
+    Math.max(
+      80,
+      Math.min(
+        DOSE_NOZZLE_PATH_LENGTH / DOSE_PIPE_SPEED,
+        Math.max(onDurSec, 0.05)
+      ) * 1000
+    );
+
+  useEffect(() => {
+    if (!enabledRef.current) {
+      openAtRef.current = 0;
+      closeAtRef.current = 0;
+      drainAtRef.current = 0;
+      armedOnAtRef.current = 0;
+      setReady(activeRef.current);
+      readyRef.current = activeRef.current;
+      prevActiveRef.current = activeRef.current;
+      return;
+    }
+
+    // Treat enable-with-duty-already-on as a rising edge (mount / awaitExternal).
+    prevActiveRef.current = false;
+
+    let frame = 0;
+    const tick = (now: number) => {
+      const on = activeRef.current;
+      const prev = prevActiveRef.current;
+      prevActiveRef.current = on;
+      const fillDelay = fillDelayRef.current;
+      const drainDelay = drainDelayRef.current;
+      const pulse = deliverPulseRef.current;
+
+      if (on && !prev) {
+        onAtRef.current = now;
+        drainAtRef.current = 0;
+        if (readyRef.current) {
+          // Already delivering — keep closeAt so off can extend a pulse burst.
+        } else if (
+          openAtRef.current > now &&
+          openAtRef.current <= now + fillDelay
+        ) {
+          // A prior pulse is still in transit in the plant — keep its arrival.
+        } else {
+          // Fresh cycle: arm arrival from this on edge.
+          openAtRef.current = now + fillDelay;
+          closeAtRef.current = 0;
+          armedOnAtRef.current = now;
+        }
+      }
+
+      // Duty already on but never armed (no rising edge) — still schedule open.
+      if (
+        on &&
+        !readyRef.current &&
+        openAtRef.current <= 0 &&
+        closeAtRef.current <= 0 &&
+        drainAtRef.current <= 0
+      ) {
+        onAtRef.current = onAtRef.current || now;
+        openAtRef.current = now + fillDelay;
+        closeAtRef.current = 0;
+        armedOnAtRef.current = now;
+      }
+
+      if (!on && prev) {
+        const onDurSec = Math.max(0.05, (now - (onAtRef.current || now)) / 1000);
+        const feedMs = pulseFeedMs(onDurSec);
+        // Time for the plant slug to finish reaching the lid after this off.
+        const plantFilledSec = Math.max(
+          0,
+          onDurSec - DOSE_SKID_LEAD_MS / 1000
+        );
+        const plantRemainMs = Math.max(
+          0,
+          DOSE_PLANT_EDGE_MS - plantFilledSec * 1000
+        );
+
+        if (readyRef.current) {
+          if (closeAtRef.current > 0) {
+            closeAtRef.current = Math.max(closeAtRef.current, now) + feedMs;
+          } else if (drainDelay > 0) {
+            drainAtRef.current = now + drainDelay;
+          } else {
+            readyRef.current = false;
+            setReady(false);
+          }
+        } else if (pulse) {
+          // Open when the plant bolus arrives, not after a full skid+edge from on.
+          const arrival = now + plantRemainMs;
+          if (!openAtRef.current || openAtRef.current > arrival) {
+            openAtRef.current = arrival;
+          }
+          armedOnAtRef.current = onAtRef.current || now - onDurSec * 1000;
+          const base = Math.max(closeAtRef.current, openAtRef.current);
+          closeAtRef.current = base + feedMs + Math.min(feedMs, plantRemainMs);
+        } else {
+          openAtRef.current = 0;
+          closeAtRef.current = 0;
+        }
+        onAtRef.current = 0;
+      }
+
+      if (!readyRef.current && openAtRef.current > 0 && now >= openAtRef.current) {
+        openAtRef.current = 0;
+        readyRef.current = true;
+        setReady(true);
+        // Sustained only if duty is still the same continuous on that armed
+        // this open and no pulse close was queued.
+        if (on && closeAtRef.current <= 0 && armedOnAtRef.current > 0) {
+          closeAtRef.current = 0;
+        }
+      }
+
+      if (readyRef.current && drainAtRef.current > 0 && now >= drainAtRef.current) {
+        drainAtRef.current = 0;
+        closeAtRef.current = 0;
+        openAtRef.current = 0;
+        readyRef.current = false;
+        setReady(false);
+      }
+
+      if (readyRef.current && closeAtRef.current > 0 && now >= closeAtRef.current) {
+        closeAtRef.current = 0;
+        if (on) {
+          // Pulse finished but duty still on — re-arm after one plant edge so
+          // the inlet does not stay full while the skid is still catching up.
+          readyRef.current = false;
+          setReady(false);
+          openAtRef.current = now + DOSE_PLANT_EDGE_MS;
+          armedOnAtRef.current = now;
+          closeAtRef.current = 0;
+        } else {
+          openAtRef.current = 0;
+          readyRef.current = false;
+          setReady(false);
+        }
+      }
+
+      frame = requestAnimationFrame(tick);
+    };
+
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [enabled]);
+
   useEffect(() => {
     if (!enabled) {
       setReady(active);
-      return;
+      readyRef.current = active;
     }
-    if (!active) {
-      setReady(false);
-      return;
-    }
-    const timer = window.setTimeout(() => setReady(true), delayMs);
-    return () => window.clearTimeout(timer);
-  }, [active, enabled, delayMs]);
+  }, [enabled, active]);
+
   return ready;
 }
 
@@ -368,6 +575,10 @@ type ThermalJacketProps = {
   mode: JacketMode;
   layout: BioreactorLayout;
   awaitExternal?: boolean;
+  /** Shared plant loop temperature field (HX outlet → around → return). */
+  tempField?: ThermalLoopField | null;
+  /** This vessel U's station on the shared loop (0→1). */
+  loopSpan?: { start01: number; end01: number } | null;
 };
 
 /** Yellow industrial TX with green status lamp in a black box — for pipe flowmeters. */
@@ -452,14 +663,32 @@ function PipeFlowmeter({
   );
 }
 
-function ThermalJacket({ mode, layout, awaitExternal = false }: ThermalJacketProps) {
+function ThermalJacket({
+  mode,
+  layout,
+  awaitExternal = false,
+  tempField = null,
+  loopSpan = null,
+}: ThermalJacketProps) {
   const prefix = useId().replace(/:/g, "");
   const dutyOn = mode !== "idle";
   // Wait for plant utility pipes to deliver before the vessel run fills.
   const active = useDelayedActive(dutyOn, awaitExternal, 850);
-  const { fromColor, toColor, progress } = useJacketWaterBlend(
-    active ? mode : "idle"
-  );
+  // Once charged, liquid stays in the jacket when the pump stops.
+  const chargedRef = useRef(false);
+  if (active) chargedRef.current = true;
+  const holdLiquid = active || chargedRef.current;
+  // Standalone fallback when no plant field is wired.
+  const localBlend = useJacketWaterBlend(mode);
+  const spanStart = loopSpan?.start01 ?? 0;
+  const spanEnd = loopSpan?.end01 ?? 1;
+  const profileStops = tempField
+    ? thermalFieldColorStops(tempField, spanStart, spanEnd, 12)
+    : null;
+  const fallbackColor =
+    localBlend.progress >= 0.999
+      ? localBlend.toColor
+      : localBlend.fromColor;
   const modeClass =
     mode === "warm"
       ? "thermal-jacket--warm"
@@ -467,16 +696,18 @@ function ThermalJacket({ mode, layout, awaitExternal = false }: ThermalJacketPro
         ? "thermal-jacket--cold"
         : "thermal-jacket--idle";
 
-  const pathStartX = layout.jacketSvg.gradX0 + 20;
+  // Overlap plant-pipe tip stubs so the ferrule seam stays wet.
+  const jacketTipOverlap = 10;
+  const pathStartX = layout.jacketSvg.gradX0 + 20 - jacketTipOverlap;
   const pipePath = buildJacketPipePath(
     layout.vessel,
     layout.jacketThick,
     layout.jacketPipeY,
-    layout.jacketSvg.pathEndX,
+    layout.jacketSvg.pathEndX + jacketTipOverlap,
     pathStartX,
   );
   const { tail, head } = usePipeSlug(
-    active,
+    holdLiquid,
     JACKET_FLOW_PATH_LENGTH,
     JACKET_PIPE_WATER_SPEED,
   );
@@ -486,14 +717,7 @@ function ThermalJacket({ mode, layout, awaitExternal = false }: ThermalJacketPro
     0,
     Math.min(segEnd, JACKET_FLOW_PATH_LENGTH) - segStart,
   );
-
-  const sweeping = progress < 1 && fromColor !== toColor;
-  const settledColor = progress >= 1 ? toColor : fromColor;
-  const waterStroke = sweeping ? `url(#${prefix}-color-sweep)` : settledColor;
-
-  const softStart = Math.max(0, progress - JACKET_COLOR_SWEEP_BAND / 2);
-  const softEnd = Math.min(1, progress + JACKET_COLOR_SWEEP_BAND / 2);
-  const { viewBox, gradX0, gradX1, left, top, width, height } = layout.jacketSvg;
+  const { viewBox, left, top, width, height } = layout.jacketSvg;
 
   // Inlet flowmeter on the left horizontal run
   const midLeft =
@@ -520,21 +744,6 @@ function ThermalJacket({ mode, layout, awaitExternal = false }: ThermalJacketPro
               floodOpacity="0.18"
             />
           </filter>
-          {sweeping ? (
-            <linearGradient
-              id={`${prefix}-color-sweep`}
-              gradientUnits="userSpaceOnUse"
-              x1={gradX0}
-              y1={0}
-              x2={gradX1}
-              y2={0}
-            >
-              <stop offset={0} stopColor={toColor} />
-              <stop offset={softStart} stopColor={toColor} />
-              <stop offset={softEnd} stopColor={fromColor} />
-              <stop offset={1} stopColor={fromColor} />
-            </linearGradient>
-          ) : null}
         </defs>
 
         {/* Left inlet → jacket U → right outlet */}
@@ -556,6 +765,14 @@ function ThermalJacket({ mode, layout, awaitExternal = false }: ThermalJacketPro
             strokeLinejoin="round"
           />
         </g>
+
+        {/* Clamp under the liquid so the bore stays continuous through the TX. */}
+        <PipeFlowmeter
+          x={inletMeterX}
+          y={inletMeterY}
+          pipeOd={PIPE_OD}
+          lit={active}
+        />
 
         {segLen > 0 ? (
           <g>
@@ -581,39 +798,67 @@ function ThermalJacket({ mode, layout, awaitExternal = false }: ThermalJacketPro
                 />
               </mask>
             </defs>
-            <path
-              d={pipePath}
-              pathLength={JACKET_FLOW_PATH_LENGTH}
-              fill="none"
-              stroke={waterStroke}
-              strokeWidth={JACKET_WATER_WIDTH}
-              strokeLinecap="butt"
-              strokeLinejoin="round"
-              strokeDasharray={`${segLen} ${JACKET_FLOW_PATH_LENGTH}`}
-              strokeDashoffset={-segStart}
-            />
-            <path
-              className="thermal-jacket__flow-dash"
-              d={pipePath}
-              pathLength={JACKET_FLOW_PATH_LENGTH}
-              fill="none"
-              stroke="rgba(255, 255, 255, 0.55)"
-              strokeWidth={JACKET_FLOW_LINE_WIDTH}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeDasharray={`${JACKET_FLOW_DASH} ${JACKET_FLOW_GAP}`}
-              mask={`url(#${prefix}-water-mask)`}
-            />
+            {profileStops ? (
+              profileStops.slice(0, -1).map((stop, idx) => {
+                const next = profileStops[idx + 1]!;
+                const a = Math.max(
+                  segStart,
+                  Math.min(segEnd, stop.at01 * JACKET_FLOW_PATH_LENGTH)
+                );
+                const b = Math.max(
+                  segStart,
+                  Math.min(segEnd, next.at01 * JACKET_FLOW_PATH_LENGTH)
+                );
+                const span = b - a;
+                if (span < 0.4) return null;
+                return (
+                  <path
+                    key={`jacket-temp-${idx}`}
+                    d={pipePath}
+                    pathLength={JACKET_FLOW_PATH_LENGTH}
+                    fill="none"
+                    stroke={stop.color}
+                    strokeWidth={JACKET_WATER_WIDTH}
+                    strokeLinecap="butt"
+                    strokeLinejoin="round"
+                    strokeDasharray={`${span} ${JACKET_FLOW_PATH_LENGTH}`}
+                    strokeDashoffset={-a}
+                  />
+                );
+              })
+            ) : (
+              <path
+                d={pipePath}
+                pathLength={JACKET_FLOW_PATH_LENGTH}
+                fill="none"
+                stroke={
+                  tempField
+                    ? thermalFieldColorAt(tempField, (spanStart + spanEnd) / 2)
+                    : fallbackColor
+                }
+                strokeWidth={JACKET_WATER_WIDTH}
+                strokeLinecap="butt"
+                strokeLinejoin="round"
+                strokeDasharray={`${segLen} ${JACKET_FLOW_PATH_LENGTH}`}
+                strokeDashoffset={-segStart}
+              />
+            )}
+            {active ? (
+              <path
+                className="thermal-jacket__flow-dash"
+                d={pipePath}
+                pathLength={JACKET_FLOW_PATH_LENGTH}
+                fill="none"
+                stroke="rgba(255, 255, 255, 0.55)"
+                strokeWidth={JACKET_FLOW_LINE_WIDTH}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeDasharray={`${JACKET_FLOW_DASH} ${JACKET_FLOW_GAP}`}
+                mask={`url(#${prefix}-water-mask)`}
+              />
+            ) : null}
           </g>
         ) : null}
-
-        {/* Flowmeter above the inlet flow */}
-        <PipeFlowmeter
-          x={inletMeterX}
-          y={inletMeterY}
-          pipeOd={PIPE_OD}
-          lit={active}
-        />
       </svg>
     </div>
   );
@@ -622,38 +867,22 @@ function ThermalJacket({ mode, layout, awaitExternal = false }: ThermalJacketPro
 /** Litmus-style acid (red) / base (blue) dosing colors. */
 const DOSE_ACID = "#e11d48";
 const DOSE_BASE = "#2563eb";
-const DOSE_PATH_LENGTH = 300;
 const DOSE_TUBE_OD = DOSE_PIPE_OD;
 const DOSE_WATER_WIDTH = 2.5;
-const DOSE_FLOW_DASH = 10;
-const DOSE_FLOW_GAP = 22;
-const DOSE_FLOW_CYCLE = DOSE_FLOW_DASH + DOSE_FLOW_GAP;
-const DOSE_FLOW_CYCLE_SECONDS = 0.9;
-const DOSE_PIPE_SPEED = (DOSE_FLOW_CYCLE / DOSE_FLOW_CYCLE_SECONDS) * 2;
+/** Wait until skid (tubes→rotor) + plant edge reaches the lid injection valve. */
+const DOSE_VESSEL_FILL_DELAY_MS = DOSE_VESSEL_ARRIVAL_MS;
+/**
+ * Hold the nozzle full while dosing skid then plant pipe flush into it; only
+ * then start the nozzle retreat so outflow is skid → plant → inlet nozzle.
+ */
+const DOSE_VESSEL_DRAIN_DELAY_MS = DOSE_VESSEL_ARRIVAL_MS;
 
-function doseSupplyPath(layout: BioreactorLayout) {
-  const y = layout.dose.horizY;
-  const tipY = layout.dose.tipY;
-  return `M 16 ${y} L 264 ${y} L 264 ${tipY}`;
-}
 /** Drop fall speed — fixed so drips never speed up/slow down with level. */
 const DOSE_DRIP_SPEED = 320;
-/**
- * Fixed vertical travel for the drip cycle (covers empty→surface).
- * Water level only clips visibility; speed and spacing stay constant.
- */
 const DOSE_DRIP_TRAVEL = 480;
 const DOSE_DRIP_DURATION = DOSE_DRIP_TRAVEL / DOSE_DRIP_SPEED;
-/** Stagger between drips — keeps spacing constant at DOSE_DRIP_SPEED. */
 const DOSE_DRIP_STAGGER = 0.4;
 const DOSE_DRIP_COUNT = 3;
-
-type BaseAcidSupplyPipeProps = {
-  mode: DoseMode;
-  fillUnits: number;
-  layout: BioreactorLayout;
-  awaitExternal?: boolean;
-};
 
 function doseColor(mode: DoseMode) {
   if (mode === "acid") return DOSE_ACID;
@@ -669,188 +898,237 @@ function doseDripFallPx(fillUnits: number, layout: BioreactorLayout) {
   return Math.max(0, surfaceAbsY - tipAbsY);
 }
 
+type DoseInjectionValveProps = {
+  mode: DoseMode;
+  fillUnits: number;
+  layout: BioreactorLayout;
+  awaitExternal?: boolean;
+};
+
 /**
- * Dose tube sequencer: on acid↔base switch, finish draining the current
- * fluid (and drips) before the new fluid starts filling.
+ * Compact lid injection valve — plant pipe joins the inlet nipple; a short
+ * tip drips into the headspace. Outflow flushes forward last: after the dosing
+ * skid and plant pipe clear, the nozzle slug travels out the tip.
  */
-function BaseAcidSupplyPipe({
+function DoseInjectionValve({
   mode,
   fillUnits,
   layout,
   awaitExternal = false,
-}: BaseAcidSupplyPipeProps) {
+}: DoseInjectionValveProps) {
   const prefix = useId().replace(/:/g, "");
   const dutyOn = mode === "acid" || mode === "base";
-  const feedReady = useDelayedActive(dutyOn, awaitExternal, 850);
-  const effectiveMode: DoseMode = feedReady ? mode : "idle";
-  const [liquidColor, setLiquidColor] = useState(
-    () => doseColor(effectiveMode) ?? DOSE_ACID,
+  const lastDutyRef = useRef<"acid" | "base">(
+    mode === "base" ? "base" : "acid"
   );
-  const [feeding, setFeeding] = useState(
-    () => effectiveMode === "acid" || effectiveMode === "base",
-  );
-  const liquidColorRef = useRef(liquidColor);
-  const pendingRef = useRef<"acid" | "base" | "idle">("idle");
-  const headAmtRef = useRef(0);
-  const tailAmtRef = useRef(0);
+  if (mode === "acid" || mode === "base") lastDutyRef.current = mode;
 
+  const {
+    centerX,
+    tipY,
+    lidY,
+    valveY,
+    inletX,
+    inletY,
+    svgLeft,
+    svgTop,
+    svgWidth,
+    svgHeight,
+    viewBox,
+  } = layout.dose;
+
+  // Plant → inlet nipple → valve → drip tip (fill and forward-flush direction).
+  const flowPath = `M${inletX} ${inletY}H${centerX}V${tipY}`;
+  const pathLength = DOSE_NOZZLE_PATH_LENGTH;
+
+  // Fill after skid+plant arrive; stay full while they flush; then retreat.
+  const feedReady = useDelayedActive(
+    dutyOn,
+    awaitExternal,
+    DOSE_VESSEL_FILL_DELAY_MS,
+    DOSE_VESSEL_DRAIN_DELAY_MS,
+    true
+  );
   const { tail, head } = usePipeSlug(
-    feeding,
-    DOSE_PATH_LENGTH,
-    DOSE_PIPE_SPEED,
+    feedReady,
+    pathLength,
+    DOSE_PIPE_SPEED
   );
-  headAmtRef.current = head;
-  tailAmtRef.current = tail;
-  liquidColorRef.current = liquidColor;
-
-  useEffect(() => {
-    const desiredColor = doseColor(effectiveMode);
-    const empty = headAmtRef.current <= 0.5 && tailAmtRef.current <= 0.5;
-
-    if (effectiveMode === "idle") {
-      pendingRef.current = "idle";
-      setFeeding(false);
-      return;
-    }
-
-    if (desiredColor === liquidColorRef.current) {
-      pendingRef.current = "idle";
-      setFeeding(true);
-      return;
-    }
-
-    // Different fluid requested — drain current first if anything remains.
-    if (empty) {
-      setLiquidColor(desiredColor!);
-      liquidColorRef.current = desiredColor!;
-      pendingRef.current = "idle";
-      setFeeding(true);
-    } else {
-      pendingRef.current = effectiveMode;
-      setFeeding(false);
-    }
-  }, [effectiveMode]);
-
-  useEffect(() => {
-    if (head > 0.5 || tail > 0.5) return;
-    const pending = pendingRef.current;
-    if (pending !== "acid" && pending !== "base") return;
-
-    const next = doseColor(pending)!;
-    setLiquidColor(next);
-    liquidColorRef.current = next;
-    pendingRef.current = "idle";
-    if (effectiveMode === pending) setFeeding(true);
-  }, [head, tail, effectiveMode]);
-
   const segStart = Math.max(0, tail);
   const segEnd = Math.max(segStart, head);
-  const segLen = Math.max(0, Math.min(segEnd, DOSE_PATH_LENGTH) - segStart);
-  const showLiquid = segLen > 0;
+  const segLen = Math.max(0, Math.min(segEnd, pathLength) - segStart);
+  const hasSlug = segLen > 0.5;
+  const atTip = head >= pathLength - 1;
+  const paintMode: DoseMode = hasSlug
+    ? dutyOn
+      ? mode
+      : lastDutyRef.current
+    : "idle";
+  const liquidColor = doseColor(paintMode) ?? DOSE_ACID;
   const dripFallPx = doseDripFallPx(fillUnits, layout);
-  const showDrips =
-    showLiquid && head >= DOSE_PATH_LENGTH - 1 && dripFallPx > 4;
-  const dosePath = doseSupplyPath(layout);
-  const tipY = layout.dose.tipY;
-  const doseViewH = Math.max(140, Math.ceil(tipY + 24));
+  const showDrips = hasSlug && atTip && dripFallPx > 4;
+  const valveLit = hasSlug;
+  const stemTravel = feedReady || hasSlug ? -3 : 2;
 
   return (
-    <div className="base-acid-supply">
+    <div className="dose-injection" aria-hidden>
       <svg
-        className="base-acid-pipe-run"
-        viewBox={`0 0 280 ${doseViewH}`}
-        aria-hidden
+        className="dose-injection__svg"
+        viewBox={viewBox}
+        style={{
+          left: svgLeft,
+          top: svgTop,
+          width: svgWidth,
+          height: svgHeight,
+        }}
         overflow="visible"
       >
         <defs>
           <linearGradient
             id={`${prefix}-plastic`}
             gradientUnits="userSpaceOnUse"
-            x1="0"
-            y1="0"
-            x2="0"
-            y2={doseViewH}
+            x1={centerX - DOSE_TUBE_OD}
+            y1={lidY}
+            x2={centerX + DOSE_TUBE_OD}
+            y2={lidY}
           >
             <stop offset="0%" stopColor="#f8fafc" />
             <stop offset="45%" stopColor="#e2e8f0" />
             <stop offset="100%" stopColor="#cbd5e1" />
           </linearGradient>
-          {showLiquid ? (
-            <mask
-              id={`${prefix}-dose-mask`}
-              maskUnits="userSpaceOnUse"
-              x="0"
-              y="0"
-              width="280"
-              height={doseViewH}
-            >
-              <path
-                d={dosePath}
-                pathLength={DOSE_PATH_LENGTH}
-                fill="none"
-                stroke="#fff"
-                strokeWidth={DOSE_WATER_WIDTH + 1}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeDasharray={`${segLen} ${DOSE_PATH_LENGTH}`}
-                strokeDashoffset={-segStart}
-              />
-            </mask>
-          ) : null}
         </defs>
 
-        <path
-          d={dosePath}
-          fill="none"
-          stroke="#94a3b8"
-          strokeWidth={DOSE_TUBE_OD + 1.5}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          opacity={0.55}
+        {/* Inlet nipple — open end (right) is the plant dose port */}
+        <g fill="none" strokeLinecap="butt">
+          <path
+            d={`M${centerX + 8} ${inletY}H${inletX}`}
+            stroke={PIPE_METAL.stroke}
+            strokeWidth={DOSE_TUBE_OD + 2}
+          />
+          <path
+            d={`M${centerX + 8} ${inletY}H${inletX}`}
+            stroke={PIPE_FILL}
+            strokeWidth={DOSE_TUBE_OD}
+          />
+        </g>
+
+        {/* Mini forged valve body + stem + handwheel */}
+        <rect
+          x={centerX - 9}
+          y={valveY - 8}
+          width={18}
+          height={16}
+          rx={3}
+          fill={PIPE_FILL}
+          stroke={PIPE_METAL.stroke}
+          strokeWidth={1.4}
         />
-        <path
-          d={dosePath}
-          fill="none"
-          stroke={`url(#${prefix}-plastic)`}
-          strokeWidth={DOSE_TUBE_OD}
-          strokeLinecap="round"
-          strokeLinejoin="round"
+        <rect
+          x={centerX - 6}
+          y={valveY - 5}
+          width={12}
+          height={10}
+          rx={2}
+          fill={PIPE_METAL.mid}
+          stroke="none"
+        />
+        <rect
+          x={centerX - 3}
+          y={valveY - 22}
+          width={6}
+          height={16}
+          rx={1}
+          fill={PIPE_METAL.flange}
+          stroke={PIPE_METAL.stroke}
+          strokeWidth={1}
+        />
+        <g
+          style={{
+            transform: `translateY(${stemTravel}px)`,
+            transition: "transform 0.28s ease",
+          }}
+        >
+          <rect
+            x={centerX - 1.4}
+            y={valveY - 28}
+            width={2.8}
+            height={12}
+            fill={PIPE_METAL.light}
+            stroke="none"
+          />
+          <circle
+            cx={centerX}
+            cy={valveY - 30}
+            r={6}
+            fill={PIPE_FILL}
+            stroke={PIPE_METAL.stroke}
+            strokeWidth={1.3}
+          />
+          <path
+            d={`M${centerX - 5} ${valveY - 30}H${centerX + 5}M${centerX} ${valveY - 35}V${valveY - 25}`}
+            stroke={PIPE_METAL.stroke}
+            strokeWidth={1.2}
+            fill="none"
+          />
+        </g>
+        <circle
+          cx={centerX + 7}
+          cy={valveY + 5}
+          r={2.4}
+          fill={valveLit ? liquidColor : "#858b97"}
+          stroke="none"
         />
 
-        {showLiquid ? (
-          <g>
-            <path
-              d={dosePath}
-              pathLength={DOSE_PATH_LENGTH}
-              fill="none"
-              stroke={liquidColor}
-              strokeWidth={DOSE_WATER_WIDTH}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeDasharray={`${segLen} ${DOSE_PATH_LENGTH}`}
-              strokeDashoffset={-segStart}
-            />
-            <path
-              className="base-acid-flow-dash"
-              d={dosePath}
-              pathLength={DOSE_PATH_LENGTH}
-              fill="none"
-              stroke="rgba(255, 255, 255, 0.65)"
-              strokeWidth={1.5}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeDasharray={`${DOSE_FLOW_DASH} ${DOSE_FLOW_GAP}`}
-              mask={`url(#${prefix}-dose-mask)`}
-            />
-          </g>
+        {/* Neck from valve body down through the lid flange into the drip tip */}
+        <g fill="none" strokeLinecap="butt">
+          <path
+            d={`M${centerX} ${valveY + 8}V${tipY}`}
+            stroke={PIPE_METAL.stroke}
+            strokeWidth={DOSE_TUBE_OD + 2}
+          />
+          <path
+            d={`M${centerX} ${valveY + 8}V${lidY}`}
+            stroke={PIPE_FILL}
+            strokeWidth={DOSE_TUBE_OD}
+          />
+          <path
+            d={`M${centerX} ${lidY}V${tipY}`}
+            stroke="#94a3b8"
+            strokeWidth={DOSE_TUBE_OD + 1.5}
+            opacity={0.55}
+            strokeLinecap="round"
+          />
+          <path
+            d={`M${centerX} ${lidY}V${tipY}`}
+            stroke={`url(#${prefix}-plastic)`}
+            strokeWidth={DOSE_TUBE_OD}
+            strokeLinecap="round"
+          />
+        </g>
+
+        <PipeShellJoint cx={centerX} cy={lidY} pipeOd={DOSE_TUBE_OD + 2} />
+
+        {/* Continuous slug: plant port → valve → tip (last to flush on off). */}
+        {hasSlug ? (
+          <path
+            d={flowPath}
+            fill="none"
+            stroke={liquidColor}
+            strokeWidth={DOSE_WATER_WIDTH}
+            strokeLinecap="butt"
+            strokeLinejoin="miter"
+            pathLength={pathLength}
+            strokeDasharray={`${segLen} ${pathLength}`}
+            strokeDashoffset={-segStart}
+          />
         ) : null}
 
         {showDrips ? (
-          <g className="base-acid-drips">
+          <g className="dose-injection__drips">
             <defs>
               <clipPath id={`${prefix}-drip-clip`}>
                 <rect
-                  x={256}
+                  x={centerX - 8}
                   y={tipY - 3}
                   width={16}
                   height={dripFallPx + 6}
@@ -858,11 +1136,11 @@ function BaseAcidSupplyPipe({
               </clipPath>
             </defs>
             <g clipPath={`url(#${prefix}-drip-clip)`}>
-              <g transform={`translate(264 ${tipY})`}>
+              <g transform={`translate(${centerX} ${tipY})`}>
                 {Array.from({ length: DOSE_DRIP_COUNT }, (_, i) => (
                   <circle
                     key={i}
-                    className="base-acid-drip"
+                    className="dose-injection__drip"
                     cx={0}
                     cy={0}
                     r={2.1}
@@ -996,8 +1274,10 @@ function AeratorSupply({
     svgHeight,
   } = layout.aerator;
   const spargerTop = spargerY - AERATOR_SPARGER_HEIGHT / 2;
+  // Reach past the plant-air ferrule so the inlet seam stays filled.
+  const airTipOverlap = 8;
   const supplyPath = [
-    `M ${svgLeft + 10} ${topRunY}`,
+    `M ${svgLeft + 10 - airTipOverlap} ${topRunY}`,
     `L ${dropX} ${topRunY}`,
     `L ${dropX} ${spargerY}`,
     `L ${pipeEndX} ${spargerY}`,
@@ -1739,15 +2019,17 @@ function BioreactorCard(props: BioreactorCardProps) {
       }}
     >
       <div className="wrapper" style={layoutCssVars(layout)}>
+        <div className="reaction_chamber" />
+
         {equipment.thermal_jacket ? (
           <ThermalJacket
             mode={jacketMode}
             layout={layout}
             awaitExternal={jacketAwaitExternal}
+            tempField={props.jacketTempField}
+            loopSpan={props.jacketLoopSpan}
           />
         ) : null}
-
-        <div className="reaction_chamber" />
 
         <FillInletPipe
           layout={layout}
@@ -1857,7 +2139,7 @@ function BioreactorCard(props: BioreactorCardProps) {
         </div>
 
         {equipment.dosing ? (
-          <BaseAcidSupplyPipe
+          <DoseInjectionValve
             mode={doseMode}
             fillUnits={displayFillUnits}
             layout={layout}

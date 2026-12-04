@@ -19,6 +19,38 @@
   padding: 0 2px;
 }
 
+.bv-chart__meta-values {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.bv-chart__setpoint {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  color: var(--bv-text-secondary);
+}
+
+.bv-chart__setpoint-tag {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--bv-text-tertiary);
+}
+
+.bv-chart__setpoint-value {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  color: var(--bv-text-secondary);
+  --bv-num-duration: 480ms;
+}
+
 .bv-chart__label {
   margin: 0;
   font-size: 13px;
@@ -89,6 +121,18 @@
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
   color: var(--bv-text);
+}
+
+.bv-chart__tooltip-setpoint {
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--bv-text-tertiary);
+}
+
+.bv-chart__tooltip-setpoint-value {
+  font-variant-numeric: tabular-nums;
+  color: var(--bv-text-secondary);
 }
 
 .bv-chart__tooltip-time {

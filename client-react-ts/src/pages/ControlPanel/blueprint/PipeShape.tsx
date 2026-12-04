@@ -46,6 +46,20 @@ export type PipeFlowVisual = {
   alongSource?: boolean;
   /** Last edge into a reactor inlet — blend outlet blue → inlet cyan. */
   blendToInlet?: boolean;
+  /**
+   * Jacket temperature front traveling with flow: `toColor` covers from the
+   * upstream end through `front01`, then `fromColor` for the remainder.
+   */
+  colorSweep?: {
+    fromColor: string;
+    toColor: string;
+    front01: number;
+  };
+  /**
+   * Continuous convective temperature profile along the flow (0→1 = upstream
+   * → downstream). When set, overrides flat media / colorSweep paint.
+   */
+  colorStops?: Array<{ at01: number; color: string }>;
 };
 
 type PipeShapeProps = {
@@ -314,17 +328,19 @@ export default function PipeShape({
 
   const lastRun = Math.hypot(last.x - beforeLast.x, last.y - beforeLast.y);
   // Zero overlap on translucent dose rim avoids double-darkening at the port seam;
-  // small butt overlap on metal utility pipes joins flush into the vessel stub.
+  // metal utility pipes tuck into the vessel stub / utility ferrule like water runs.
   const tipOverlap =
     family === "dose"
       ? 0
-      : family === "air" || family === "thermal"
-        ? 1.5 * scale
-        : Math.max(
-            3 * scale,
-            0.45 * Math.min(sourceOd, targetOd) * scale,
-            sourceOd !== targetOd ? 0.35 * Math.max(sourceOd, targetOd) * scale : 0
-          );
+      : Math.max(
+          // Air / thermal need a deeper tuck into vessel stubs so the
+          // liquid bore does not flash a grey ferrule gap at the join.
+          (family === "air" || family === "thermal" ? 10 : 3) * scale,
+          0.55 * Math.min(sourceOd, targetOd) * scale,
+          sourceOd !== targetOd
+            ? 0.35 * Math.max(sourceOd, targetOd) * scale
+            : 0
+        );
   const flangeLength = targetJoint ? FLANGE_THICK * scale : 0;
   const reducerLength =
     sourceOd === targetOd
@@ -409,12 +425,12 @@ export default function PipeShape({
   const stubTail = Math.min(stubHead, wetShare(tailDist, stubStart, stubLen));
   const stubSpan = stubHead - stubTail;
 
+  // Match metal tipOverlap so liquid tucks into vessel stubs / utility
+  // ferrules — raw `points` stop at the handle and leave a grey joint gap.
   const waterSwept = flowAlongSource
-    ? fullSwept
-    : buildSweptPath([...points].reverse(), bendRadius, false);
-  const bodyWaterSwept = flowAlongSource
     ? bodySwept
     : buildSweptPath([...bodyPts].reverse(), bendRadius, false);
+  const bodyWaterSwept = waterSwept;
   const stubPath = reducer
     ? flowAlongSource
       ? `M ${reducer.narrow.x} ${reducer.narrow.y} L ${tipStubEnd.x} ${tipStubEnd.y}`
@@ -428,7 +444,28 @@ export default function PipeShape({
   const gradFrom = flowAlongSource ? first : last;
   const gradTo = flowAlongSource ? last : first;
   const mediaPaint = PIPE_MEDIA_PAINT[media].liquid;
-  const waterPaint = blendToInlet ? `url(#${gradId})` : mediaPaint;
+  const colorStops = flow?.colorStops;
+  const colorSweep = flow?.colorSweep;
+  const sweepFront = Math.min(1, Math.max(0, colorSweep?.front01 ?? 1));
+  const sweepActive = Boolean(
+    !colorStops?.length &&
+      colorSweep &&
+      colorSweep.fromColor.toLowerCase() !== colorSweep.toColor.toLowerCase() &&
+      sweepFront < 0.999
+  );
+  const profileActive = Boolean(colorStops && colorStops.length >= 2);
+  const waterPaint = blendToInlet
+    ? `url(#${gradId})`
+    : profileActive
+      ? colorStops![0]!.color
+      : sweepActive
+        ? colorSweep!.fromColor
+        : (colorSweep?.toColor ?? mediaPaint);
+  const sweepToPaint = colorSweep?.toColor ?? mediaPaint;
+  // New temperature covers [0, sweepFront] along the flow-oriented path.
+  const sweepSpan = sweepActive
+    ? Math.max(0, Math.min(flowSpan, sweepFront) - flowTail)
+    : 0;
   const coreStroke = Math.max(2.2, sourceOd * 0.36 * scale);
   const targetCoreStroke = Math.max(2, targetOd * 0.36 * scale);
   const dashedWall = mediaUsesDashedWall(media);
@@ -728,18 +765,59 @@ export default function PipeShape({
       {/* Live water / thermal / compressed-air / chemical stream + velocity dashes */}
       {showFlow && !reducer ? (
         <g style={{ pointerEvents: "none" }}>
-          <path
-            className="bp-pipe__water"
-            d={waterSwept.d}
-            pathLength={1}
-            fill="none"
-            stroke={waterPaint}
-            strokeWidth={uniformWater}
-            strokeLinecap={flowLinecap}
-            strokeLinejoin="round"
-            strokeDasharray={`${flowSpan} 2`}
-            strokeDashoffset={-flowTail}
-          />
+          {profileActive ? (
+            colorStops!.slice(0, -1).map((stop, idx) => {
+              const next = colorStops![idx + 1]!;
+              const a = Math.max(flowTail, Math.min(flowHead, stop.at01));
+              const b = Math.max(flowTail, Math.min(flowHead, next.at01));
+              const span = b - a;
+              if (span < 0.004) return null;
+              return (
+                <path
+                  key={`thermal-stop-${idx}`}
+                  className="bp-pipe__water bp-pipe__water--thermal-profile"
+                  d={waterSwept.d}
+                  pathLength={1}
+                  fill="none"
+                  stroke={stop.color}
+                  strokeWidth={uniformWater}
+                  strokeLinecap={flowLinecap}
+                  strokeLinejoin="round"
+                  strokeDasharray={`${span} 2`}
+                  strokeDashoffset={-a}
+                />
+              );
+            })
+          ) : (
+            <>
+              <path
+                className="bp-pipe__water"
+                d={waterSwept.d}
+                pathLength={1}
+                fill="none"
+                stroke={waterPaint}
+                strokeWidth={uniformWater}
+                strokeLinecap={flowLinecap}
+                strokeLinejoin="round"
+                strokeDasharray={`${flowSpan} 2`}
+                strokeDashoffset={-flowTail}
+              />
+              {sweepSpan > 0.01 ? (
+                <path
+                  className="bp-pipe__water bp-pipe__water--thermal-front"
+                  d={waterSwept.d}
+                  pathLength={1}
+                  fill="none"
+                  stroke={sweepToPaint}
+                  strokeWidth={uniformWater}
+                  strokeLinecap={flowLinecap}
+                  strokeLinejoin="round"
+                  strokeDasharray={`${sweepSpan} 2`}
+                  strokeDashoffset={-flowTail}
+                />
+              ) : null}
+            </>
+          )}
           {flow?.flowing ? (
             <path
               className="bp-pipe__water-pulse"

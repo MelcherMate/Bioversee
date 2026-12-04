@@ -30,6 +30,54 @@ export const AIR_FLOW_WIDTH = 7;
 export const DOSE_FLOW_WIDTH = 2.5;
 export const THERMAL_FLOW_WIDTH = 10;
 
+/**
+ * Dose slug kinematics — keep plant dose edges / skid stages at the same
+ * absolute travel speed (dash cycle 32px / 0.9s).
+ */
+export const DOSE_FLOW_DASH = 10;
+export const DOSE_FLOW_GAP = 22;
+export const DOSE_FLOW_CYCLE = DOSE_FLOW_DASH + DOSE_FLOW_GAP;
+export const DOSE_FLOW_CYCLE_SECONDS = 0.9;
+/** Absolute authoring units / second along a dose path. */
+export const DOSE_PIPE_SPEED =
+  (DOSE_FLOW_CYCLE / DOSE_FLOW_CYCLE_SECONDS) * 2;
+/** Vessel dose path length used to normalize 0→1 plant edge fills. */
+export const DOSE_VESSEL_PATH_LENGTH = 300;
+export const DOSE_SLUG_NORM_SPEED = DOSE_PIPE_SPEED / DOSE_VESSEL_PATH_LENGTH;
+
+/** Approximate skid path lengths (authoring units) for staged fill/drain. */
+export const DOSE_SKID_TUBE_LEN = 110;
+export const DOSE_SKID_ROTOR_LEN = Math.PI * 11;
+/**
+ * Time for bottles→tubes→rotor to fill (or flush) before the plant edge at the
+ * ferrule starts moving. No stick-out outlet stage — plant joins the ferrule.
+ */
+export const DOSE_SKID_LEAD_MS =
+  ((DOSE_SKID_TUBE_LEN + DOSE_SKID_ROTOR_LEN) / DOSE_PIPE_SPEED) * 1000;
+/** @deprecated Alias — same as DOSE_SKID_LEAD_MS (plant starts at the ferrule). */
+export const DOSE_SKID_TO_OUTLET_MS = DOSE_SKID_LEAD_MS;
+/**
+ * Time for one plant dose edge to fill 0→1 at vessel-matched speed.
+ * Lid injection waits skid lead + this before drips start (liquid at the port).
+ */
+export const DOSE_PLANT_EDGE_MS = (1 / DOSE_SLUG_NORM_SPEED) * 1000;
+/**
+ * Skid (tubes→rotor) + one plant edge — liquid arrives at the lid nozzle, and
+ * on shut-off the plant has finished flushing into it. Nozzle then flushes last.
+ */
+export const DOSE_VESSEL_ARRIVAL_MS = DOSE_SKID_LEAD_MS + DOSE_PLANT_EDGE_MS;
+/** Inlet nipple + neck path length (authoring units) for the lid injection valve. */
+export const DOSE_NOZZLE_PATH_LENGTH = 90;
+/** Time for the lid nozzle slug to flush out the tip after the plant clears. */
+export const DOSE_NOZZLE_FLUSH_MS =
+  (DOSE_NOZZLE_PATH_LENGTH / DOSE_PIPE_SPEED) * 1000;
+/**
+ * Acid↔base swap: idle until skid → plant → lid nozzle have all flushed
+ * forward into the vessel (dosing pipe, then plant pipe, then inlet nozzle).
+ */
+export const DOSE_FULL_SHUTOFF_MS =
+  DOSE_VESSEL_ARRIVAL_MS + DOSE_NOZZLE_FLUSH_MS;
+
 export const PIPE_MEDIA_PAINT = {
   water: {
     liquid: "#2563eb",

@@ -67,32 +67,33 @@ export default function BioreactorControls({
                 <>
                   <Switch
                     deviceId={device.id}
-                    name="switchAcidPump"
-                    setVal={pumps.setAcid}
-                    val={pumps.acid}
-                    label={t("process.acid")}
+                    name="switchDoseControl"
+                    setVal={pumps.setDose}
+                    val={pumps.dose}
+                    label={t("process.dose")}
                     user={user}
-                    disabled={pumps.acidDisabled}
+                    disabled={pumps.doseDisabled}
                     title={
-                      pumps.acidDisabled && !readOnly
+                      pumps.doseDisabled && !readOnly
                         ? t("process.needsDoseUtility")
                         : undefined
                     }
                   />
-                  <Switch
-                    deviceId={device.id}
-                    name="switchBasePump"
-                    setVal={pumps.setBase}
-                    val={pumps.base}
-                    label={t("process.base")}
-                    user={user}
-                    disabled={pumps.baseDisabled}
-                    title={
-                      pumps.baseDisabled && !readOnly
-                        ? t("process.needsDoseUtility")
-                        : undefined
-                    }
-                  />
+                  <div className="br-mixing__card">
+                    <Knob
+                      deviceId={device.id}
+                      name="ph_setpoint"
+                      setVal={pumps.setPhSetpoint}
+                      val={pumps.phSetpoint}
+                      label={t("process.phSetpoint")}
+                      user={user}
+                      min={4}
+                      max={10}
+                      unit="pH"
+                      decimals={2}
+                      disabled={readOnly || pumps.doseDisabled}
+                    />
+                  </div>
                 </>
               ) : null}
             </div>

@@ -6,6 +6,10 @@ import "./BioreactorControls.css";
 type BioreactorChartsProps = {
   deviceId: string;
   equipment: BioreactorEquipment;
+  /** Jacket temperature target — same °C the control loop tracks. */
+  tempSetpoint?: number | null;
+  /** Dose pH target — same value the acid/base loop tracks. */
+  phSetpoint?: number | null;
 };
 
 export function hasBioreactorCharts(eq: BioreactorEquipment): boolean {
@@ -15,6 +19,8 @@ export function hasBioreactorCharts(eq: BioreactorEquipment): boolean {
 export default function BioreactorCharts({
   deviceId,
   equipment: eq,
+  tempSetpoint = null,
+  phSetpoint = null,
 }: BioreactorChartsProps) {
   const { t } = useTranslation();
   if (!hasBioreactorCharts(eq)) return null;
@@ -26,10 +32,20 @@ export default function BioreactorCharts({
           deviceId={deviceId}
           name="temperature"
           label={t("process.temperature")}
+          unit="°C"
+          setpoint={eq.thermal_jacket ? tempSetpoint : null}
+          setpointLabel={t("process.tempSetpoint")}
         />
       ) : null}
       {eq.sensor_ph ? (
-        <Chart deviceId={deviceId} name="ph" label={t("process.ph")} />
+        <Chart
+          deviceId={deviceId}
+          name="ph"
+          label={t("process.ph")}
+          unit="pH"
+          setpoint={eq.dosing ? phSetpoint : null}
+          setpointLabel={t("process.phSetpoint")}
+        />
       ) : null}
       {eq.sensor_pressure ? (
         <Chart
