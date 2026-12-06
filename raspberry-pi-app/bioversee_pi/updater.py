@@ -93,6 +93,129 @@ def check_for_update(
     }
 
 
+def _find_unwritable_path(prefix: Path) -> Path | None:
+    """Return the first existing path under prefix that isn't writable, or None."""
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        return None
+    if not prefix.exists():
+        parent = prefix
+        while not parent.exists() and parent != parent.parent:
+            parent = parent.parent
+        return None if os.access(parent, os.W_OK | os.X_OK) else parent
+    if not os.access(prefix, os.W_OK | os.X_OK):
+        return prefix
+    for entry in prefix.iterdir():
+        if entry.name == ".git":
+            continue
+        if not os.access(entry, os.W_OK):
+            return entry
+        if entry.is_dir() and entry.name != ".venv":
+            for root, _dirs, files in os.walk(entry):
+                rpath = Path(root)
+                if not os.access(rpath, os.W_OK | os.X_OK):
+                    return rpath
+                for name in files:
+                    fpath = rpath / name
+                    if not os.access(fpath, os.W_OK):
+                        return fpath
+    venv_site = prefix / ".venv" / "lib"
+    if venv_site.is_dir():
+        for root, _dirs, _files in os.walk(venv_site):
+            if Path(root).name == "site-packages" and not os.access(root, os.W_OK | os.X_OK):
+                return Path(root)
+    return None
+
+
+def _parse_json_output(stdout: str) -> dict[str, Any] | None:
+    text = (stdout or "").strip()
+    if not text:
+        return None
+    idx = text.find("{")
+    if idx < 0:
+        return None
+    try:
+        data = json.loads(text[idx:])
+        return data if isinstance(data, dict) else None
+    except ValueError:
+        return None
+
+
+def _apply_update_privileged(
+    *,
+    prefix: Path,
+    repo: str,
+    branch: str,
+    subdir: str,
+    restart_services: bool,
+    unwritable: Path | None,
+    status_before: dict[str, Any],
+) -> dict[str, Any]:
+    """Escalate update to root via NOPASSWD bioversee-privileged or desktop pkexec."""
+    defaults_match = (
+        prefix == DEFAULT_PREFIX
+        and repo == DEFAULT_REPO
+        and branch == DEFAULT_BRANCH
+        and subdir == DEFAULT_SUBDIR
+    )
+    if defaults_match and restart_services:
+        for helper in (
+            prefix / "bin" / "bioversee-privileged",
+            DEFAULT_PREFIX / "bin" / "bioversee-privileged",
+        ):
+            if not helper.is_file():
+                continue
+            proc = subprocess.run(
+                ["sudo", "-n", str(helper), "apply-update"],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            if proc.returncode == 0:
+                parsed = _parse_json_output(proc.stdout)
+                if parsed and parsed.get("ok"):
+                    parsed.setdefault("launch_command", _launch_command(prefix))
+                    return parsed
+
+    pkexec = shutil.which("pkexec")
+    has_gui = bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+    updater_bin = prefix / ".venv" / "bin" / "bioversee-update"
+    if pkexec and has_gui and updater_bin.is_file():
+        cmd = [pkexec, str(updater_bin), "apply", "--json"]
+        if not defaults_match or not restart_services:
+            cmd.extend(
+                [
+                    "--prefix",
+                    str(prefix),
+                    "--repo",
+                    repo,
+                    "--branch",
+                    branch,
+                    "--subdir",
+                    subdir,
+                ]
+            )
+            if not restart_services:
+                cmd.append("--no-restart")
+        proc = subprocess.run(cmd, check=False, capture_output=True, text=True)
+        if proc.returncode == 0:
+            parsed = _parse_json_output(proc.stdout)
+            if parsed and parsed.get("ok"):
+                parsed.setdefault("launch_command", _launch_command(prefix))
+                return parsed
+
+    target_hint = f" ({unwritable})" if unwritable else ""
+    return {
+        **status_before,
+        "ok": False,
+        "updated": False,
+        "relaunch": False,
+        "error": (
+            f"Permission denied updating {prefix}{target_hint}. "
+            f"Run once in Terminal:\nsudo {prefix}/packaging/update.sh"
+        ),
+    }
+
+
 def apply_update(
     *,
     prefix: Path = DEFAULT_PREFIX,
@@ -114,70 +237,94 @@ def apply_update(
             **status_before,
         }
 
+    prefix = Path(prefix)
+    unwritable = _find_unwritable_path(prefix)
+    if unwritable is not None:
+        return _apply_update_privileged(
+            prefix=prefix,
+            repo=repo,
+            branch=branch,
+            subdir=subdir,
+            restart_services=restart_services,
+            unwritable=unwritable,
+            status_before=status_before,
+        )
+
     zip_url = f"https://github.com/{repo}/archive/refs/heads/{branch}.zip"
     req = Request(zip_url, headers={"User-Agent": f"bioversee-pi/{__version__}"})
 
-    with tempfile.TemporaryDirectory(prefix="bioversee-update-") as tmp:
-        tmp_path = Path(tmp)
-        archive = tmp_path / "repo.zip"
-        with urlopen(req, timeout=120) as resp, archive.open("wb") as out:  # noqa: S310
-            shutil.copyfileobj(resp, out)
+    try:
+        with tempfile.TemporaryDirectory(prefix="bioversee-update-") as tmp:
+            tmp_path = Path(tmp)
+            archive = tmp_path / "repo.zip"
+            with urlopen(req, timeout=120) as resp, archive.open("wb") as out:  # noqa: S310
+                shutil.copyfileobj(resp, out)
 
-        with zipfile.ZipFile(archive) as zf:
-            zf.extractall(tmp_path)
+            with zipfile.ZipFile(archive) as zf:
+                zf.extractall(tmp_path)
 
-        # GitHub zip extracts to Repo-branch/
-        candidates = [
-            p / subdir
-            for p in tmp_path.iterdir()
-            if p.is_dir() and (p / subdir).is_dir()
-        ]
-        if not candidates:
-            raise RuntimeError(
-                f"Could not find {subdir}/ inside downloaded archive"
-            )
-        source = candidates[0]
+            # GitHub zip extracts to Repo-branch/
+            candidates = [
+                p / subdir
+                for p in tmp_path.iterdir()
+                if p.is_dir() and (p / subdir).is_dir()
+            ]
+            if not candidates:
+                raise RuntimeError(
+                    f"Could not find {subdir}/ inside downloaded archive"
+                )
+            source = candidates[0]
 
-        prefix = Path(prefix)
-        prefix.mkdir(parents=True, exist_ok=True)
+            prefix.mkdir(parents=True, exist_ok=True)
+            venv = prefix / ".venv"
 
-        # Preserve venv + local env while replacing sources
-        venv = prefix / ".venv"
-        preserve_venv = venv.exists()
-        staging_venv = tmp_path / "_keep_venv"
-        if preserve_venv:
-            shutil.move(str(venv), str(staging_venv))
-
-        # Copy tree (exclude junk)
-        for item in source.iterdir():
-            if item.name in {".venv", "__pycache__", ".git", "bioversee_pi.egg-info"}:
-                continue
-            dest = prefix / item.name
-            if dest.exists():
-                if dest.is_dir():
-                    shutil.rmtree(dest)
+            # Keep .venv in place so a failed copy never deletes the environment.
+            for item in source.iterdir():
+                if item.name in {".venv", "__pycache__", ".git", "bioversee_pi.egg-info"}:
+                    continue
+                dest = prefix / item.name
+                if dest.exists():
+                    if dest.is_dir():
+                        shutil.rmtree(dest)
+                    else:
+                        dest.unlink()
+                if item.is_dir():
+                    shutil.copytree(
+                        item,
+                        dest,
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".git"),
+                    )
                 else:
-                    dest.unlink()
-            if item.is_dir():
-                shutil.copytree(item, dest)
+                    shutil.copy2(item, dest)
+
+            pip = venv / "bin" / "pip"
+            if pip.exists():
+                subprocess.run(
+                    [str(pip), "install", "-e", str(prefix)],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
             else:
-                shutil.copy2(item, dest)
-
-        if preserve_venv:
-            if venv.exists():
-                shutil.rmtree(venv)
-            shutil.move(str(staging_venv), str(venv))
-
-        pip = prefix / ".venv" / "bin" / "pip"
-        if pip.exists():
-            subprocess.run(
-                [str(pip), "install", "-e", str(prefix)],
-                check=True,
-                capture_output=True,
-                text=True,
+                log.warning("No venv at %s — skip pip reinstall", venv)
+    except PermissionError as exc:
+        if hasattr(os, "geteuid") and os.geteuid() != 0:
+            return _apply_update_privileged(
+                prefix=prefix,
+                repo=repo,
+                branch=branch,
+                subdir=subdir,
+                restart_services=restart_services,
+                unwritable=Path(exc.filename) if exc.filename else None,
+                status_before=status_before,
             )
-        else:
-            log.warning("No venv at %s — skip pip reinstall", venv)
+        return {
+            **status_before,
+            "ok": False,
+            "updated": False,
+            "relaunch": False,
+            "error": str(exc),
+        }
 
     # Install helper + sudoers and restart agents in ONE sudo prompt.
     if restart_services:
@@ -305,8 +452,13 @@ systemctl daemon-reload
 "$PREFIX/bin/bioversee-privileged" restart-agents || true
 """
     try:
+        cmd = (
+            ["bash", "-c", script]
+            if (hasattr(os, "geteuid") and os.geteuid() == 0)
+            else ["sudo", "bash", "-c", script]
+        )
         result = subprocess.run(
-            ["sudo", "bash", "-c", script],
+            cmd,
             check=False,
             capture_output=True,
             text=True,
@@ -347,12 +499,23 @@ def main() -> None:
         choices=("check", "apply"),
     )
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--prefix", type=Path, default=DEFAULT_PREFIX)
+    parser.add_argument("--repo", default=DEFAULT_REPO)
+    parser.add_argument("--branch", default=DEFAULT_BRANCH)
+    parser.add_argument("--subdir", default=DEFAULT_SUBDIR)
+    parser.add_argument("--no-restart", action="store_true")
     args = parser.parse_args()
 
     if args.command == "check":
-        result = check_for_update()
+        result = check_for_update(repo=args.repo, branch=args.branch, subdir=args.subdir)
     else:
-        result = apply_update()
+        result = apply_update(
+            prefix=args.prefix,
+            repo=args.repo,
+            branch=args.branch,
+            subdir=args.subdir,
+            restart_services=not args.no_restart,
+        )
 
     if args.json:
         print(json.dumps(result, indent=2))

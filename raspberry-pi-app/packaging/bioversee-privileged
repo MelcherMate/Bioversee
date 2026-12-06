@@ -84,8 +84,20 @@ case "${cmd}" in
     rm -f "${SYSTEMD_DIR}/${unit}"
     systemctl daemon-reload
     ;;
+  apply-update)
+    PREFIX="/opt/bioversee-pi"
+    SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+    if [[ -x "${SCRIPT_DIR}/.venv/bin/bioversee-update" ]]; then
+      PREFIX="$SCRIPT_DIR"
+    fi
+    if [[ ! -x "${PREFIX}/.venv/bin/bioversee-update" ]]; then
+      echo "Updater not installed in ${PREFIX}/.venv" >&2
+      exit 1
+    fi
+    exec "${PREFIX}/.venv/bin/bioversee-update" apply --json
+    ;;
   *)
-    echo "Usage: bioversee-privileged <restart-agents|daemon-reload|start|stop|enable|disable|enable-now|disable-now|write-unit|remove-unit> [unit]" >&2
+    echo "Usage: bioversee-privileged <restart-agents|daemon-reload|start|stop|enable|disable|enable-now|disable-now|write-unit|remove-unit|apply-update> [unit]" >&2
     exit 1
     ;;
 esac

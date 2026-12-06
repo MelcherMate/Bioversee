@@ -839,9 +839,15 @@ class WizardApp:
         )
         service_status_badge.pack(side="left")
         service_file_lbl = ctk.CTkLabel(
-            status_row, text="", text_color=_MUTED, font=ctk.CTkFont(size=11)
+            status_row,
+            text="",
+            text_color=_MUTED,
+            font=ctk.CTkFont(size=11),
+            anchor="w",
+            justify="left",
+            wraplength=300,
         )
-        service_file_lbl.pack(side="left", padx=(10, 0))
+        service_file_lbl.pack(side="left", padx=(10, 0), fill="x", expand=True)
         service_status = ctk.CTkLabel(body, text="", text_color=_MUTED)
         service_status.pack(anchor="w", pady=(0, 8))
 
