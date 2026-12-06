@@ -1,4 +1,5 @@
 import { supabase } from "./supabase";
+import type { Json } from "./database.types";
 
 export type ControllerPlatform =
   | "raspberry_pi"
@@ -73,6 +74,45 @@ export type DeviceCredentialSummary = {
   label: string | null;
   last_used_at: string | null;
   created_at: string;
+};
+
+export type TerminalRequest = {
+  session_until: string;
+  seq: number;
+  cmd_id: string;
+  cmd: string;
+  cwd?: string;
+  timeout_s?: number;
+  interrupt_id?: string | null;
+  requested_at: string;
+};
+
+export type TerminalHistoryItem = {
+  id: string;
+  seq: number;
+  cmd: string;
+  cwd: string;
+  stdout: string;
+  stderr: string;
+  exit_code: number;
+  duration_ms: number;
+  completed_at: string;
+};
+
+export type TerminalState = {
+  online: boolean;
+  user: string;
+  hostname: string;
+  platform: string;
+  os_info: string;
+  cwd: string;
+  home_dir: string;
+  heartbeat_at: string;
+  running_id: string | null;
+  running_cmd: string | null;
+  running_started_at: string | null;
+  last_seq: number;
+  history: TerminalHistoryItem[];
 };
 
 export type ControllerPlatformMeta = {
@@ -483,4 +523,82 @@ export async function fetchPlantDeviceCredentials(
     last_used_at: row.last_used_at ?? null,
     created_at: String(row.created_at),
   }));
+}
+
+export function parseTerminalRequest(
+  config: Record<string, unknown> | undefined
+): TerminalRequest | null {
+  if (!config || typeof config !== "object") return null;
+  const raw = config.terminal_req;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const o = raw as Record<string, unknown>;
+  if (typeof o.seq !== "number") return null;
+  return {
+    session_until: typeof o.session_until === "string" ? o.session_until : "",
+    seq: o.seq,
+    cmd_id: typeof o.cmd_id === "string" ? o.cmd_id : "",
+    cmd: typeof o.cmd === "string" ? o.cmd : "",
+    ...(typeof o.cwd === "string" ? { cwd: o.cwd } : {}),
+    ...(typeof o.timeout_s === "number" ? { timeout_s: o.timeout_s } : {}),
+    interrupt_id: typeof o.interrupt_id === "string" ? o.interrupt_id : null,
+    requested_at: typeof o.requested_at === "string" ? o.requested_at : "",
+  };
+}
+
+export function parseTerminalState(
+  config: Record<string, unknown> | undefined
+): TerminalState | null {
+  if (!config || typeof config !== "object") return null;
+  const raw = config.terminal_state;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const o = raw as Record<string, unknown>;
+  const histRaw = Array.isArray(o.history) ? o.history : [];
+  const history: TerminalHistoryItem[] = [];
+  for (const item of histRaw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const h = item as Record<string, unknown>;
+    if (typeof h.seq !== "number") continue;
+    history.push({
+      id: typeof h.id === "string" ? h.id : `cmd-${h.seq}`,
+      seq: h.seq,
+      cmd: typeof h.cmd === "string" ? h.cmd : "",
+      cwd: typeof h.cwd === "string" ? h.cwd : "",
+      stdout: typeof h.stdout === "string" ? h.stdout : "",
+      stderr: typeof h.stderr === "string" ? h.stderr : "",
+      exit_code: typeof h.exit_code === "number" ? h.exit_code : 0,
+      duration_ms: typeof h.duration_ms === "number" ? h.duration_ms : 0,
+      completed_at: typeof h.completed_at === "string" ? h.completed_at : "",
+    });
+  }
+  return {
+    online: Boolean(o.online),
+    user: typeof o.user === "string" && o.user ? o.user : "pi",
+    hostname: typeof o.hostname === "string" && o.hostname ? o.hostname : "plc",
+    platform: typeof o.platform === "string" ? o.platform : "raspberry_pi",
+    os_info: typeof o.os_info === "string" ? o.os_info : "",
+    cwd: typeof o.cwd === "string" && o.cwd ? o.cwd : "~",
+    home_dir: typeof o.home_dir === "string" ? o.home_dir : "",
+    heartbeat_at: typeof o.heartbeat_at === "string" ? o.heartbeat_at : "",
+    running_id: typeof o.running_id === "string" ? o.running_id : null,
+    running_cmd: typeof o.running_cmd === "string" ? o.running_cmd : null,
+    running_started_at:
+      typeof o.running_started_at === "string" ? o.running_started_at : null,
+    last_seq: typeof o.last_seq === "number" ? o.last_seq : 0,
+    history,
+  };
+}
+
+export async function sendTerminalRequest(
+  deviceId: string,
+  req: TerminalRequest
+): Promise<Record<string, unknown>> {
+  const { data, error } = await supabase.rpc("update_my_device_config", {
+    p_device_id: deviceId,
+    p_config: { terminal_req: req } as unknown as Json,
+  });
+  if (error) throw error;
+  if (data && typeof data === "object" && !Array.isArray(data)) {
+    return data as Record<string, unknown>;
+  }
+  return {};
 }

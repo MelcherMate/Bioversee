@@ -5,6 +5,7 @@ import {
   ArrowForwardOutline,
   HardwareChipOutline,
   SettingsOutline,
+  TerminalOutline,
 } from "react-ionicons";
 import type { AccessibleDevice, DeviceCardSnapshot } from "../../lib/devices";
 import {
@@ -312,6 +313,16 @@ export default function ControllersPanel({
                     onClick={() => onConfigure(row.device, "service")}
                   >
                     .service
+                  </button>
+                  <button
+                    type="button"
+                    className="cp-ctrl-card__setup"
+                    onClick={() => onConfigure(row.device, "terminal")}
+                    title={t("controllerPanel.tabTerminal")}
+                    style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}
+                  >
+                    <TerminalOutline color="currentColor" height="13px" width="13px" />
+                    <span>{t("controllerPanel.terminalBtn")}</span>
                   </button>
                   {row.heartbeat === "unbound" && !isRevPi ? (
                     <Link className="cp-ctrl-card__setup" to="/pi-setup">

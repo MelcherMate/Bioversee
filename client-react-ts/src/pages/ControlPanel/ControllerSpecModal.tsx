@@ -2,7 +2,12 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import { DownloadOutline, PlayOutline, SendOutline } from "react-ionicons";
+import {
+  DownloadOutline,
+  PlayOutline,
+  SendOutline,
+  TerminalOutline,
+} from "react-ionicons";
 import {
   canAdminDevice,
   updateMyDeviceConfig,
@@ -32,9 +37,10 @@ import {
   type ServiceDesiredAction,
 } from "../../lib/edgeController";
 import { parsePlantTag } from "../../lib/plantTags";
+import PlcTerminal from "./PlcTerminal";
 import "./ControllerSpecModal.css";
 
-export type ControllerModalTab = "hardware" | "service";
+export type ControllerModalTab = "hardware" | "service" | "terminal";
 
 type ControllerSpecModalProps = {
   device: AccessibleDevice | null;
@@ -53,6 +59,7 @@ export default function ControllerSpecModal({
 }: ControllerSpecModalProps) {
   const { t } = useTranslation();
   const [tab, setTab] = useState<ControllerModalTab>(initialTab);
+  const [expanded, setExpanded] = useState(false);
   const [draft, setDraft] = useState<EdgeControllerConfig>(() =>
     defaultControllerConfig()
   );
@@ -78,6 +85,9 @@ export default function ControllerSpecModal({
     setCustomUnitEdited(false);
     setError(null);
     setDeployMessage(null);
+    if (initialTab !== "terminal") {
+      setExpanded(false);
+    }
   }, [open, device, initialTab]);
 
   useEffect(() => {
@@ -246,12 +256,23 @@ export default function ControllerSpecModal({
         onClick={onClose}
       />
       <div
-        className="ctrl-modal__dialog"
+        className={`ctrl-modal__dialog${
+          tab === "terminal" && expanded ? " is-expanded" : ""
+        }`}
         role="dialog"
         aria-modal="true"
         aria-label={t("controllerPanel.modalTitle")}
       >
-        <form className="ctrl-modal__form" onSubmit={handleSubmit}>
+        <form
+          className="ctrl-modal__form"
+          onSubmit={(e) => {
+            if (tab === "terminal") {
+              e.preventDefault();
+              return;
+            }
+            void handleSubmit(e);
+          }}
+        >
           <div className="ctrl-modal__head">
             <div className="ctrl-modal__head-left">
               <span className="ctrl-modal__tag">{tag?.full || device.name}</span>
@@ -282,6 +303,18 @@ export default function ControllerSpecModal({
                 >
                   {t("controllerPanel.tabService")}
                 </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === "terminal"}
+                  className={`ctrl-modal__tab ctrl-modal__tab--icon${
+                    tab === "terminal" ? " is-active" : ""
+                  }`}
+                  onClick={() => setTab("terminal")}
+                >
+                  <TerminalOutline color="currentColor" height="13px" width="13px" />
+                  <span>{t("controllerPanel.tabTerminal")}</span>
+                </button>
               </div>
             </div>
             <button
@@ -294,7 +327,14 @@ export default function ControllerSpecModal({
             </button>
           </div>
 
-          {tab === "hardware" ? (
+          {tab === "terminal" ? (
+            <PlcTerminal
+              device={device}
+              canAdmin={canEdit}
+              expanded={expanded}
+              onToggleExpand={() => setExpanded((prev) => !prev)}
+            />
+          ) : tab === "hardware" ? (
             <div className="ctrl-modal__body">
               <div className="ctrl-modal__col">
                 <section className="ctrl-modal__card">
@@ -652,7 +692,7 @@ export default function ControllerSpecModal({
               >
                 {t("common.close")}
               </button>
-              {canEdit ? (
+              {canEdit && tab !== "terminal" ? (
                 <button
                   type="submit"
                   className="ctrl-modal__primary"

@@ -3,9 +3,11 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from pathlib import Path
 
 from bioversee_pi.agent.drivers import read_sensor, set_actuator
+from bioversee_pi.agent.remote_shell import RemoteShellManager
 from bioversee_pi.agent.service_sync import (
     activate_remote_service_unit,
     probe_unit_runtime,
@@ -205,6 +207,9 @@ async def run_loop(poll_seconds: float = 5.0) -> None:
     last_sliders: dict[str, float] = {}
     last_meta_digest: str = ""
     last_service_rev: int = 0
+    shell = RemoteShellManager()
+    last_sensor_push_mono: float = 0.0
+    last_term_hb_mono: float = 0.0
 
     while True:
         cfg = load_local_config()
@@ -215,6 +220,8 @@ async def run_loop(poll_seconds: float = 5.0) -> None:
         settings.supabase_anon_key = (
             cfg.supabase_anon_key or settings.supabase_anon_key or DEFAULT_SUPABASE_ANON_KEY
         )
+        cycle_s = max(0.25, (cfg.controller.poll_ms or int(poll_seconds * 1000)) / 1000.0)
+        now_mono = time.monotonic()
 
         meta_digest = json.dumps(
             {
@@ -230,29 +237,31 @@ async def run_loop(poll_seconds: float = 5.0) -> None:
 
         readings = []
         latest_readings: dict[str, float] = {}
-        for wire in cfg.wiring:
-            if wire.role != "sensor" or not wire.confirmed:
-                continue
-            try:
-                value = read_sensor(wire)
-            except Exception as exc:  # noqa: BLE001
-                log.warning("Sensor %s read failed: %s", wire.name, exc)
-                continue
-            if value is None:
-                continue
-            latest_readings[wire.name] = value
-            readings.append({"name": wire.name, "value": value})
+        if now_mono - last_sensor_push_mono >= cycle_s:
+            for wire in cfg.wiring:
+                if wire.role != "sensor" or not wire.confirmed:
+                    continue
+                try:
+                    value = read_sensor(wire)
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("Sensor %s read failed: %s", wire.name, exc)
+                    continue
+                if value is None:
+                    continue
+                latest_readings[wire.name] = value
+                readings.append({"name": wire.name, "value": value})
 
-        if readings:
-            try:
-                await pi_ingest(
-                    settings,
-                    cfg.api_key,  # type: ignore[arg-type]
-                    {"action": "sensors", "readings": readings},
-                )
-                log.debug("Pushed %s readings", len(readings))
-            except DevicesError as exc:
-                log.warning("Ingest sensors failed: %s", exc)
+            last_sensor_push_mono = now_mono
+            if readings:
+                try:
+                    await pi_ingest(
+                        settings,
+                        cfg.api_key,  # type: ignore[arg-type]
+                        {"action": "sensors", "readings": readings},
+                    )
+                    log.debug("Pushed %s readings", len(readings))
+                except DevicesError as exc:
+                    log.warning("Ingest sensors failed: %s", exc)
 
         try:
             actuators = await pi_ingest(
@@ -270,6 +279,52 @@ async def run_loop(poll_seconds: float = 5.0) -> None:
             actuators.get("controller_service"),
             last_service_rev,
         )
+
+        # Remote PLC / Pi Web Shell sync (works with both updated & legacy pi-ingest)
+        has_inline_term = isinstance(actuators, dict) and "terminal_req" in actuators
+        terminal_req = actuators.get("terminal_req") if has_inline_term else None
+        if not has_inline_term or (time.monotonic() - last_term_hb_mono >= 14.0):
+            try:
+                cfg_res = await pi_ingest(
+                    settings,
+                    cfg.api_key,  # type: ignore[arg-type]
+                    {
+                        "action": "config",
+                        "config": {
+                            "terminal_state": shell.state_payload(cfg.controller.platform)
+                        },
+                    },
+                )
+                last_term_hb_mono = time.monotonic()
+                merged_cfg = cfg_res.get("config") if isinstance(cfg_res, dict) else None
+                if isinstance(merged_cfg, dict):
+                    shell.hydrate_from_cloud(
+                        merged_cfg.get("terminal_state"),
+                        merged_cfg.get("terminal_req"),
+                    )
+                    if not has_inline_term:
+                        terminal_req = merged_cfg.get("terminal_req")
+            except DevicesError as exc:
+                log.debug("Terminal heartbeat sync skipped: %s", exc)
+
+        try:
+            term_changed = await shell.step(
+                terminal_req if isinstance(terminal_req, dict) else None
+            )
+            if term_changed:
+                await pi_ingest(
+                    settings,
+                    cfg.api_key,  # type: ignore[arg-type]
+                    {
+                        "action": "config",
+                        "config": {
+                            "terminal_state": shell.state_payload(cfg.controller.platform)
+                        },
+                    },
+                )
+                last_term_hb_mono = time.monotonic()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Remote shell step error: %s", exc)
 
         switches = actuators.get("switches") or {}
         sliders = actuators.get("sliders") or {}
@@ -294,8 +349,10 @@ async def run_loop(poll_seconds: float = 5.0) -> None:
                     set_actuator(wire, on=safe_on, level=effective_level)
                     last_sliders[wire.name] = effective_level
 
-        cycle_s = max(0.25, (cfg.controller.poll_ms or int(poll_seconds * 1000)) / 1000.0)
-        await asyncio.sleep(cycle_s)
+        interactive_shell = shell.is_running or shell.is_session_active(
+            terminal_req if isinstance(terminal_req, dict) else None
+        )
+        await asyncio.sleep(0.55 if interactive_shell else cycle_s)
 
 
 def main() -> None:

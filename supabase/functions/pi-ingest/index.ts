@@ -111,6 +111,12 @@ Deno.serve(async (req) => {
         !Array.isArray(ctrlObj.service)
           ? ctrlObj.service
           : null;
+      const terminalReq =
+        cfgObj.terminal_req &&
+        typeof cfgObj.terminal_req === "object" &&
+        !Array.isArray(cfgObj.terminal_req)
+          ? cfgObj.terminal_req
+          : null;
       return json(
         {
           ok: true,
@@ -118,6 +124,7 @@ Deno.serve(async (req) => {
           sliders,
           switches,
           controller_service: controllerService,
+          terminal_req: terminalReq,
         },
         200,
       );

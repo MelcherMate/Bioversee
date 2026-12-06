@@ -30,6 +30,13 @@
   background: var(--bv-card);
   border: 1px solid var(--bv-glass-border, rgba(148, 163, 184, 0.24));
   box-shadow: var(--bv-shadow-card);
+  transition: width 0.2s ease, height 0.2s ease, max-height 0.2s ease;
+}
+
+.ctrl-modal__dialog.is-expanded {
+  width: min(1360px, 96vw);
+  height: min(88vh, 880px);
+  max-height: 92vh;
 }
 
 .ctrl-modal__form {
@@ -99,6 +106,12 @@
   font-size: 12px;
   font-weight: 650;
   cursor: pointer;
+}
+
+.ctrl-modal__tab--icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .ctrl-modal__tab.is-active {
