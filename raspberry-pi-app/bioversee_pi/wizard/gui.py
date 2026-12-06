@@ -454,12 +454,13 @@ class WizardApp:
 
         self.nav_items: dict[str, dict[str, Any]] = {}
         for idx, name in enumerate(STEPS, start=1):
+            # Never use border_color="transparent" — CustomTkinter rejects it.
             row = ctk.CTkFrame(
                 sidebar,
                 fg_color="transparent",
                 corner_radius=10,
-                border_width=1,
-                border_color=_CARD,
+                border_width=0,
+                border_color=_LINE,
             )
             row.pack(fill="x", pady=3)
             inner = ctk.CTkFrame(row, fg_color="transparent")
@@ -830,7 +831,11 @@ class WizardApp:
             nav["title"].configure(cursor=cursor)
             nav["hint"].configure(cursor=cursor)
             if key == name:
-                nav["row"].configure(fg_color=_ACCENT_SOFT, border_color="#99F6E4")
+                nav["row"].configure(
+                    fg_color=_ACCENT_SOFT,
+                    border_width=1,
+                    border_color="#99F6E4",
+                )
                 nav["badge"].configure(
                     text="✓" if completed and key != name else str(nav["idx"]),
                     fg_color=_ACCENT,
@@ -838,17 +843,23 @@ class WizardApp:
                 )
                 nav["title"].configure(text_color=_ACCENT_HOVER)
             elif reachable and (key_index < step_index or completed):
-                nav["row"].configure(fg_color="transparent", border_color=_CARD)
+                nav["row"].configure(
+                    fg_color="transparent", border_width=0, border_color=_LINE
+                )
                 nav["badge"].configure(text="✓", fg_color=_OK_BG, text_color=_OK_FG)
                 nav["title"].configure(text_color=_TEXT)
             elif reachable:
-                nav["row"].configure(fg_color="transparent", border_color=_CARD)
+                nav["row"].configure(
+                    fg_color="transparent", border_width=0, border_color=_LINE
+                )
                 nav["badge"].configure(
                     text=str(nav["idx"]), fg_color=_ACCENT_SOFT, text_color=_ACCENT
                 )
                 nav["title"].configure(text_color=_TEXT)
             else:
-                nav["row"].configure(fg_color="transparent", border_color=_CARD)
+                nav["row"].configure(
+                    fg_color="transparent", border_width=0, border_color=_LINE
+                )
                 nav["badge"].configure(
                     text=str(nav["idx"]), fg_color=_IDLE, text_color="#9CA3AF"
                 )
