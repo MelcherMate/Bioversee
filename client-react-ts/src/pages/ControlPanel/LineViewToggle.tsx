@@ -7,14 +7,20 @@ const assets = import.meta.glob<string>(
   { eager: true, import: "default" }
 );
 
-/**
- * Motion in the webp is ~600 ms; the last frame holds for ~1 s.
- * Cut during that hold so we land on the crisp PNG without waiting out the hold.
- */
-const PLAY_MS = 700;
-
 type Still = "open" | "rolled";
 type Clip = "rollup" | "unroll";
+
+/**
+ * WebP motion timings (see scripts/recolor-line-icon.py):
+ *   unroll ≈ 14×40ms = 560ms, rollup ≈ 15×40ms = 600ms,
+ * then a long last-frame hold. Browsers with loop_count=1 may restart as soon
+ * as the motion frames finish, so cut right at the end of motion — never during
+ * a second play — and land on the crisp PNG still.
+ */
+const PLAY_MS: Record<Clip, number> = {
+  unroll: 560,
+  rollup: 600,
+};
 
 function assetUrl(stem: string, variant: Still | Clip): string {
   const ext = variant === "open" || variant === "rolled" ? "png" : "webp";
@@ -66,9 +72,9 @@ export default function LineViewToggle({ active, onToggle }: LineViewToggleProps
     const url = blob
       ? URL.createObjectURL(blob)
       : `${assetUrl(currentStem, clip)}?play=${Date.now()}`;
-    setPlayingUrl(url);
     if (timer.current) window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setPlayingUrl(null), PLAY_MS);
+    setPlayingUrl(url);
+    timer.current = window.setTimeout(() => setPlayingUrl(null), PLAY_MS[clip]);
   };
 
   // External active changes (e.g. edit-title forcing Overview) still get a clip.
