@@ -10,12 +10,12 @@ import {
 import type { AccessibleDevice, DeviceCardSnapshot } from "../../lib/devices";
 import {
   CONTROLLER_PLATFORM_BY_ID,
-  CONTROLLER_PROTOCOLS,
   REVPI_MODULE_OPTIONS,
-  formatWireSource,
   parseControllerConfig,
   parsePiHostInfo,
   parsePiWiring,
+  parseTerminalState,
+  type ControllerProtocol,
   type DeviceCredentialSummary,
 } from "../../lib/edgeController";
 import { parsePlantTag } from "../../lib/plantTags";
@@ -37,9 +37,14 @@ type ControllersPanelProps = {
 const MODULE_LABEL_MAP = Object.fromEntries(
   REVPI_MODULE_OPTIONS.map((m) => [m.id, m.label])
 );
-const PROTOCOL_LABEL_MAP = Object.fromEntries(
-  CONTROLLER_PROTOCOLS.map((p) => [p.id, p.label])
-);
+
+const PROTOCOL_SHORT: Record<ControllerProtocol, string> = {
+  pi_ingest: "HTTPS",
+  picontrol: "piControl",
+  modbus_tcp: "Modbus",
+  opcua: "OPC UA",
+  codesys: "CODESYS",
+};
 
 function formatRelativeMs(ms: number | null): string {
   if (ms == null) return "—";
@@ -80,10 +85,11 @@ export default function ControllersPanel({
   const rows = useMemo(() => {
     return devices.map((device) => {
       const cfg = parseControllerConfig(device.config);
-      const piHost = parsePiHostInfo(device.config);
       const platform = CONTROLLER_PLATFORM_BY_ID[cfg.platform];
       const wiring = parsePiWiring(device.config);
       const creds = credsByDevice.get(device.id) ?? [];
+      const termState = parseTerminalState(device.config);
+      const piHost = parsePiHostInfo(device.config);
       const credTimes = creds
         .map((c) => (c.last_used_at ? Date.parse(c.last_used_at) : NaN))
         .filter((n) => Number.isFinite(n));
@@ -99,24 +105,24 @@ export default function ControllersPanel({
         if (ageMs < 2 * 60 * 1000) heartbeat = "online";
         else if (ageMs < 15 * 60 * 1000) heartbeat = "stale";
         else heartbeat = "offline";
-      } else if (
-        creds.length > 0 ||
-        wiring.length > 0 ||
-        cfg.host ||
-        piHost.hostname
-      ) {
+      } else if (creds.length > 0 || wiring.length > 0 || cfg.host || piHost.hostname) {
         heartbeat = "offline";
       }
+
+      const host =
+        termState?.hostname || piHost.hostname || cfg.host || creds[0]?.label || null;
+      const lanIp = termState?.lan_ip || piHost.lan_ip || cfg.lan_ip || null;
 
       return {
         device,
         cfg,
-        piHost,
         platform,
         wiring,
         creds,
         latestMs,
         heartbeat,
+        host,
+        lanIp,
       };
     });
   }, [devices, credsByDevice, snapById]);
@@ -125,80 +131,81 @@ export default function ControllersPanel({
     let rpi = 0;
     let revpi = 0;
     let online = 0;
-    let channels = 0;
+    let unbound = 0;
     for (const row of rows) {
       if (row.platform.family === "rpi") rpi += 1;
       else revpi += 1;
       if (row.heartbeat === "online") online += 1;
-      channels += row.wiring.length;
+      if (row.heartbeat === "unbound") unbound += 1;
     }
-    return { rpi, revpi, online, channels };
+    return { rpi, revpi, online, unbound };
   }, [rows]);
 
+  const filterChips = useMemo(() => {
+    const chips: { key: ControllerFilter; label: string }[] = [];
+    if (counts.rpi > 0) {
+      chips.push({ key: "rpi", label: t("controllerPanel.filterRpi", { count: counts.rpi }) });
+    }
+    if (counts.revpi > 0) {
+      chips.push({
+        key: "revpi",
+        label: t("controllerPanel.filterRevpi", { count: counts.revpi }),
+      });
+    }
+    if (counts.unbound > 0) {
+      chips.push({
+        key: "unbound",
+        label: t("controllerPanel.filterUnbound", { count: counts.unbound }),
+      });
+    }
+    // Only offer filtering when it actually narrows the list
+    if (chips.length < 2 && counts.unbound === 0) return [];
+    return [
+      { key: "all" as const, label: t("controllerPanel.filterAll", { count: rows.length }) },
+      ...chips,
+    ];
+  }, [counts, rows.length, t]);
+
   const filtered = useMemo(() => {
-    if (filter === "rpi") {
-      return rows.filter((r) => r.platform.family === "rpi");
-    }
-    if (filter === "revpi") {
-      return rows.filter((r) => r.platform.family !== "rpi");
-    }
-    if (filter === "unbound") {
-      return rows.filter((r) => r.heartbeat === "unbound");
-    }
+    if (filter === "rpi") return rows.filter((r) => r.platform.family === "rpi");
+    if (filter === "revpi") return rows.filter((r) => r.platform.family !== "rpi");
+    if (filter === "unbound") return rows.filter((r) => r.heartbeat === "unbound");
     return rows;
   }, [rows, filter]);
 
   return (
     <section className="cp-panel cp-ctrl">
       <div className="cp-panel__head">
-        <div className="cp-ctrl__title-group">
-          <HardwareChipOutline color="var(--bv-accent-hover)" height="16px" width="16px" />
-          <div>
-            <h3 className="cp-panel__title">
-              {t("controllerPanel.sectionTitle")}
-            </h3>
-            <p className="cp-ctrl__summary">
-              {t("controllerPanel.sectionSummary", {
-                online: counts.online,
-                total: rows.length,
-                rpi: counts.rpi,
-                revpi: counts.revpi,
-                channels: counts.channels,
-              })}
-            </p>
-          </div>
+        <div className="cp-panel__title-group">
+          <h3 className="cp-panel__title">{t("controllerPanel.sectionTitle")}</h3>
+          <span className="cp-panel__unit">
+            {t("controllerPanel.onlineCount", {
+              online: counts.online,
+              total: rows.length,
+            })}
+          </span>
         </div>
-      </div>
 
-      <div className="cp-panel__chips" role="tablist">
-        {(
-          [
-            ["all", t("controllerPanel.filterAll", { count: rows.length })],
-            ["rpi", `Raspberry Pi (${counts.rpi})`],
-            ["revpi", `RevPi / PLC (${counts.revpi})`],
-            [
-              "unbound",
-              t("controllerPanel.filterUnbound", {
-                count: rows.filter((r) => r.heartbeat === "unbound").length,
-              }),
-            ],
-          ] as const
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={filter === key}
-            className={`cp-panel__chip${filter === key ? " is-active" : ""}`}
-            onClick={() => setFilter(key)}
-          >
-            {label}
-          </button>
-        ))}
+        {filterChips.length > 0 ? (
+          <div className="cp-panel__chips" role="tablist">
+            {filterChips.map((chip) => (
+              <button
+                key={chip.key}
+                type="button"
+                role="tab"
+                aria-selected={filter === chip.key}
+                className={`cp-panel__chip${filter === chip.key ? " is-active" : ""}`}
+                onClick={() => setFilter(chip.key)}
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
 
       {filtered.length === 0 ? (
-        <div className="cp-ctrl__empty">
+        <div className="cp-panel__empty">
           <p>{t("controllerPanel.noneInFilter")}</p>
         </div>
       ) : (
@@ -208,145 +215,155 @@ export default function ControllersPanel({
             const isRevPi = row.platform.family !== "rpi";
             const sensorCount = row.wiring.filter((w) => w.role === "sensor").length;
             const actuatorCount = row.wiring.filter((w) => w.role === "actuator").length;
-            const primaryCred = row.creds[0] ?? null;
+            const svc = row.cfg.service;
+            const svcPending =
+              svc != null && (svc.revision ?? 0) > (svc.applied_revision ?? 0);
+            const svcLabel = svc
+              ? svcPending
+                ? t("controllerPanel.svcPendingShort")
+                : svc.runtime_state || "configured"
+              : t("controllerPanel.svcNone");
+            const needsSetup = row.heartbeat === "unbound" && !isRevPi;
 
             return (
               <article
                 key={row.device.id}
-                className={`cp-ctrl-card${isRevPi ? " is-revpi" : ""}`}
+                className={`cp-card cp-ctrl-card${isRevPi ? " is-revpi" : ""}`}
               >
-                <div className="cp-ctrl-card__top">
-                  <div className="cp-ctrl-card__unit">
-                    <span className="cp-card__tag">
-                      {tag?.full || row.device.name}
-                    </span>
-                    <span
-                      className={`cp-ctrl-card__plat${isRevPi ? " is-revpi" : ""}`}
-                    >
+                <div className="cp-card__head">
+                  <span
+                    className={`cp-card__preview cp-ctrl-card__chip${isRevPi ? " is-revpi" : ""}`}
+                    aria-hidden
+                  >
+                    <HardwareChipOutline color="currentColor" height="22px" width="22px" />
+                  </span>
+
+                  <div className="cp-card__titles">
+                    <div className="cp-card__name-row">
+                      {tag ? <span className="cp-card__tag">{tag.full}</span> : null}
+                      <span className="cp-card__name">
+                        {tag?.service || row.device.name}
+                      </span>
+                    </div>
+                    <span className="cp-card__type">
                       {row.platform.shortLabel}
+                      {row.host ? (
+                        <>
+                          {" · "}
+                          <span
+                            className="cp-ctrl-card__host"
+                            title={row.lanIp ? `${row.host} · ${row.lanIp}` : row.host}
+                          >
+                            {row.host}
+                          </span>
+                        </>
+                      ) : null}
                     </span>
                   </div>
 
-                  <span
-                    className={`cp-ctrl-card__hb is-${row.heartbeat}`}
+                  <div
+                    className="cp-card__status"
+                    title={t(`controllerPanel.hb.${row.heartbeat}`)}
                   >
-                    <span className="cp-ctrl-card__hb-dot" aria-hidden />
-                    <span>
+                    <span className={`cp-ctrl-card__state is-${row.heartbeat}`}>
+                      <span className="cp-ctrl-card__dot" aria-hidden />
                       {t(`controllerPanel.hb.${row.heartbeat}`)}
-                      {row.latestMs != null ? ` · ${formatRelativeMs(row.latestMs)}` : ""}
                     </span>
-                  </span>
+                    {row.latestMs != null ? (
+                      <span className="cp-card__age">{formatRelativeMs(row.latestMs)}</span>
+                    ) : null}
+                  </div>
                 </div>
 
-                <div className="cp-ctrl-card__meta">
-                  <span>
-                    {PROTOCOL_LABEL_MAP[row.cfg.protocol] ?? row.cfg.protocol}
-                  </span>
-                  {row.piHost.hostname || row.cfg.host ? (
-                    <span className="cp-ctrl-card__mono">
-                      {row.piHost.hostname || row.cfg.host}
-                      {row.piHost.lan_ip ? ` · ${row.piHost.lan_ip}` : ""}
+                {isRevPi && row.cfg.modules.length > 0 ? (
+                  <div className="cp-card__specs">
+                    {row.cfg.modules.map((m) => (
+                      <span key={m} className="cp-card__spec-chip">
+                        {MODULE_LABEL_MAP[m] ?? m}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+
+                <div className="cp-card__metrics cp-ctrl-card__metrics">
+                  <div className="cp-card__metric">
+                    <span className="cp-card__metric-label">
+                      {t("controllerPanel.metricProtocol")}
                     </span>
-                  ) : primaryCred?.label ? (
-                    <span className="cp-ctrl-card__mono">
-                      {primaryCred.label}
+                    <span className="cp-ctrl-card__metric-value">
+                      {PROTOCOL_SHORT[row.cfg.protocol] ?? row.cfg.protocol}
                     </span>
-                  ) : null}
+                  </div>
+                  <div className="cp-card__metric">
+                    <span className="cp-card__metric-label">
+                      {t("controllerPanel.metricIo")}
+                    </span>
+                    <span
+                      className={`cp-ctrl-card__metric-value${
+                        row.wiring.length === 0 ? " is-muted" : ""
+                      }`}
+                      title={t("controllerPanel.ioCounts", {
+                        sensors: sensorCount,
+                        actuators: actuatorCount,
+                      })}
+                    >
+                      {row.wiring.length === 0
+                        ? t("controllerPanel.ioNone")
+                        : `${sensorCount} · ${actuatorCount}`}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="cp-card__metric cp-ctrl-card__metric-btn"
+                    onClick={() => onConfigure(row.device, "service")}
+                    title={svc?.unit ?? ".service"}
+                  >
+                    <span className="cp-card__metric-label">
+                      {t("controllerPanel.metricService")}
+                    </span>
+                    <span
+                      className={`cp-ctrl-card__metric-value${
+                        svcPending ? " is-warn" : !svc ? " is-muted" : ""
+                      }`}
+                    >
+                      {svcLabel}
+                    </span>
+                  </button>
                 </div>
 
-                <div className="cp-ctrl-card__modules">
-                  {row.cfg.modules.map((m) => (
-                    <span key={m} className="cp-card__spec-chip">
-                      {MODULE_LABEL_MAP[m] ?? m}
-                    </span>
-                  ))}
-                  {row.cfg.service ? (
+                <div className="cp-card__foot">
+                  {needsSetup ? (
+                    <Link className="cp-card__inspect cp-ctrl-card__primary" to="/pi-setup">
+                      <span>{t("controllerPanel.setupPi")}</span>
+                      <ArrowForwardOutline color="currentColor" height="14px" width="14px" />
+                    </Link>
+                  ) : (
                     <button
                       type="button"
-                      className="cp-card__spec-chip"
-                      onClick={() => onConfigure(row.device, "service")}
-                      title={row.cfg.service.unit}
+                      className="cp-card__inspect"
+                      onClick={() => onConfigure(row.device, "hardware")}
                     >
-                      {row.cfg.service.unit} ·{" "}
-                      {(row.cfg.service.revision ?? 0) >
-                      (row.cfg.service.applied_revision ?? 0)
-                        ? t("controllerPanel.svcPendingShort")
-                        : row.cfg.service.runtime_state ?? "configured"}
+                      <SettingsOutline color="currentColor" height="14px" width="14px" />
+                      <span>{t("controllerPanel.configureBtn")}</span>
                     </button>
-                  ) : null}
-                </div>
-
-                <div className="cp-ctrl-card__io">
-                  {row.wiring.length === 0 ? (
-                    <span className="cp-ctrl-card__io-empty">
-                      {t("controllerPanel.ioUnmapped")}
-                    </span>
-                  ) : (
-                    <>
-                      <span className="cp-ctrl-card__io-counts">
-                        {t("controllerPanel.ioCounts", {
-                          sensors: sensorCount,
-                          actuators: actuatorCount,
-                        })}
-                      </span>
-                      <div className="cp-ctrl-card__wires">
-                        {row.wiring.slice(0, 4).map((w, idx) => (
-                          <span
-                            key={`${w.name}-${idx}`}
-                            className="cp-ctrl-card__wire-chip"
-                            title={`${w.driver} · ${formatWireSource(w)}`}
-                          >
-                            {w.name} ({formatWireSource(w)})
-                          </span>
-                        ))}
-                        {row.wiring.length > 4 ? (
-                          <span className="cp-ctrl-card__wire-chip">
-                            +{row.wiring.length - 4}
-                          </span>
-                        ) : null}
-                      </div>
-                    </>
                   )}
-                </div>
-
-                <div className="cp-ctrl-card__foot">
-                  <button
-                    type="button"
-                    className="cp-card__inspect"
-                    onClick={() => onConfigure(row.device, "hardware")}
-                  >
-                    <SettingsOutline color="currentColor" height="14px" width="14px" />
-                    <span>{t("controllerPanel.configureBtn")}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="cp-ctrl-card__setup"
-                    onClick={() => onConfigure(row.device, "service")}
-                  >
-                    .service
-                  </button>
-                  <button
-                    type="button"
-                    className="cp-ctrl-card__setup"
-                    onClick={() => onConfigure(row.device, "terminal")}
-                    title={t("controllerPanel.tabTerminal")}
-                    style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}
-                  >
-                    <TerminalOutline color="currentColor" height="13px" width="13px" />
-                    <span>{t("controllerPanel.terminalBtn")}</span>
-                  </button>
-                  {row.heartbeat === "unbound" && !isRevPi ? (
-                    <Link className="cp-ctrl-card__setup" to="/pi-setup">
-                      {t("controllerPanel.setupPi")}
-                    </Link>
-                  ) : null}
                   <button
                     type="button"
                     className="cp-card__gear"
-                    title={t("controlPanel.dashInspectBlueprint")}
+                    aria-label={t("controllerPanel.tabTerminal")}
+                    title={t("controllerPanel.tabTerminal")}
+                    onClick={() => onConfigure(row.device, "terminal")}
+                  >
+                    <TerminalOutline color="currentColor" height="15px" width="15px" />
+                  </button>
+                  <button
+                    type="button"
+                    className="cp-card__gear"
+                    aria-label={t("controllerPanel.openBlueprint")}
+                    title={t("controllerPanel.openBlueprint")}
                     onClick={() => onInspect(row.device.id)}
                   >
-                    <ArrowForwardOutline color="currentColor" height="14px" width="14px" />
+                    <ArrowForwardOutline color="currentColor" height="15px" width="15px" />
                   </button>
                 </div>
               </article>

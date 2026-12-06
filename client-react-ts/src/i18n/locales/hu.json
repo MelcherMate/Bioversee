@@ -927,6 +927,15 @@
       "stale": "Késleltetett",
       "offline": "Offline",
       "unbound": "Nincs kötve"
-    }
+    },
+    "onlineCount": "{{online}}/{{total}} online",
+    "metricProtocol": "Protokoll",
+    "metricIo": "I/O",
+    "metricService": "Szolgáltatás",
+    "ioNone": "Nincs bekötve",
+    "svcNone": "Alapértelmezett",
+    "filterRpi": "Raspberry Pi ({{count}})",
+    "filterRevpi": "RevPi / PLC ({{count}})",
+    "openBlueprint": "Megnyitás a tervrajzon"
   }
 }

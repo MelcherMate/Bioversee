@@ -927,6 +927,15 @@
       "stale": "Stale",
       "offline": "Offline",
       "unbound": "Unbound"
-    }
+    },
+    "onlineCount": "{{online}}/{{total}} online",
+    "metricProtocol": "Protocol",
+    "metricIo": "I/O",
+    "metricService": "Service",
+    "ioNone": "Not mapped",
+    "svcNone": "Default",
+    "filterRpi": "Raspberry Pi ({{count}})",
+    "filterRevpi": "RevPi / PLC ({{count}})",
+    "openBlueprint": "Open in blueprint"
   }
 }

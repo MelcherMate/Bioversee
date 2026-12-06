@@ -1785,204 +1785,131 @@
   }
 }
 
-/* PLC & Edge Controllers Section */
-.cp-ctrl {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.cp-ctrl__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.cp-ctrl__title-group {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-}
-
-.cp-ctrl__summary {
-  margin: 2px 0 0;
-  font-size: 12px;
-  color: var(--bv-text-secondary);
-}
-
-.cp-ctrl__empty {
-  padding: 18px;
-  border-radius: 14px;
-  border: 1px solid var(--bv-line);
-  background: var(--bv-surface-elevated, #fff);
-  color: var(--bv-text-secondary);
-  font-size: 12.5px;
-  text-align: center;
-}
-
+/* PLC & Edge Controllers Section — reuses .cp-panel / .cp-card language */
 .cp-ctrl__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   gap: 12px;
 }
 
 .cp-ctrl-card {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  padding: 13px 14px;
-  border-radius: 14px;
-  background: var(--bv-card);
-  border: 1px solid var(--bv-line);
+  min-height: 0;
 }
 
 .cp-ctrl-card.is-revpi {
-  border-color: color-mix(in srgb, #2563eb 30%, var(--bv-line));
-  background: color-mix(in srgb, #2563eb 3%, var(--bv-surface-elevated, #fff));
+  border-color: color-mix(in srgb, #2563eb 24%, var(--bv-line));
 }
 
-.cp-ctrl-card__top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+.cp-ctrl-card__chip {
+  width: 44px;
+  color: var(--bv-accent-hover);
+  background: var(--bv-accent-soft);
+  border-color: var(--bv-accent-border);
 }
 
-.cp-ctrl-card__unit {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.cp-ctrl-card__plat {
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: var(--bv-fill);
-  border: 1px solid var(--bv-line);
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--bv-text);
-  white-space: nowrap;
-}
-
-.cp-ctrl-card__plat.is-revpi {
-  background: color-mix(in srgb, #2563eb 12%, transparent);
-  border-color: color-mix(in srgb, #2563eb 32%, transparent);
+.cp-ctrl-card__chip.is-revpi {
   color: #1d4ed8;
+  background: color-mix(in srgb, #2563eb 10%, transparent);
+  border-color: color-mix(in srgb, #2563eb 26%, transparent);
 }
 
-.cp-ctrl-card__hb {
+.cp-ctrl-card__host {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  color: var(--bv-text);
+}
+
+.cp-ctrl-card__state {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 8px;
-  border-radius: 999px;
   font-size: 10.5px;
-  font-weight: 750;
-  white-space: nowrap;
-}
-
-.cp-ctrl-card__hb-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.cp-ctrl-card__hb.is-online {
-  background: var(--bv-accent-soft);
-  color: var(--bv-accent-hover);
-}
-
-.cp-ctrl-card__hb.is-stale {
-  background: color-mix(in srgb, #f59e0b 14%, transparent);
-  color: #b45309;
-}
-
-.cp-ctrl-card__hb.is-offline {
-  background: color-mix(in srgb, var(--bv-danger) 12%, transparent);
-  color: var(--bv-danger);
-}
-
-.cp-ctrl-card__hb.is-unbound {
-  background: var(--bv-fill);
-  color: var(--bv-text-secondary);
-}
-
-.cp-ctrl-card__meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  font-size: 11.5px;
-  color: var(--bv-text-secondary);
-}
-
-.cp-ctrl-card__mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11px;
-}
-
-.cp-ctrl-card__modules {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.cp-ctrl-card__io {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding-top: 7px;
-  border-top: 1px solid var(--bv-line);
-}
-
-.cp-ctrl-card__io-empty {
-  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   color: var(--bv-text-tertiary);
 }
 
-.cp-ctrl-card__io-counts {
-  font-size: 11px;
-  font-weight: 650;
-  color: var(--bv-text-secondary);
+.cp-ctrl-card__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #cbd5e1;
 }
 
-.cp-ctrl-card__wires {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+.cp-ctrl-card__state.is-online {
+  color: var(--bv-accent-hover);
 }
 
-.cp-ctrl-card__wire-chip {
-  padding: 2px 6px;
-  border-radius: 5px;
+.cp-ctrl-card__state.is-online .cp-ctrl-card__dot {
+  background: var(--bv-accent);
+  box-shadow: 0 0 0 3px var(--bv-accent-muted);
+}
+
+.cp-ctrl-card__state.is-stale {
+  color: #b45309;
+}
+
+.cp-ctrl-card__state.is-stale .cp-ctrl-card__dot {
+  background: #f59e0b;
+}
+
+.cp-ctrl-card__state.is-offline {
+  color: var(--bv-danger);
+}
+
+.cp-ctrl-card__state.is-offline .cp-ctrl-card__dot {
+  background: var(--bv-danger);
+}
+
+.cp-ctrl-card__metrics {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.cp-ctrl-card__metric-value {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--bv-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.cp-ctrl-card__metric-value.is-muted {
+  font-weight: 600;
+  color: var(--bv-text-tertiary);
+}
+
+.cp-ctrl-card__metric-value.is-warn {
+  color: #b45309;
+}
+
+.cp-ctrl-card__metric-btn {
+  margin: -4px -6px;
+  padding: 4px 6px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+.cp-ctrl-card__metric-btn:hover {
   background: var(--bv-fill);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 10px;
-  color: var(--bv-text-secondary);
 }
 
-.cp-ctrl-card__foot {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: auto;
-  padding-top: 4px;
-}
-
-.cp-ctrl-card__setup {
-  border: 1px solid var(--bv-accent-border);
-  border-radius: 9px;
-  padding: 6px 10px;
+.cp-ctrl-card__primary {
+  border-color: var(--bv-accent-border);
   background: var(--bv-accent-soft);
   color: var(--bv-accent-hover);
-  font-size: 11.5px;
-  font-weight: 700;
   text-decoration: none;
-  white-space: nowrap;
+}
+
+.cp-ctrl-card .cp-card__foot .cp-card__gear:hover {
+  color: var(--bv-accent-hover);
+  border-color: var(--bv-accent-border);
 }
