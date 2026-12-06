@@ -446,9 +446,17 @@ type BlueprintInnerProps = {
   plantId: string;
   user: AppUser;
   editing: boolean;
+  focusDeviceId?: string | null;
+  onFocusConsumed?: () => void;
 };
 
-function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
+function BlueprintInner({
+  plantId,
+  user,
+  editing,
+  focusDeviceId,
+  onFocusConsumed,
+}: BlueprintInnerProps) {
   const { t } = useTranslation();
   const plantCtx = useOptionalPlantContext();
   const { fitView, screenToFlowPosition, getInternalNode } = useReactFlow();
@@ -811,6 +819,24 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
     setSelectedIds([]);
     setSelectedPipeId(null);
   }, [plantId]);
+
+  useEffect(() => {
+    if (!focusDeviceId) return;
+    const match = nodes.find((n) => n.id === focusDeviceId);
+    if (!match) return;
+    setSelectedId(focusDeviceId);
+    setSelectedIds([focusDeviceId]);
+    setSelectedPipeId(null);
+    window.setTimeout(() => {
+      void fitViewRef.current({
+        nodes: [{ id: focusDeviceId }],
+        padding: 0.45,
+        maxZoom: 0.85,
+        duration: 500,
+      });
+    }, 80);
+    onFocusConsumed?.();
+  }, [focusDeviceId, nodes, onFocusConsumed]);
 
   // Keep reactor dragHandle in sync (HMR / older in-memory nodes).
   const reactorsNeedDragHandle = nodes.some(
@@ -2531,9 +2557,17 @@ type BlueprintViewProps = {
   user: AppUser;
   /** Moving, wiring and adding units is edit-mode only; operating is always allowed. */
   editing: boolean;
+  focusDeviceId?: string | null;
+  onFocusConsumed?: () => void;
 };
 
-export default function BlueprintView({ plantId, user, editing }: BlueprintViewProps) {
+export default function BlueprintView({
+  plantId,
+  user,
+  editing,
+  focusDeviceId,
+  onFocusConsumed,
+}: BlueprintViewProps) {
   const { t } = useTranslation();
   if (!plantId) {
     return (
@@ -2544,7 +2578,13 @@ export default function BlueprintView({ plantId, user, editing }: BlueprintViewP
   }
   return (
     <ReactFlowProvider>
-      <BlueprintInner plantId={plantId} user={user} editing={editing} />
+      <BlueprintInner
+        plantId={plantId}
+        user={user}
+        editing={editing}
+        focusDeviceId={focusDeviceId}
+        onFocusConsumed={onFocusConsumed}
+      />
     </ReactFlowProvider>
   );
 }

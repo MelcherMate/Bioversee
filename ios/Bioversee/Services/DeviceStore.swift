@@ -141,8 +141,12 @@ final class DeviceStore: ObservableObject {
         guard generation == refreshGeneration, overviewGen == overviewGeneration else { return }
         // Keep stale entries for devices still loading until replaced.
         var merged = overviews
-        let bioreactorIds = Set(devices.filter { $0.type == .bioreactor }.map(\.id))
-        merged = merged.filter { bioreactorIds.contains($0.key) }
+        let unitIds = Set(
+            devices
+                .filter { $0.type == .bioreactor || $0.type == .membraneBioreactor }
+                .map(\.id)
+        )
+        merged = merged.filter { unitIds.contains($0.key) }
         for (id, overview) in next {
             merged[id] = overview
         }

@@ -84,16 +84,40 @@ Deno.serve(async (req) => {
     }
 
     if (action === "actuators") {
-      const [sliders, switches] = await Promise.all([
+      const [sliders, switches, devRes] = await Promise.all([
         latestByName(supabase, "actuator_sliders", deviceId as string, "state"),
         latestByName(supabase, "actuator_switches", deviceId as string, "state"),
+        supabase
+          .from("devices")
+          .select("config")
+          .eq("id", deviceId)
+          .maybeSingle(),
       ]);
+      const cfgObj =
+        devRes.data?.config &&
+        typeof devRes.data.config === "object" &&
+        !Array.isArray(devRes.data.config)
+          ? (devRes.data.config as Record<string, unknown>)
+          : {};
+      const ctrlObj =
+        cfgObj.controller &&
+        typeof cfgObj.controller === "object" &&
+        !Array.isArray(cfgObj.controller)
+          ? (cfgObj.controller as Record<string, unknown>)
+          : {};
+      const controllerService =
+        ctrlObj.service &&
+        typeof ctrlObj.service === "object" &&
+        !Array.isArray(ctrlObj.service)
+          ? ctrlObj.service
+          : null;
       return json(
         {
           ok: true,
           device_id: deviceId,
           sliders,
           switches,
+          controller_service: controllerService,
         },
         200,
       );

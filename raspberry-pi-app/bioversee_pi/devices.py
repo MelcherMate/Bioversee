@@ -5,7 +5,7 @@ from typing import Any
 import httpx
 
 from bioversee_pi.auth import get_access_token
-from bioversee_pi.config import AppSettings, WiringEntry
+from bioversee_pi.config import AppSettings, ControllerProfile, WiringEntry
 
 
 class DevicesError(Exception):
@@ -21,6 +21,20 @@ async def _authed_headers(settings: AppSettings) -> dict[str, str]:
         "Authorization": f"Bearer {token}",
         "Content-Type": "application/json",
     }
+
+
+def _extract_tag(config: Any) -> dict[str, str] | None:
+    if not isinstance(config, dict):
+        return None
+    raw = config.get("tag")
+    if isinstance(raw, str) and raw.strip():
+        return {"full": raw.strip().upper()}
+    if isinstance(raw, dict):
+        full = str(raw.get("full") or "").strip().upper()
+        service = str(raw.get("service") or "").strip()
+        if full:
+            return {"full": full, **({"service": service} if service else {})}
+    return None
 
 
 async def list_accessible_devices(settings: AppSettings) -> list[dict[str, Any]]:
@@ -46,7 +60,7 @@ async def list_accessible_devices(settings: AppSettings) -> list[dict[str, Any]]
             f"{base}/rest/v1/devices",
             headers={**headers, "Accept": "application/json"},
             params={
-                "select": "id,owner_id,type,name,config,created_at,updated_at",
+                "select": "id,owner_id,plant_id,type,name,config,created_at,updated_at",
                 "id": f"in.({id_list})",
                 "order": "created_at.asc",
             },
@@ -54,13 +68,40 @@ async def list_accessible_devices(settings: AppSettings) -> list[dict[str, Any]]
         if devices_res.status_code >= 400:
             raise DevicesError(devices_res.text)
 
+        rows = devices_res.json()
+        plant_ids = sorted({str(r["plant_id"]) for r in rows if r.get("plant_id")})
+        plant_names: dict[str, str] = {}
+        if plant_ids:
+            plants_res = await client.get(
+                f"{base}/rest/v1/plants",
+                headers={**headers, "Accept": "application/json"},
+                params={
+                    "select": "id,name",
+                    "id": f"in.({','.join(plant_ids)})",
+                },
+            )
+            if plants_res.status_code < 400:
+                for p in plants_res.json():
+                    plant_names[str(p["id"])] = str(p.get("name") or "")
+
     role_by_id = {m["device_id"]: m["role"] for m in memberships}
     out: list[dict[str, Any]] = []
-    for row in devices_res.json():
+    for row in rows:
+        if row.get("type") == "pipe_fitting":
+            continue
         role = role_by_id.get(row["id"], "viewer")
         if role not in ("owner", "admin", "operator"):
             continue
-        out.append({**row, "role": role})
+        pid = row.get("plant_id")
+        cfg = row.get("config") if isinstance(row.get("config"), dict) else {}
+        out.append(
+            {
+                **row,
+                "role": role,
+                "plant_name": plant_names.get(str(pid), "") if pid else "",
+                "tag": _extract_tag(cfg),
+            }
+        )
     return out
 
 
@@ -84,6 +125,7 @@ async def create_device(
     *,
     name: str,
     device_type: str = "bioreactor",
+    plant_id: str | None = None,
 ) -> dict[str, Any]:
     """Create a named device owned by the signed-in user (RPC create_my_device)."""
     headers = await _authed_headers(settings)
@@ -92,15 +134,18 @@ async def create_device(
     if not trimmed:
         raise DevicesError("Device name is required")
     async with httpx.AsyncClient(timeout=30.0) as client:
+        payload: dict[str, Any] = {
+            "p_type": device_type,
+            "p_name": trimmed,
+            "p_member_emails": [],
+            "p_member_role": "viewer",
+        }
+        if plant_id:
+            payload["p_plant_id"] = plant_id
         res = await client.post(
             f"{base}/rest/v1/rpc/create_my_device",
             headers=headers,
-            json={
-                "p_type": device_type,
-                "p_name": trimmed,
-                "p_member_emails": [],
-                "p_member_role": "viewer",
-            },
+            json=payload,
         )
     if res.status_code >= 400:
         raise DevicesError(res.text)
@@ -114,6 +159,7 @@ async def create_device(
         "name": trimmed,
         "type": device_type,
         "role": "owner",
+        "plant_id": plant_id,
     }
 
 
@@ -125,7 +171,6 @@ async def mint_device_key(
     headers = await _authed_headers(settings)
     url = f"{settings.supabase_url.rstrip('/')}{settings.mint_path}"
     async with httpx.AsyncClient(timeout=30.0) as client:
-        # Prefer Edge Function; fall back to RPC if function is not deployed yet.
         res = await client.post(
             url,
             headers={
@@ -158,14 +203,36 @@ async def update_device_pi_wiring(
     settings: AppSettings,
     device_id: str,
     wiring: list[WiringEntry],
+    controller: ControllerProfile | None = None,
 ) -> dict[str, Any]:
     headers = await _authed_headers(settings)
     base = settings.supabase_url.rstrip("/")
-    patch = {
+    patch: dict[str, Any] = {
         "pi": {
             "wiring": [w.model_dump(exclude_none=True) for w in wiring if w.confirmed],
         }
     }
+    if controller is not None:
+        patch["controller"] = controller.model_dump(exclude_none=True)
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        res = await client.post(
+            f"{base}/rest/v1/rpc/update_my_device_config",
+            headers=headers,
+            json={"p_device_id": device_id, "p_config": patch},
+        )
+    if res.status_code >= 400:
+        raise DevicesError(res.text)
+    return res.json() if res.content else {}
+
+
+async def update_device_controller(
+    settings: AppSettings,
+    device_id: str,
+    controller: ControllerProfile,
+) -> dict[str, Any]:
+    headers = await _authed_headers(settings)
+    base = settings.supabase_url.rstrip("/")
+    patch = {"controller": controller.model_dump(exclude_none=True)}
     async with httpx.AsyncClient(timeout=30.0) as client:
         res = await client.post(
             f"{base}/rest/v1/rpc/update_my_device_config",
@@ -183,16 +250,18 @@ async def pi_ingest(
     payload: dict[str, Any],
 ) -> dict[str, Any]:
     url = f"{settings.supabase_url.rstrip('/')}{settings.ingest_path}"
-    async with httpx.AsyncClient(timeout=30.0) as client:
+    async with httpx.AsyncClient(timeout=20.0) as client:
         res = await client.post(
             url,
             headers={
-                "Content-Type": "application/json",
-                "apikey": settings.supabase_anon_key,
                 "X-Device-Key": api_key,
+                "Content-Type": "application/json",
             },
             json=payload,
         )
     if res.status_code >= 400:
         raise DevicesError(res.text)
-    return res.json()
+    data = res.json()
+    if not data.get("ok", True):
+        raise DevicesError(str(data.get("error") or data))
+    return data

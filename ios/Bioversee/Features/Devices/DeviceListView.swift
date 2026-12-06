@@ -3,10 +3,29 @@ import SwiftUI
 struct DeviceListView: View {
     @EnvironmentObject private var devicesStore: DeviceStore
     @State private var path: [AccessibleDevice] = []
+    @State private var selectedPlantId: UUID?
     @State private var devicePendingRemoval: AccessibleDevice?
     @State private var removing = false
 
-    private var devices: [AccessibleDevice] { devicesStore.devices }
+    private var allDevices: [AccessibleDevice] { devicesStore.devices }
+
+    private var plants: [(id: UUID, name: String)] {
+        var seen: [UUID: String] = [:]
+        for dev in allDevices {
+            if let pid = dev.plantId {
+                seen[pid] = dev.plantName ?? "Plant"
+            }
+        }
+        return seen
+            .map { (id: $0.key, name: $0.value) }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    private var devices: [AccessibleDevice] {
+        guard let selectedPlantId else { return allDevices }
+        return allDevices.filter { $0.plantId == selectedPlantId }
+    }
+
     private var loading: Bool { devicesStore.loading }
     private var errorMessage: String? { devicesStore.errorMessage }
 
@@ -18,8 +37,12 @@ struct DeviceListView: View {
                 VStack(spacing: 0) {
                     header
 
+                    if plants.count > 1 {
+                        plantFilterStrip
+                    }
+
                     Group {
-                        if loading && devices.isEmpty {
+                        if loading && allDevices.isEmpty {
                             ProgressView()
                                 .tint(BVTheme.accent)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -97,6 +120,33 @@ struct DeviceListView: View {
         }
     }
 
+    private var plantFilterStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Button {
+                    selectedPlantId = nil
+                } label: {
+                    OverviewChip(text: "All Plants (\(allDevices.count))", emphasized: selectedPlantId == nil)
+                }
+                .buttonStyle(.plain)
+
+                ForEach(plants, id: \.id) { plant in
+                    Button {
+                        selectedPlantId = plant.id
+                    } label: {
+                        OverviewChip(
+                            text: plant.name,
+                            emphasized: selectedPlantId == plant.id
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
+        }
+    }
+
     private var removalTitle: String {
         guard let device = devicePendingRemoval else { return "Remove device" }
         return device.isOwner ? "Delete “\(device.name)”?" : "Remove “\(device.name)”?"
@@ -127,6 +177,9 @@ struct DeviceListView: View {
                     .foregroundStyle(BVTheme.text)
             }
             Spacer()
+            Text("\(devices.count) units")
+                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                .foregroundStyle(BVTheme.textSecondary)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -167,33 +220,78 @@ private struct DeviceCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 14) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(device.name)
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(BVTheme.text)
-                    Text("\(device.type.title) · \(device.role)")
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        if let tag = device.tag {
+                            Text(tag.full)
+                                .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                                .foregroundStyle(BVTheme.text)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(BVTheme.fill)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .stroke(BVTheme.text.opacity(0.5), lineWidth: 1)
+                                )
+                                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        }
+                        Text(device.displayTitle)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(BVTheme.text)
+                            .lineLimit(1)
+                    }
+
+                    Text(subtitleLine)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(BVTheme.textSecondary)
+                        .lineLimit(1)
                 }
 
                 Spacer()
+
+                if overview?.hasAlert == true {
+                    Circle()
+                        .fill(BVTheme.danger)
+                        .frame(width: 8, height: 8)
+                }
 
                 Image(systemName: "chevron.right")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(BVTheme.textTertiary)
             }
 
-            if device.type == .bioreactor {
-                bioreactorOverview
+            if device.pipingSummary != nil || device.controllerPlatform != nil {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        if let plant = device.plantName {
+                            OverviewChip(text: plant, emphasized: false)
+                        }
+                        if let piping = device.pipingSummary {
+                            OverviewChip(text: piping, emphasized: false)
+                        }
+                        if let ctrl = device.controllerPlatform {
+                            OverviewChip(text: ctrl, emphasized: ctrl.contains("RevPi"))
+                        }
+                    }
+                }
+            }
+
+            if device.type == .bioreactor || device.type == .membraneBioreactor {
+                reactorOverview
             }
         }
         .padding(14)
         .bvCard()
     }
 
+    private var subtitleLine: String {
+        let base = device.architectureTitle ?? device.type.title
+        return "\(base) · \(device.role)"
+    }
+
     @ViewBuilder
-    private var bioreactorOverview: some View {
+    private var reactorOverview: some View {
         if let overview {
             VStack(alignment: .leading, spacing: 8) {
                 Rectangle()
@@ -202,41 +300,43 @@ private struct DeviceCard: View {
 
                 let sensors = sensorChips(overview)
                 if !sensors.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(sensors, id: \.self) { chip in
+                                OverviewChip(text: chip, emphasized: false)
+                            }
+                        }
+                    }
+                }
+
+                ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        ForEach(sensors, id: \.self) { chip in
-                            OverviewChip(text: chip, emphasized: false)
+                        if overview.activePumps.isEmpty {
+                            OverviewChip(text: "Outputs off", emphasized: false)
+                        } else {
+                            ForEach(overview.activePumps, id: \.self) { name in
+                                OverviewChip(text: name, emphasized: true)
+                            }
                         }
-                        Spacer(minLength: 0)
-                    }
-                }
-
-                HStack(spacing: 6) {
-                    if overview.activePumps.isEmpty {
-                        OverviewChip(text: "Pumps off", emphasized: false)
-                    } else {
-                        ForEach(overview.activePumps, id: \.self) { name in
-                            OverviewChip(text: name, emphasized: true)
+                        if overview.rotorRpm > 0 {
+                            OverviewChip(
+                                text: "\(Int(overview.rotorRpm.rounded())) rpm",
+                                emphasized: true
+                            )
+                        }
+                        if overview.aeratorPercent > 0 {
+                            OverviewChip(
+                                text: "\(Int(overview.aeratorPercent.rounded()))% air",
+                                emphasized: true
+                            )
+                        }
+                        if let level = overview.waterLevelPercent {
+                            OverviewChip(
+                                text: "\(Int(level.rounded()))% level",
+                                emphasized: false
+                            )
                         }
                     }
-                    Spacer(minLength: 0)
-                }
-
-                HStack(spacing: 6) {
-                    OverviewChip(
-                        text: "\(Int(overview.rotorRpm.rounded())) rpm",
-                        emphasized: overview.rotorRpm > 0
-                    )
-                    OverviewChip(
-                        text: "\(Int(overview.aeratorPercent.rounded()))% air",
-                        emphasized: overview.aeratorPercent > 0
-                    )
-                    if let level = overview.waterLevelPercent {
-                        OverviewChip(
-                            text: "\(Int(level.rounded()))% level",
-                            emphasized: false
-                        )
-                    }
-                    Spacer(minLength: 0)
                 }
             }
         } else {
@@ -253,6 +353,15 @@ private struct DeviceCard: View {
 
     private func sensorChips(_ overview: DeviceOverview) -> [String] {
         var chips: [String] = []
+        if let tmp = overview.tmpKpa {
+            chips.append(String(format: "TMP %.1f kPa", tmp))
+        }
+        if let uv = overview.uvIrradiance {
+            chips.append(String(format: "UV %.1f", uv))
+        }
+        if let turb = overview.turbidity {
+            chips.append(String(format: "%.0f NTU", turb))
+        }
         if let temperature = overview.temperature {
             chips.append(String(format: "%.1f°C", temperature))
         }

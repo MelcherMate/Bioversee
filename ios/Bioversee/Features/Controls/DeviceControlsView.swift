@@ -41,11 +41,11 @@ struct DeviceControlsView: View {
     private let sidePadding: CGFloat = 16
 
     private var controls: [DeviceControl] {
-        ControlCatalog.controls(for: device.type)
+        ControlCatalog.controls(for: device)
     }
 
     private var chartSpecs: [SensorChartSpec] {
-        SensorCatalog.charts(for: device.type)
+        SensorCatalog.charts(for: device)
     }
 
     /// Spacer under the water-level card while the pad is open:
@@ -198,11 +198,22 @@ struct DeviceControlsView: View {
             .accessibilityLabel("Go back")
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(device.name)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(BVTheme.text)
-                    .lineLimit(1)
-                Text("\(device.type.title) · \(device.role)")
+                HStack(spacing: 6) {
+                    if let tag = device.tag {
+                        Text(tag.full)
+                            .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                            .foregroundStyle(BVTheme.text)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(BVTheme.fill)
+                            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    }
+                    Text(device.displayTitle)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(BVTheme.text)
+                        .lineLimit(1)
+                }
+                Text(headerSubtitle)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(BVTheme.textSecondary)
                     .lineLimit(1)
@@ -234,8 +245,16 @@ struct DeviceControlsView: View {
             && Date() >= ignoreRemoteUntil
     }
 
+    private var headerSubtitle: String {
+        var parts = [device.architectureTitle ?? device.type.title]
+        if let plant = device.plantName { parts.append(plant) }
+        if let ctrl = device.controllerPlatform { parts.append(ctrl) }
+        parts.append(device.role)
+        return parts.joined(separator: " · ")
+    }
+
     private var showsWaterLevelDose: Bool {
-        device.type == .bioreactor
+        device.type == .bioreactor || device.type == .membraneBioreactor
     }
 
     private var tankCapacityLiters: Double {
@@ -302,18 +321,19 @@ struct DeviceControlsView: View {
     private var switchSectionTitle: String {
         switch device.type {
         case .bioreactor: return "Pumps"
-        case .membraneBioreactor: return "Flow"
+        case .membraneBioreactor: return "UV & Filtration"
         case .waterPurifier: return "Pumps"
-        default: return "Switches"
+        case .pressureVessel, .pipeFitting, .unknown: return "Switches"
         }
     }
 
     private var sliderSectionTitle: String {
         switch device.type {
-        case .bioreactor: return "Mixing"
+        case .bioreactor: return "Mixing & Setpoints"
         case .pressureVessel: return "Level"
-        case .membraneBioreactor: return "Intensity"
+        case .membraneBioreactor: return "Intensity & Process"
         case .waterPurifier: return "Agitation"
+        case .pipeFitting, .unknown: return "Setpoints"
         }
     }
 

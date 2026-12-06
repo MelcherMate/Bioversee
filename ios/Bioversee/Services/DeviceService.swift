@@ -21,28 +21,51 @@ enum DeviceService {
 
         let devices: [DeviceRow] = try await SupabaseManager.client
             .from("devices")
-            .select("id, owner_id, type, name, created_at, updated_at, config")
+            .select("id, owner_id, plant_id, type, name, created_at, updated_at, config")
             .in("id", values: ids.map(\.uuidString))
             .order("name", ascending: true)
             .execute()
             .value
+
+        let plantIds = Array(Set(devices.compactMap(\.plantId)))
+        var plantNameById: [UUID: String] = [:]
+        if !plantIds.isEmpty {
+            let plantRows: [PlantRow] = (try? await SupabaseManager.client
+                .from("plants")
+                .select("id, name")
+                .in("id", values: plantIds.map(\.uuidString))
+                .execute()
+                .value) ?? []
+            plantNameById = Dictionary(uniqueKeysWithValues: plantRows.map { ($0.id, $0.name) })
+        }
 
         let typeOrder = Dictionary(
             uniqueKeysWithValues: DeviceType.allCases.enumerated().map { ($0.element, $0.offset) }
         )
 
         return devices
+            .filter { !$0.type.isInlineFitting }
             .map { device in
-                AccessibleDevice(
+                let ctrl = DeviceConfigParser.parseController(from: device.config)
+                return AccessibleDevice(
                     id: device.id,
                     ownerId: device.ownerId,
+                    plantId: device.plantId,
+                    plantName: device.plantId.flatMap { plantNameById[$0] },
                     type: device.type,
                     name: device.name,
                     createdAt: device.createdAt,
                     updatedAt: device.updatedAt,
                     role: roleByDevice[device.id] ?? "viewer",
                     isOwner: device.ownerId == user.id,
-                    tankCapacityLiters: BioreactorVolume.capacityLiters(from: device.config)
+                    tankCapacityLiters: BioreactorVolume.capacityLiters(from: device.config, type: device.type),
+                    tag: DeviceConfigParser.parseTag(from: device.config),
+                    architectureTitle: DeviceConfigParser.parseArchitectureTitle(from: device.config, type: device.type),
+                    pipingSummary: DeviceConfigParser.parsePipingSummary(from: device.config, type: device.type),
+                    controllerPlatform: ctrl.platform,
+                    controllerModules: ctrl.modules,
+                    wiringCount: ctrl.wiringCount,
+                    enabledEquipment: DeviceConfigParser.parseEnabledEquipment(from: device.config)
                 )
             }
             .sorted { lhs, rhs in
@@ -50,7 +73,7 @@ enum DeviceService {
                 let typeDiff =
                     (typeOrder[lhs.type] ?? 99) - (typeOrder[rhs.type] ?? 99)
                 if typeDiff != 0 { return typeDiff < 0 }
-                return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+                return (lhs.tag?.full ?? lhs.name).localizedCaseInsensitiveCompare(rhs.tag?.full ?? rhs.name) == .orderedAscending
             }
     }
 

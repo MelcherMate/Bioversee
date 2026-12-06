@@ -1,18 +1,21 @@
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AddOutline, PaperPlaneOutline, TrashOutline } from "react-ionicons";
-import SegmentedControl from "../../components/SegmentedControl";
-import type { AccessibleDevice, DeviceCardSnapshot } from "../../lib/devices";
-import { notifyDevicesChanged } from "../../lib/onboarding";
-import { canAdminPlant, type Plant } from "../../lib/plants";
 import {
-  SHARE_ROLE_OPTIONS,
-  inviteByEmail,
-  removeMember,
-  type ShareRole,
-} from "../../lib/sharing";
-
-const ONLINE_MS = 2 * 60 * 1000;
+  AlertCircleOutline,
+  CheckmarkCircleOutline,
+  GitNetworkOutline,
+  PeopleOutline,
+} from "react-ionicons";
+import type { AccessibleDevice, DeviceCardSnapshot } from "../../lib/devices";
+import { isInlineFittingDevice } from "../../lib/pipeFittings";
+import type { PlantConnection } from "../../lib/plantGraph";
+import type { Plant } from "../../lib/plants";
+import {
+  deviceCapacityL,
+  extractMetricMap,
+  isSnapshotLive,
+  type ProcessAlert,
+} from "./dashboardMetrics";
 
 export type PlantPeople = {
   memberId: string | null;
@@ -27,12 +30,14 @@ type PlantInfoProps = {
   plant: Plant;
   devices: AccessibleDevice[];
   snapshots: DeviceCardSnapshot[];
-  people: PlantPeople[];
+  connections: PlantConnection[];
+  alerts: ProcessAlert[];
+  peopleCount: number;
   editing: boolean;
-  /** Bumped to focus the title field (rename from the plant menu, new plant). */
   titleFocusKey: number;
   onRename: (name: string) => Promise<void>;
-  onPeopleChanged?: () => void | Promise<void>;
+  onOpenShare: () => void;
+  onOpenBlueprint: (deviceId?: string) => void;
 };
 
 function PlantTitle({
@@ -83,13 +88,13 @@ function PlantTitle({
     }
   };
 
-  if (!editing) return <h2 className="cp-info__name">{plant.name}</h2>;
+  if (!editing) return <h2 className="cp-cmd__name">{plant.name}</h2>;
 
   return (
     <>
       <input
         ref={inputRef}
-        className="cp-info__name cp-info__name-input"
+        className="cp-cmd__name cp-info__name-input"
         value={draft}
         maxLength={80}
         disabled={saving}
@@ -109,199 +114,55 @@ function PlantTitle({
   );
 }
 
-function AddUserRow({
-  plantId,
-  onInvited,
-}: {
-  plantId: string;
-  onInvited?: () => void | Promise<void>;
-}) {
-  const { t } = useTranslation();
-  const emailRef = useRef<HTMLInputElement | null>(null);
-  const [open, setOpen] = useState(false);
-  const [email, setEmail] = useState("");
-  const [role, setRole] = useState<ShareRole>("viewer");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    emailRef.current?.focus();
-  }, [open]);
-
-  const onSubmit = async (event: FormEvent) => {
-    event.preventDefault();
-    const trimmed = email.trim();
-    if (!trimmed || busy) return;
-    setBusy(true);
-    setError(null);
-    setMessage(null);
-    try {
-      await inviteByEmail(plantId, trimmed, role);
-      setEmail("");
-      setRole("viewer");
-      setOpen(false);
-      setMessage(t("share.inviteSent", { email: trimmed }));
-      notifyDevicesChanged();
-      await onInvited?.();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("share.inviteFailed"));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  if (!open) {
-    return (
-      <div className="cp-info__add-wrap">
-        <button
-          type="button"
-          className="cp-info__add-user"
-          onClick={() => {
-            setError(null);
-            setMessage(null);
-            setOpen(true);
-          }}
-        >
-          <AddOutline color="currentColor" height="16px" width="16px" title="" />
-          {t("controlPanel.addUser")}
-        </button>
-        {message ? <p className="cp-info__success">{message}</p> : null}
-      </div>
-    );
-  }
-
-  return (
-    <form className="cp-info__invite" onSubmit={(e) => void onSubmit(e)}>
-      <input
-        ref={emailRef}
-        type="email"
-        className="cp-info__invite-email"
-        placeholder={t("share.emailPlaceholder")}
-        value={email}
-        disabled={busy}
-        autoComplete="email"
-        required
-        onChange={(event) => {
-          setEmail(event.target.value);
-          if (error) setError(null);
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            setOpen(false);
-            setError(null);
-          }
-        }}
-      />
-      <div className="cp-info__invite-row">
-        <SegmentedControl
-          className="cp-info__invite-roles"
-          aria-label={t("share.accessLevel")}
-          shape="rounded"
-          accent
-          value={role}
-          onChange={(value) => setRole(value as ShareRole)}
-          disabled={busy}
-          options={SHARE_ROLE_OPTIONS.map((option) => ({
-            value: option.value,
-            label: t(option.labelKey),
-          }))}
-        />
-        <div className="cp-info__invite-actions">
-          <button
-            type="button"
-            className="cp-info__invite-cancel"
-            disabled={busy}
-            onClick={() => {
-              setOpen(false);
-              setError(null);
-            }}
-          >
-            {t("common.cancel")}
-          </button>
-          <button
-            type="submit"
-            className="cp-info__invite-send"
-            disabled={busy || !email.trim()}
-          >
-            <PaperPlaneOutline
-              color="currentColor"
-              height="14px"
-              width="14px"
-              title=""
-            />
-            {busy ? t("common.sending") : t("controlPanel.sendInvite")}
-          </button>
-        </div>
-      </div>
-      {error ? <p className="cp-info__error">{error}</p> : null}
-    </form>
-  );
-}
-
-function isLive(snapshot: DeviceCardSnapshot | undefined): boolean {
-  if (!snapshot) return false;
-  const times = [
-    snapshot.updated_at,
-    ...snapshot.metrics.map((m) => m.created_at),
-  ]
-    .map((t) => Date.parse(t))
-    .filter((n) => !Number.isNaN(n));
-  if (times.length === 0) return false;
-  return Date.now() - Math.max(...times) < ONLINE_MS;
+function formatLiters(liters: number): string {
+  if (liters >= 1000) return `${(liters / 1000).toFixed(2)} m³`;
+  if (liters >= 100) return `${Math.round(liters)} L`;
+  return `${liters.toFixed(1)} L`;
 }
 
 export default function PlantInfo({
   plant,
   devices,
   snapshots,
-  people,
+  connections,
+  alerts,
+  peopleCount,
   editing,
   titleFocusKey,
   onRename,
-  onPeopleChanged,
+  onOpenShare,
+  onOpenBlueprint,
 }: PlantInfoProps) {
   const { t } = useTranslation();
   const snapById = new Map(snapshots.map((s) => [s.id, s]));
-  const running = devices.filter((d) => isLive(snapById.get(d.id))).length;
-  const sharedCount = people.filter((p) => !p.roles.includes("owner")).length;
-  const managers = people.filter((p) => p.isManager);
-  const collaborators = people.filter((p) => !p.isManager);
-  const canManagePeople = editing && canAdminPlant(plant.role);
-  const [removingId, setRemovingId] = useState<string | null>(null);
-  const [removeError, setRemoveError] = useState<string | null>(null);
 
-  const onRemovePerson = async (person: PlantPeople) => {
-    if (!person.memberId || person.roles.includes("owner") || removingId) {
-      return;
+  const processUnits = devices.filter((d) => !isInlineFittingDevice(d));
+  const inlineUnits = devices.length - processUnits.length;
+  const liveCount = processUnits.filter((d) =>
+    isSnapshotLive(snapById.get(d.id))
+  ).length;
+
+  let totalCapacityL = 0;
+  let totalHoldUpL = 0;
+  for (const unit of processUnits) {
+    const cap = deviceCapacityL(unit);
+    if (cap == null) continue;
+    totalCapacityL += cap;
+    const lvl = extractMetricMap(snapById.get(unit.id)).get("water_level")?.value;
+    if (lvl != null) {
+      totalHoldUpL += (cap * Math.min(100, Math.max(0, lvl))) / 100;
     }
-    const ok = window.confirm(
-      t("controlPanel.removeUserConfirm", { name: person.displayName })
-    );
-    if (!ok) return;
-    setRemovingId(person.memberId);
-    setRemoveError(null);
-    try {
-      await removeMember(person.memberId);
-      notifyDevicesChanged();
-      await onPeopleChanged?.();
-    } catch (err) {
-      setRemoveError(
-        err instanceof Error ? err.message : t("share.couldNotRemove")
-      );
-    } finally {
-      setRemovingId(null);
-    }
-  };
+  }
+  const holdupPct =
+    totalCapacityL > 0 ? Math.round((totalHoldUpL / totalCapacityL) * 100) : 0;
 
   return (
     <section
-      className={`cp-info ${editing ? "is-editing" : ""}`}
+      className={`cp-cmd ${editing ? "is-editing" : ""}`}
       aria-label={t("controlPanel.plantInfo")}
     >
-      <div className="cp-info__intro">
-        <div className="cp-info__heading">
+      <div className="cp-cmd__top">
+        <div className="cp-cmd__title-block">
           <p className="cp-info__eyebrow">{t("controlPanel.productionLine")}</p>
           <PlantTitle
             plant={plant}
@@ -310,101 +171,121 @@ export default function PlantInfo({
             onRename={onRename}
           />
         </div>
-        <div className="cp-info__stats">
-          <div className="cp-info__stat">
-            <span className="cp-info__stat-value">{devices.length}</span>
-            <span className="cp-info__stat-label">
-              {t("controlPanel.statDevices")}
+
+        <div className="cp-cmd__actions">
+          <button
+            type="button"
+            className="cp-cmd__pill-btn"
+            onClick={onOpenShare}
+          >
+            <PeopleOutline color="currentColor" height="15px" width="15px" />
+            <span>
+              {t("controlPanel.dashTeam", { count: peopleCount })}
             </span>
-          </div>
-          <div className="cp-info__stat">
-            <span className="cp-info__stat-value">{running}</span>
-            <span className="cp-info__stat-label">
-              {t("controlPanel.statRunning")}
-            </span>
-          </div>
-          <div className="cp-info__stat">
-            <span className="cp-info__stat-value">{people.length}</span>
-            <span className="cp-info__stat-label">
-              {t("controlPanel.statPeople")}
-            </span>
-          </div>
+          </button>
+          <button
+            type="button"
+            className="cp-cmd__pill-btn cp-cmd__pill-btn--primary"
+            onClick={() => onOpenBlueprint()}
+          >
+            <GitNetworkOutline
+              color="currentColor"
+              height="15px"
+              width="15px"
+            />
+            <span>{t("controlPanel.dashOpenBlueprint")}</span>
+          </button>
         </div>
       </div>
 
-      <div className="cp-info__columns">
-        <div className="cp-info__block">
-          <h3 className="cp-info__block-title">{t("controlPanel.people")}</h3>
-          {people.length === 0 ? (
-            <p className="cp-info__muted">{t("controlPanel.noPeople")}</p>
-          ) : (
-            <ul className="cp-info__people">
-              {[...managers, ...collaborators].map((person) => {
-                const isOwner = person.roles.includes("owner");
-                const canDelete =
-                  canManagePeople && !isOwner && Boolean(person.memberId);
-                return (
-                  <li key={person.userId} className="cp-info__person">
-                    <span className="cp-info__avatar" aria-hidden>
-                      {person.avatarUrl ? (
-                        <img src={person.avatarUrl} alt="" />
-                      ) : (
-                        (person.displayName.slice(0, 1) || "?").toUpperCase()
-                      )}
-                    </span>
-                    <span className="cp-info__person-text">
-                      <span className="cp-info__person-name">
-                        {person.displayName}
-                        {person.isManager
-                          ? ` · ${t("controlPanel.plantManager")}`
-                          : ""}
-                      </span>
-                      <span className="cp-info__person-role">
-                        {person.roles
-                          .map((role) =>
-                            role === "owner"
-                              ? t("common.owner")
-                              : t(`roles.${role}`, { defaultValue: role })
-                          )
-                          .join(", ")}
-                      </span>
-                    </span>
-                    {canDelete ? (
-                      <button
-                        type="button"
-                        className="cp-info__person-delete"
-                        disabled={removingId === person.memberId}
-                        onClick={() => void onRemovePerson(person)}
-                      >
-                        <TrashOutline
-                          color="currentColor"
-                          height="14px"
-                          width="14px"
-                          title=""
-                        />
-                        {t("common.delete")}
-                      </button>
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          {removeError ? <p className="cp-info__error">{removeError}</p> : null}
-          {sharedCount > 0 && (
-            <p className="cp-info__note">
-              {t("controlPanel.sharedInPlant", { count: sharedCount })}
-            </p>
-          )}
-          {canManagePeople ? (
-            <AddUserRow
-              key={plant.id}
-              plantId={plant.id}
-              onInvited={onPeopleChanged}
+      <div className="cp-kpi-grid">
+        <div className="cp-kpi">
+          <span className="cp-kpi__label">{t("controlPanel.dashKpiUnits")}</span>
+          <span className="cp-kpi__value">
+            {liveCount}
+            <span className="cp-kpi__muted"> / {processUnits.length}</span>
+          </span>
+          <span className="cp-kpi__sub">
+            {inlineUnits > 0
+              ? t("controlPanel.dashInlineCount", { count: inlineUnits })
+              : t("controlPanel.dashOnlineNow")}
+          </span>
+        </div>
+
+        <div className="cp-kpi">
+          <span className="cp-kpi__label">{t("controlPanel.dashKpiHoldup")}</span>
+          <span className="cp-kpi__value">
+            {formatLiters(totalHoldUpL)}
+            <span className="cp-kpi__muted"> / {formatLiters(totalCapacityL)}</span>
+          </span>
+          <div className="cp-kpi__bar" aria-hidden>
+            <div
+              className="cp-kpi__bar-fill"
+              style={{ width: `${holdupPct}%` }}
             />
-          ) : null}
+          </div>
+        </div>
+
+        <div
+          className={`cp-kpi${alerts.length > 0 ? " is-alert" : " is-nominal"}`}
+        >
+          <span className="cp-kpi__label">{t("controlPanel.dashKpiHealth")}</span>
+          <span className="cp-kpi__value cp-kpi__health">
+            {alerts.length > 0 ? (
+              <>
+                <AlertCircleOutline
+                  color="currentColor"
+                  height="18px"
+                  width="18px"
+                />
+                <span>{t("controlPanel.dashAlertCount", { count: alerts.length })}</span>
+              </>
+            ) : (
+              <>
+                <CheckmarkCircleOutline
+                  color="currentColor"
+                  height="18px"
+                  width="18px"
+                />
+                <span>{t("controlPanel.dashNominal")}</span>
+              </>
+            )}
+          </span>
+          <span className="cp-kpi__sub">
+            {alerts.length > 0
+              ? t("controlPanel.dashClickAlertHint")
+              : t("controlPanel.dashWithinBands")}
+          </span>
+        </div>
+
+        <div className="cp-kpi">
+          <span className="cp-kpi__label">{t("controlPanel.dashKpiLines")}</span>
+          <span className="cp-kpi__value">{connections.length}</span>
+          <span className="cp-kpi__sub">
+            {t("controlPanel.dashProcessStreams")}
+          </span>
         </div>
       </div>
+
+      {alerts.length > 0 ? (
+        <div className="cp-alerts" role="region" aria-label={t("controlPanel.dashKpiHealth")}>
+          {alerts.map((alert) => (
+            <button
+              key={alert.id}
+              type="button"
+              className={`cp-alert-chip is-${alert.severity}`}
+              onClick={() => onOpenBlueprint(alert.deviceId)}
+            >
+              <span className="cp-alert-chip__tag">{alert.tag}</span>
+              <span>
+                {t(`controlPanel.alert.${alert.kind}`, {
+                  value: alert.valueLabel,
+                })}
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : null}
     </section>
   );
 }

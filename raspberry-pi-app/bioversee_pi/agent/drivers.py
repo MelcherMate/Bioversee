@@ -3,7 +3,8 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from bioversee_pi.config import WiringEntry, is_raspberry_pi
+from bioversee_pi.agent.revpi import read_revpi_input, write_revpi_output
+from bioversee_pi.config import WiringEntry, is_raspberry_pi, is_revpi
 
 log = logging.getLogger("bioversee.drivers")
 
@@ -31,7 +32,16 @@ _SIM_VALUES: dict[str, float] = {
 }
 
 
+def _is_revpi_driver(driver: str) -> bool:
+    d = driver.lower()
+    return d.startswith("revpi_") or d == "picontrol"
+
+
 def read_sensor(wire: WiringEntry) -> float | None:
+    if _is_revpi_driver(wire.driver):
+        if is_revpi():
+            return read_revpi_input(wire)
+        return _read_stub(wire)
     if wire.driver == "ds18b20":
         return _read_ds18b20(wire.one_wire_id)
     if wire.driver == "float_switch":
@@ -40,16 +50,19 @@ def read_sensor(wire: WiringEntry) -> float | None:
         return _read_stub(wire, metric=wire.name or "flow")
     if wire.driver == "level_ultrasonic":
         return _read_stub(wire, metric="level")
-    if wire.driver.endswith("_i2c") or wire.driver.endswith("_analog") or wire.driver in (
-        "level_hydrostatic",
-        "turbidity_analog",
-        "cod_analog",
+    if (
+        wire.driver.endswith("_i2c")
+        or wire.driver.endswith("_analog")
+        or wire.driver in ("level_hydrostatic", "turbidity_analog", "cod_analog")
     ):
         return _read_stub(wire)
     return None
 
 
 def set_actuator(wire: WiringEntry, *, on: bool, level: float | None) -> None:
+    if _is_revpi_driver(wire.driver):
+        write_revpi_output(wire, on=on, level=level)
+        return
     if not is_raspberry_pi():
         log.info(
             "Simulated actuator %s → on=%s level=%s (bcm=%s)",
@@ -113,14 +126,15 @@ def _read_stub(wire: WiringEntry, *, metric: str | None = None) -> float | None:
     key = metric or wire.name
     if not is_raspberry_pi():
         base = _SIM_VALUES.get(key, 1.0)
-        jitter = (hash(f"{key}:{wire.bcm}:{wire.i2c_address}") % 17) / 10.0
+        jitter = (hash(f"{key}:{wire.bcm}:{wire.i2c_address}:{wire.revpi_io}") % 17) / 10.0
         return round(base + jitter - 0.8, 3)
     log.debug(
-        "Sensor stub for %s driver=%s bcm=%s i2c=0x%02X",
+        "Sensor stub for %s driver=%s bcm=%s i2c=0x%02X revpi=%s",
         wire.name,
         wire.driver,
         wire.bcm,
         wire.i2c_address or 0,
+        wire.revpi_io,
     )
     return None
 

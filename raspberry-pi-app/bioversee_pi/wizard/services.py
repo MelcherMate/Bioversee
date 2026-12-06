@@ -15,8 +15,12 @@ from bioversee_pi.config import (
     CONFIG_PATH,
     AgentServiceEntry,
     AppSettings,
+    ControllerProfile,
     WiringEntry,
     bootstrap_env_from_system,
+    default_controller_profile,
+    detect_controller_platform,
+    is_revpi,
     load_local_config,
     save_local_config,
 )
@@ -26,6 +30,7 @@ from bioversee_pi.devices import (
     list_accessible_devices,
     mint_device_key,
     pi_ingest,
+    update_device_controller,
     update_device_pi_wiring,
 )
 from bioversee_pi.gpio.catalog import CATALOG_BY_ID, catalog_as_dict
@@ -105,12 +110,17 @@ async def status(settings: AppSettings) -> dict[str, Any]:
         "supabase_url": settings.supabase_url,
         "website_url": settings.website_url.rstrip("/"),
         "simulate_gpio": probe_service.simulate,
+        "hardware": {
+            "platform": detect_controller_platform(),
+            "is_revpi": is_revpi(),
+        },
         "language": cfg.language or "en",
         "local": {
             "device_id": cfg.device_id,
             "device_name": cfg.device_name,
             "device_type": cfg.device_type,
             "has_api_key": bool(cfg.api_key),
+            "controller": cfg.controller.model_dump(exclude_none=True),
             "wiring": [w.model_dump() for w in cfg.wiring],
             "agent_enabled": cfg.agent_enabled,
             "language": cfg.language or "en",
@@ -215,10 +225,11 @@ async def create_device(
     *,
     name: str,
     device_type: str = "bioreactor",
+    plant_id: str | None = None,
 ) -> dict[str, Any]:
     ensure_project(settings)
     created = await create_device_api(
-        settings, name=name, device_type=device_type
+        settings, name=name, device_type=device_type, plant_id=plant_id
     )
     # Bind immediately so the user lands on GPIO wiring.
     return await select_device(
@@ -227,6 +238,33 @@ async def create_device(
         device_name=created.get("name"),
         device_type=created.get("type"),
     )
+
+
+async def set_controller_profile(
+    settings: AppSettings,
+    *,
+    platform: str,
+    modules: list[str] | None = None,
+    protocol: str | None = None,
+    host: str | None = None,
+    poll_ms: int | None = None,
+) -> dict[str, Any]:
+    cfg = load_local_config()
+    base = default_controller_profile()
+    cfg.controller = ControllerProfile(
+        platform=platform or base.platform,
+        modules=modules if modules else base.modules,
+        protocol=protocol or base.protocol,
+        host=(host if host is not None else cfg.controller.host) or base.host,
+        poll_ms=poll_ms or cfg.controller.poll_ms or 5000,
+    )
+    save_local_config(cfg)
+    if cfg.device_id and has_project(settings):
+        try:
+            await update_device_controller(settings, cfg.device_id, cfg.controller)
+        except DevicesError:
+            pass
+    return {"ok": True, "controller": cfg.controller.model_dump(exclude_none=True)}
 
 
 async def select_device(
@@ -475,7 +513,9 @@ async def finish_setup(settings: AppSettings) -> dict[str, Any]:
 
     cloud_error = None
     try:
-        await update_device_pi_wiring(settings, cfg.device_id, cfg.wiring)
+        await update_device_pi_wiring(
+            settings, cfg.device_id, cfg.wiring, controller=cfg.controller
+        )
     except DevicesError as exc:
         cloud_error = str(exc)
 
@@ -487,11 +527,12 @@ async def finish_setup(settings: AppSettings) -> dict[str, Any]:
                 {
                     "action": "config",
                     "config": {
+                        "controller": cfg.controller.model_dump(exclude_none=True),
                         "pi": {
                             "wiring": [
                                 w.model_dump(exclude_none=True) for w in cfg.wiring
                             ],
-                        }
+                        },
                     },
                 },
             )

@@ -1,42 +1,167 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from pathlib import Path
 
 from bioversee_pi.agent.drivers import read_sensor, set_actuator
+from bioversee_pi.agent.service_sync import (
+    activate_remote_service_unit,
+    probe_unit_runtime,
+    write_remote_service_unit,
+)
 from bioversee_pi.config import AppSettings, load_local_config
 from bioversee_pi.devices import DevicesError, pi_ingest
-
 from bioversee_pi.version import display_version
 
 log = logging.getLogger("bioversee.agent")
 
-# Local membrane & UV hardware safety limits (enforced even if offline).
+# Local membrane, UV, and thermal hardware safety limits (enforced even offline).
 TMP_MAX_KPA = 55.0
 MIN_SAFE_LEVEL = 0.05
+MIN_SAFE_WATER_PCT = 5.0
+MAX_SAFE_TEMP_C = 60.0
 
 
-def _apply_pmr_safety_interlocks(
+def _apply_safety_interlocks(
     name: str,
     desired_on: bool,
     desired_level: float | None,
     latest_readings: dict[str, float],
 ) -> tuple[bool, float | None]:
-    """Protect UV quartz lamp on dry tank and membrane against over-TMP."""
+    """Protect UV lamp on dry tank, membrane against over-TMP, and heaters against overheat."""
     level = latest_readings.get("level")
-    if level is not None and level <= MIN_SAFE_LEVEL:
-        if name in ("uvLamp", "uvIntensity", "permeatePump", "recircPump"):
+    water_pct = latest_readings.get("water_level")
+    dry_tank = (level is not None and level <= MIN_SAFE_LEVEL) or (
+        water_pct is not None and water_pct <= MIN_SAFE_WATER_PCT
+    )
+    if dry_tank:
+        if name in (
+            "uvLamp",
+            "uvIntensity",
+            "permeatePump",
+            "recircPump",
+            "switchJacketPump",
+            "rotor",
+        ):
             if desired_on:
-                log.warning("Safety interlock: forcing %s OFF (low level=%.2f)", name, level)
+                log.warning(
+                    "Safety interlock: forcing %s OFF (dry/low tank level=%s water_level=%s)",
+                    name,
+                    level,
+                    water_pct,
+                )
             return False, (0.0 if desired_level is not None else None)
 
     tmp = latest_readings.get("tmp")
     if tmp is not None and tmp >= TMP_MAX_KPA and name == "permeatePump" and desired_on:
-        log.warning("Safety interlock: pausing permeatePump (TMP=%.1f kPa >= %.1f)", tmp, TMP_MAX_KPA)
+        log.warning(
+            "Safety interlock: pausing permeatePump (TMP=%.1f kPa >= %.1f)",
+            tmp,
+            TMP_MAX_KPA,
+        )
+        return False, None
+
+    temp = latest_readings.get("temperature")
+    if temp is not None and temp >= MAX_SAFE_TEMP_C and name == "switchJacketPump" and desired_on:
+        log.warning(
+            "Safety interlock: forcing switchJacketPump OFF (temp=%.1f°C >= %.1f)",
+            temp,
+            MAX_SAFE_TEMP_C,
+        )
         return False, None
 
     return desired_on, desired_level
+
+
+# Back-compat alias
+_apply_pmr_safety_interlocks = _apply_safety_interlocks
+
+
+async def _sync_controller_metadata(settings: AppSettings, cfg) -> None:
+    if not cfg.api_key:
+        return
+    runtime = probe_unit_runtime(cfg.active_agent_unit)
+    patch = {
+        "controller": {
+            **cfg.controller.model_dump(exclude_none=True),
+            "service": {
+                "unit": runtime["unit"],
+                "runtime_state": runtime["runtime_state"],
+                "runtime_enabled": runtime["runtime_enabled"],
+            },
+        },
+        "pi": {
+            "wiring": [w.model_dump(exclude_none=True) for w in cfg.wiring if w.confirmed],
+            "agent_version": display_version(),
+        },
+    }
+    try:
+        await pi_ingest(
+            settings,
+            cfg.api_key,
+            {"action": "config", "config": patch},
+        )
+    except DevicesError as exc:
+        log.debug("Controller metadata sync skipped: %s", exc)
+
+
+async def _handle_remote_service_spec(
+    settings: AppSettings,
+    api_key: str,
+    service_spec: dict | None,
+    last_revision: int,
+) -> int:
+    if not isinstance(service_spec, dict):
+        return last_revision
+    rev = service_spec.get("revision")
+    applied = service_spec.get("applied_revision") or 0
+    if not isinstance(rev, int) or rev <= applied or rev <= last_revision:
+        return last_revision
+    if not service_spec.get("desired_action"):
+        return last_revision
+
+    result = write_remote_service_unit(service_spec)
+    # Report write result BEFORE activating/restarting so cloud sees acknowledgment even if self-restarting.
+    report = {
+        "controller": {
+            "service": {
+                "applied_revision": result["applied_revision"],
+                "applied_at": result["applied_at"],
+                "runtime_state": result["runtime_state"],
+                "runtime_enabled": result["runtime_enabled"],
+                "apply_error": result["apply_error"],
+            }
+        }
+    }
+    try:
+        await pi_ingest(settings, api_key, {"action": "config", "config": report})
+    except DevicesError as exc:
+        log.warning("Could not report service deploy status: %s", exc)
+
+    if result.get("ok") and result.get("activate_deferred"):
+        ok, act_err = activate_remote_service_unit(str(result["unit"]))
+        if not ok and act_err:
+            try:
+                await pi_ingest(
+                    settings,
+                    api_key,
+                    {
+                        "action": "config",
+                        "config": {
+                            "controller": {
+                                "service": {
+                                    "runtime_state": "failed",
+                                    "apply_error": act_err,
+                                }
+                            }
+                        },
+                    },
+                )
+            except DevicesError:
+                pass
+    return rev
 
 
 async def run_loop(poll_seconds: float = 5.0) -> None:
@@ -55,18 +180,33 @@ async def run_loop(poll_seconds: float = 5.0) -> None:
         return
 
     log.info(
-        "Agent started for device %s (%s) — %s",
+        "Agent started for device %s (%s) on %s — %s",
         cfg.device_id,
         cfg.device_name,
+        cfg.controller.platform,
         display_version(),
     )
     last_switches: dict[str, bool] = {}
     last_sliders: dict[str, float] = {}
+    last_meta_digest: str = ""
+    last_service_rev: int = 0
 
     while True:
         cfg = load_local_config()
         settings.supabase_url = cfg.supabase_url or settings.supabase_url
         settings.supabase_anon_key = cfg.supabase_anon_key or settings.supabase_anon_key
+
+        meta_digest = json.dumps(
+            {
+                "controller": cfg.controller.model_dump(exclude_none=True),
+                "wiring": [w.model_dump(exclude_none=True) for w in cfg.wiring if w.confirmed],
+                "active_unit": cfg.active_agent_unit,
+            },
+            sort_keys=True,
+        )
+        if meta_digest != last_meta_digest:
+            await _sync_controller_metadata(settings, cfg)
+            last_meta_digest = meta_digest
 
         readings = []
         latest_readings: dict[str, float] = {}
@@ -104,6 +244,13 @@ async def run_loop(poll_seconds: float = 5.0) -> None:
             log.warning("Fetch actuators failed: %s", exc)
             actuators = {}
 
+        last_service_rev = await _handle_remote_service_spec(
+            settings,
+            cfg.api_key,  # type: ignore[arg-type]
+            actuators.get("controller_service"),
+            last_service_rev,
+        )
+
         switches = actuators.get("switches") or {}
         sliders = actuators.get("sliders") or {}
 
@@ -111,7 +258,7 @@ async def run_loop(poll_seconds: float = 5.0) -> None:
             if wire.role != "actuator" or not wire.confirmed:
                 continue
             if wire.name in switches:
-                desired, _ = _apply_pmr_safety_interlocks(
+                desired, _ = _apply_safety_interlocks(
                     wire.name, bool(switches[wire.name]), None, latest_readings
                 )
                 if last_switches.get(wire.name) != desired:
@@ -119,7 +266,7 @@ async def run_loop(poll_seconds: float = 5.0) -> None:
                     last_switches[wire.name] = desired
             elif wire.name in sliders:
                 raw_level = float(sliders[wire.name])
-                safe_on, safe_level = _apply_pmr_safety_interlocks(
+                safe_on, safe_level = _apply_safety_interlocks(
                     wire.name, raw_level > 0, raw_level, latest_readings
                 )
                 effective_level = safe_level if safe_level is not None else 0.0
@@ -127,7 +274,8 @@ async def run_loop(poll_seconds: float = 5.0) -> None:
                     set_actuator(wire, on=safe_on, level=effective_level)
                     last_sliders[wire.name] = effective_level
 
-        await asyncio.sleep(poll_seconds)
+        cycle_s = max(0.25, (cfg.controller.poll_ms or int(poll_seconds * 1000)) / 1000.0)
+        await asyncio.sleep(cycle_s)
 
 
 def main() -> None:

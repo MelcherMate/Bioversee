@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { usePlantContext } from "../../lib/PlantContext";
@@ -31,17 +31,33 @@ export default function ControlPanel({ user }: ControlPanelProps) {
   } = usePlantContext();
   const [searchParams, setSearchParams] = useSearchParams();
   const tab: Tab = isBlueprintSearch(searchParams) ? "blueprint" : "overview";
-  const setTab = (next: Tab) => {
-    setSearchParams((params) => {
-      const updated = new URLSearchParams(params);
-      if (next === "blueprint") updated.set(VIEW_PARAM, BLUEPRINT_VIEW);
-      else updated.delete(VIEW_PARAM);
-      return updated;
-    });
-  };
+  const setTab = useCallback(
+    (next: Tab) => {
+      setSearchParams((params) => {
+        const updated = new URLSearchParams(params);
+        if (next === "blueprint") updated.set(VIEW_PARAM, BLUEPRINT_VIEW);
+        else updated.delete(VIEW_PARAM);
+        return updated;
+      });
+    },
+    [setSearchParams]
+  );
 
   const [editing, setEditing] = useState(false);
   const [titleFocusKey, setTitleFocusKey] = useState(0);
+  const [focusDeviceId, setFocusDeviceId] = useState<string | null>(null);
+
+  const onOpenBlueprint = useCallback(
+    (deviceId?: string) => {
+      setFocusDeviceId(deviceId ?? null);
+      setTab("blueprint");
+    },
+    [setTab]
+  );
+
+  const clearFocusDevice = useCallback(() => {
+    setFocusDeviceId(null);
+  }, []);
 
   const editTitle = () => {
     if (tab !== "overview") setTab("overview");
@@ -101,11 +117,11 @@ export default function ControlPanel({ user }: ControlPanelProps) {
             >
               <Overview
                 plant={activePlant}
-                currentUserId={user.id}
-                currentUserName={user.displayName || user.email || ""}
+                user={user}
                 editing={editing}
                 titleFocusKey={titleFocusKey}
                 onRename={onRename}
+                onOpenBlueprint={onOpenBlueprint}
               />
             </div>
             <div
@@ -117,6 +133,8 @@ export default function ControlPanel({ user }: ControlPanelProps) {
                 plantId={activePlantId}
                 user={user}
                 editing={editing}
+                focusDeviceId={focusDeviceId}
+                onFocusConsumed={clearFocusDevice}
               />
             </div>
           </div>

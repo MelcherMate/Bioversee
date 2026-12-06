@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import socket
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -9,7 +10,9 @@ import tomli_w
 from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-CONFIG_DIR = Path(os.environ.get("BIOVERSEE_CONFIG_DIR", Path.home() / ".config" / "bioversee"))
+CONFIG_DIR = Path(
+    os.environ.get("BIOVERSEE_CONFIG_DIR", Path.home() / ".config" / "bioversee")
+)
 CONFIG_PATH = CONFIG_DIR / "config.toml"
 SESSION_PATH = CONFIG_DIR / "session.toml"
 
@@ -23,6 +26,18 @@ class WiringEntry(BaseModel):
     confirmed: bool = False
     i2c_address: int | None = None
     one_wire_id: str | None = None
+    # Industrial Revolution Pi / PLC symbolic channel fields (optional)
+    revpi_io: str | None = None
+    scale_min: float | None = None
+    scale_max: float | None = None
+
+
+class ControllerProfile(BaseModel):
+    platform: str = "raspberry_pi"  # raspberry_pi | revpi_connect | revpi_core | revpi_compact | plc_modbus
+    modules: list[str] = Field(default_factory=lambda: ["gpio_40pin"])
+    protocol: str = "pi_ingest"  # pi_ingest | picontrol | modbus_tcp | opcua | codesys
+    host: str | None = None
+    poll_ms: int = 5000
 
 
 class AgentServiceEntry(BaseModel):
@@ -42,6 +57,7 @@ class LocalConfig(BaseModel):
     supabase_url: str | None = None
     supabase_anon_key: str | None = None
     wiring: list[WiringEntry] = Field(default_factory=list)
+    controller: ControllerProfile = Field(default_factory=ControllerProfile)
     agent_enabled: bool = False
     language: str = "en"
     active_agent_unit: str = "bioversee-agent.service"
@@ -96,9 +112,61 @@ def ensure_config_dir() -> Path:
     return CONFIG_DIR
 
 
+def _read_device_model() -> str:
+    for path in (
+        Path("/proc/device-tree/model"),
+        Path("/sys/firmware/devicetree/base/model"),
+    ):
+        if path.exists():
+            try:
+                return path.read_text(errors="ignore").strip().lower()
+            except OSError:
+                pass
+    return ""
+
+
+def is_revpi() -> bool:
+    if Path("/dev/piControl0").exists() or Path("/etc/revpi").exists():
+        return True
+    model = _read_device_model()
+    return "revpi" in model or "revolution pi" in model
+
+
+def detect_controller_platform() -> str:
+    model = _read_device_model()
+    if is_revpi():
+        if "compact" in model:
+            return "revpi_compact"
+        if "core" in model:
+            return "revpi_core"
+        return "revpi_connect"
+    return "raspberry_pi"
+
+
+def default_controller_profile() -> ControllerProfile:
+    platform = detect_controller_platform()
+    host = socket.gethostname()
+    if platform.startswith("revpi"):
+        modules = ["revpi_mio"] if platform == "revpi_compact" else ["revpi_dio", "revpi_aio"]
+        return ControllerProfile(
+            platform=platform,
+            modules=modules,
+            protocol="picontrol",
+            host=host,
+            poll_ms=5000,
+        )
+    return ControllerProfile(
+        platform="raspberry_pi",
+        modules=["gpio_40pin"],
+        protocol="pi_ingest",
+        host=host,
+        poll_ms=5000,
+    )
+
+
 def load_local_config() -> LocalConfig:
     if not CONFIG_PATH.exists():
-        return LocalConfig()
+        return LocalConfig(controller=default_controller_profile())
     with CONFIG_PATH.open("rb") as fh:
         data = tomllib.load(fh)
     wiring_raw = data.get("wiring") or []
@@ -113,6 +181,16 @@ def load_local_config() -> LocalConfig:
     active_unit = str(data.get("active_agent_unit") or "bioversee-agent.service").strip()
     if not active_unit.endswith(".service"):
         active_unit = "bioversee-agent.service"
+
+    ctrl_raw = data.get("controller")
+    controller = (
+        ControllerProfile.model_validate(ctrl_raw)
+        if isinstance(ctrl_raw, dict)
+        else default_controller_profile()
+    )
+    if not controller.host:
+        controller.host = socket.gethostname()
+
     return LocalConfig(
         device_id=data.get("device_id"),
         device_name=data.get("device_name"),
@@ -122,6 +200,7 @@ def load_local_config() -> LocalConfig:
         supabase_url=data.get("supabase_url"),
         supabase_anon_key=data.get("supabase_anon_key"),
         wiring=[WiringEntry.model_validate(w) for w in wiring_raw],
+        controller=controller,
         agent_enabled=bool(data.get("agent_enabled", False)),
         language=language,
         active_agent_unit=active_unit,
@@ -132,7 +211,7 @@ def load_local_config() -> LocalConfig:
 
 def save_local_config(cfg: LocalConfig) -> None:
     ensure_config_dir()
-    payload: dict[str, Any] = {
+    raw_payload: dict[str, Any] = {
         "device_id": cfg.device_id,
         "device_name": cfg.device_name,
         "device_type": cfg.device_type,
@@ -144,15 +223,17 @@ def save_local_config(cfg: LocalConfig) -> None:
         "language": cfg.language or "en",
         "active_agent_unit": cfg.active_agent_unit or "bioversee-agent.service",
         "agent_service_ready": bool(cfg.agent_service_ready),
+        "controller": cfg.controller.model_dump(exclude_none=True),
         "agent_services": [
             {
-                **s.model_dump(exclude={"wiring"}),
+                **s.model_dump(exclude={"wiring"}, exclude_none=True),
                 "wiring": [w.model_dump(exclude_none=True) for w in s.wiring],
             }
             for s in cfg.agent_services
         ],
         "wiring": [w.model_dump(exclude_none=True) for w in cfg.wiring],
     }
+    payload = {k: v for k, v in raw_payload.items() if v is not None}
     with CONFIG_PATH.open("wb") as fh:
         tomli_w.dump(payload, fh)
     try:
@@ -184,13 +265,9 @@ def clear_session() -> None:
 
 
 def is_raspberry_pi() -> bool:
-    model = Path("/proc/device-tree/model")
-    if model.exists():
-        try:
-            text = model.read_text(errors="ignore").lower()
-            return "raspberry pi" in text
-        except OSError:
-            pass
+    model = _read_device_model()
+    if model:
+        return "raspberry pi" in model or is_revpi()
     return Path("/sys/firmware/devicetree/base/model").exists()
 
 
@@ -198,4 +275,4 @@ def should_simulate(settings: AppSettings | None = None) -> bool:
     s = settings or AppSettings()
     if s.simulate_gpio:
         return True
-    return not is_raspberry_pi()
+    return not is_raspberry_pi() and not is_revpi()
