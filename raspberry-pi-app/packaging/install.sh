@@ -8,7 +8,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PREFIX="${BIOVERSEE_PREFIX:-/opt/bioversee-pi}"
-SERVICE_USER="${BIOVERSEE_USER:-pi}"
+SERVICE_USER="${BIOVERSEE_USER:-${SUDO_USER:-}}"
 ENV_DIR="/etc/bioversee"
 ENV_FILE="${ENV_DIR}/pi.env"
 DEFAULT_SUPABASE_URL="https://duietzxmkepkfqztfrme.supabase.co"
@@ -56,8 +56,14 @@ if [[ "$(id -u)" -ne 0 ]]; then
   exit 1
 fi
 
-if ! id -u "${SERVICE_USER}" >/dev/null 2>&1; then
-  SERVICE_USER="$(logname 2>/dev/null || echo root)"
+if [[ -z "${SERVICE_USER}" || "${SERVICE_USER}" == "root" ]] || ! id -u "${SERVICE_USER}" >/dev/null 2>&1; then
+  SERVICE_USER="$(logname 2>/dev/null || true)"
+fi
+if [[ -z "${SERVICE_USER}" || "${SERVICE_USER}" == "root" ]] || ! id -u "${SERVICE_USER}" >/dev/null 2>&1; then
+  SERVICE_USER="$(awk -F: '$3 >= 1000 && $3 < 60000 && $6 ~ /^\/home\// { print $1; exit }' /etc/passwd || true)"
+fi
+if [[ -z "${SERVICE_USER}" ]] || ! id -u "${SERVICE_USER}" >/dev/null 2>&1; then
+  SERVICE_USER="root"
 fi
 
 HW_MODEL="Linux edge controller"

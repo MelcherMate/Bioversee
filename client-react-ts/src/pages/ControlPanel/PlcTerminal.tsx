@@ -19,8 +19,11 @@ import type { AccessibleDevice } from "../../lib/devices";
 import {
   CONTROLLER_PLATFORM_BY_ID,
   parseControllerConfig,
+  parsePiHostInfo,
+  patchControllerHost,
   parseTerminalRequest,
   parseTerminalState,
+  resolveControllerShellIdentity,
   sendTerminalRequest,
   type TerminalHistoryItem,
   type TerminalRequest,
@@ -95,6 +98,12 @@ export default function PlcTerminal({
   const [histCursor, setHistCursor] = useState<number>(-1);
   const [sendError, setSendError] = useState<string | null>(null);
   const [elapsedSec, setElapsedSec] = useState<number>(0);
+  const [editingHost, setEditingHost] = useState(false);
+  const [hostDraft, setHostDraft] = useState("");
+  const [hostBusy, setHostBusy] = useState(false);
+  const [configSnapshot, setConfigSnapshot] = useState<
+    Record<string, unknown> | undefined
+  >(device.config);
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -105,11 +114,21 @@ export default function PlcTerminal({
     )
   );
 
-  const ctrlCfg = useMemo(() => parseControllerConfig(device.config), [device.config]);
+  const activeConfig = configSnapshot ?? device.config;
+  const ctrlCfg = useMemo(
+    () => parseControllerConfig(activeConfig),
+    [activeConfig]
+  );
   const platformMeta = CONTROLLER_PLATFORM_BY_ID[ctrlCfg.platform];
+  const identity = useMemo(
+    () => resolveControllerShellIdentity(activeConfig, termState),
+    [activeConfig, termState]
+  );
+  const piInfo = useMemo(() => parsePiHostInfo(activeConfig), [activeConfig]);
 
   const applyConfigSnapshot = useCallback((cfg: Record<string, unknown> | undefined) => {
     if (!cfg) return;
+    setConfigSnapshot(cfg);
     const nextState = parseTerminalState(cfg);
     const nextReq = parseTerminalRequest(cfg);
     if (nextState) {
@@ -269,10 +288,38 @@ export default function PlcTerminal({
     return "offline";
   }, [termState?.heartbeat_at, termReq]);
 
-  const user = termState?.user || "pi";
-  const host = termState?.hostname || ctrlCfg.host || "plc";
+  const user = identity.user;
+  const host = identity.host;
   const rawCwd = termState?.cwd || "/opt/bioversee-pi";
   const shortCwd = formatPromptCwd(rawCwd, termState?.home_dir || "");
+
+  const saveHostLabel = useCallback(async () => {
+    if (!canAdmin || hostBusy) return;
+    setHostBusy(true);
+    setSendError(null);
+    try {
+      const merged = await patchControllerHost(device.id, hostDraft);
+      applyConfigSnapshot(merged);
+      setEditingHost(false);
+    } catch (err) {
+      setSendError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setHostBusy(false);
+    }
+  }, [canAdmin, hostBusy, hostDraft, device.id, applyConfigSnapshot]);
+
+  // Local timeout if the agent never acks a command (wrong host / unpaired / old agent)
+  useEffect(() => {
+    if (!pending || termState?.running_id) return;
+    if (elapsedSec < 32) return;
+    setPending(null);
+    setSendError(
+      t("controllerPanel.termTimeoutErr", {
+        host,
+        device: device.name,
+      })
+    );
+  }, [pending, termState?.running_id, elapsedSec, t, host, device.name]);
 
   const clearTerminal = useCallback(() => {
     const maxSeq = Math.max(
@@ -495,10 +542,61 @@ export default function PlcTerminal({
               {connectionState === "online"
                 ? `${t("controllerPanel.termConnected")} · ${user}@${host}`
                 : connectionState === "waking"
-                  ? t("controllerPanel.termWaking")
+                  ? t("controllerPanel.termWaking", { host })
                   : t("controllerPanel.termOffline")}
             </span>
           </span>
+          {editingHost && canAdmin ? (
+            <form
+              className="plc-term__host-edit"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void saveHostLabel();
+              }}
+            >
+              <input
+                className="plc-term__host-input"
+                value={hostDraft}
+                autoFocus
+                disabled={hostBusy}
+                placeholder={t("controllerPanel.termHostPlaceholder")}
+                onChange={(e) => setHostDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") setEditingHost(false);
+                }}
+              />
+              <button
+                type="submit"
+                className="plc-term__tool-btn"
+                disabled={hostBusy}
+              >
+                {t("controllerPanel.termHostSave")}
+              </button>
+            </form>
+          ) : (
+            <button
+              type="button"
+              className="plc-term__meta-chip plc-term__meta-chip--btn"
+              title={t("controllerPanel.termHostChipTip")}
+              disabled={!canAdmin}
+              onClick={() => {
+                if (!canAdmin) return;
+                setHostDraft(
+                  termState?.hostname ||
+                    piInfo.hostname ||
+                    ctrlCfg.host ||
+                    identity.lanIp ||
+                    ""
+                );
+                setEditingHost(true);
+              }}
+            >
+              {user}@{host}
+              {identity.lanIp && identity.lanIp !== host
+                ? ` · ${identity.lanIp}`
+                : ""}
+            </button>
+          )}
           <span className="plc-term__meta-chip">
             {platformMeta.shortLabel}
             {termState?.os_info ? ` · ${termState.os_info}` : ""}
@@ -592,7 +690,14 @@ export default function PlcTerminal({
 
         {connectionState === "offline" ? (
           <div className="plc-term__offline-banner">
-            {t("controllerPanel.termOfflineHint")}
+            {!identity.paired
+              ? t("controllerPanel.termUnpairedHint", { device: device.name })
+              : !termState?.heartbeat_at && !piInfo.agent_version
+                ? t("controllerPanel.termNeedsUpdateHint", {
+                    label: host,
+                    age: "—",
+                  })
+                : t("controllerPanel.termOfflineHint", { host })}
           </div>
         ) : null}
 

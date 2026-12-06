@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import getpass
 import os
+import pwd
 import socket
 import tomllib
 from pathlib import Path
@@ -111,6 +113,58 @@ def bootstrap_env_from_system(env_file: Path | None = None) -> None:
             os.environ[key] = value
 
 
+def detect_service_user(prefix: Path | None = None) -> str:
+    """Detect the real non-root Linux user on custom-named Raspberry Pi / RevPi."""
+    for env_key in ("BIOVERSEE_USER", "SUDO_USER"):
+        val = (os.environ.get(env_key) or "").strip()
+        if val and val != "root":
+            try:
+                pwd.getpwnam(val)
+                return val
+            except KeyError:
+                pass
+
+    try:
+        current = getpass.getuser()
+    except Exception:  # noqa: BLE001
+        current = (os.environ.get("USER") or "").strip()
+    if current and current != "root":
+        return current
+
+    target = prefix or Path(os.environ.get("BIOVERSEE_PREFIX", "/opt/bioversee-pi"))
+    if target.exists():
+        try:
+            uid = target.stat().st_uid
+            if uid != 0:
+                return pwd.getpwuid(uid).pw_name
+        except (KeyError, OSError):
+            pass
+
+    try:
+        for entry in pwd.getpwall():
+            if 1000 <= entry.pw_uid < 60000 and Path(entry.pw_dir).is_dir():
+                return entry.pw_name
+    except Exception:  # noqa: BLE001
+        pass
+
+    return "pi"
+
+
+def detect_lan_ip() -> str | None:
+    """Resolve primary outbound LAN IPv4 address without sending network traffic."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.connect(("1.1.1.1", 80))
+        ip = sock.getsockname()[0]
+        if ip and not ip.startswith("127."):
+            return ip
+    except OSError:
+        pass
+    finally:
+        sock.close()
+    return None
+
+
 def ensure_config_dir() -> Path:
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     return CONFIG_DIR
@@ -168,10 +222,30 @@ def default_controller_profile() -> ControllerProfile:
     )
 
 
+def _resolve_readable_config_path() -> Path:
+    if CONFIG_PATH.exists():
+        return CONFIG_PATH
+    # If running as root while a custom-named desktop user paired the device in /home/<user>:
+    default_root_path = Path.home() / ".config" / "bioversee" / "config.toml"
+    if (
+        "BIOVERSEE_CONFIG_DIR" not in os.environ
+        and CONFIG_PATH == default_root_path
+        and hasattr(os, "geteuid")
+        and os.geteuid() == 0
+    ):
+        home_root = Path("/home")
+        if home_root.is_dir():
+            for candidate in sorted(home_root.glob("*/.config/bioversee/config.toml")):
+                if candidate.is_file():
+                    return candidate
+    return CONFIG_PATH
+
+
 def load_local_config() -> LocalConfig:
-    if not CONFIG_PATH.exists():
+    cfg_file = _resolve_readable_config_path()
+    if not cfg_file.exists():
         return LocalConfig(controller=default_controller_profile())
-    with CONFIG_PATH.open("rb") as fh:
+    with cfg_file.open("rb") as fh:
         data = tomllib.load(fh)
     wiring_raw = data.get("wiring") or []
     language = str(data.get("language") or "en").strip().lower()

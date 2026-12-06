@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import socket
 import time
 from pathlib import Path
 
@@ -17,6 +18,8 @@ from bioversee_pi.config import (
     DEFAULT_SUPABASE_ANON_KEY,
     DEFAULT_SUPABASE_URL,
     AppSettings,
+    detect_lan_ip,
+    detect_service_user,
     load_local_config,
 )
 from bioversee_pi.devices import DevicesError, pi_ingest
@@ -90,11 +93,16 @@ async def _sync_controller_metadata(settings: AppSettings, cfg) -> None:
     if not cfg.api_key:
         return
     runtime = probe_unit_runtime(cfg.active_agent_unit)
+    live_host = socket.gethostname()
+    lan_ip = detect_lan_ip()
     patch = {
         "controller": {
             **cfg.controller.model_dump(exclude_none=True),
+            "host": live_host or cfg.controller.host,
+            **({"lan_ip": lan_ip} if lan_ip else {}),
             "service": {
                 "unit": runtime["unit"],
+                "user": detect_service_user(),
                 "runtime_state": runtime["runtime_state"],
                 "runtime_enabled": runtime["runtime_enabled"],
             },
@@ -102,6 +110,8 @@ async def _sync_controller_metadata(settings: AppSettings, cfg) -> None:
         "pi": {
             "wiring": [w.model_dump(exclude_none=True) for w in cfg.wiring if w.confirmed],
             "agent_version": display_version(),
+            "hostname": live_host,
+            **({"lan_ip": lan_ip} if lan_ip else {}),
         },
     }
     try:
@@ -226,6 +236,7 @@ async def run_loop(poll_seconds: float = 5.0) -> None:
         meta_digest = json.dumps(
             {
                 "controller": cfg.controller.model_dump(exclude_none=True),
+                "live_host": socket.gethostname(),
                 "wiring": [w.model_dump(exclude_none=True) for w in cfg.wiring if w.confirmed],
                 "active_unit": cfg.active_agent_unit,
             },
@@ -273,16 +284,35 @@ async def run_loop(poll_seconds: float = 5.0) -> None:
             log.warning("Fetch actuators failed: %s", exc)
             actuators = {}
 
-        last_service_rev = await _handle_remote_service_spec(
-            settings,
-            cfg.api_key,  # type: ignore[arg-type]
-            actuators.get("controller_service"),
-            last_service_rev,
-        )
+        has_inline_svc = isinstance(actuators, dict) and "controller_service" in actuators
+        has_inline_term = isinstance(actuators, dict) and "terminal_req" in actuators
+        remote_service_spec = actuators.get("controller_service") if has_inline_svc else None
+        terminal_req = actuators.get("terminal_req") if has_inline_term else None
+
+        # Hydrate once from cloud before pushing our first terminal_state so history/last_seq persist
+        if shell.last_seq is None:
+            try:
+                init_res = await pi_ingest(
+                    settings,
+                    cfg.api_key,  # type: ignore[arg-type]
+                    {"action": "config", "config": {}},
+                )
+                init_cfg = init_res.get("config") if isinstance(init_res, dict) else None
+                if isinstance(init_cfg, dict):
+                    shell.hydrate_from_cloud(
+                        init_cfg.get("terminal_state"),
+                        init_cfg.get("terminal_req"),
+                    )
+                    if not has_inline_term:
+                        terminal_req = init_cfg.get("terminal_req")
+                    if not has_inline_svc:
+                        ctrl_obj = init_cfg.get("controller")
+                        if isinstance(ctrl_obj, dict):
+                            remote_service_spec = ctrl_obj.get("service")
+            except DevicesError as exc:
+                log.debug("Initial terminal hydration skipped: %s", exc)
 
         # Remote PLC / Pi Web Shell sync (works with both updated & legacy pi-ingest)
-        has_inline_term = isinstance(actuators, dict) and "terminal_req" in actuators
-        terminal_req = actuators.get("terminal_req") if has_inline_term else None
         if not has_inline_term or (time.monotonic() - last_term_hb_mono >= 14.0):
             try:
                 cfg_res = await pi_ingest(
@@ -304,8 +334,19 @@ async def run_loop(poll_seconds: float = 5.0) -> None:
                     )
                     if not has_inline_term:
                         terminal_req = merged_cfg.get("terminal_req")
+                    if not has_inline_svc:
+                        ctrl_obj = merged_cfg.get("controller")
+                        if isinstance(ctrl_obj, dict):
+                            remote_service_spec = ctrl_obj.get("service")
             except DevicesError as exc:
                 log.debug("Terminal heartbeat sync skipped: %s", exc)
+
+        last_service_rev = await _handle_remote_service_spec(
+            settings,
+            cfg.api_key,  # type: ignore[arg-type]
+            remote_service_spec,
+            last_service_rev,
+        )
 
         try:
             term_changed = await shell.step(

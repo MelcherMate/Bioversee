@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import pwd
 import re
 import shutil
 import subprocess
@@ -13,6 +14,7 @@ from typing import Any
 
 from bioversee_pi.config import (
     AgentServiceEntry,
+    detect_service_user,
     load_local_config,
     save_local_config,
 )
@@ -128,6 +130,28 @@ def write_remote_service_unit(spec: dict[str, Any]) -> dict[str, Any]:
 
     if not content.endswith("\n"):
         content += "\n"
+
+    # Adapt User=/Group= if the website template defaulted to 'pi' on a custom-named Pi
+    fallback_user = detect_service_user()
+    rewritten_lines: list[str] = []
+    for line in content.splitlines():
+        if line.startswith("User="):
+            unit_user = line.split("=", 1)[1].strip()
+            try:
+                pwd.getpwnam(unit_user)
+                rewritten_lines.append(line)
+            except KeyError:
+                rewritten_lines.append(f"User={fallback_user}")
+        elif line.startswith("Group="):
+            unit_group = line.split("=", 1)[1].strip()
+            try:
+                pwd.getpwnam(unit_group)
+                rewritten_lines.append(line)
+            except KeyError:
+                rewritten_lines.append(f"Group={fallback_user}")
+        else:
+            rewritten_lines.append(line)
+    content = "\n".join(rewritten_lines) + "\n"
 
     # Update local config.toml service inventory regardless of simulation vs real Pi.
     cfg = load_local_config()

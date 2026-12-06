@@ -1,11 +1,18 @@
 from __future__ import annotations
 
+import socket
 from typing import Any
 
 import httpx
 
 from bioversee_pi.auth import get_access_token
-from bioversee_pi.config import AppSettings, ControllerProfile, WiringEntry
+from bioversee_pi.config import (
+    AppSettings,
+    ControllerProfile,
+    WiringEntry,
+    detect_lan_ip,
+)
+from bioversee_pi.version import display_version
 
 
 class DevicesError(Exception):
@@ -166,8 +173,9 @@ async def create_device(
 async def mint_device_key(
     settings: AppSettings,
     device_id: str,
-    label: str = "Raspberry Pi",
+    label: str | None = None,
 ) -> dict[str, Any]:
+    resolved_label = (label or "").strip() or socket.gethostname() or "Raspberry Pi"
     headers = await _authed_headers(settings)
     url = f"{settings.supabase_url.rstrip('/')}{settings.mint_path}"
     async with httpx.AsyncClient(timeout=30.0) as client:
@@ -177,13 +185,13 @@ async def mint_device_key(
                 **headers,
                 "apikey": settings.supabase_anon_key,
             },
-            json={"device_id": device_id, "label": label},
+            json={"device_id": device_id, "label": resolved_label},
         )
         if res.status_code == 404:
             res = await client.post(
                 f"{settings.supabase_url.rstrip('/')}/rest/v1/rpc/mint_device_credential",
                 headers=headers,
-                json={"p_device_id": device_id, "p_label": label},
+                json={"p_device_id": device_id, "p_label": resolved_label},
             )
             if res.status_code >= 400:
                 raise DevicesError(res.text)
@@ -207,13 +215,23 @@ async def update_device_pi_wiring(
 ) -> dict[str, Any]:
     headers = await _authed_headers(settings)
     base = settings.supabase_url.rstrip("/")
+    live_host = socket.gethostname()
+    lan_ip = detect_lan_ip()
     patch: dict[str, Any] = {
         "pi": {
             "wiring": [w.model_dump(exclude_none=True) for w in wiring if w.confirmed],
+            "agent_version": display_version(),
+            "hostname": live_host,
+            **({"lan_ip": lan_ip} if lan_ip else {}),
         }
     }
     if controller is not None:
-        patch["controller"] = controller.model_dump(exclude_none=True)
+        ctrl_dump = controller.model_dump(exclude_none=True)
+        if live_host and not ctrl_dump.get("host"):
+            ctrl_dump["host"] = live_host
+        if lan_ip:
+            ctrl_dump["lan_ip"] = lan_ip
+        patch["controller"] = ctrl_dump
     async with httpx.AsyncClient(timeout=30.0) as client:
         res = await client.post(
             f"{base}/rest/v1/rpc/update_my_device_config",

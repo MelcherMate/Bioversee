@@ -14,6 +14,7 @@ import {
   REVPI_MODULE_OPTIONS,
   formatWireSource,
   parseControllerConfig,
+  parsePiHostInfo,
   parsePiWiring,
   type DeviceCredentialSummary,
 } from "../../lib/edgeController";
@@ -79,6 +80,7 @@ export default function ControllersPanel({
   const rows = useMemo(() => {
     return devices.map((device) => {
       const cfg = parseControllerConfig(device.config);
+      const piHost = parsePiHostInfo(device.config);
       const platform = CONTROLLER_PLATFORM_BY_ID[cfg.platform];
       const wiring = parsePiWiring(device.config);
       const creds = credsByDevice.get(device.id) ?? [];
@@ -97,13 +99,19 @@ export default function ControllersPanel({
         if (ageMs < 2 * 60 * 1000) heartbeat = "online";
         else if (ageMs < 15 * 60 * 1000) heartbeat = "stale";
         else heartbeat = "offline";
-      } else if (creds.length > 0 || wiring.length > 0 || cfg.host) {
+      } else if (
+        creds.length > 0 ||
+        wiring.length > 0 ||
+        cfg.host ||
+        piHost.hostname
+      ) {
         heartbeat = "offline";
       }
 
       return {
         device,
         cfg,
+        piHost,
         platform,
         wiring,
         creds,
@@ -234,8 +242,11 @@ export default function ControllersPanel({
                   <span>
                     {PROTOCOL_LABEL_MAP[row.cfg.protocol] ?? row.cfg.protocol}
                   </span>
-                  {row.cfg.host ? (
-                    <span className="cp-ctrl-card__mono">{row.cfg.host}</span>
+                  {row.piHost.hostname || row.cfg.host ? (
+                    <span className="cp-ctrl-card__mono">
+                      {row.piHost.hostname || row.cfg.host}
+                      {row.piHost.lan_ip ? ` · ${row.piHost.lan_ip}` : ""}
+                    </span>
                   ) : primaryCred?.label ? (
                     <span className="cp-ctrl-card__mono">
                       {primaryCred.label}

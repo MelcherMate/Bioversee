@@ -15,6 +15,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from bioversee_pi.config import detect_lan_ip, detect_service_user
+
 log = logging.getLogger("bioversee.remote_shell")
 
 MAX_OUTPUT_CHARS = 24_000
@@ -66,9 +68,15 @@ class RemoteShellManager:
             self.cwd = str(Path.home())
         self.home_dir = str(Path.home())
         try:
-            self.user = getpass.getuser()
+            current = getpass.getuser()
         except Exception:  # noqa: BLE001
-            self.user = os.environ.get("USER") or "pi"
+            current = (os.environ.get("USER") or "").strip()
+        # Prefer the real desktop/service account on custom-named Pis (not root/"pi").
+        self.user = (
+            current
+            if current and current != "root"
+            else detect_service_user()
+        )
         self.hostname = socket.gethostname()
         self.os_info = f"{platform.system()} {platform.release()} {platform.machine()}".strip()
 
@@ -134,10 +142,20 @@ class RemoteShellManager:
         return 0 < delta <= MAX_SESSION_LEASE_SECONDS
 
     def state_payload(self, platform_id: str = "raspberry_pi") -> dict[str, Any]:
+        self.hostname = socket.gethostname()
+        try:
+            current = getpass.getuser()
+        except Exception:  # noqa: BLE001
+            current = (os.environ.get("USER") or "").strip()
+        if current and current != "root":
+            self.user = current
+        elif not self.user or self.user == "root":
+            self.user = detect_service_user()
         return {
             "online": True,
             "user": self.user,
             "hostname": self.hostname,
+            "lan_ip": detect_lan_ip(),
             "platform": platform_id,
             "os_info": self.os_info,
             "cwd": self.cwd,

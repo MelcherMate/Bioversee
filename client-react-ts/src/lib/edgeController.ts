@@ -63,6 +63,7 @@ export type EdgeControllerConfig = {
   modules: RevPiModuleId[];
   protocol: ControllerProtocol;
   host?: string;
+  lan_ip?: string;
   poll_ms?: number;
   notes?: string;
   service?: ControllerServiceSpec;
@@ -103,6 +104,7 @@ export type TerminalState = {
   online: boolean;
   user: string;
   hostname: string;
+  lan_ip: string | null;
   platform: string;
   os_info: string;
   cwd: string;
@@ -257,14 +259,15 @@ export function buildSystemdServiceUnit(
 }
 
 export function defaultControllerService(
-  displayName = "Default"
+  displayName = "Default",
+  defaultUser = "pi"
 ): ControllerServiceSpec {
   const cleanName = displayName.trim() || "Default";
   const unit = slugifyServiceUnit(cleanName);
   const base = {
     unit,
     display_name: cleanName,
-    user: "pi",
+    user: defaultUser.trim() || "pi",
     working_dir: "/opt/bioversee-pi",
     exec_start: "/opt/bioversee-pi/.venv/bin/bioversee-agent",
     env_file: "/etc/bioversee/pi.env",
@@ -439,6 +442,7 @@ export function parseControllerConfig(
     ? raw.protocol
     : base.protocol;
   const host = typeof raw.host === "string" ? raw.host.trim() : undefined;
+  const lan_ip = typeof raw.lan_ip === "string" ? raw.lan_ip.trim() : undefined;
   const poll_ms =
     typeof raw.poll_ms === "number" && Number.isFinite(raw.poll_ms) && raw.poll_ms >= 250
       ? Math.round(raw.poll_ms)
@@ -450,6 +454,7 @@ export function parseControllerConfig(
     modules: modules.length > 0 ? modules : base.modules,
     protocol,
     ...(host ? { host } : {}),
+    ...(lan_ip ? { lan_ip } : {}),
     poll_ms,
     ...(notes ? { notes } : {}),
     ...(service ? { service } : {}),
@@ -545,6 +550,100 @@ export function parseTerminalRequest(
   };
 }
 
+export function parsePiHostInfo(config: Record<string, unknown> | undefined): {
+  hostname: string | null;
+  lan_ip: string | null;
+  agent_version: string | null;
+} {
+  if (!config || typeof config !== "object") {
+    return { hostname: null, lan_ip: null, agent_version: null };
+  }
+  const pi =
+    config.pi && typeof config.pi === "object" && !Array.isArray(config.pi)
+      ? (config.pi as Record<string, unknown>)
+      : null;
+  return {
+    hostname:
+      pi && typeof pi.hostname === "string" && pi.hostname.trim()
+        ? pi.hostname.trim()
+        : null,
+    lan_ip:
+      pi && typeof pi.lan_ip === "string" && pi.lan_ip.trim()
+        ? pi.lan_ip.trim()
+        : null,
+    agent_version:
+      pi && typeof pi.agent_version === "string" && pi.agent_version.trim()
+        ? pi.agent_version.trim()
+        : null,
+  };
+}
+
+/**
+ * Resolve the display identity for a remote shell prompt.
+ * Never assumes the hostname is `plc` — uses live terminal state, then
+ * paired Pi telemetry, then controller config, then a generic label.
+ */
+export function resolveControllerShellIdentity(
+  config: Record<string, unknown> | undefined,
+  termState: TerminalState | null = null
+): {
+  user: string;
+  host: string;
+  lanIp: string | null;
+  agentVersion: string | null;
+  paired: boolean;
+} {
+  const ctrl = parseControllerConfig(config);
+  const pi = parsePiHostInfo(config);
+  const serviceUser =
+    ctrl.service && typeof ctrl.service.user === "string"
+      ? ctrl.service.user.trim()
+      : "";
+  const user =
+    (termState?.user || "").trim() || serviceUser || "pi";
+  const host =
+    (termState?.hostname || "").trim() ||
+    pi.hostname ||
+    (ctrl.host || "").trim() ||
+    termState?.lan_ip ||
+    pi.lan_ip ||
+    ctrl.lan_ip ||
+    "controller";
+  const lanIp = termState?.lan_ip || pi.lan_ip || ctrl.lan_ip || null;
+  const paired = Boolean(
+    pi.hostname ||
+      pi.agent_version ||
+      ctrl.host ||
+      termState?.hostname ||
+      termState?.heartbeat_at
+  );
+  return {
+    user,
+    host,
+    lanIp,
+    agentVersion: pi.agent_version,
+    paired,
+  };
+}
+
+export async function patchControllerHost(
+  deviceId: string,
+  host: string
+): Promise<Record<string, unknown>> {
+  const trimmed = host.trim();
+  const { data, error } = await supabase.rpc("update_my_device_config", {
+    p_device_id: deviceId,
+    p_config: {
+      controller: trimmed ? { host: trimmed } : { host: null },
+    } as unknown as Json,
+  });
+  if (error) throw error;
+  if (data && typeof data === "object" && !Array.isArray(data)) {
+    return data as Record<string, unknown>;
+  }
+  return {};
+}
+
 export function parseTerminalState(
   config: Record<string, unknown> | undefined
 ): TerminalState | null {
@@ -572,8 +671,15 @@ export function parseTerminalState(
   }
   return {
     online: Boolean(o.online),
-    user: typeof o.user === "string" && o.user ? o.user : "pi",
-    hostname: typeof o.hostname === "string" && o.hostname ? o.hostname : "plc",
+    user: typeof o.user === "string" && o.user.trim() ? o.user.trim() : "",
+    hostname:
+      typeof o.hostname === "string" && o.hostname.trim()
+        ? o.hostname.trim()
+        : "",
+    lan_ip:
+      typeof o.lan_ip === "string" && o.lan_ip.trim()
+        ? o.lan_ip.trim()
+        : null,
     platform: typeof o.platform === "string" ? o.platform : "raspberry_pi",
     os_info: typeof o.os_info === "string" ? o.os_info : "",
     cwd: typeof o.cwd === "string" && o.cwd ? o.cwd : "~",

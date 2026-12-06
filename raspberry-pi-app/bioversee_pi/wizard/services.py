@@ -22,6 +22,8 @@ from bioversee_pi.config import (
     bootstrap_env_from_system,
     default_controller_profile,
     detect_controller_platform,
+    detect_lan_ip,
+    detect_service_user,
     is_revpi,
     load_local_config,
     save_local_config,
@@ -301,6 +303,8 @@ async def select_device(
         raise DevicesError("Mint did not return api_key — run device_credentials_pi.sql")
 
     cfg = load_local_config()
+    live_host = socket.gethostname()
+    lan_ip = detect_lan_ip()
     cfg.device_id = device_id
     cfg.device_name = device_name
     cfg.device_type = device_type
@@ -308,9 +312,34 @@ async def select_device(
     cfg.credential_id = str(minted.get("credential_id") or "")
     cfg.supabase_url = settings.supabase_url
     cfg.supabase_anon_key = settings.supabase_anon_key
+    if live_host:
+        cfg.controller.host = live_host
     cfg.wiring = []
     cfg.agent_service_ready = False
     save_local_config(cfg)
+    try:
+        await pi_ingest(
+            settings,
+            cfg.api_key,
+            {
+                "action": "config",
+                "config": {
+                    "controller": {
+                        **cfg.controller.model_dump(exclude_none=True),
+                        **({"host": live_host} if live_host else {}),
+                        **({"lan_ip": lan_ip} if lan_ip else {}),
+                        "service": {"user": detect_service_user()},
+                    },
+                    "pi": {
+                        "hostname": live_host,
+                        "agent_version": display_version(),
+                        **({"lan_ip": lan_ip} if lan_ip else {}),
+                    },
+                },
+            },
+        )
+    except DevicesError:
+        pass
     bridge_status = ensure_default_bridge_service(
         settings, start=True, autostart=True, make_active=False
     )
@@ -750,7 +779,7 @@ def _read_unit_description(path: Path) -> str | None:
 def _agent_unit_template(*, display_name: str, settings: AppSettings | None = None) -> str:
     settings = settings or AppSettings()
     prefix = Path(settings.install_prefix)
-    user = os.environ.get("USER") or "pi"
+    user = detect_service_user(prefix)
     return f"""[Unit]
 Description=Bioversee agent: {display_name}
 After=network-online.target

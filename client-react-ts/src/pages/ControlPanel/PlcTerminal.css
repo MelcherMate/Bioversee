@@ -82,6 +82,41 @@
   white-space: nowrap;
 }
 
+.plc-term__meta-chip--btn {
+  appearance: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.plc-term__meta-chip--btn:hover:not(:disabled) {
+  border-color: rgba(45, 212, 191, 0.55);
+  color: #e2e8f0;
+}
+
+.plc-term__meta-chip--btn:disabled {
+  cursor: default;
+}
+
+.plc-term__host-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: min(360px, 100%);
+}
+
+.plc-term__host-input {
+  min-width: 140px;
+  max-width: 220px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(45, 212, 191, 0.45);
+  background: rgba(15, 23, 42, 0.9);
+  color: #e2e8f0;
+  font: inherit;
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
 .plc-term__actions {
   display: flex;
   align-items: center;

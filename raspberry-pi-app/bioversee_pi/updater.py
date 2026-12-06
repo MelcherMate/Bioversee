@@ -388,10 +388,9 @@ def _post_update_privileged(prefix: Path) -> None:
     """Single sudo: install privileged helper + sudoers, restart agent units only."""
     prefix = Path(prefix)
     src = prefix / "packaging" / "bioversee-privileged"
-    # Prefer the invoking desktop user (SUDO_USER when update.sh runs as root).
-    user = os.environ.get("SUDO_USER") or os.environ.get("USER") or "pi"
-    if user == "root":
-        user = "pi"
+    from bioversee_pi.config import detect_service_user
+
+    user = detect_service_user(prefix)
 
     # Prefer the helper we just unpacked; fall back to restarting agent only.
     if not src.is_file():
@@ -478,6 +477,9 @@ gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true
 # Drop legacy wizard unit (desktop app only) — was causing a 2nd auth prompt.
 systemctl disable --now bioversee-wizard.service 2>/dev/null || true
 rm -f /etc/systemd/system/bioversee-wizard.service
+if [[ -f /etc/systemd/system/bioversee-agent.service ]] && id -u "$USER_NAME" >/dev/null 2>&1; then
+  sed -i "s/^User=.*/User=$USER_NAME/; s/^Group=.*/Group=$USER_NAME/" /etc/systemd/system/bioversee-agent.service || true
+fi
 systemctl daemon-reload
 "$PREFIX/bin/bioversee-privileged" restart-agents || true
 """
