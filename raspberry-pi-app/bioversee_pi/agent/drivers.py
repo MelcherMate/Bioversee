@@ -21,6 +21,9 @@ _SIM_VALUES: dict[str, float] = {
     "chlorine": 0.4,
     "cod": 85.0,
     "pressure": 14.7,
+    "tmp": 16.5,
+    "uvIrradiance": 18.4,
+    "permeateFlux": 24.0,
     "level": 1.25,
     "levelHydrostatic": 1.8,
     "flow": 4.2,
@@ -34,7 +37,7 @@ def read_sensor(wire: WiringEntry) -> float | None:
     if wire.driver == "float_switch":
         return _read_float_switch(wire)
     if wire.driver == "flow_pulse":
-        return _read_stub(wire, metric="flow")
+        return _read_stub(wire, metric=wire.name or "flow")
     if wire.driver == "level_ultrasonic":
         return _read_stub(wire, metric="level")
     if wire.driver.endswith("_i2c") or wire.driver.endswith("_analog") or wire.driver in (

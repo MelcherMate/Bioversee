@@ -15,6 +15,7 @@ import {
   DOSE_PIPE_OD,
   THERMAL_PIPE_OD,
 } from "../../lib/pipeMedia";
+import { pipeSizeDrawOd } from "../../lib/pipeStandards";
 
 /** Jacket centerline offset from the vessel wall (pipe sits against the shell). */
 const JACKET_THICK = 18;
@@ -121,7 +122,7 @@ export type BioreactorLayout = {
   };
   /** Impeller disc Y offsets from water-clip bottom (for bubble field). */
   impeller: {
-    /** 1 = single Rushton (compact); 2 = dual stack. */
+    /** Rushton stages on the shaft (always dual for current silhouettes). */
     stages: 1 | 2;
     lowerFromBottom: number;
     upperFromBottom: number;
@@ -159,6 +160,8 @@ export type BioreactorLayout = {
     svgHeight: number;
     /** Nozzle → (elbow →) open end, in SVG-local coords. */
     centerline: string;
+    /** Orthogonal polyline for swept-elbow metal (matches plant water pipes). */
+    points: LocalPoint[];
     joint: LocalPoint;
     meter: PipeMeterPlacement;
   };
@@ -232,6 +235,8 @@ export type BioreactorLayout = {
     svgHeight: number;
     viewBox: string;
     centerline: string;
+    /** Orthogonal polyline for swept-elbow metal (matches plant water pipes). */
+    points: LocalPoint[];
     joint: LocalPoint;
     meter: PipeMeterPlacement;
   };
@@ -319,10 +324,10 @@ export function layoutFromGeometry(
   const stageHeight = clamp(agitatorWidth * 0.34, 48, 72);
   const stageWidth = clamp(agitatorWidth * 0.97, 80, MAX_BLADE_SPAN);
 
-  // Compact: one Rushton mid-low. Capsule/slender: dual stack (legacy fractions).
-  const impellerStages: 1 | 2 = shape === "compact" ? 1 : 2;
-  const lowerFrac = impellerStages === 1 ? 0.3 : 0.202;
-  const upperFrac = impellerStages === 1 ? lowerFrac : 0.345;
+  // Dual Rushton stack (legacy fractions).
+  const impellerStages = 2 as const;
+  const lowerFrac = 0.202;
+  const upperFrac = 0.345;
   const lowerFromBottom = waterH * lowerFrac;
   const upperFromBottom = waterH * upperFrac;
   // Stage top relative to agitator (disc center ≈ stage mid)
@@ -339,7 +344,7 @@ export function layoutFromGeometry(
   // Tip ends just below the topmost impeller — short enough to clear the dish wall.
   const sensorTipY = waterBottomAbs - upperFromBottom + 28;
   const sensorHeight = Math.max(
-    impellerStages === 1 ? 200 : 280,
+    280,
     sensorTipY - sensorTop,
   );
   const chamberRight = chamberLeft + outerW;
@@ -356,9 +361,14 @@ export function layoutFromGeometry(
   const outflowDrop = 100;
   const outflowSign = runSign(piping.outlet);
   const outflowRun = 110 * Math.abs(outflowSign);
-  const outflowPipeOd = OUTFLOW_PIPE_OD;
+  const outflowPipeOd = pipeSizeDrawOd(
+    piping.standard,
+    piping.outletSize,
+    OUTFLOW_PIPE_OD
+  );
+  const outflowPad = Math.max(28, Math.ceil(outflowPipeOd / 2 + 12));
   const outflowEndX = vesselCenterX + outflowSign * outflowRun;
-  const outflowSvgLeft = Math.min(vesselCenterX, outflowEndX) - 28;
+  const outflowSvgLeft = Math.min(vesselCenterX, outflowEndX) - outflowPad;
   const outflowSvgTop = vessel.bottom - 4;
   const outflowX0 = vesselCenterX - outflowSvgLeft;
   const outflowX1 = outflowEndX - outflowSvgLeft;
@@ -386,8 +396,7 @@ export function layoutFromGeometry(
         };
 
   const spargerWidth = clamp(innerW * 0.55, 80, 220);
-  // Compact dish: lift the sparger under the impeller so the elbow clears the curve.
-  const spargerFromBottomFrac = shape === "compact" ? 0.16 : 0.1;
+  const spargerFromBottomFrac = 0.1;
   const spargerAbsY = waterBottomAbs - waterH * spargerFromBottomFrac;
   const spargerLeft = vesselCenterX - spargerWidth / 2;
   // Riser along the left wall (same inset for all silhouettes).
@@ -398,13 +407,17 @@ export function layoutFromGeometry(
   const aeratorMinFillPercent = spawnBottomPctAtFull;
 
   // Aerator top run sits above the lid so the elbow clears the wall.
-  const aeratorSvgTop = chamberTop - (shape === "compact" ? 72 : 48);
+  const aeratorSvgTop = chamberTop - 48;
   const aeratorHorizY = aeratorSvgTop + 14;
-  const aeratorSvgH = outerH + (shape === "compact" ? 120 : 88);
+  const aeratorSvgH = outerH + 88;
 
   // Flat lid apex (outer + inner): x ∈ [chamberLeft+radius, chamberRight−radius]
   // = [189, 253]. Shaft is 6px wide at vesselCenterX — place fill OD clear of it.
-  const fillPipeOd = FILL_PIPE_OD;
+  const fillPipeOd = pipeSizeDrawOd(
+    piping.standard,
+    piping.inletSize,
+    FILL_PIPE_OD
+  );
   const shaftHalf = 3;
   const fillGapFromShaft = 8;
   const fillCenterX =
@@ -425,8 +438,10 @@ export function layoutFromGeometry(
   const doseTipX =
     fillCenterX + fillPipeOd / 2 + doseClearFromFill + 10;
   const doseSvgTop = chamberTop - doseValveAboveLid - doseSvgPad;
-  const doseTipAbsY = waterTop + 28;
-  const doseSvgBottom = Math.max(doseTipAbsY + 20, chamberTop + 36);
+  // Keep the drip tip in the headspace so it stays above a high fill and
+  // the fall-to-surface animation can actually run.
+  const doseTipAbsY = waterTop + 8;
+  const doseSvgBottom = Math.max(doseTipAbsY + 24, chamberTop + 40);
   const doseSvgHeight = doseSvgBottom - doseSvgTop;
   const doseSvgWidth = doseInletLen + doseSvgPad * 2 + 24;
   const doseSvgLeft = doseTipX - doseSvgPad - 8;
@@ -440,7 +455,7 @@ export function layoutFromGeometry(
   const fillSign = runSign(piping.inlet);
   const fillHoriz = 72 * Math.abs(fillSign);
   const fillRunEndX = fillCenterX + fillSign * fillHoriz;
-  const fillPad = 20;
+  const fillPad = Math.max(20, Math.ceil(fillPipeOd / 2 + 10));
   const fillSvgLeft = Math.min(fillCenterX, fillRunEndX) - fillPad;
   const fillSvgTop = fillElbowY - fillPad;
   const fillSvgW = fillHoriz + fillPad * 2 + fillPipeOd;
@@ -610,9 +625,20 @@ export function layoutFromGeometry(
       columnHeight: waterH,
       svgLeft: outflowSvgLeft,
       svgTop: outflowSvgTop,
-      svgWidth: outflowRun + 28 + 36,
+      svgWidth: outflowRun + outflowPad * 2 + 8,
       svgHeight: outflowDrop + 48,
       centerline: outflowCenterline,
+      points:
+        outflowRun > 0
+          ? [
+              { x: outflowX0, y: outflowY0 },
+              { x: outflowX0, y: outflowY1 },
+              { x: outflowX1, y: outflowY1 },
+            ]
+          : [
+              { x: outflowX0, y: outflowY0 },
+              { x: outflowX0, y: outflowY1 },
+            ],
       joint: { x: outflowX0, y: outflowY0 },
       meter: outflowMeter,
     },
@@ -663,6 +689,17 @@ export function layoutFromGeometry(
       svgHeight: fillSvgH,
       viewBox: `0 0 ${fillSvgW} ${fillSvgH}`,
       centerline: fillCenterline,
+      points:
+        fillHoriz > 0
+          ? [
+              { x: fillLocalRunEndX, y: fillLocalElbowY },
+              { x: fillLocalX, y: fillLocalElbowY },
+              { x: fillLocalX, y: fillLocalTipY },
+            ]
+          : [
+              { x: fillLocalX, y: fillLocalElbowY },
+              { x: fillLocalX, y: fillLocalTipY },
+            ],
       joint: { x: fillLocalX, y: fillLocalLidY },
       meter: fillMeter,
     },

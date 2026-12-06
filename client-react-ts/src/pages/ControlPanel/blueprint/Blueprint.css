@@ -90,7 +90,8 @@
 .bp-reactor__stage .br-fill-inlet__svg,
 .bp-reactor__stage .br-outflow__svg,
 .bp-reactor__stage .aerator-supply__pipe,
-.bp-reactor__stage .dose-injection__svg {
+.bp-reactor__stage .dose-injection__svg,
+.bp-reactor__stage .pmr-pipes-svg {
   pointer-events: none;
 }
 
@@ -98,7 +99,8 @@
 .bp-reactor__stage .br-fill-inlet__svg :is(path, circle, rect, ellipse),
 .bp-reactor__stage .br-outflow__svg :is(path, circle, rect, ellipse),
 .bp-reactor__stage .aerator-supply__pipe :is(path, circle, rect, ellipse),
-.bp-reactor__stage .dose-injection__svg :is(path, circle, rect, ellipse) {
+.bp-reactor__stage .dose-injection__svg :is(path, circle, rect, ellipse),
+.bp-reactor__stage .pmr-pipes-svg :is(path, circle, rect, ellipse) {
   pointer-events: visiblePainted;
   cursor: pointer;
 }
@@ -124,6 +126,10 @@
 .cp-line__canvas.is-editing
   .bp-reactor__stage
   .dose-injection__svg
+  :is(path, circle, rect, ellipse),
+.cp-line__canvas.is-editing
+  .bp-reactor__stage
+  .pmr-pipes-svg
   :is(path, circle, rect, ellipse) {
   cursor: grab;
 }
@@ -352,21 +358,16 @@
   background: var(--cp-edit-soft);
 }
 
-@keyframes bp-water-pulse {
+@keyframes bp-thermal-flow-dash {
   to {
-    stroke-dashoffset: var(--bp-pulse-cycle, -40px);
+    stroke-dashoffset: var(--bp-pulse-cycle, -100px);
   }
 }
 
-.bp-pipe__water-pulse {
-  animation: bp-water-pulse 0.65s linear infinite;
-}
-
-/* Match vessel dose dash cycle (0.9s / 32px dash+gap). */
-.bp-pipe.is-media-dose_acid .bp-pipe__water-pulse,
-.bp-pipe.is-media-dose_base .bp-pipe__water-pulse,
-.bp-pipe.is-media-dose_idle .bp-pipe__water-pulse {
-  animation-duration: 0.9s;
+/* Shared by plant thermal pipes, TCU stubs, and the vessel jacket U. */
+.bp-thermal-flow-dash {
+  animation: bp-thermal-flow-dash var(--bp-thermal-dash-seconds, 0.7s) linear
+    infinite;
 }
 
 .bp-pipe__rate-badge rect {

@@ -3,10 +3,12 @@ import {
   layoutFromGeometry,
   type PipePortSide,
 } from "../../../components/Canvas/bioreactorLayout";
+import { layoutMembraneReactor } from "../../../components/membrane-bioreactor/membraneReactorLayout";
 import {
   defaultBioreactorGeometry,
   parseBioreactorConfig,
 } from "../../../lib/bioreactorGeometry";
+import { parseMembraneReactorConfig } from "../../../lib/membraneReactorConfig";
 import type { AccessibleDevice } from "../../../lib/devices";
 import {
   fittingDrawSize,
@@ -105,6 +107,33 @@ export function getDevicePortGeometry(
         x: (layout.wrapperMarginLeft + layout.ports.outlet.x) * REACTOR_SCALE,
         y: (layout.wrapperMarginTop + layout.ports.outlet.y) * REACTOR_SCALE,
         side: layout.ports.outlet.side,
+      });
+    }
+    return { width, height, ports };
+  }
+
+  if (device.type === "membrane_bioreactor") {
+    const cfg = parseMembraneReactorConfig(device.config);
+    const layout = layoutMembraneReactor(cfg.architecture, cfg.piping);
+    const width = layout.cardWidth * REACTOR_SCALE;
+    const height = layout.cardHeight * REACTOR_SCALE;
+    ports.set("inlet", {
+      x: layout.ports.inlet.x * REACTOR_SCALE,
+      y: layout.ports.inlet.y * REACTOR_SCALE,
+      side: layout.ports.inlet.side,
+    });
+    if (cfg.equipment.outflow) {
+      ports.set("outlet", {
+        x: layout.ports.outlet.x * REACTOR_SCALE,
+        y: layout.ports.outlet.y * REACTOR_SCALE,
+        side: layout.ports.outlet.side,
+      });
+    }
+    if (cfg.equipment.permeate_pump) {
+      ports.set("permeate", {
+        x: layout.ports.permeate.x * REACTOR_SCALE,
+        y: layout.ports.permeate.y * REACTOR_SCALE,
+        side: layout.ports.permeate.side,
       });
     }
     return { width, height, ports };

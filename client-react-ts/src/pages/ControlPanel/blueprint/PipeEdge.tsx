@@ -29,6 +29,9 @@ import {
   resolvePipeMedia,
   type PipeMedia,
 } from "../../../lib/pipeMedia";
+import { parseBioreactorConfig } from "../../../lib/bioreactorGeometry";
+import { parseMembraneReactorConfig } from "../../../lib/membraneReactorConfig";
+import { pipeSizeDrawOd } from "../../../lib/pipeStandards";
 import { odVolumetricRate } from "../../../lib/plantFlow";
 import type { AccessibleDevice } from "../../../lib/devices";
 import type {
@@ -80,7 +83,10 @@ function utilityAlongSource(
   if (targetKind && isJacketUtilityKind(targetKind)) {
     return targetHandle === "inlet";
   }
-  if (targetDevice?.type === "bioreactor") {
+  if (
+    targetDevice?.type === "bioreactor" ||
+    targetDevice?.type === "membrane_bioreactor"
+  ) {
     if (
       targetHandle === "jacket_in" ||
       targetHandle === "dose" ||
@@ -90,7 +96,10 @@ function utilityAlongSource(
     }
     if (targetHandle === "jacket_out") return false;
   }
-  if (sourceDevice?.type === "bioreactor") {
+  if (
+    sourceDevice?.type === "bioreactor" ||
+    sourceDevice?.type === "membrane_bioreactor"
+  ) {
     if (
       sourceHandle === "jacket_in" ||
       sourceHandle === "dose" ||
@@ -245,6 +254,21 @@ function PipeFlowArrow({
 
 export type PipeEdgeType = Edge<Record<string, unknown>, "pipe">;
 
+function isReactorProcessNozzle(
+  handleId: string | null | undefined,
+  device?: AccessibleDevice | null
+): boolean {
+  if (!device) return false;
+  if (device.type !== "bioreactor" && device.type !== "membrane_bioreactor") {
+    return false;
+  }
+  return (
+    handleId === "inlet" ||
+    handleId === "outlet" ||
+    handleId === "permeate"
+  );
+}
+
 function portOd(
   handleId: string | null | undefined,
   device?: AccessibleDevice | null
@@ -255,6 +279,48 @@ function portOd(
       handleId
     );
   }
+  if (device?.type === "membrane_bioreactor") {
+    const cfg = parseMembraneReactorConfig(device.config);
+    if (handleId === "inlet") {
+      return pipeSizeDrawOd(
+        cfg.piping.standard,
+        cfg.piping.inletSize,
+        PORT_PIPE_OD.inlet
+      );
+    }
+    if (handleId === "outlet") {
+      return pipeSizeDrawOd(
+        cfg.piping.standard,
+        cfg.piping.outletSize,
+        PORT_PIPE_OD.outlet
+      );
+    }
+    if (handleId === "permeate") {
+      return pipeSizeDrawOd(
+        cfg.piping.standard,
+        cfg.piping.permeateSize,
+        PORT_PIPE_OD.inlet
+      );
+    }
+  }
+  if (device?.type === "bioreactor") {
+    const cfg = parseBioreactorConfig(device.config);
+    if (handleId === "inlet") {
+      return pipeSizeDrawOd(
+        cfg.piping.standard,
+        cfg.piping.inletSize,
+        PORT_PIPE_OD.inlet
+      );
+    }
+    if (handleId === "outlet") {
+      return pipeSizeDrawOd(
+        cfg.piping.standard,
+        cfg.piping.outletSize,
+        PORT_PIPE_OD.outlet
+      );
+    }
+  }
+  if (handleId === "permeate") return PORT_PIPE_OD.inlet;
   return isPipePort(handleId) ? PORT_PIPE_OD[handleId] : PORT_PIPE_OD.outlet;
 }
 
@@ -397,6 +463,32 @@ export default function PipeEdge({
   const lockedOd = fixedMediaOd(media);
   const sourceOd = lockedOd ?? portOd(sourceHandleId, sourceDevice);
   const targetOd = lockedOd ?? portOd(targetHandleId, targetDevice);
+  const sourceIsReducer =
+    Boolean(sourceDevice && isInlineFittingDevice(sourceDevice)) &&
+    parsePipeFittingConfig(sourceDevice!.config, sourceDevice).kind === "reducer";
+  const targetIsReducer =
+    Boolean(targetDevice && isInlineFittingDevice(targetDevice)) &&
+    parsePipeFittingConfig(targetDevice!.config, targetDevice).kind === "reducer";
+  const sourceIsReactorNozzle = isReactorProcessNozzle(
+    sourceHandleId,
+    sourceDevice
+  );
+  const targetIsReactorNozzle = isReactorProcessNozzle(
+    targetHandleId,
+    targetDevice
+  );
+  const fallbackOd =
+    lockedOd != null
+      ? lockedOd
+      : sourceIsReducer
+        ? sourceOd
+        : targetIsReducer
+          ? targetOd
+          : sourceIsReactorNozzle && !targetIsReactorNozzle
+            ? sourceOd
+            : targetIsReactorNozzle && !sourceIsReactorNozzle
+              ? targetOd
+              : Math.min(sourceOd, targetOd);
   const selected = editing && selectedPipeId === id;
   const hasBend = route.points.length > 2;
   const plantFlow = usePlantFlowVisual();
@@ -412,7 +504,7 @@ export default function PipeEdge({
         sink.edgeIds[sink.edgeIds.length - 1] === id
     )
   );
-  const boreOd = plantFlow?.flow.edgeOd[id] ?? Math.min(sourceOd, targetOd);
+  const boreOd = plantFlow?.flow.edgeOd[id] ?? fallbackOd;
   const pipeCap = odVolumetricRate(boreOd);
   const rateFill = pipeCap > 0.01 ? Math.min(2, edgeRate / pipeCap) : 1;
   const waterFlow =

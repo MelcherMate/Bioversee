@@ -12,6 +12,32 @@ from bioversee_pi.version import display_version
 
 log = logging.getLogger("bioversee.agent")
 
+# Local membrane & UV hardware safety limits (enforced even if offline).
+TMP_MAX_KPA = 55.0
+MIN_SAFE_LEVEL = 0.05
+
+
+def _apply_pmr_safety_interlocks(
+    name: str,
+    desired_on: bool,
+    desired_level: float | None,
+    latest_readings: dict[str, float],
+) -> tuple[bool, float | None]:
+    """Protect UV quartz lamp on dry tank and membrane against over-TMP."""
+    level = latest_readings.get("level")
+    if level is not None and level <= MIN_SAFE_LEVEL:
+        if name in ("uvLamp", "uvIntensity", "permeatePump", "recircPump"):
+            if desired_on:
+                log.warning("Safety interlock: forcing %s OFF (low level=%.2f)", name, level)
+            return False, (0.0 if desired_level is not None else None)
+
+    tmp = latest_readings.get("tmp")
+    if tmp is not None and tmp >= TMP_MAX_KPA and name == "permeatePump" and desired_on:
+        log.warning("Safety interlock: pausing permeatePump (TMP=%.1f kPa >= %.1f)", tmp, TMP_MAX_KPA)
+        return False, None
+
+    return desired_on, desired_level
+
 
 async def run_loop(poll_seconds: float = 5.0) -> None:
     settings = AppSettings()
@@ -43,6 +69,7 @@ async def run_loop(poll_seconds: float = 5.0) -> None:
         settings.supabase_anon_key = cfg.supabase_anon_key or settings.supabase_anon_key
 
         readings = []
+        latest_readings: dict[str, float] = {}
         for wire in cfg.wiring:
             if wire.role != "sensor" or not wire.confirmed:
                 continue
@@ -53,6 +80,7 @@ async def run_loop(poll_seconds: float = 5.0) -> None:
                 continue
             if value is None:
                 continue
+            latest_readings[wire.name] = value
             readings.append({"name": wire.name, "value": value})
 
         if readings:
@@ -83,15 +111,21 @@ async def run_loop(poll_seconds: float = 5.0) -> None:
             if wire.role != "actuator" or not wire.confirmed:
                 continue
             if wire.name in switches:
-                desired = bool(switches[wire.name])
+                desired, _ = _apply_pmr_safety_interlocks(
+                    wire.name, bool(switches[wire.name]), None, latest_readings
+                )
                 if last_switches.get(wire.name) != desired:
                     set_actuator(wire, on=desired, level=None)
                     last_switches[wire.name] = desired
             elif wire.name in sliders:
-                level = float(sliders[wire.name])
-                if last_sliders.get(wire.name) != level:
-                    set_actuator(wire, on=level > 0, level=level)
-                    last_sliders[wire.name] = level
+                raw_level = float(sliders[wire.name])
+                safe_on, safe_level = _apply_pmr_safety_interlocks(
+                    wire.name, raw_level > 0, raw_level, latest_readings
+                )
+                effective_level = safe_level if safe_level is not None else 0.0
+                if last_sliders.get(wire.name) != effective_level:
+                    set_actuator(wire, on=safe_on, level=effective_level)
+                    last_sliders[wire.name] = effective_level
 
         await asyncio.sleep(poll_seconds)
 

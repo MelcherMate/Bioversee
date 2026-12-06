@@ -52,10 +52,22 @@ const C = {
 const SPIN_STYLE = `
 @keyframes bv-hubspin { to { transform: translateY(6px); } }
 @keyframes bv-rotorspin { to { transform: rotate(360deg); } }
+@keyframes bv-piston {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(7px); }
+}
 .bv-spin { animation: bv-hubspin .2s linear infinite; }
+/* Hub must sit at local (0,0) via an SVG translate parent — origin 0 0. */
 .bv-rotor-spin {
   transform-origin: 0 0;
   animation: bv-rotorspin 0.9s linear infinite;
+}
+.bv-piston {
+  transform-origin: 0 0;
+  animation: bv-piston 0.28s ease-in-out infinite;
+}
+.bv-piston-delay {
+  animation-delay: -0.14s;
 }
 `;
 
@@ -695,9 +707,12 @@ export function AirCompressorGlyph({
         d="M-38 -23H-16A7 7 0 0 1 -16 -9H-38A7 7 0 0 1 -38 -23Z"
         fill={C.dark}
       />
-      <g className={running ? "bv-rotor-spin" : undefined}>
-        <circle cx={-20} cy={-16} r={4} fill={C.steel} />
-        <path d="M-23 -16H-17M-20 -19V-13" stroke={C.deep} strokeWidth={1.4} />
+      {/* Hub at origin so CSS rotate spins in place (not around skid center). */}
+      <g transform="translate(-20 -16)">
+        <g className={running ? "bv-rotor-spin" : undefined}>
+          <circle cx={0} cy={0} r={4} fill={C.steel} />
+          <path d="M-3 0H3M0 -3V3" stroke={C.deep} strokeWidth={1.4} />
+        </g>
       </g>
 
       {/* Right on deck: twin-cylinder finned reciprocating compressor block */}
@@ -708,6 +723,53 @@ export function AirCompressorGlyph({
       {/* Left & right finned cylinder barrels + cast heads */}
       <rect x={-17} y={-51} width={16} height={24} fill={C.metal} />
       <rect x={3} y={-51} width={16} height={24} fill={C.metal} />
+      {/* Reciprocating pistons — phase-offset while the machine is on. */}
+      <g transform="translate(-9 -48)">
+        <g className={running ? "bv-piston" : undefined}>
+          <rect
+            x={-5}
+            y={0}
+            width={10}
+            height={7}
+            rx={1}
+            fill={C.steel}
+            stroke="none"
+          />
+          <rect
+            x={-3.5}
+            y={7}
+            width={7}
+            height={8}
+            rx={0.5}
+            fill={C.core}
+            stroke="none"
+            opacity={0.85}
+          />
+        </g>
+      </g>
+      <g transform="translate(11 -48)">
+        <g className={running ? "bv-piston bv-piston-delay" : undefined}>
+          <rect
+            x={-5}
+            y={0}
+            width={10}
+            height={7}
+            rx={1}
+            fill={C.steel}
+            stroke="none"
+          />
+          <rect
+            x={-3.5}
+            y={7}
+            width={7}
+            height={8}
+            rx={0.5}
+            fill={C.core}
+            stroke="none"
+            opacity={0.85}
+          />
+        </g>
+      </g>
       <path
         d="M-19 -46H1M-19 -40H1M-19 -34H1M1 -46H21M1 -40H21M1 -34H21"
         stroke={C.deep}
@@ -1242,6 +1304,130 @@ export function DoseSourceGlyph({
 }
 
 /* ------------------------------------------------------------------ */
+/* External cross-flow membrane cell                                   */
+/* ------------------------------------------------------------------ */
+
+export function MembraneCellGlyph({
+  open = true,
+  pipeOd = OUTFLOW_PIPE_OD,
+  catalyzed = false,
+  fouled = false,
+}: {
+  open?: boolean;
+  pipeOd?: number;
+  catalyzed?: boolean;
+  fouled?: boolean;
+}) {
+  const flangeH = Math.max(40, pipeOd + 16);
+  const fh = flangeH / 2;
+  const flangeW = Math.max(40, pipeOd + 16);
+  const fw = flangeW / 2;
+  const membraneFill = fouled ? "#eab308" : "#f8fafc";
+
+  return (
+    <g stroke={C.line} strokeWidth={2} strokeLinejoin="round">
+      {/* Feed (left), Permeate (right), Retentate recirculation (top) */}
+      <CoaxialStubH x={-EQUIPMENT_HALF} y={0} w={56} od={pipeOd} />
+      <CoaxialStubH x={64} y={0} w={56} od={pipeOd} />
+      <CoaxialStubV x={0} y={-EQUIPMENT_HALF} h={52} od={pipeOd} />
+
+      {/* Port flanges */}
+      <rect x={-72} y={-fh} width={10} height={flangeH} rx={2} fill={C.dark} />
+      <rect x={62} y={-fh} width={10} height={flangeH} rx={2} fill={C.dark} />
+      <rect x={-fw} y={-76} width={flangeW} height={10} rx={2} fill={C.dark} />
+
+      {/* Stainless / acrylic cross-flow module frame */}
+      <rect x={-62} y={-66} width={124} height={132} rx={10} fill={C.metal} />
+      <rect x={-52} y={-56} width={104} height={112} rx={6} fill="#0f172a" />
+
+      {/* Feed / retentate chamber (left) vs Permeate chamber (right) */}
+      <rect
+        x={-50}
+        y={-54}
+        width={44}
+        height={108}
+        rx={4}
+        fill={C.water}
+        opacity={0.85}
+        stroke="none"
+      />
+      <rect
+        x={6}
+        y={-54}
+        width={44}
+        height={108}
+        rx={4}
+        fill="#38bdf8"
+        opacity={open ? 0.78 : 0.28}
+        stroke="none"
+      />
+
+      {/* Membrane barrier + optional immobilized photocatalyst layer */}
+      <rect
+        x={-6}
+        y={-54}
+        width={12}
+        height={108}
+        rx={2}
+        fill={membraneFill}
+        strokeWidth={1.6}
+      />
+      {catalyzed ? (
+        <rect
+          x={-6}
+          y={-54}
+          width={4.5}
+          height={108}
+          fill="#a855f7"
+          opacity={0.78}
+          stroke="none"
+        />
+      ) : null}
+
+      {/* Permeation direction chevrons across membrane */}
+      {open ? (
+        <g fill="none" stroke="#e0f2fe" strokeWidth={2} strokeLinecap="round">
+          <path d="M-16 -24 H16 M11 -28 L17 -24 L11 -20" />
+          <path d="M-16 0 H16 M11 -4 L17 0 L11 4" />
+          <path d="M-16 24 H16 M11 20 L17 24 L11 28" />
+        </g>
+      ) : null}
+
+      {/* Glass specular highlight */}
+      <rect
+        x={-48}
+        y={-52}
+        width={14}
+        height={104}
+        rx={3}
+        fill="#ffffff"
+        opacity={0.14}
+        stroke="none"
+      />
+
+      {/* Bottom clamping tie-rod & status / TMP indicator */}
+      <rect x={-48} y={66} width={96} height={10} rx={2.5} fill={C.dark} />
+      <Bolts
+        pts={[
+          [-55, -58],
+          [55, -58],
+          [-55, 58],
+          [55, 58],
+        ]}
+        r={2.2}
+      />
+      <circle
+        cx={34}
+        cy={-40}
+        r={5.5}
+        fill={fouled ? C.off : open ? C.on : C.idle}
+        strokeWidth={1.4}
+      />
+    </g>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* Compact 72×72 previews for the Device Library                       */
 /* ------------------------------------------------------------------ */
 
@@ -1306,6 +1492,13 @@ export function EquipmentLibraryPreview({
     return (
       <svg width={height} height={height} viewBox="-100 -88 226 164" aria-hidden="true">
         <DoseUtilityGlyph mode="acid" pipeOd={DOSE_PIPE_OD} />
+      </svg>
+    );
+  }
+  if (kind === "membrane_cell") {
+    return (
+      <svg width={height} height={height} viewBox="-126 -126 252 252" aria-hidden="true">
+        <MembraneCellGlyph open={true} pipeOd={28} />
       </svg>
     );
   }

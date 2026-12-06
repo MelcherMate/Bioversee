@@ -56,8 +56,14 @@ export function fixedPortRole(
   handleId: string
 ): PortRole | null {
   if (!device) return null;
-  if (device.type === "bioreactor") {
-    if (handleId === "outlet" || handleId === "jacket_out") return "out";
+  if (device.type === "bioreactor" || device.type === "membrane_bioreactor") {
+    if (
+      handleId === "outlet" ||
+      handleId === "permeate" ||
+      handleId === "jacket_out"
+    ) {
+      return "out";
+    }
     if (
       handleId === "inlet" ||
       handleId === "jacket_in" ||
@@ -90,6 +96,10 @@ export function fixedPortRole(
       return "out";
     }
     if (cfg.kind === "water_sink" && handleId === "inlet") return "in";
+    if (cfg.kind === "membrane_cell") {
+      if (handleId === "inlet") return "in";
+      if (handleId === "outlet" || handleId === "retentate") return "out";
+    }
   }
   return null;
 }
@@ -171,6 +181,16 @@ export function inferPipeNetwork(
         if (handleId === "inlet" && role === "in") {
           assign(portKey(deviceId, "outlet"), "out");
         } else if (handleId === "outlet" && role === "out") {
+          assign(portKey(deviceId, "inlet"), "in");
+        }
+      } else if (config.kind === "membrane_cell") {
+        if (handleId === "inlet" && role === "in") {
+          assign(portKey(deviceId, "outlet"), "out");
+          assign(portKey(deviceId, "retentate"), "out");
+        } else if (
+          (handleId === "outlet" || handleId === "retentate") &&
+          role === "out"
+        ) {
           assign(portKey(deviceId, "inlet"), "in");
         }
       } else if (config.kind === "cross") {

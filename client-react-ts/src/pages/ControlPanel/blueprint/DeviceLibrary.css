@@ -261,7 +261,7 @@
 
 .bp-library.is-vertical .bp-library__tabs {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .bp-library__tab {
@@ -361,6 +361,21 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+.bp-library__group-label {
+  grid-column: 1 / -1;
+  margin: 4px 0 0;
+  padding: 0 2px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--bv-text-tertiary, #64748b);
+}
+
+.bp-library__group-label:first-child {
+  margin-top: 0;
+}
+
 .bp-library__tile {
   display: flex;
   flex-direction: column;
@@ -399,8 +414,9 @@
 .bp-library__tile-figure {
   display: grid;
   place-items: center;
-  width: 72px;
+  width: 100%;
   height: 70px;
+  overflow: visible;
 }
 
 .bp-library__tile-name {

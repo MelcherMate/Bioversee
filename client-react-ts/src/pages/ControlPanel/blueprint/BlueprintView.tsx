@@ -38,6 +38,13 @@ import type {
   JacketMode,
 } from "../../../components/Canvas/BioreactorCard";
 import { hasBioreactorCharts } from "../../../components/bioreactor/BioreactorCharts";
+import { hasMembraneReactorCharts } from "../../../components/membrane-bioreactor/MembraneReactorCharts";
+import {
+  isMembraneArchitecture,
+  parseMembraneReactorConfig,
+  toMembraneReactorConfigPatch,
+  type MembraneArchitecture,
+} from "../../../lib/membraneReactorConfig";
 import {
   canAdminDevice,
   createMyDevice,
@@ -145,6 +152,8 @@ import PipeFittingNode, {
   type PipeFittingNodeData,
 } from "./PipeFittingNode";
 import PipeSprinkle from "./PipeSprinkle";
+import MembraneReactorNode from "./MembraneReactorNode";
+import ReducerSpecModal, { type ReducerSpecValue } from "./ReducerSpecModal";
 import ReactorNode, {
   REACTOR_DRAG_HANDLE,
   REACTOR_SCALE,
@@ -167,20 +176,33 @@ function PlantFlowOverlay() {
 const DROP_NODE_W = LEGACY_OUTER_WIDTH_PX * REACTOR_SCALE;
 const DROP_NODE_H = LEGACY_OUTER_HEIGHT_PX * REACTOR_SCALE + 28;
 
-type PendingDrop = {
-  vesselShape: VesselShapeId;
-  x: number;
-  y: number;
-};
+type PendingDrop =
+  | { kind: "bioreactor"; vesselShape: VesselShapeId; x: number; y: number }
+  | {
+      kind: "membrane_bioreactor";
+      architecture: MembraneArchitecture;
+      x: number;
+      y: number;
+    };
 
 function parseLibraryPayload(raw: string): DeviceLibraryPayload | null {
   try {
     const parsed = JSON.parse(raw) as Partial<DeviceLibraryPayload> & {
       kind?: PipeFittingTileKind;
       bore?: PipeBore;
+      architecture?: MembraneArchitecture;
     };
     if (parsed.type === "bioreactor" && isVesselShapeId(parsed.vesselShape)) {
       return { type: "bioreactor", vesselShape: parsed.vesselShape };
+    }
+    if (
+      parsed.type === "membrane_bioreactor" &&
+      isMembraneArchitecture(parsed.architecture)
+    ) {
+      return {
+        type: "membrane_bioreactor",
+        architecture: parsed.architecture,
+      };
     }
     if (
       parsed.type === "pipe_fitting" &&
@@ -204,6 +226,10 @@ function canBePipeSource(device: AccessibleDevice): boolean {
     const eq = parseBioreactorConfig(device.config).equipment;
     return eq.outflow || eq.thermal_jacket;
   }
+  if (device.type === "membrane_bioreactor") {
+    const eq = parseMembraneReactorConfig(device.config).equipment;
+    return eq.outflow || eq.permeate_pump || eq.thermal_jacket;
+  }
   return false;
 }
 
@@ -212,7 +238,7 @@ function canBePipeTarget(device: AccessibleDevice): boolean {
     const cfg = parsePipeFittingConfig(device.config, device);
     return !isSourceOnlyKind(cfg.kind);
   }
-  return device.type === "bioreactor";
+  return device.type === "bioreactor" || device.type === "membrane_bioreactor";
 }
 
 function handleBusy(
@@ -265,7 +291,10 @@ function normalizePipeConnection(
   if (sDev.type === "bioreactor") {
     if (sh !== "outlet" && sh !== "jacket_out") return null;
   }
-  if (tDev.type === "bioreactor") {
+  if (sDev.type === "membrane_bioreactor") {
+    if (sh !== "outlet" && sh !== "permeate" && sh !== "jacket_out") return null;
+  }
+  if (tDev.type === "bioreactor" || tDev.type === "membrane_bioreactor") {
     if (
       th !== "inlet" &&
       th !== "jacket_in" &&
@@ -294,8 +323,15 @@ function normalizePipeConnection(
 
 /** Charts dock follows device config so switching units does not flash closed. */
 function deviceHasCharts(device: AccessibleDevice): boolean {
-  if (device.type !== "bioreactor") return false;
-  return hasBioreactorCharts(parseBioreactorConfig(device.config).equipment);
+  if (device.type === "bioreactor") {
+    return hasBioreactorCharts(parseBioreactorConfig(device.config).equipment);
+  }
+  if (device.type === "membrane_bioreactor") {
+    return hasMembraneReactorCharts(
+      parseMembraneReactorConfig(device.config).equipment
+    );
+  }
+  return false;
 }
 
 type DeviceNodeData = { device: AccessibleDevice };
@@ -323,6 +359,7 @@ function DeviceFlowNode({ id, data }: NodeProps<Node<DeviceNodeData>>) {
 const nodeTypes = {
   device: DeviceFlowNode,
   reactor: ReactorNode,
+  membraneReactor: MembraneReactorNode,
   fitting: PipeFittingNode,
 };
 const edgeTypes = { pipe: PipeEdge };
@@ -386,14 +423,18 @@ function toNode(
     ? "fitting"
     : device.type === "bioreactor"
       ? "reactor"
-      : "device";
+      : device.type === "membrane_bioreactor"
+        ? "membraneReactor"
+        : "device";
   return {
     id: device.id,
     type,
     position,
     deletable: false,
     // Reactors: painted parts only (chamber / jacket / sensors / pipes).
-    ...(type === "reactor" ? { dragHandle: REACTOR_DRAG_HANDLE } : {}),
+    ...(type === "reactor" || type === "membraneReactor"
+      ? { dragHandle: REACTOR_DRAG_HANDLE }
+      : {}),
     data: { device },
   };
 }
@@ -592,6 +633,11 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
   const [pendingDrop, setPendingDrop] = useState<PendingDrop | null>(null);
   const pendingDropRef = useRef<PendingDrop | null>(null);
   pendingDropRef.current = pendingDrop;
+  const [pendingReducer, setPendingReducer] = useState<{
+    x: number;
+    y: number;
+  } | null>(null);
+  const [editReducerId, setEditReducerId] = useState<string | null>(null);
   const droppingFitting = useRef(false);
   const [contextMenu, setContextMenu] = useState<{
     device: AccessibleDevice;
@@ -768,13 +814,16 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
 
   // Keep reactor dragHandle in sync (HMR / older in-memory nodes).
   const reactorsNeedDragHandle = nodes.some(
-    (n) => n.type === "reactor" && n.dragHandle !== REACTOR_DRAG_HANDLE
+    (n) =>
+      (n.type === "reactor" || n.type === "membraneReactor") &&
+      n.dragHandle !== REACTOR_DRAG_HANDLE
   );
   useEffect(() => {
     if (!reactorsNeedDragHandle) return;
     setNodes((nds) =>
       nds.map((n) =>
-        n.type === "reactor" && n.dragHandle !== REACTOR_DRAG_HANDLE
+        (n.type === "reactor" || n.type === "membraneReactor") &&
+        n.dragHandle !== REACTOR_DRAG_HANDLE
           ? { ...n, dragHandle: REACTOR_DRAG_HANDLE }
           : n
       )
@@ -785,6 +834,8 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
     if (!editing) {
       setSelectedPipeId(null);
       setPendingDrop(null);
+      setPendingReducer(null);
+      setEditReducerId(null);
       setContextMenu(null);
       setSettingsDevice(null);
       setTagDevice(null);
@@ -801,6 +852,15 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
   const placePayloadAt = useCallback(
     (payload: DeviceLibraryPayload, flowX: number, flowY: number) => {
       if (payload.type === "pipe_fitting") {
+        if (payload.kind === "reducer") {
+          const dropSpan =
+            fittingDrawSize({ kind: "reducer" }) * REACTOR_SCALE;
+          setPendingReducer({
+            x: flowX - dropSpan / 2,
+            y: flowY - dropSpan / 2,
+          });
+          return;
+        }
         if (droppingFitting.current) return;
         droppingFitting.current = true;
         const dropSpan = fittingDrawSize({ kind: payload.kind }) * REACTOR_SCALE;
@@ -853,7 +913,18 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
         return;
       }
 
+      if (payload.type === "membrane_bioreactor") {
+        setPendingDrop({
+          kind: "membrane_bioreactor",
+          architecture: payload.architecture,
+          x: flowX - DROP_NODE_W / 2,
+          y: flowY - DROP_NODE_H / 2,
+        });
+        return;
+      }
+
       setPendingDrop({
+        kind: "bioreactor",
         vesselShape: payload.vesselShape,
         x: flowX - DROP_NODE_W / 2,
         y: flowY - DROP_NODE_H / 2,
@@ -867,11 +938,16 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
       if (!editing) return;
       const raw = event.dataTransfer.getData(DEVICE_LIBRARY_MIME);
       const plain = event.dataTransfer.getData("text/plain");
+      const plainArch = plain.startsWith("membrane_bioreactor:")
+        ? plain.slice("membrane_bioreactor:".length)
+        : "";
       const payload =
         parseLibraryPayload(raw) ??
-        (isVesselShapeId(plain)
-          ? { type: "bioreactor" as const, vesselShape: plain }
-          : null);
+        (isMembraneArchitecture(plainArch)
+          ? { type: "membrane_bioreactor" as const, architecture: plainArch }
+          : isVesselShapeId(plain)
+            ? { type: "bioreactor" as const, vesselShape: plain }
+            : null);
       if (!payload) return;
       event.preventDefault();
       const flow = screenToFlowPosition({
@@ -1071,14 +1147,23 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
           }
         }
 
-        if (n.data.device.type === "bioreactor") {
-          const cfg = parseBioreactorConfig(n.data.device.config);
+        if (
+          n.data.device.type === "bioreactor" ||
+          n.data.device.type === "membrane_bioreactor"
+        ) {
+          const isMembrane = n.data.device.type === "membrane_bioreactor";
+          const bioCfg = isMembrane ? null : parseBioreactorConfig(n.data.device.config);
+          const pmrCfg = isMembrane ? parseMembraneReactorConfig(n.data.device.config) : null;
+          const volumeM3 = isMembrane ? pmrCfg!.volume_m3 : bioCfg!.volume_m3;
+          const fluid = isMembrane ? pmrCfg!.fluid : bioCfg!.fluid;
           const capL = Math.max(
-            50,
+            1,
             Math.round(
-              cfg.volume_m3 != null && cfg.volume_m3 > 0
-                ? litersFromM3(cfg.volume_m3)
-                : 1000
+              volumeM3 != null && volumeM3 > 0
+                ? litersFromM3(volumeM3)
+                : isMembrane
+                  ? 3
+                  : 1000
             )
           );
           const probed = probePlantLevelUnits(n.id);
@@ -1089,8 +1174,8 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
           vesselStates[n.id] = {
             fill01,
             capacityL: capL,
-            densityKgM3: cfg.fluid.density_kg_m3 || 998,
-            viscosityCp: cfg.fluid.viscosity_cP || 1,
+            densityKgM3: fluid.density_kg_m3 || 998,
+            viscosityCp: fluid.viscosity_cP || 1,
           };
         }
       }
@@ -1125,14 +1210,20 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
       const device = nodesRef.current.find((n) => n.id === deviceId)?.data.device;
       if (!device) return;
       const origId = deviceId;
+      const isPmr = device.type === "membrane_bioreactor";
       const beforeFull = device.config;
-      const beforePatch = toBioreactorConfigPatch(
-        parseBioreactorConfig(device.config)
-      );
-      const patch = toBioreactorConfigPatch({
-        ...parseBioreactorConfig(device.config),
-        piping,
-      });
+      const beforePatch = isPmr
+        ? toMembraneReactorConfigPatch(parseMembraneReactorConfig(device.config))
+        : toBioreactorConfigPatch(parseBioreactorConfig(device.config));
+      const patch = isPmr
+        ? toMembraneReactorConfigPatch({
+            ...parseMembraneReactorConfig(device.config),
+            piping,
+          })
+        : toBioreactorConfigPatch({
+            ...parseBioreactorConfig(device.config),
+            piping,
+          });
       const afterFull = { ...device.config, ...patch };
       const replaceConfig = (config: Record<string, unknown>) =>
         setNodes((nds) =>
@@ -1591,7 +1682,15 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
         });
     };
     window.addEventListener("bp-patch-fitting", onPatchFitting);
-    return () => window.removeEventListener("bp-patch-fitting", onPatchFitting);
+    const onEditReducer = (event: Event) => {
+      const detail = (event as CustomEvent<{ deviceId?: string }>).detail;
+      if (detail?.deviceId) setEditReducerId(detail.deviceId);
+    };
+    window.addEventListener("bp-edit-reducer", onEditReducer);
+    return () => {
+      window.removeEventListener("bp-patch-fitting", onPatchFitting);
+      window.removeEventListener("bp-edit-reducer", onEditReducer);
+    };
   }, [applyConfigDirect, push, setNodes, t]);
 
   const onEdgeClick = useCallback((_event: ReactMouseEvent, edge: PipeEdgeType) => {
@@ -2088,7 +2187,11 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
   // only swaps content — open state follows the selection, not a per-unit flag.
   const controlsOpen =
     !editing &&
-    Boolean(selectedDevice && selectedDevice.type === "bioreactor");
+    Boolean(
+      selectedDevice &&
+        (selectedDevice.type === "bioreactor" ||
+          selectedDevice.type === "membrane_bioreactor")
+    );
   const chartsOpen =
     !editing && Boolean(selectedDevice && deviceHasCharts(selectedDevice));
 
@@ -2212,7 +2315,22 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
           <AddDevicePanel
             open={Boolean(pendingDrop)}
             plantId={plantId}
-            initialVesselShape={pendingDrop?.vesselShape}
+            plantDevices={nodes.map((n) => n.data.device)}
+            defaultType={
+              pendingDrop?.kind === "membrane_bioreactor"
+                ? "membrane_bioreactor"
+                : "bioreactor"
+            }
+            initialVesselShape={
+              pendingDrop?.kind === "bioreactor"
+                ? pendingDrop.vesselShape
+                : undefined
+            }
+            initialMembraneArchitecture={
+              pendingDrop?.kind === "membrane_bioreactor"
+                ? pendingDrop.architecture
+                : undefined
+            }
             onClose={() => setPendingDrop(null)}
             onCreated={onAddDeviceCreated}
           />
@@ -2225,16 +2343,122 @@ function BlueprintInner({ plantId, user, editing }: BlueprintInnerProps) {
             onSave={saveDeviceTag}
           />
 
+          {(() => {
+            const editDevice = editReducerId
+              ? nodes.find((n) => n.id === editReducerId)?.data.device ?? null
+              : null;
+            const editCfg = editDevice
+              ? parsePipeFittingConfig(editDevice.config, editDevice)
+              : null;
+            const open = Boolean(pendingReducer || (editDevice && editCfg));
+            const handleSave = (spec: ReducerSpecValue) => {
+              if (editDevice) {
+                window.dispatchEvent(
+                  new CustomEvent("bp-patch-fitting", {
+                    detail: { deviceId: editDevice.id, patch: spec },
+                  })
+                );
+                setEditReducerId(null);
+                return;
+              }
+              if (!pendingReducer || droppingFitting.current) return;
+              const { x, y } = pendingReducer;
+              setPendingReducer(null);
+              droppingFitting.current = true;
+              const config: PipeFittingConfig = {
+                ...defaultPipeFittingConfig("reducer", "wide"),
+                ...spec,
+              };
+              const configPatch = pipeFittingConfigPatch(config);
+              const name = t(fittingDisplayNameKey(config));
+              void (async () => {
+                try {
+                  const deviceId = await createMyDevice({
+                    type: "pipe_fitting",
+                    name,
+                    plantId,
+                  });
+                  await updateMyDeviceConfig(deviceId, configPatch);
+                  await upsertPlantLayout({ plantId, deviceId, x, y });
+                  notifyDevicesChanged();
+                  historyRecordRef.current({
+                    label: name,
+                    undo: async () => {
+                      const curId = resolveDeviceId(deviceId);
+                      setSelectedId((c) => (c === curId ? null : c));
+                      setSelectedIds((ids) => ids.filter((id) => id !== curId));
+                      await deleteMyDevice(curId);
+                      notifyDevicesChanged();
+                    },
+                    redo: async () => {
+                      const newId = await createMyDevice({
+                        type: "pipe_fitting",
+                        name,
+                        plantId,
+                      });
+                      idAliasRef.current.set(deviceId, newId);
+                      await updateMyDeviceConfig(newId, configPatch);
+                      await upsertPlantLayout({
+                        plantId,
+                        deviceId: newId,
+                        x,
+                        y,
+                      });
+                      notifyDevicesChanged();
+                    },
+                  });
+                } catch (err) {
+                  push(
+                    "error",
+                    t("piping.placeFailed"),
+                    err instanceof Error ? err.message : String(err)
+                  );
+                } finally {
+                  droppingFitting.current = false;
+                }
+              })();
+            };
+            return (
+              <ReducerSpecModal
+                open={open}
+                mode={editDevice ? "edit" : "create"}
+                initialSpec={
+                  editCfg
+                    ? {
+                        standard: editCfg.standard,
+                        largeSize: editCfg.largeSize,
+                        smallSize: editCfg.smallSize,
+                        reducerType: editCfg.reducerType,
+                      }
+                    : undefined
+                }
+                onClose={() => {
+                  setPendingReducer(null);
+                  setEditReducerId(null);
+                }}
+                onSave={handleSave}
+              />
+            );
+          })()}
+
           <DeviceSettingsPanel
             device={settingsDevice}
             open={Boolean(settingsDevice)}
+            plantDevices={nodes.map((n) => n.data.device)}
             onClose={() => setSettingsDevice(null)}
             onRenamed={async () => {
               if (!settingsDevice) return;
               const devices = await listAccessibleDevicesInPlant(plantId);
               const updated = devices.find((d) => d.id === settingsDevice.id);
               if (updated) {
-                patchDeviceName(updated.id, updated.name);
+                const applyUpdated = (nds: Node<BlueprintNodeData>[]) =>
+                  nds.map((n) =>
+                    n.id === updated.id
+                      ? { ...n, data: { ...n.data, device: updated } }
+                      : n
+                  );
+                nodesRef.current = applyUpdated(nodesRef.current);
+                setNodes(applyUpdated);
                 setSettingsDevice(updated);
               }
               notifyDevicesChanged();

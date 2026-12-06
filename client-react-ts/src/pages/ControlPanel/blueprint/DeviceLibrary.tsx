@@ -14,6 +14,11 @@ import {
   vesselShapePreset,
   type VesselShapeId,
 } from "../../../lib/bioreactorGeometry";
+import {
+  MEMBRANE_ARCHITECTURE_OPTIONS,
+  MEMBRANE_ARCHITECTURE_PRESETS,
+  type MembraneArchitecture,
+} from "../../../lib/membraneReactorConfig";
 import { DEVICE_TYPE_META } from "../../../lib/deviceIcons";
 import {
   PIPE_FITTING_TILES,
@@ -22,17 +27,19 @@ import {
   type PipeFittingCatalogItem,
   type PipeFittingTileKind,
 } from "../../../lib/pipeFittings";
+import MembraneLibraryPreview from "../../../components/membrane-bioreactor/MembraneLibraryPreview";
 import PipeFittingSkeleton from "../../../components/PipeFittingSkeleton";
-import VesselShapeSkeleton from "../../../components/VesselShapeSkeleton";
+import BioreactorLibraryPreview from "../../../components/VesselShapeSkeleton/BioreactorLibraryPreview";
 import "./DeviceLibrary.css";
 
 export const DEVICE_LIBRARY_MIME = "application/x-bioversee-device";
 
 export type DeviceLibraryPayload =
   | { type: "bioreactor"; vesselShape: VesselShapeId }
+  | { type: "membrane_bioreactor"; architecture: MembraneArchitecture }
   | { type: "pipe_fitting"; kind: PipeFittingTileKind; bore: PipeBore };
 
-type LibraryCategory = "bioreactor" | "equipment" | "piping";
+type LibraryCategory = "reactors" | "equipment" | "piping";
 type DockMode = "bottom" | "left" | "right" | "free";
 type SnapPreview = "left" | "right" | "bottom" | null;
 
@@ -116,9 +123,9 @@ function DockIcon({ side }: { side: "left" | "bottom" | "right" }) {
 function DeviceLibrary({ open, onPlacePayload }: DeviceLibraryProps) {
   const { t } = useTranslation();
   const bioreactorMeta = DEVICE_TYPE_META.bioreactor;
+  const membraneMeta = DEVICE_TYPE_META.membrane_bioreactor;
   const [win, setWin] = useState<StoredWindowState>(loadWindowState);
-  const [category, setCategory] = useState<LibraryCategory>("equipment");
-  const [pipeBore, setPipeBore] = useState<PipeBore>("wide");
+  const [category, setCategory] = useState<LibraryCategory>("reactors");
   const [draggingWindow, setDraggingWindow] = useState(false);
   const [snapPreview, setSnapPreview] = useState<SnapPreview>(null);
 
@@ -276,12 +283,25 @@ function DeviceLibrary({ open, onPlacePayload }: DeviceLibraryProps) {
     event.currentTarget.classList.add("is-dragging");
   };
 
+  const onMembraneDragStart = (
+    event: DragEvent<HTMLButtonElement>,
+    architecture: MembraneArchitecture
+  ) => {
+    const payload: DeviceLibraryPayload = {
+      type: "membrane_bioreactor",
+      architecture,
+    };
+    event.dataTransfer.setData(DEVICE_LIBRARY_MIME, JSON.stringify(payload));
+    event.dataTransfer.setData("text/plain", `membrane_bioreactor:${architecture}`);
+    event.dataTransfer.effectAllowed = "copy";
+    event.currentTarget.classList.add("is-dragging");
+  };
+
   const onFittingDragStart = (
     event: DragEvent<HTMLButtonElement>,
-    kind: PipeFittingTileKind,
-    usesBore: boolean
+    kind: PipeFittingTileKind
   ) => {
-    const bore: PipeBore = usesBore ? pipeBore : "wide";
+    const bore: PipeBore = "wide";
     const payload: DeviceLibraryPayload = {
       type: "pipe_fitting",
       kind,
@@ -299,43 +319,37 @@ function DeviceLibrary({ open, onPlacePayload }: DeviceLibraryProps) {
 
   const renderFittingTiles = (items: PipeFittingCatalogItem[]) => (
     <div className="bp-library__tiles" role="list">
-      {items.map((tile, index) => {
-        const effectiveBore: PipeBore = tile.usesBore ? pipeBore : "thin";
-        return (
-          <button
-            key={tile.kind}
-            type="button"
-            role="listitem"
-            className="bp-library__tile"
-            style={{ "--bp-tile-i": index } as CSSProperties}
-            draggable={interactive}
-            tabIndex={interactive ? 0 : -1}
-            onDragStart={(event) =>
-              onFittingDragStart(event, tile.kind, tile.usesBore)
-            }
-            onDragEnd={onTileDragEnd}
-            onClick={() =>
-              onPlacePayload?.({
-                type: "pipe_fitting",
-                kind: tile.kind,
-                bore: tile.usesBore ? pipeBore : "wide",
-              })
-            }
-            aria-label={t(tile.labelKey)}
-            title={t(tile.hintKey)}
-          >
-            <span className="bp-library__tile-figure">
-              <PipeFittingSkeleton
-                kind={tile.kind}
-                bore={effectiveBore}
-                height={68}
-              />
-            </span>
-            <span className="bp-library__tile-name">{t(tile.labelKey)}</span>
-            <span className="bp-library__tile-hint">{t(tile.hintKey)}</span>
-          </button>
-        );
-      })}
+      {items.map((tile, index) => (
+        <button
+          key={tile.kind}
+          type="button"
+          role="listitem"
+          className="bp-library__tile"
+          style={{ "--bp-tile-i": index } as CSSProperties}
+          draggable={interactive}
+          tabIndex={interactive ? 0 : -1}
+          onDragStart={(event) => onFittingDragStart(event, tile.kind)}
+          onDragEnd={onTileDragEnd}
+          onClick={() =>
+            onPlacePayload?.({
+              type: "pipe_fitting",
+              kind: tile.kind,
+              bore: "wide",
+            })
+          }
+          aria-label={t(tile.labelKey)}
+          title={t(tile.hintKey)}
+        >
+          <span className="bp-library__tile-figure">
+            <PipeFittingSkeleton
+              kind={tile.kind}
+              bore="wide"
+              height={68}
+            />
+          </span>
+          <span className="bp-library__tile-name">{t(tile.labelKey)}</span>
+        </button>
+      ))}
     </div>
   );
 
@@ -463,12 +477,12 @@ function DeviceLibrary({ open, onPlacePayload }: DeviceLibraryProps) {
                   <button
                     type="button"
                     role="tab"
-                    aria-selected={category === "bioreactor"}
-                    className={`bp-library__tab ${category === "bioreactor" ? "is-active" : ""}`}
+                    aria-selected={category === "reactors"}
+                    className={`bp-library__tab ${category === "reactors" ? "is-active" : ""}`}
                     tabIndex={interactive ? 0 : -1}
-                    onClick={() => setCategory("bioreactor")}
+                    onClick={() => setCategory("reactors")}
                   >
-                    {t(bioreactorMeta.labelKey)}
+                    {t("controlPanel.reactorsSection")}
                   </button>
                   <button
                     type="button"
@@ -491,43 +505,19 @@ function DeviceLibrary({ open, onPlacePayload }: DeviceLibraryProps) {
                     {t("piping.section")}
                   </button>
                 </div>
-
-                {category === "piping" || category === "equipment" ? (
-                  <div
-                    className="bp-library__bore"
-                    role="group"
-                    aria-label={t("piping.boreSelect")}
-                  >
-                    <button
-                      type="button"
-                      className={`bp-library__bore-btn ${pipeBore === "wide" ? "is-active" : ""}`}
-                      aria-pressed={pipeBore === "wide"}
-                      tabIndex={interactive ? 0 : -1}
-                      onClick={() => setPipeBore("wide")}
-                    >
-                      {t("piping.widePipe")}
-                    </button>
-                    <button
-                      type="button"
-                      className={`bp-library__bore-btn ${pipeBore === "thin" ? "is-active" : ""}`}
-                      aria-pressed={pipeBore === "thin"}
-                      tabIndex={interactive ? 0 : -1}
-                      onClick={() => setPipeBore("thin")}
-                    >
-                      {t("piping.thinPipe")}
-                    </button>
-                  </div>
-                ) : null}
               </div>
 
               <div className="bp-library__stage">
-                {category === "bioreactor" ? (
+                {category === "reactors" ? (
                   <div className="bp-library__tiles" role="list">
+                    <p className="bp-library__group-label" role="presentation">
+                      {t(bioreactorMeta.labelKey)}
+                    </p>
                     {VESSEL_SHAPE_OPTIONS.map((shapeId, index) => {
                       const preset = vesselShapePreset(shapeId);
                       return (
                         <button
-                          key={shapeId}
+                          key={`br-${shapeId}`}
                           type="button"
                           role="listitem"
                           className="bp-library__tile"
@@ -544,17 +534,58 @@ function DeviceLibrary({ open, onPlacePayload }: DeviceLibraryProps) {
                               vesselShape: shapeId,
                             })
                           }
-                          aria-label={t(preset.labelKey)}
+                          aria-label={`${t(bioreactorMeta.labelKey)} · ${t(preset.labelKey)}`}
                           title={t(preset.hintKey)}
                         >
                           <span className="bp-library__tile-figure">
-                            <VesselShapeSkeleton shape={shapeId} height={68} />
+                            <BioreactorLibraryPreview shape={shapeId} height={68} />
                           </span>
                           <span className="bp-library__tile-name">
                             {t(preset.labelKey)}
                           </span>
-                          <span className="bp-library__tile-hint">
-                            {t(preset.hintKey)}
+                        </button>
+                      );
+                    })}
+                    <p className="bp-library__group-label" role="presentation">
+                      {t(membraneMeta.labelKey)}
+                    </p>
+                    {MEMBRANE_ARCHITECTURE_OPTIONS.map((archId, index) => {
+                      const preset = MEMBRANE_ARCHITECTURE_PRESETS[archId];
+                      return (
+                        <button
+                          key={`mbr-${archId}`}
+                          type="button"
+                          role="listitem"
+                          className="bp-library__tile"
+                          style={
+                            {
+                              "--bp-tile-i":
+                                VESSEL_SHAPE_OPTIONS.length + index,
+                            } as CSSProperties
+                          }
+                          draggable={interactive}
+                          tabIndex={interactive ? 0 : -1}
+                          onDragStart={(event) =>
+                            onMembraneDragStart(event, archId)
+                          }
+                          onDragEnd={onTileDragEnd}
+                          onClick={() =>
+                            onPlacePayload?.({
+                              type: "membrane_bioreactor",
+                              architecture: archId,
+                            })
+                          }
+                          aria-label={`${t(membraneMeta.labelKey)} · ${t(preset.labelKey)}`}
+                          title={t(preset.hintKey)}
+                        >
+                          <span className="bp-library__tile-figure">
+                            <MembraneLibraryPreview
+                              architecture={archId}
+                              height={68}
+                            />
+                          </span>
+                          <span className="bp-library__tile-name">
+                            {t(preset.labelKey)}
                           </span>
                         </button>
                       );

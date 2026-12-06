@@ -1,4 +1,4 @@
-import { useId, type CSSProperties } from "react";
+import { useId, useMemo, type CSSProperties } from "react";
 import type { XYPosition } from "@xyflow/react";
 import { waterWidthForOd } from "../../../components/Canvas/bioreactorLayout";
 import { APPLE_DEPTH_COLORS } from "../../../components/pressure-vessel/apple-depth-style";
@@ -6,7 +6,15 @@ import { PIPE_FILL, PIPE_METAL } from "../../../components/pressure-vessel/pipe-
 import {
   AIR_FLOW_WIDTH,
   DOSE_FLOW_WIDTH,
+  THERMAL_FLOW_CYCLE,
+  THERMAL_FLOW_CYCLE_SECONDS,
+  THERMAL_FLOW_DASH,
+  THERMAL_FLOW_DASH_COLOR,
+  THERMAL_FLOW_DASH_WIDTH,
+  THERMAL_FLOW_GAP,
   THERMAL_FLOW_WIDTH,
+  THERMAL_TIP_OVERLAP,
+  thermalFlowDashDelayMs,
   mediaBarrelFill,
   mediaFamily,
   mediaUsesCoreHighlight,
@@ -40,7 +48,7 @@ export type PipeFlowVisual = {
    * 2 = two drains merged). Grows the water stroke toward the pipe walls.
    */
   rateFill01?: number;
-  /** True while liquid is actively moving (drives stream pulse dashes). */
+  /** True while liquid is actively moving (thermal jacket shows flow dashes). */
   flowing?: boolean;
   /** When false, water enters at the target end (path is drawn reversed). */
   alongSource?: boolean;
@@ -329,18 +337,25 @@ export default function PipeShape({
   const lastRun = Math.hypot(last.x - beforeLast.x, last.y - beforeLast.y);
   // Zero overlap on translucent dose rim avoids double-darkening at the port seam;
   // metal utility pipes tuck into the vessel stub / utility ferrule like water runs.
+  // Thermal: metal stops at the handle so no butt seam cuts the jacket join;
+  // liquid (and dashes) still tuck past with THERMAL_TIP_OVERLAP.
   const tipOverlap =
     family === "dose"
       ? 0
-      : Math.max(
-          // Air / thermal need a deeper tuck into vessel stubs so the
-          // liquid bore does not flash a grey ferrule gap at the join.
-          (family === "air" || family === "thermal" ? 10 : 3) * scale,
-          0.55 * Math.min(sourceOd, targetOd) * scale,
-          sourceOd !== targetOd
-            ? 0.35 * Math.max(sourceOd, targetOd) * scale
-            : 0
-        );
+      : family === "thermal"
+        ? THERMAL_TIP_OVERLAP * scale
+        : Math.max(
+            // Air needs a deeper tuck into vessel stubs so the liquid bore
+            // does not flash a grey ferrule gap at the join.
+            (family === "air" ? 10 : 3) * scale,
+            0.55 * Math.min(sourceOd, targetOd) * scale,
+            sourceOd !== targetOd
+              ? 0.35 * Math.max(sourceOd, targetOd) * scale
+              : 0
+          );
+  // Thermal metal tucks past the jacket port under the vessel U so the butt
+  // is hidden; liquid still uses the full THERMAL_TIP_OVERLAP.
+  const metalTipOverlap = family === "thermal" ? 8 * scale : tipOverlap;
   const flangeLength = targetJoint ? FLANGE_THICK * scale : 0;
   const reducerLength =
     sourceOd === targetOd
@@ -357,17 +372,24 @@ export default function PipeShape({
         }
       : null;
   const tipStubEnd = along(last, inDir, tipOverlap);
+  const metalTipEnd = along(last, inDir, metalTipOverlap);
   const tipStub =
     reducer && flangeLength === 0
-      ? `M ${reducer.narrow.x} ${reducer.narrow.y} L ${tipStubEnd.x} ${tipStubEnd.y}`
+      ? `M ${reducer.narrow.x} ${reducer.narrow.y} L ${metalTipEnd.x} ${metalTipEnd.y}`
       : null;
 
-  const bodyPts = [
+  const metalBodyPts = [
+    along(first, outDir, -metalTipOverlap),
+    ...points.slice(1, -1),
+    reducer ? along(reducer.wide, inDir, 0.5 * scale) : metalTipEnd,
+  ];
+  const liquidBodyPts = [
     along(first, outDir, -tipOverlap),
     ...points.slice(1, -1),
     reducer ? along(reducer.wide, inDir, 0.5 * scale) : tipStubEnd,
   ];
-  const bodySwept = buildSweptPath(bodyPts, bendRadius, true);
+  const bodySwept = buildSweptPath(metalBodyPts, bendRadius, true);
+  const liquidSwept = buildSweptPath(liquidBodyPts, bendRadius, true);
   const fullSwept = buildSweptPath(points, bendRadius, false);
 
   const pad = (Math.max(sourceOd, targetOd) / 2 + FLANGE_OVERHANG + 10) * scale;
@@ -398,7 +420,7 @@ export default function PipeShape({
           ? THERMAL_FLOW_WIDTH * scale
           : nominalWater + (maxWater - nominalWater) * Math.max(0, rateFill - 1);
 
-  const bodyLen = bodySwept.length;
+  const bodyLen = liquidSwept.length;
   const stubLen = reducer
     ? Math.max(
         1,
@@ -425,11 +447,10 @@ export default function PipeShape({
   const stubTail = Math.min(stubHead, wetShare(tailDist, stubStart, stubLen));
   const stubSpan = stubHead - stubTail;
 
-  // Match metal tipOverlap so liquid tucks into vessel stubs / utility
-  // ferrules — raw `points` stop at the handle and leave a grey joint gap.
+  // Liquid tucks past the handle (thermal into the jacket U); metal stays at the port.
   const waterSwept = flowAlongSource
-    ? bodySwept
-    : buildSweptPath([...bodyPts].reverse(), bendRadius, false);
+    ? liquidSwept
+    : buildSweptPath([...liquidBodyPts].reverse(), bendRadius, false);
   const bodyWaterSwept = waterSwept;
   const stubPath = reducer
     ? flowAlongSource
@@ -500,43 +521,21 @@ export default function PipeShape({
       : undefined;
   const doseTracer = dottedWall;
   const wallLinecap = "butt" as const;
-  const flowLinecap = family === "dose" ? "round" : "butt";
+  // Round thermal liquid tips so plant ↔ vessel jacket seams blend.
+  const flowLinecap =
+    family === "dose" || family === "thermal" ? "round" : "butt";
 
-  // Match exact vessel dash/gap lengths (`BioreactorCard.tsx`).
-  const pulseDash =
-    family === "thermal"
-      ? 28 * scale
-      : family === "air"
-        ? 12 * scale
-        : family === "dose"
-          ? 10 * scale
-          : 14 * scale;
-  const pulseGap =
-    family === "thermal"
-      ? 72 * scale
-      : family === "air"
-        ? 24 * scale
-        : family === "dose"
-          ? 22 * scale
-          : 26 * scale;
-  const pulseWidth =
-    family === "thermal"
-      ? 2.5 * scale
-      : family === "air"
-        ? 2.4 * scale
-        : family === "dose"
-          ? 1.5 * scale
-          : Math.max(1.6, uniformWater * 0.34);
-  const pulseColor =
-    family === "thermal"
-      ? "rgba(255, 255, 255, 0.55)"
-      : family === "dose"
-        ? "rgba(255, 255, 255, 0.68)"
-        : family === "air"
-          ? "rgba(56, 189, 248, 0.45)"
-          : "rgba(224, 242, 254, 0.7)";
+  // White velocity dashes only on the thermal jacket loop (same constants as vessel U).
+  const showThermalPulse = family === "thermal" && Boolean(flow?.flowing);
+  const pulseDash = THERMAL_FLOW_DASH * scale;
+  const pulseGap = THERMAL_FLOW_GAP * scale;
+  const pulseWidth = THERMAL_FLOW_DASH_WIDTH * scale;
+  // Lock phase once on mount so re-renders don't restart the CSS animation.
+  const dashPhaseDelayMs = useMemo(() => thermalFlowDashDelayMs(), []);
   const pulseStyle = {
-    "--bp-pulse-cycle": `${-(pulseDash + pulseGap)}px`,
+    "--bp-pulse-cycle": `${-(THERMAL_FLOW_CYCLE * scale)}px`,
+    "--bp-thermal-dash-seconds": `${THERMAL_FLOW_CYCLE_SECONDS}s`,
+    animationDelay: `${dashPhaseDelayMs}ms`,
   } as CSSProperties;
 
   return (
@@ -595,7 +594,7 @@ export default function PipeShape({
             <stop offset="100%" stopColor={PIPE_WATER_INLET} />
           </linearGradient>
         ) : null}
-        {showFlow && !reducer ? (
+        {showThermalPulse ? (
           <clipPath id={flowClipId}>
             <path
               d={waterSwept.d}
@@ -762,7 +761,7 @@ export default function PipeShape({
         ) : null}
       </g>
 
-      {/* Live water / thermal / compressed-air / chemical stream + velocity dashes */}
+      {/* Live water / thermal / compressed-air / chemical stream */}
       {showFlow && !reducer ? (
         <g style={{ pointerEvents: "none" }}>
           {profileActive ? (
@@ -818,14 +817,14 @@ export default function PipeShape({
               ) : null}
             </>
           )}
-          {flow?.flowing ? (
+          {showThermalPulse ? (
             <path
-              className="bp-pipe__water-pulse"
+              className="bp-thermal-flow-dash"
               style={pulseStyle}
               d={waterSwept.d}
               clipPath={`url(#${flowClipId})`}
               fill="none"
-              stroke={pulseColor}
+              stroke={THERMAL_FLOW_DASH_COLOR}
               strokeWidth={pulseWidth}
               strokeLinecap="round"
               strokeDasharray={`${pulseDash} ${pulseGap}`}

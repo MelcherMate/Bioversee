@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -28,6 +29,7 @@ import {
   type DoseUtilityMode,
   JacketUtilityGlyph,
   type JacketUtilityMode,
+  MembraneCellGlyph,
   WaterSinkGlyph,
   WaterSourceGlyph,
 } from "../../../components/process-equipment/ProcessEquipment";
@@ -65,10 +67,18 @@ import {
   AIR_PIPE_OD,
   DOSE_PIPE_OD,
   PIPE_MEDIA_PAINT,
+  THERMAL_FLOW_CYCLE,
+  THERMAL_FLOW_CYCLE_SECONDS,
+  THERMAL_FLOW_DASH,
+  THERMAL_FLOW_DASH_COLOR,
+  THERMAL_FLOW_DASH_WIDTH,
+  THERMAL_FLOW_GAP,
   THERMAL_FLOW_WIDTH,
   THERMAL_PIPE_OD,
+  thermalFlowDashDelayMs,
 } from "../../../lib/pipeMedia";
 import type { ForkMode } from "../../../lib/pipeNetwork";
+import { formatReducerCallout } from "../../../lib/pipeStandards";
 import { parsePlantTag } from "../../../lib/plantTags";
 import {
   thermalFieldColorAt,
@@ -252,6 +262,15 @@ function corridorPath(
     }
   }
 
+  if (config.kind === "membrane_cell") {
+    if (from === "inlet" && to === "outlet") {
+      return `M 0 ${cy} H ${size}`;
+    }
+    if (from === "inlet" && to === "retentate") {
+      return `M 0 ${cy} H ${cx} V 0`;
+    }
+  }
+
   return null;
 }
 
@@ -333,6 +352,7 @@ function FittingWaterStroke({
   linecap,
   color = APPLE_DEPTH_COLORS.blue,
   colorStops,
+  flowDashes = false,
 }: {
   d: string;
   head01: number;
@@ -342,7 +362,10 @@ function FittingWaterStroke({
   color?: string;
   /** Continuous convective temperature profile along this stub (0→1). */
   colorStops?: Array<{ at01: number; color: string }>;
+  /** White velocity dashes (thermal jacket stubs). */
+  flowDashes?: boolean;
 }) {
+  const clipId = useId().replace(/:/g, "");
   const ref = useRef<SVGPathElement>(null);
   const [length, setLength] = useState(0);
   useLayoutEffect(() => {
@@ -350,9 +373,13 @@ function FittingWaterStroke({
     if (!path) return;
     setLength(path.getTotalLength());
   }, [d]);
+  // Lock phase once on mount so re-renders don't restart the CSS animation.
+  const dashPhaseDelayMs = useMemo(() => thermalFlowDashDelayMs(), []);
   const span = Math.max(0, head01 - tail01);
   if (span < 0.01) return null;
   const profile = colorStops && colorStops.length >= 2;
+  const dashLen = THERMAL_FLOW_DASH;
+  const gapLen = THERMAL_FLOW_GAP;
   return (
     <>
       {profile ? (
@@ -408,6 +435,41 @@ function FittingWaterStroke({
           opacity={0}
           aria-hidden
         />
+      ) : null}
+      {flowDashes && length > 0 ? (
+        <>
+          <defs>
+            <clipPath id={clipId}>
+              <path
+                d={d}
+                pathLength={1}
+                fill="none"
+                stroke="#fff"
+                strokeWidth={waterW}
+                strokeLinecap={linecap}
+                strokeDasharray={`${span} 2`}
+                strokeDashoffset={-tail01}
+              />
+            </clipPath>
+          </defs>
+          <path
+            className="bp-thermal-flow-dash"
+            style={
+              {
+                "--bp-pulse-cycle": `-${THERMAL_FLOW_CYCLE}px`,
+                "--bp-thermal-dash-seconds": `${THERMAL_FLOW_CYCLE_SECONDS}s`,
+                animationDelay: `${dashPhaseDelayMs}ms`,
+              } as CSSProperties
+            }
+            d={d}
+            clipPath={`url(#${clipId})`}
+            fill="none"
+            stroke={THERMAL_FLOW_DASH_COLOR}
+            strokeWidth={THERMAL_FLOW_DASH_WIDTH}
+            strokeLinecap="round"
+            strokeDasharray={`${dashLen} ${gapLen}`}
+          />
+        </>
       ) : null}
     </>
   );
@@ -669,23 +731,35 @@ function FittingDrawing({
 
           {config.kind === "reducer" ? (
             <>
-              <CoaxialRun d={`M 0 ${cy} H ${cx - 20}`} od={wide} />
-              <polygon
-                points={`${cx - 20},${cy - wide / 2 - 1.7} ${cx + 20},${cy - thin / 2 - 1.7} ${cx + 20},${cy + thin / 2 + 1.7} ${cx - 20},${cy + wide / 2 + 1.7}`}
-                fill={PIPE_METAL.stroke}
-              />
-              <polygon
-                points={`${cx - 20},${cy - wide / 2} ${cx + 20},${cy - thin / 2} ${cx + 20},${cy + thin / 2} ${cx - 20},${cy + wide / 2}`}
-                fill={PIPE_FILL}
-              />
-              <polygon
-                points={`${cx - 20},${cy - wide * 0.18} ${cx + 20},${cy - thin * 0.18} ${cx + 20},${cy + thin * 0.18} ${cx - 20},${cy + wide * 0.18}`}
-                fill={PIPE_METAL.core}
-                opacity={0.78}
-              />
-              <CoaxialRun d={`M ${cx + 20} ${cy} H ${size}`} od={thin} />
-              <PortCollar x={cx - 20} y={cy} od={wide} orient="h" />
-              <PortCollar x={cx + 20} y={cy} od={thin} orient="h" />
+              {(() => {
+                const eccentric = config.reducerType === "eccentric";
+                const topY1 = cy - wide / 2;
+                const botY1 = cy + wide / 2;
+                const topY2 = eccentric ? botY1 - thin : cy - thin / 2;
+                const botY2 = eccentric ? botY1 : cy + thin / 2;
+                const thinCy = (topY2 + botY2) / 2;
+                return (
+                  <>
+                    <CoaxialRun d={`M 0 ${cy} H ${cx - 20}`} od={wide} />
+                    <polygon
+                      points={`${cx - 20},${topY1 - 1.7} ${cx + 20},${topY2 - 1.7} ${cx + 20},${botY2 + 1.7} ${cx - 20},${botY1 + 1.7}`}
+                      fill={PIPE_METAL.stroke}
+                    />
+                    <polygon
+                      points={`${cx - 20},${topY1} ${cx + 20},${topY2} ${cx + 20},${botY2} ${cx - 20},${botY1}`}
+                      fill={PIPE_FILL}
+                    />
+                    <polygon
+                      points={`${cx - 20},${cy - wide * 0.18} ${cx + 20},${thinCy - thin * 0.18} ${cx + 20},${thinCy + thin * 0.18} ${cx - 20},${cy + wide * 0.18}`}
+                      fill={PIPE_METAL.core}
+                      opacity={0.78}
+                    />
+                    <CoaxialRun d={`M ${cx + 20} ${thinCy} H ${size}`} od={thin} />
+                    <PortCollar x={cx - 20} y={cy} od={wide} orient="h" />
+                    <PortCollar x={cx + 20} y={thinCy} od={thin} orient="h" />
+                  </>
+                );
+              })()}
             </>
           ) : null}
 
@@ -708,6 +782,12 @@ function FittingDrawing({
                 ) : null}
                 {config.kind === "water_sink" ? (
                   <WaterSinkGlyph pipeOd={equipOd} />
+                ) : null}
+                {config.kind === "membrane_cell" ? (
+                  <MembraneCellGlyph
+                    open={config.open !== false}
+                    pipeOd={equipOd}
+                  />
                 ) : null}
                 {config.kind === "air_compressor" ? (
                   <AirCompressorGlyph
@@ -798,6 +878,7 @@ function FittingDrawing({
                               : fallback
                           }
                           colorStops={outletStops}
+                          flowDashes={jacketStub.flowing}
                         />
                         {jacketReturnConnected ? (
                           <FittingWaterStroke
@@ -815,6 +896,7 @@ function FittingDrawing({
                                 : fallback
                             }
                             colorStops={inletStops}
+                            flowDashes={jacketStub.flowing}
                           />
                         ) : null}
                       </>
@@ -1091,9 +1173,25 @@ export default function PipeFittingNode({
     openAssignTag(id);
   };
 
+  const onEditReducerSpec = (event: MouseEvent) => {
+    event.stopPropagation();
+    window.dispatchEvent(
+      new CustomEvent("bp-edit-reducer", {
+        detail: { deviceId: id },
+      })
+    );
+  };
+
+  const reducerCallout =
+    config.kind === "reducer" ? formatReducerCallout(config) : null;
+
   const onToggleEquipment = (event: MouseEvent) => {
     event.stopPropagation();
-    if (config.kind === "valve" || config.kind === "water_source") {
+    if (
+      config.kind === "valve" ||
+      config.kind === "water_source" ||
+      config.kind === "membrane_cell"
+    ) {
       dispatchPatch({ open: config.open === false });
     } else if (config.kind === "pump") {
       dispatchPatch({ running: config.running === false });
@@ -1102,6 +1200,7 @@ export default function PipeFittingNode({
 
   const isValve = config.kind === "valve";
   const isWaterSource = config.kind === "water_source";
+  const isMembraneCell = config.kind === "membrane_cell";
   const isWaterPump = config.kind === "pump";
   const isCompressor = config.kind === "air_compressor";
   const isJacket = isJacketUtilityKind(config.kind);
@@ -1109,7 +1208,7 @@ export default function PipeFittingNode({
   const airActive = isCompressor && config.running !== false && airDemand;
 
   const activeState =
-    isValve || isWaterSource
+    isValve || isWaterSource || isMembraneCell
       ? config.open !== false
       : isWaterPump
         ? config.running !== false
@@ -1122,7 +1221,7 @@ export default function PipeFittingNode({
               : null;
 
   const statusLabel =
-    isValve || isWaterSource
+    isValve || isWaterSource || isMembraneCell
       ? activeState
         ? t("piping.stateOpen")
         : t("piping.stateClosed")
@@ -1133,7 +1232,7 @@ export default function PipeFittingNode({
         : null;
 
   const actionLabel =
-    isValve || isWaterSource
+    isValve || isWaterSource || isMembraneCell
       ? activeState
         ? t("piping.actionClose")
         : t("piping.actionOpen")
@@ -1147,7 +1246,8 @@ export default function PipeFittingNode({
   const canFlip =
     isForkKind(config.kind) ||
     config.kind === "pump" ||
-    isJacketUtilityKind(config.kind);
+    isJacketUtilityKind(config.kind) ||
+    config.kind === "membrane_cell";
   const showTools =
     editing &&
     isPrimary &&
@@ -1228,7 +1328,13 @@ export default function PipeFittingNode({
         ) : null}
 
         {displayOptions.showNames ? (
-          <p className="bp-fitting__name">{data.device.name}</p>
+          <p className="bp-fitting__name">
+            {reducerCallout
+              ? `${data.device.name} (${reducerCallout})`
+              : data.device.name}
+          </p>
+        ) : reducerCallout ? (
+          <p className="bp-fitting__name">{reducerCallout}</p>
         ) : null}
         {displayOptions.showTags && tag?.service ? (
           <p className="bp-fitting__service">{tag.service}</p>
@@ -1299,6 +1405,17 @@ export default function PipeFittingNode({
                     strokeLinejoin="round"
                   />
                 </svg>
+              </button>
+            ) : null}
+            {config.kind === "reducer" && canAdmin ? (
+              <button
+                type="button"
+                className="bp-fitting__rotate"
+                onClick={onEditReducerSpec}
+                title={t("reducerSpec.editTitle")}
+                aria-label={t("reducerSpec.editTitle")}
+              >
+                Ø
               </button>
             ) : null}
             {canAdmin ? (

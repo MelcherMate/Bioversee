@@ -1,32 +1,42 @@
 import { useTranslation } from "react-i18next";
 import {
   EQUIPMENT_OPTIONS,
-  type BioreactorEquipment,
 } from "../../lib/bioreactorGeometry";
 import "./EquipmentChecklist.css";
 
-type EquipmentChecklistProps = {
-  value: BioreactorEquipment;
-  onChange: (next: BioreactorEquipment) => void;
+export type EquipmentChecklistOption<K extends string = string> = {
+  key: K;
+  labelKey: string;
+  hintKey: string;
+};
+
+type EquipmentChecklistProps<T extends Record<string, boolean>> = {
+  value: T;
+  onChange: (next: T) => void;
+  options?: EquipmentChecklistOption<Extract<keyof T, string>>[];
   disabled?: boolean;
 };
 
-function EquipmentChecklist({
+function EquipmentChecklist<T extends Record<string, boolean>>({
   value,
   onChange,
+  options,
   disabled = false,
-}: EquipmentChecklistProps) {
+}: EquipmentChecklistProps<T>) {
   const { t } = useTranslation();
+  const list = (options ?? EQUIPMENT_OPTIONS) as EquipmentChecklistOption<
+    Extract<keyof T, string>
+  >[];
 
-  const toggle = (key: keyof BioreactorEquipment) => {
+  const toggle = (key: Extract<keyof T, string>) => {
     if (disabled) return;
     onChange({ ...value, [key]: !value[key] });
   };
 
   return (
     <ul className="equip-list">
-      {EQUIPMENT_OPTIONS.map((option) => {
-        const on = value[option.key];
+      {list.map((option) => {
+        const on = Boolean(value[option.key]);
         return (
           <li key={option.key}>
             <label

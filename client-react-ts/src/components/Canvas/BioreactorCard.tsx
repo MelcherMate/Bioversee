@@ -26,6 +26,14 @@ import {
   DOSE_PLANT_EDGE_MS,
   DOSE_SKID_LEAD_MS,
   DOSE_VESSEL_ARRIVAL_MS,
+  THERMAL_FLOW_CYCLE,
+  THERMAL_FLOW_CYCLE_SECONDS,
+  THERMAL_FLOW_DASH,
+  THERMAL_FLOW_DASH_COLOR,
+  THERMAL_FLOW_DASH_WIDTH,
+  THERMAL_FLOW_GAP,
+  THERMAL_TIP_OVERLAP,
+  thermalFlowDashDelayMs,
 } from "../../lib/pipeMedia";
 import {
   thermalFieldColorAt,
@@ -97,18 +105,10 @@ const JACKET_WATER_COLD: string = APPLE_DEPTH_COLORS.cyan;
 const JACKET_COLOR_BLEND_SECONDS = 7.5;
 
 /**
- * Simple dashes traveling left→right along the jacket pipe.
- */
-const JACKET_FLOW_DASH = 28;
-const JACKET_FLOW_GAP = 72;
-const JACKET_FLOW_CYCLE = JACKET_FLOW_DASH + JACKET_FLOW_GAP;
-const JACKET_FLOW_CYCLE_SECONDS = 0.7;
-/**
  * Pipe fill/clear speed — finish the vessel U in about one plant-edge beat so
  * jacket liquid does not lag far behind the already-full plant stubs.
  */
 const JACKET_PIPE_WATER_SPEED = JACKET_FLOW_PATH_LENGTH / 0.95;
-const JACKET_FLOW_LINE_WIDTH = 2.5;
 
 function hexToRgb(hex: string) {
   const h = hex.replace("#", "");
@@ -597,16 +597,31 @@ function PipeFlowmeter({
   rotate?: number;
 }) {
   const headY = -pipeOd / 2 - 34;
+  // Leave the liquid bore open so the clamp never bisects the stream / dashes.
+  const boreHalf = Math.max(3, (pipeOd - 6) / 2 + 0.5);
+  const jawOuter = pipeOd / 2 + 2;
+  const jawHeight = Math.max(2.5, jawOuter - boreHalf);
   return (
     <g
       className="br-flowmeter"
       transform={`translate(${x}, ${y})${rotate ? ` rotate(${rotate})` : ""}`}
     >
+      {/* Top / bottom saddle clamps — gap matches the water stroke. */}
       <rect
         x={-7}
-        y={-pipeOd / 2 - 2}
+        y={-jawOuter}
         width={14}
-        height={pipeOd + 4}
+        height={jawHeight}
+        rx={2}
+        fill={PIPE_FILL}
+        stroke={PIPE_METAL.stroke}
+        strokeWidth={1.2}
+      />
+      <rect
+        x={-7}
+        y={boreHalf}
+        width={14}
+        height={jawHeight}
         rx={2}
         fill={PIPE_FILL}
         stroke={PIPE_METAL.stroke}
@@ -696,15 +711,32 @@ function ThermalJacket({
         ? "thermal-jacket--cold"
         : "thermal-jacket--idle";
 
-  // Overlap plant-pipe tip stubs so the ferrule seam stays wet.
-  const jacketTipOverlap = 10;
-  const pathStartX = layout.jacketSvg.gradX0 + 20 - jacketTipOverlap;
-  const pipePath = buildJacketPipePath(
+  // Ports sit at the open ferrules; liquid (and dashes) tuck past into the
+  // plant pipe. Metal stops at the port when plant is linked so no butt seam
+  // cuts across the join.
+  const jacketTipOverlap = THERMAL_TIP_OVERLAP;
+  const portInX = layout.jacketSvg.gradX0 + 20;
+  const portOutX = layout.jacketSvg.pathEndX;
+  const liquidStartX = portInX - jacketTipOverlap;
+  const liquidEndX = portOutX + jacketTipOverlap;
+  // When plant-linked, stop metal at the ports — plant tips tuck under; round
+  // caps hide the butt so liquid/dashes read continuous through the join.
+  const metalStartX = awaitExternal ? portInX : liquidStartX;
+  const metalEndX = awaitExternal ? portOutX : liquidEndX;
+  const metalCap = awaitExternal ? "round" : "butt";
+  const liquidPath = buildJacketPipePath(
     layout.vessel,
     layout.jacketThick,
     layout.jacketPipeY,
-    layout.jacketSvg.pathEndX + jacketTipOverlap,
-    pathStartX,
+    liquidEndX,
+    liquidStartX,
+  );
+  const metalPath = buildJacketPipePath(
+    layout.vessel,
+    layout.jacketThick,
+    layout.jacketPipeY,
+    metalEndX,
+    metalStartX,
   );
   const { tail, head } = usePipeSlug(
     holdLiquid,
@@ -718,11 +750,13 @@ function ThermalJacket({
     Math.min(segEnd, JACKET_FLOW_PATH_LENGTH) - segStart,
   );
   const { viewBox, left, top, width, height } = layout.jacketSvg;
+  // Lock phase once on mount so re-renders don't restart the CSS animation.
+  const dashPhaseDelayMs = useMemo(() => thermalFlowDashDelayMs(), []);
 
-  // Inlet flowmeter on the left horizontal run
+  // Keep the TX clear of the plant↔port join so it doesn't read as a coupling seam.
   const midLeft =
     (layout.vessel.left + (layout.vessel.left - layout.jacketThick)) / 2;
-  const inletMeterX = pathStartX + (midLeft - pathStartX) * 0.55;
+  const inletMeterX = liquidStartX + (midLeft - liquidStartX) * 0.82;
   const inletMeterY = layout.jacketPipeY;
 
   return (
@@ -746,33 +780,25 @@ function ThermalJacket({
           </filter>
         </defs>
 
-        {/* Left inlet → jacket U → right outlet */}
+        {/* Left inlet → jacket U → right outlet (metal ends at ports when piped). */}
         <g filter={`url(#${prefix}-metal)`}>
           <path
-            d={pipePath}
+            d={metalPath}
             fill="none"
             stroke={PIPE_METAL.stroke}
             strokeWidth={PIPE_OD + 3}
-            strokeLinecap="butt"
+            strokeLinecap={metalCap}
             strokeLinejoin="round"
           />
           <path
-            d={pipePath}
+            d={metalPath}
             fill="none"
             stroke={PIPE_FILL}
             strokeWidth={PIPE_OD}
-            strokeLinecap="butt"
+            strokeLinecap={metalCap}
             strokeLinejoin="round"
           />
         </g>
-
-        {/* Clamp under the liquid so the bore stays continuous through the TX. */}
-        <PipeFlowmeter
-          x={inletMeterX}
-          y={inletMeterY}
-          pipeOd={PIPE_OD}
-          lit={active}
-        />
 
         {segLen > 0 ? (
           <g>
@@ -780,18 +806,18 @@ function ThermalJacket({
               <mask
                 id={`${prefix}-water-mask`}
                 maskUnits="userSpaceOnUse"
-                x={left}
-                y={top}
-                width={width}
-                height={height}
+                x={left - jacketTipOverlap - JACKET_WATER_WIDTH}
+                y={top - JACKET_WATER_WIDTH}
+                width={width + 2 * (jacketTipOverlap + JACKET_WATER_WIDTH)}
+                height={height + 2 * JACKET_WATER_WIDTH}
               >
                 <path
-                  d={pipePath}
+                  d={liquidPath}
                   pathLength={JACKET_FLOW_PATH_LENGTH}
                   fill="none"
                   stroke="#fff"
                   strokeWidth={JACKET_WATER_WIDTH + 2}
-                  strokeLinecap="butt"
+                  strokeLinecap="round"
                   strokeLinejoin="round"
                   strokeDasharray={`${segLen} ${JACKET_FLOW_PATH_LENGTH}`}
                   strokeDashoffset={-segStart}
@@ -814,12 +840,12 @@ function ThermalJacket({
                 return (
                   <path
                     key={`jacket-temp-${idx}`}
-                    d={pipePath}
+                    d={liquidPath}
                     pathLength={JACKET_FLOW_PATH_LENGTH}
                     fill="none"
                     stroke={stop.color}
                     strokeWidth={JACKET_WATER_WIDTH}
-                    strokeLinecap="butt"
+                    strokeLinecap="round"
                     strokeLinejoin="round"
                     strokeDasharray={`${span} ${JACKET_FLOW_PATH_LENGTH}`}
                     strokeDashoffset={-a}
@@ -828,7 +854,7 @@ function ThermalJacket({
               })
             ) : (
               <path
-                d={pipePath}
+                d={liquidPath}
                 pathLength={JACKET_FLOW_PATH_LENGTH}
                 fill="none"
                 stroke={
@@ -837,7 +863,7 @@ function ThermalJacket({
                     : fallbackColor
                 }
                 strokeWidth={JACKET_WATER_WIDTH}
-                strokeLinecap="butt"
+                strokeLinecap="round"
                 strokeLinejoin="round"
                 strokeDasharray={`${segLen} ${JACKET_FLOW_PATH_LENGTH}`}
                 strokeDashoffset={-segStart}
@@ -845,20 +871,46 @@ function ThermalJacket({
             )}
             {active ? (
               <path
-                className="thermal-jacket__flow-dash"
-                d={pipePath}
-                pathLength={JACKET_FLOW_PATH_LENGTH}
+                className="bp-thermal-flow-dash"
+                style={
+                  {
+                    ["--bp-pulse-cycle" as string]: `-${THERMAL_FLOW_CYCLE}px`,
+                    ["--bp-thermal-dash-seconds" as string]: `${THERMAL_FLOW_CYCLE_SECONDS}s`,
+                    animationDelay: `${dashPhaseDelayMs}ms`,
+                  } as CSSProperties
+                }
+                d={liquidPath}
                 fill="none"
-                stroke="rgba(255, 255, 255, 0.55)"
-                strokeWidth={JACKET_FLOW_LINE_WIDTH}
+                stroke={THERMAL_FLOW_DASH_COLOR}
+                strokeWidth={THERMAL_FLOW_DASH_WIDTH}
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                strokeDasharray={`${JACKET_FLOW_DASH} ${JACKET_FLOW_GAP}`}
+                strokeDasharray={`${THERMAL_FLOW_DASH} ${THERMAL_FLOW_GAP}`}
                 mask={`url(#${prefix}-water-mask)`}
               />
             ) : null}
           </g>
         ) : null}
+
+        {/* Port ferrules after liquid — open bore so dashes pass through the join. */}
+        <JacketPortJunction
+          x={portInX}
+          y={layout.jacketPipeY}
+          pipeOd={PIPE_OD}
+        />
+        <JacketPortJunction
+          x={portOutX}
+          y={layout.jacketPipeY}
+          pipeOd={PIPE_OD}
+        />
+
+        {/* After liquid so open jaws sit on the wall without covering the bore. */}
+        <PipeFlowmeter
+          x={inletMeterX}
+          y={inletMeterY}
+          pipeOd={PIPE_OD}
+          lit={active}
+        />
       </svg>
     </div>
   );
@@ -878,11 +930,28 @@ const DOSE_VESSEL_FILL_DELAY_MS = DOSE_VESSEL_ARRIVAL_MS;
 const DOSE_VESSEL_DRAIN_DELAY_MS = DOSE_VESSEL_ARRIVAL_MS;
 
 /** Drop fall speed — fixed so drips never speed up/slow down with level. */
-const DOSE_DRIP_SPEED = 320;
-const DOSE_DRIP_TRAVEL = 480;
-const DOSE_DRIP_DURATION = DOSE_DRIP_TRAVEL / DOSE_DRIP_SPEED;
-const DOSE_DRIP_STAGGER = 0.4;
+const DOSE_DRIP_SPEED = 220;
+const DOSE_DRIP_STAGGER = 0.35;
 const DOSE_DRIP_COUNT = 3;
+/** Handwheel / stem motion while the injection valve is open. */
+const DOSE_VALVE_SPIN = `
+@keyframes dose-valve-spin { to { transform: rotate(360deg); } }
+@keyframes dose-drip-fall {
+  0% { transform: translateY(0); opacity: 0; }
+  10% { opacity: 1; }
+  75% { opacity: 1; }
+  100% { transform: translateY(var(--dose-drip-fall, 60px)); opacity: 0; }
+}
+.dose-injection__wheel-spin {
+  transform-origin: 0 0;
+  animation: dose-valve-spin 1.1s linear infinite;
+}
+.dose-injection__drip-css {
+  animation: dose-drip-fall var(--dose-drip-dur, 1.2s) linear infinite;
+}
+.dose-injection__drip-css:nth-child(2) { animation-delay: -0.35s; }
+.dose-injection__drip-css:nth-child(3) { animation-delay: -0.7s; }
+`;
 
 function doseColor(mode: DoseMode) {
   if (mode === "acid") return DOSE_ACID;
@@ -918,10 +987,15 @@ function DoseInjectionValve({
 }: DoseInjectionValveProps) {
   const prefix = useId().replace(/:/g, "");
   const dutyOn = mode === "acid" || mode === "base";
-  const lastDutyRef = useRef<"acid" | "base">(
+  /**
+   * Species that currently owns the liquid in the nozzle. Locked for the life
+   * of a slug so acid→base does not recolor in place — old reagent flushes
+   * out, then the new color advances from the plant inlet (matches skid/pipe).
+   */
+  const slugSpeciesRef = useRef<"acid" | "base">(
     mode === "base" ? "base" : "acid"
   );
-  if (mode === "acid" || mode === "base") lastDutyRef.current = mode;
+  const slugFilledRef = useRef(false);
 
   const {
     centerX,
@@ -959,16 +1033,30 @@ function DoseInjectionValve({
   const segLen = Math.max(0, Math.min(segEnd, pathLength) - segStart);
   const hasSlug = segLen > 0.5;
   const atTip = head >= pathLength - 1;
-  const paintMode: DoseMode = hasSlug
-    ? dutyOn
-      ? mode
-      : lastDutyRef.current
-    : "idle";
+
+  if (!hasSlug) {
+    slugFilledRef.current = false;
+    // Arm the next fill color while empty so the advance starts on-species.
+    if (mode === "acid" || mode === "base") {
+      slugSpeciesRef.current = mode;
+    }
+  } else if (!slugFilledRef.current) {
+    // First frame of a new slug — lock to the duty that just started filling.
+    if (mode === "acid" || mode === "base") {
+      slugSpeciesRef.current = mode;
+    }
+    slugFilledRef.current = true;
+  }
+
+  const paintMode: DoseMode = hasSlug ? slugSpeciesRef.current : "idle";
   const liquidColor = doseColor(paintMode) ?? DOSE_ACID;
   const dripFallPx = doseDripFallPx(fillUnits, layout);
-  const showDrips = hasSlug && atTip && dripFallPx > 4;
-  const valveLit = hasSlug;
-  const stemTravel = feedReady || hasSlug ? -3 : 2;
+  // Always drip once the slug reaches the tip; use a short plume if the
+  // free surface is almost at the tip (high fill).
+  const dripTravelPx = Math.max(18, dripFallPx);
+  const showDrips = hasSlug && atTip;
+  const valveOpen = feedReady || hasSlug;
+  const dripDurSec = Math.max(0.55, dripTravelPx / DOSE_DRIP_SPEED);
 
   return (
     <div className="dose-injection" aria-hidden>
@@ -983,6 +1071,7 @@ function DoseInjectionValve({
         }}
         overflow="visible"
       >
+        <style>{DOSE_VALVE_SPIN}</style>
         <defs>
           <linearGradient
             id={`${prefix}-plastic`}
@@ -1012,7 +1101,7 @@ function DoseInjectionValve({
           />
         </g>
 
-        {/* Mini forged valve body + stem + handwheel */}
+        {/* Mini forged valve body + rising stem + spinning handwheel */}
         <rect
           x={centerX - 9}
           y={valveY - 8}
@@ -1042,42 +1131,33 @@ function DoseInjectionValve({
           stroke={PIPE_METAL.stroke}
           strokeWidth={1}
         />
-        <g
-          style={{
-            transform: `translateY(${stemTravel}px)`,
-            transition: "transform 0.28s ease",
-          }}
-        >
-          <rect
-            x={centerX - 1.4}
-            y={valveY - 28}
-            width={2.8}
-            height={12}
-            fill={PIPE_METAL.light}
-            stroke="none"
-          />
-          <circle
-            cx={centerX}
-            cy={valveY - 30}
-            r={6}
-            fill={PIPE_FILL}
-            stroke={PIPE_METAL.stroke}
-            strokeWidth={1.3}
-          />
-          <path
-            d={`M${centerX - 5} ${valveY - 30}H${centerX + 5}M${centerX} ${valveY - 35}V${valveY - 25}`}
-            stroke={PIPE_METAL.stroke}
-            strokeWidth={1.2}
-            fill="none"
-          />
-        </g>
-        <circle
-          cx={centerX + 7}
-          cy={valveY + 5}
-          r={2.4}
-          fill={valveLit ? liquidColor : "#858b97"}
+        {/* Fixed stem + handwheel — spins in place while dosing (no rising stem). */}
+        <rect
+          x={centerX - 1.4}
+          y={valveY - 28}
+          width={2.8}
+          height={14}
+          fill={PIPE_METAL.light}
           stroke="none"
         />
+        <g transform={`translate(${centerX} ${valveY - 30})`}>
+          <g className={valveOpen ? "dose-injection__wheel-spin" : undefined}>
+            <circle
+              cx={0}
+              cy={0}
+              r={6}
+              fill={PIPE_FILL}
+              stroke={PIPE_METAL.stroke}
+              strokeWidth={1.3}
+            />
+            <path
+              d="M-5 0H5M0 -5V5"
+              stroke={PIPE_METAL.stroke}
+              strokeWidth={1.2}
+              fill="none"
+            />
+          </g>
+        </g>
 
         {/* Neck from valve body down through the lid flange into the drip tip */}
         <g fill="none" strokeLinecap="butt">
@@ -1124,14 +1204,22 @@ function DoseInjectionValve({
         ) : null}
 
         {showDrips ? (
-          <g className="dose-injection__drips">
+          <g
+            className="dose-injection__drips"
+            style={
+              {
+                ["--dose-drip-fall" as string]: `${dripTravelPx}px`,
+                ["--dose-drip-dur" as string]: `${dripDurSec}s`,
+              } as CSSProperties
+            }
+          >
             <defs>
               <clipPath id={`${prefix}-drip-clip`}>
                 <rect
                   x={centerX - 8}
                   y={tipY - 3}
                   width={16}
-                  height={dripFallPx + 6}
+                  height={dripTravelPx + 8}
                 />
               </clipPath>
             </defs>
@@ -1140,30 +1228,15 @@ function DoseInjectionValve({
                 {Array.from({ length: DOSE_DRIP_COUNT }, (_, i) => (
                   <circle
                     key={i}
-                    className="dose-injection__drip"
+                    className="dose-injection__drip dose-injection__drip-css"
                     cx={0}
                     cy={0}
                     r={2.1}
                     fill={liquidColor}
-                  >
-                    <animate
-                      attributeName="opacity"
-                      values="0;1;1;0"
-                      keyTimes="0;0.08;0.72;1"
-                      dur={`${DOSE_DRIP_DURATION}s`}
-                      begin={`${i * DOSE_DRIP_STAGGER}s`}
-                      repeatCount="indefinite"
-                    />
-                    <animateTransform
-                      attributeName="transform"
-                      type="translate"
-                      from="0 0"
-                      to={`0 ${DOSE_DRIP_TRAVEL}`}
-                      dur={`${DOSE_DRIP_DURATION}s`}
-                      begin={`${i * DOSE_DRIP_STAGGER}s`}
-                      repeatCount="indefinite"
-                    />
-                  </circle>
+                    style={{
+                      animationDelay: `${-i * DOSE_DRIP_STAGGER}s`,
+                    }}
+                  />
                 ))}
               </g>
             </g>
@@ -1484,6 +1557,230 @@ function PipeShellJoint({
   );
 }
 
+/**
+ * Sanitary clamp junction at jacket_in / jacket_out — a solid ring around the
+ * pipe that covers liquid/dashes under the clamp (plant ↔ vessel U join).
+ */
+function JacketPortJunction({
+  x,
+  y,
+  pipeOd,
+}: {
+  x: number;
+  y: number;
+  pipeOd: number;
+}) {
+  const flangeHalf = pipeOd / 2 + 5.5;
+  const plateT = 4.5;
+  const gap = 1.2;
+  const clampT = 3.2;
+  const totalW = plateT * 2 + gap + clampT;
+  const left = x - totalW / 2;
+  const boltR = 1.35;
+  const boltY = flangeHalf - 2.2;
+  const ringH = flangeHalf * 2;
+
+  const ring = (px: number, width: number, fill: string) => (
+    <rect
+      x={px}
+      y={y - flangeHalf}
+      width={width}
+      height={ringH}
+      rx={1.4}
+      fill={fill}
+      stroke={PIPE_METAL.stroke}
+      strokeWidth={1.2}
+    />
+  );
+
+  return (
+    <g className="br-jacket-junction" aria-hidden>
+      {/* Full rings wrap the OD so fluid is hidden under the clamp. */}
+      {ring(left, plateT, PIPE_METAL.flange)}
+      {ring(left + plateT + gap / 2, clampT, PIPE_METAL.mid)}
+      {ring(left + plateT + gap + clampT, plateT, PIPE_METAL.flange)}
+      {/* Clamp bolts */}
+      {(
+        [
+          [left + plateT / 2, y - boltY],
+          [left + plateT / 2, y + boltY],
+          [left + totalW - plateT / 2, y - boltY],
+          [left + totalW - plateT / 2, y + boltY],
+        ] as const
+      ).map(([bx, by], i) => (
+        <circle
+          key={i}
+          cx={bx}
+          cy={by}
+          r={boltR}
+          fill={PIPE_METAL.bolt}
+          stroke={PIPE_METAL.stroke}
+          strokeWidth={0.6}
+        />
+      ))}
+    </g>
+  );
+}
+
+/** Match plant process-water wall rim (`PipeShape` wallPad for water). */
+const WATER_PIPE_WALL_PAD = 3.4;
+/** Match plant water elbow radius (drawing px, pre-scale). */
+const WATER_PIPE_ELBOW_RADIUS = 26;
+const WATER_COLLAR_THICK = 4;
+const WATER_COLLAR_OVERHANG = 2.4;
+
+type LocalPt = { x: number; y: number };
+
+function towardPt(from: LocalPt, to: LocalPt): LocalPt {
+  const length = Math.hypot(to.x - from.x, to.y - from.y) || 1;
+  return { x: (to.x - from.x) / length, y: (to.y - from.y) / length };
+}
+
+function alongPt(point: LocalPt, dir: LocalPt, distance: number): LocalPt {
+  return { x: point.x + dir.x * distance, y: point.y + dir.y * distance };
+}
+
+/**
+ * Orthogonal polyline → swept elbows (same language as plant `PipeShape`).
+ * Seams sit at each bend for weld collars.
+ */
+function buildVesselSweptPath(
+  pts: LocalPt[],
+  maxRadius: number,
+): { d: string; seams: Array<{ at: LocalPt; dir: LocalPt }> } {
+  if (pts.length === 0) return { d: "", seams: [] };
+  if (pts.length === 1) {
+    return { d: `M ${pts[0]!.x} ${pts[0]!.y}`, seams: [] };
+  }
+  if (pts.length === 2) {
+    return {
+      d: `M ${pts[0]!.x} ${pts[0]!.y} L ${pts[1]!.x} ${pts[1]!.y}`,
+      seams: [],
+    };
+  }
+
+  const parts: string[] = [`M ${pts[0]!.x} ${pts[0]!.y}`];
+  const seams: Array<{ at: LocalPt; dir: LocalPt }> = [];
+
+  for (let i = 1; i < pts.length - 1; i++) {
+    const prev = pts[i - 1]!;
+    const corner = pts[i]!;
+    const next = pts[i + 1]!;
+    const lenIn = Math.hypot(corner.x - prev.x, corner.y - prev.y);
+    const lenOut = Math.hypot(next.x - corner.x, next.y - corner.y);
+    const dirIn = towardPt(prev, corner);
+    const dirOut = towardPt(corner, next);
+    const cross = dirIn.x * dirOut.y - dirIn.y * dirOut.x;
+    const dot = dirIn.x * dirOut.x + dirIn.y * dirOut.y;
+
+    if (Math.abs(cross) < 0.05 || lenIn < 2 || lenOut < 2) {
+      parts.push(`L ${corner.x} ${corner.y}`);
+      continue;
+    }
+
+    const halfAngle = Math.acos(Math.min(1, Math.max(-1, dot))) / 2;
+    const tanHalf = Math.tan(halfAngle) || 1;
+    const maxTrim = Math.min(lenIn * 0.44, lenOut * 0.44);
+    const r = Math.min(maxRadius, maxTrim / tanHalf);
+    const trim = r * tanHalf;
+
+    if (r < 2) {
+      parts.push(`L ${corner.x} ${corner.y}`);
+      continue;
+    }
+
+    const t1 = alongPt(corner, dirIn, -trim);
+    const t2 = alongPt(corner, dirOut, trim);
+    const sweep = cross > 0 ? 1 : 0;
+    parts.push(`L ${t1.x} ${t1.y}`);
+    parts.push(`A ${r} ${r} 0 0 ${sweep} ${t2.x} ${t2.y}`);
+    if (r >= 5) {
+      seams.push({ at: t1, dir: dirIn }, { at: t2, dir: dirOut });
+    }
+  }
+
+  const end = pts[pts.length - 1]!;
+  parts.push(`L ${end.x} ${end.y}`);
+  return { d: parts.join(" "), seams };
+}
+
+/** Elbow weld/socket collar — matches plant process-water `WeldCollar`. */
+function VesselWeldCollar({
+  at,
+  dir,
+  od,
+}: {
+  at: LocalPt;
+  dir: LocalPt;
+  od: number;
+}) {
+  const half = od / 2 + WATER_COLLAR_OVERHANG;
+  const thick = WATER_COLLAR_THICK;
+  const a = alongPt(at, dir, -thick / 2);
+  const b = alongPt(at, dir, thick / 2);
+  const rect =
+    Math.abs(dir.x) > Math.abs(dir.y)
+      ? { x: Math.min(a.x, b.x), y: at.y - half, width: thick, height: half * 2 }
+      : { x: at.x - half, y: Math.min(a.y, b.y), width: half * 2, height: thick };
+  return (
+    <rect
+      {...rect}
+      rx={0.9}
+      fill={PIPE_METAL.flange}
+      stroke={PIPE_METAL.stroke}
+      strokeWidth={1.1}
+    />
+  );
+}
+
+/**
+ * Process-water metal stack (wall + barrel + core highlight + elbow collars)
+ * matching plant `PipeShape` water media.
+ */
+function VesselWaterPipeMetal({
+  d,
+  od,
+  seams,
+}: {
+  d: string;
+  od: number;
+  seams: Array<{ at: LocalPt; dir: LocalPt }>;
+}) {
+  const coreStroke = Math.max(2.2, od * 0.36);
+  return (
+    <>
+      <path
+        d={d}
+        fill="none"
+        stroke={PIPE_METAL.stroke}
+        strokeWidth={od + WATER_PIPE_WALL_PAD}
+        strokeLinecap="butt"
+        strokeLinejoin="round"
+      />
+      <path
+        d={d}
+        fill="none"
+        stroke={PIPE_FILL}
+        strokeWidth={od}
+        strokeLinecap="butt"
+        strokeLinejoin="round"
+      />
+      <path
+        d={d}
+        fill="none"
+        stroke={PIPE_METAL.core}
+        strokeWidth={coreStroke}
+        strokeLinecap="butt"
+        strokeLinejoin="round"
+        opacity={0.78}
+      />
+      {seams.map((seam, idx) => (
+        <VesselWeldCollar key={idx} at={seam.at} dir={seam.dir} od={od} />
+      ))}
+    </>
+  );
+}
+
 const PIPE_WATER_WIDTH = PIPE_OD - 6;
 
 /** True when the water slug covers a point `sensorDist` along the pipe centerline. */
@@ -1507,7 +1804,7 @@ function FillInletPipe({
 }) {
   const prefix = useId().replace(/:/g, "");
   const {
-    centerline,
+    points,
     pipeOd,
     pipePathLength,
     svgLeft,
@@ -1518,6 +1815,10 @@ function FillInletPipe({
     joint,
     meter,
   } = layout.fillInlet;
+  const swept = useMemo(
+    () => buildVesselSweptPath(points, WATER_PIPE_ELBOW_RADIUS),
+    [points],
+  );
   const pipeTail = Math.max(0, waterTail);
   const pipeHead = Math.max(pipeTail, waterHead);
   const segStart = Math.max(0, pipeTail);
@@ -1544,34 +1845,23 @@ function FillInletPipe({
             <feDropShadow
               dx="1"
               dy="2"
-              stdDeviation="1.1"
+              stdDeviation="1.2"
               floodColor="#000"
               floodOpacity="0.18"
             />
           </filter>
         </defs>
         <g filter={`url(#${prefix}-metal)`}>
-          <path
-            d={centerline}
-            fill="none"
-            stroke={PIPE_METAL.stroke}
-            strokeWidth={pipeOd + 2}
-            strokeLinecap="butt"
-            strokeLinejoin="round"
-          />
-          <path
-            d={centerline}
-            fill="none"
-            stroke={PIPE_FILL}
-            strokeWidth={pipeOd}
-            strokeLinecap="butt"
-            strokeLinejoin="round"
+          <VesselWaterPipeMetal
+            d={swept.d}
+            od={pipeOd}
+            seams={swept.seams}
           />
           <PipeShellJoint cx={joint.x} cy={joint.y} pipeOd={pipeOd} />
         </g>
         {segLen > 0 ? (
           <path
-            d={centerline}
+            d={swept.d}
             pathLength={pipePathLength}
             fill="none"
             stroke={APPLE_DEPTH_COLORS.cyan}
@@ -1614,10 +1904,14 @@ function BottomOutflow({
     svgTop,
     svgWidth,
     svgHeight,
-    centerline: path,
+    points,
     joint,
     meter,
   } = layout.outflow;
+  const swept = useMemo(
+    () => buildVesselSweptPath(points, WATER_PIPE_ELBOW_RADIUS),
+    [points],
+  );
   const pipeTail = Math.max(riseLength, waterTail) - riseLength;
   const pipeHead = waterHead - riseLength;
   const segStart = Math.max(0, pipeTail);
@@ -1644,34 +1938,23 @@ function BottomOutflow({
             <feDropShadow
               dx="1"
               dy="2"
-              stdDeviation="1.1"
+              stdDeviation="1.2"
               floodColor="#000"
               floodOpacity="0.18"
             />
           </filter>
         </defs>
         <g filter={`url(#${prefix}-metal)`}>
-          <path
-            d={path}
-            fill="none"
-            stroke={PIPE_METAL.stroke}
-            strokeWidth={pipeOd + 2}
-            strokeLinecap="butt"
-            strokeLinejoin="round"
-          />
-          <path
-            d={path}
-            fill="none"
-            stroke={PIPE_FILL}
-            strokeWidth={pipeOd}
-            strokeLinecap="butt"
-            strokeLinejoin="round"
+          <VesselWaterPipeMetal
+            d={swept.d}
+            od={pipeOd}
+            seams={swept.seams}
           />
           <PipeShellJoint cx={joint.x} cy={joint.y} pipeOd={pipeOd} />
         </g>
         {segLen > 0 ? (
           <path
-            d={path}
+            d={swept.d}
             pathLength={pipePathLength}
             fill="none"
             stroke={APPLE_DEPTH_COLORS.blue}

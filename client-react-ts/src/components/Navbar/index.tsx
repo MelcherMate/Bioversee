@@ -501,6 +501,11 @@ const Navbar = ({ user }: NavbarProps) => {
               open={showAddDevice}
               defaultType={addDeviceDefaultType}
               plantId={plantCtx?.activePlantId ?? null}
+              plantDevices={
+                plantCtx?.activePlantId
+                  ? devices.filter((d) => d.plant_id === plantCtx.activePlantId)
+                  : devices
+              }
               onClose={() => setShowAddDevice(false)}
               onCreated={onDeviceCreated}
             />
@@ -579,6 +584,7 @@ const Navbar = ({ user }: NavbarProps) => {
             device={settingsDevice}
             open={Boolean(settingsDevice)}
             anchor={settingsAnchor}
+            plantDevices={devices}
             onClose={() => {
               setSettingsDevice(null);
               setSettingsAnchor(null);

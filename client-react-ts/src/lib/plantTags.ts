@@ -176,6 +176,8 @@ export function defaultTagTypeForDevice(device: InlineDeviceLike): string {
         return "TEE";
       case "cross":
         return "SP";
+      case "membrane_cell":
+        return "MC";
     }
   }
   switch (device.type) {
@@ -210,13 +212,15 @@ export function tagTypePresetsForDevice(device: InlineDeviceLike): string[] {
         return ["TEE", "MAN", "SP"];
       case "cross":
         return ["SP", "MAN"];
+      case "membrane_cell":
+        return ["MC", "MF", "UF", "PMR"];
     }
   }
   if (device.type === "bioreactor") {
     return ["BR", "R", "V", "TK", "F"];
   }
   if (device.type === "membrane_bioreactor") {
-    return ["MBR", "BR", "V"];
+    return ["PMR", "MBR", "BR", "V"];
   }
   if (device.type === "pressure_vessel") {
     return ["V", "TK", "R"];

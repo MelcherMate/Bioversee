@@ -12,6 +12,15 @@ import {
   DOSE_PIPE_OD,
   THERMAL_PIPE_OD,
 } from "./pipeMedia";
+import {
+  defaultReducerSpec,
+  findPipeSize,
+  isPipeStandardId,
+  isReducerType,
+  pipeSizeDrawOd,
+  type PipeStandardId,
+  type ReducerType,
+} from "./pipeStandards";
 
 /**
  * `fork2` / `fork3`: one stem and two or three branches.
@@ -37,7 +46,8 @@ export type PipeFittingKind =
   /** @deprecated Prefer `dose_utility` (dual tank + metering head). */
   | "acid_source"
   /** @deprecated Prefer `dose_utility` (dual tank + metering head). */
-  | "base_source";
+  | "base_source"
+  | "membrane_cell";
 
 export type ProcessEquipmentKind =
   | "valve"
@@ -50,7 +60,8 @@ export type ProcessEquipmentKind =
   | "cold_water_source"
   | "dose_utility"
   | "acid_source"
-  | "base_source";
+  | "base_source"
+  | "membrane_cell";
 
 export type PipeJunctionKind = "cross" | "fork2" | "fork3" | "reducer";
 
@@ -74,6 +85,11 @@ export type PipeFittingConfig = {
   open?: boolean;
   /** Centrifugal pump running/stopped state (default true = on). */
   running?: boolean;
+  /** AutoCAD Plant 3D-style reducer specification. */
+  standard?: PipeStandardId;
+  largeSize?: string;
+  smallSize?: string;
+  reducerType?: ReducerType;
 };
 
 /** Kinds shown as tiles in the device library. */
@@ -169,6 +185,13 @@ export const PROCESS_EQUIPMENT_TILES: PipeFittingCatalogItem[] = [
     hintKey: "piping.doseUtilityHint",
     nameKey: "piping.nameDoseUtility",
   },
+  {
+    kind: "membrane_cell",
+    usesBore: true,
+    labelKey: "piping.membraneCell",
+    hintKey: "piping.membraneCellHint",
+    nameKey: "piping.nameMembraneCell",
+  },
 ];
 
 export function isForkKind(kind: PipeFittingKind): kind is "fork2" | "fork3" {
@@ -189,7 +212,8 @@ export function isEquipmentKind(
     kind === "cold_water_source" ||
     kind === "dose_utility" ||
     kind === "acid_source" ||
-    kind === "base_source"
+    kind === "base_source" ||
+    kind === "membrane_cell"
   );
 }
 
@@ -199,7 +223,8 @@ export function equipmentUsesSelectableBore(kind: PipeFittingKind): boolean {
     kind === "valve" ||
     kind === "pump" ||
     kind === "water_source" ||
-    kind === "water_sink"
+    kind === "water_sink" ||
+    kind === "membrane_cell"
   );
 }
 
@@ -260,7 +285,8 @@ export function isPipeFittingKind(value: unknown): value is PipeFittingKind {
     value === "cold_water_source" ||
     value === "dose_utility" ||
     value === "acid_source" ||
-    value === "base_source"
+    value === "base_source" ||
+    value === "membrane_cell"
   );
 }
 
@@ -344,11 +370,17 @@ export function defaultPipeFittingConfig(
   if (kind === "water_sink") {
     return { kind, bore, rotation: 0 };
   }
+  if (kind === "membrane_cell") {
+    return { kind, bore, rotation: 0, open: true };
+  }
   if (kind === "air_compressor") {
     return { kind, rotation: 0, running: true };
   }
   if (isJacketUtilityKind(kind) || isDoseUtilityKind(kind)) {
     return { kind, rotation: 0, open: true };
+  }
+  if (kind === "reducer") {
+    return { kind, rotation: 0, ...defaultReducerSpec("DIN") };
   }
   return { kind, rotation: 0 };
 }
@@ -363,9 +395,7 @@ export function parsePipeFittingConfig(
   const fromLegacy = inferLegacyInlineKind(deviceHint);
   const kind: PipeFittingKind = fromConfig ?? fromLegacy ?? "cross";
 
-  const defaultBore: PipeBore = equipmentUsesSelectableBore(kind)
-    ? "wide"
-    : "thin";
+  const defaultBore: PipeBore = "wide";
   const bore: PipeBore =
     raw?.bore === "wide" || raw?.bore === "thin" ? raw.bore : defaultBore;
 
@@ -376,11 +406,15 @@ export function parsePipeFittingConfig(
       : 0;
 
   const canFlip =
-    isForkKind(kind) || kind === "pump" || isJacketUtilityKind(kind);
+    isForkKind(kind) ||
+    kind === "pump" ||
+    isJacketUtilityKind(kind) ||
+    kind === "membrane_cell";
   const flip = canFlip && (legacyMerge || raw?.flip === true);
   const openKinds =
     kind === "valve" ||
     kind === "water_source" ||
+    kind === "membrane_cell" ||
     isJacketUtilityKind(kind) ||
     isDoseUtilityKind(kind);
   const open = openKinds
@@ -401,6 +435,26 @@ export function parsePipeFittingConfig(
 
   const usesBore = kind === "cross" || equipmentUsesSelectableBore(kind);
 
+  const reducerSpec = (() => {
+    if (kind !== "reducer") return {};
+    const def = defaultReducerSpec("DIN");
+    const standard: PipeStandardId = isPipeStandardId(raw?.standard)
+      ? raw.standard
+      : def.standard;
+    const largeRaw = typeof raw?.largeSize === "string" ? raw.largeSize : undefined;
+    const smallRaw = typeof raw?.smallSize === "string" ? raw.smallSize : undefined;
+    const largeSize = findPipeSize(standard, largeRaw)
+      ? largeRaw!
+      : defaultReducerSpec(standard).largeSize;
+    const smallSize = findPipeSize(standard, smallRaw)
+      ? smallRaw!
+      : defaultReducerSpec(standard).smallSize;
+    const reducerType: ReducerType = isReducerType(raw?.reducerType)
+      ? raw.reducerType
+      : def.reducerType;
+    return { standard, largeSize, smallSize, reducerType };
+  })();
+
   return {
     kind,
     ...(usesBore ? { bore } : {}),
@@ -408,6 +462,7 @@ export function parsePipeFittingConfig(
     ...(flip ? { flip: true } : {}),
     ...(open !== undefined ? { open } : {}),
     ...(running !== undefined ? { running } : {}),
+    ...reducerSpec,
   };
 }
 
@@ -420,10 +475,12 @@ export function pipeFittingConfigPatch(
   const canFlip =
     isForkKind(config.kind) ||
     config.kind === "pump" ||
-    isJacketUtilityKind(config.kind);
+    isJacketUtilityKind(config.kind) ||
+    config.kind === "membrane_cell";
   const openKinds =
     config.kind === "valve" ||
     config.kind === "water_source" ||
+    config.kind === "membrane_cell" ||
     isJacketUtilityKind(config.kind) ||
     isDoseUtilityKind(config.kind);
   return {
@@ -434,6 +491,14 @@ export function pipeFittingConfigPatch(
     ...(openKinds ? { open: config.open !== false } : {}),
     ...(config.kind === "pump" || config.kind === "air_compressor"
       ? { running: config.running !== false }
+      : {}),
+    ...(config.kind === "reducer"
+      ? {
+          standard: config.standard ?? "DIN",
+          largeSize: config.largeSize ?? defaultReducerSpec("DIN").largeSize,
+          smallSize: config.smallSize ?? defaultReducerSpec("DIN").smallSize,
+          reducerType: config.reducerType ?? "concentric",
+        }
       : {}),
   };
 }
@@ -469,6 +534,8 @@ export function fittingPortIds(config: PipeFittingConfig): string[] {
       return ["outlet"];
     case "water_sink":
       return ["inlet"];
+    case "membrane_cell":
+      return ["inlet", "outlet", "retentate"];
   }
 }
 
@@ -482,8 +549,10 @@ export function fittingHandleOd(
   handleId: string | null | undefined
 ): number {
   if (config.kind === "reducer") {
-    if (handleId === "thin") return FILL_PIPE_OD;
-    return OUTFLOW_PIPE_OD;
+    if (handleId === "thin") {
+      return pipeSizeDrawOd(config.standard, config.smallSize, FILL_PIPE_OD);
+    }
+    return pipeSizeDrawOd(config.standard, config.largeSize, OUTFLOW_PIPE_OD);
   }
   if (isForkKind(config.kind)) {
     return handleId === "stem" ? OUTFLOW_PIPE_OD : FILL_PIPE_OD;
@@ -641,6 +710,14 @@ export function fittingPortSeats(config: PipeFittingConfig): FittingPortPoint[] 
     }
     case "water_sink":
       return [{ id: "inlet", x: 0, y: cy }];
+    case "membrane_cell": {
+      const flipX = (x: number) => (config.flip ? size - x : x);
+      return [
+        { id: "inlet", x: flipX(0), y: cy },
+        { id: "outlet", x: flipX(size), y: cy },
+        { id: "retentate", x: cx, y: 0 },
+      ];
+    }
   }
 }
 
@@ -735,5 +812,7 @@ export function fittingDisplayNameKey(config: PipeFittingConfig): string {
     case "acid_source":
     case "base_source":
       return "piping.nameDoseUtility";
+    case "membrane_cell":
+      return "piping.nameMembraneCell";
   }
 }

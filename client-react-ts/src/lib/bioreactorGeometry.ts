@@ -1,3 +1,10 @@
+import {
+  PIPE_STANDARDS,
+  findPipeSize,
+  isPipeStandardId,
+  type PipeStandardId,
+} from "./pipeStandards";
+
 /**
  * Bioreactor device config: working volume (data only) + optional equipment
  * + vessel silhouette. Volume does not resize the drawing; `vessel_shape` does.
@@ -6,7 +13,7 @@
 export type VolumeUnit = "L" | "m3";
 
 /** Visual silhouettes selectable at device creation. */
-export type VesselShapeId = "capsule" | "slender" | "compact";
+export type VesselShapeId = "capsule" | "slender";
 
 export type VesselShapePreset = {
   id: VesselShapeId;
@@ -34,7 +41,6 @@ export const LEGACY_WATER_RADIUS_PX = 149;
 /**
  * Shape recipes (pixels). `capsule` = current dish-end tank.
  * `slender` = same size, small corner radius (cylinder).
- * `compact` = same width, shorter height, dish ends.
  */
 export const VESSEL_SHAPE_PRESETS: Record<VesselShapeId, VesselShapePreset> = {
   capsule: {
@@ -62,28 +68,12 @@ export const VESSEL_SHAPE_PRESETS: Record<VesselShapeId, VesselShapePreset> = {
     chamberRadius: 40,
     waterRadius: 22,
   },
-  compact: {
-    id: "compact",
-    labelKey: "vesselShape.compact",
-    hintKey: "vesselShape.compactHint",
-    innerW: LEGACY_INNER_WIDTH_PX,
-    innerH: 340,
-    border: LEGACY_BORDER_PX,
-    outerW: LEGACY_OUTER_WIDTH_PX,
-    outerH: 380,
-    chamberRadius: LEGACY_CHAMBER_RADIUS_PX,
-    waterRadius: LEGACY_WATER_RADIUS_PX,
-  },
 };
 
-export const VESSEL_SHAPE_OPTIONS: VesselShapeId[] = [
-  "capsule",
-  "slender",
-  "compact",
-];
+export const VESSEL_SHAPE_OPTIONS: VesselShapeId[] = ["capsule", "slender"];
 
 export function isVesselShapeId(value: unknown): value is VesselShapeId {
-  return value === "capsule" || value === "slender" || value === "compact";
+  return value === "capsule" || value === "slender";
 }
 
 export function vesselShapePreset(shape: VesselShapeId): VesselShapePreset {
@@ -134,6 +124,14 @@ export type BioreactorPiping = {
   inlet: PipeDirection;
   /** Bottom drain outlet. */
   outlet: PipeDirection;
+  /** AutoCAD Plant 3D-style piping standard for process nozzles. */
+  standard?: PipeStandardId;
+  /** Nominal pipe/tube size for feed inlet nozzle. */
+  inletSize?: string;
+  /** Nominal pipe/tube size for bottom drain / retentate nozzle. */
+  outletSize?: string;
+  /** Nominal pipe/tube size for permeate suction nozzle (MBR/PMR). */
+  permeateSize?: string;
 };
 
 export function isPipeDirection(value: unknown): value is PipeDirection {
@@ -141,16 +139,57 @@ export function isPipeDirection(value: unknown): value is PipeDirection {
 }
 
 export function defaultPiping(): BioreactorPiping {
-  return { inlet: "right", outlet: "right" };
+  return {
+    inlet: "right",
+    outlet: "right",
+    standard: "DIN",
+    inletSize: PIPE_STANDARDS.DIN.defaultSmall,
+    outletSize: PIPE_STANDARDS.DIN.defaultLarge,
+  };
 }
 
-export function parseBioreactorPiping(raw: unknown): BioreactorPiping {
-  const base = defaultPiping();
+export function parseBioreactorPiping(
+  raw: unknown,
+  fallback?: Partial<BioreactorPiping>
+): BioreactorPiping {
+  const base: BioreactorPiping = { ...defaultPiping(), ...fallback };
   if (!raw || typeof raw !== "object") return base;
   const o = raw as Record<string, unknown>;
+  const standard: PipeStandardId = isPipeStandardId(o.standard)
+    ? o.standard
+    : base.standard ?? "DIN";
+  const stdMeta = PIPE_STANDARDS[standard];
+  const fallbackInlet =
+    base.inletSize && findPipeSize(standard, base.inletSize)
+      ? base.inletSize
+      : stdMeta.defaultSmall;
+  const fallbackOutlet =
+    base.outletSize && findPipeSize(standard, base.outletSize)
+      ? base.outletSize
+      : stdMeta.defaultLarge;
+  const fallbackPermeate =
+    base.permeateSize && findPipeSize(standard, base.permeateSize)
+      ? base.permeateSize
+      : undefined;
+  const inletSize =
+    typeof o.inletSize === "string" && findPipeSize(standard, o.inletSize)
+      ? o.inletSize
+      : fallbackInlet;
+  const outletSize =
+    typeof o.outletSize === "string" && findPipeSize(standard, o.outletSize)
+      ? o.outletSize
+      : fallbackOutlet;
+  const permeateSize =
+    typeof o.permeateSize === "string" && findPipeSize(standard, o.permeateSize)
+      ? o.permeateSize
+      : fallbackPermeate;
   return {
     inlet: isPipeDirection(o.inlet) ? o.inlet : base.inlet,
     outlet: isPipeDirection(o.outlet) ? o.outlet : base.outlet,
+    standard,
+    inletSize,
+    outletSize,
+    ...(permeateSize ? { permeateSize } : {}),
   };
 }
 
@@ -462,6 +501,7 @@ export function parseBioreactorConfig(raw: unknown): BioreactorConfig {
   };
 
   const fluid = parseBioreactorFluid(nested.fluid);
+  // Legacy `compact` vessels fall back to the standard capsule silhouette.
   const vessel_shape: VesselShapeId = isVesselShapeId(nested.vessel_shape)
     ? nested.vessel_shape
     : base.vessel_shape;

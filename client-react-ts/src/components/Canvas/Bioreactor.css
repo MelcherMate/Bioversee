@@ -26,22 +26,22 @@
   overflow: visible;
 }
 
-/* Simple dashes traveling along the jacket flow */
-.thermal-jacket__flow-dash {
-  animation: thermal-jacket-flow-dash 0.7s linear infinite;
-}
-
-@keyframes thermal-jacket-flow-dash {
+/* Jacket U / plant thermal dashes (shared class name with Blueprint.css). */
+@keyframes bp-thermal-flow-dash {
   to {
-    stroke-dashoffset: -100;
+    stroke-dashoffset: var(--bp-pulse-cycle, -100px);
   }
 }
 
+.bp-thermal-flow-dash {
+  animation: bp-thermal-flow-dash var(--bp-thermal-dash-seconds, 0.7s) linear
+    infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .thermal-jacket__flow-dash {
-    animation: none;
+  .bp-thermal-flow-dash {
+    animation: none !important;
     opacity: 0.35;
-    stroke-dasharray: none;
   }
 }
 
@@ -524,9 +524,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dose-injection__drip animate,
-  .dose-injection__drip animateTransform {
-    display: none;
+  .dose-injection__wheel-spin,
+  .dose-injection__drip-css {
+    animation: none !important;
   }
 }
 

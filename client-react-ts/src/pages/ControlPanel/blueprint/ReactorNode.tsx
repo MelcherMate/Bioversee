@@ -61,6 +61,7 @@ export const REACTOR_DRAG_HANDLE = [
   ".br-outflow__svg :is(path, circle, rect, ellipse)",
   ".aerator-supply__pipe :is(path, circle, rect, ellipse)",
   ".dose-injection__svg :is(path, circle, rect, ellipse)",
+  ".pmr-pipes-svg :is(path, circle, rect, ellipse)",
 ].join(", ");
 
 export type ReactorNodeData = { device: AccessibleDevice };

@@ -7,6 +7,7 @@ import type { PipeFittingKind } from "./pipeFittings";
 
 export type PipeMedia =
   | "water"
+  | "permeate"
   | "air"
   | "dose_acid"
   | "dose_base"
@@ -29,6 +30,27 @@ export const THERMAL_PIPE_OD = 16;
 export const AIR_FLOW_WIDTH = 7;
 export const DOSE_FLOW_WIDTH = 2.5;
 export const THERMAL_FLOW_WIDTH = 10;
+
+/**
+ * White velocity dashes for the jacket loop — shared by plant pipes, TCU
+ * stubs, and the vessel U so the pattern reads as one continuous stream.
+ */
+export const THERMAL_FLOW_DASH = 28;
+export const THERMAL_FLOW_GAP = 72;
+export const THERMAL_FLOW_CYCLE = THERMAL_FLOW_DASH + THERMAL_FLOW_GAP;
+export const THERMAL_FLOW_CYCLE_SECONDS = 0.7;
+export const THERMAL_FLOW_DASH_WIDTH = 2.5;
+export const THERMAL_FLOW_DASH_COLOR = "rgba(255, 255, 255, 0.55)";
+/** How far vessel liquid / plant tips tuck past the jacket ports (drawing px). */
+export const THERMAL_TIP_OVERLAP = 20;
+
+/**
+ * Negative CSS animation-delay so every thermal dash overlay sits on the same
+ * wall-clock phase (plant pipes + vessel U + TCU stubs).
+ */
+export function thermalFlowDashDelayMs(nowMs = performance.now()): number {
+  return -(nowMs % (THERMAL_FLOW_CYCLE_SECONDS * 1000));
+}
 
 /**
  * Dose slug kinematics — keep plant dose edges / skid stages at the same
@@ -74,15 +96,23 @@ export const DOSE_NOZZLE_FLUSH_MS =
 /**
  * Acid↔base swap: idle until skid → plant → lid nozzle have all flushed
  * forward into the vessel (dosing pipe, then plant pipe, then inlet nozzle).
+ * Small pad so the nozzle empties a frame before the new reagent arms.
  */
 export const DOSE_FULL_SHUTOFF_MS =
-  DOSE_VESSEL_ARRIVAL_MS + DOSE_NOZZLE_FLUSH_MS;
+  DOSE_VESSEL_ARRIVAL_MS + DOSE_NOZZLE_FLUSH_MS + 120;
 
 export const PIPE_MEDIA_PAINT = {
   water: {
     liquid: "#2563eb",
     liquidDeep: "#1d4ed8",
     /** Brushed stainless barrel. */
+    barrel: null as string | null,
+    wall: null as string | null,
+  },
+  /** Clean filtered permeate effluent from a membrane module. */
+  permeate: {
+    liquid: "#38bdf8",
+    liquidDeep: "#0284c7",
     barrel: null as string | null,
     wall: null as string | null,
   },
@@ -199,12 +229,12 @@ export function mediaUsesDottedWall(media: PipeMedia): boolean {
  * coaxial specular band down the center; only process water pipes use it.
  */
 export function mediaUsesCoreHighlight(media: PipeMedia): boolean {
-  return media === "water";
+  return media === "water" || media === "permeate";
 }
 
 /** Vessel utility runs (jacket, air, dose) have no elbow weld collars. */
 export function mediaUsesWeldCollars(media: PipeMedia): boolean {
-  return media === "water";
+  return media === "water" || media === "permeate";
 }
 
 export function mediaBarrelFill(media: PipeMedia, fallback: string): string {
@@ -261,7 +291,10 @@ export function mediaFromReactorHandle(
   if (handleId === "jacket_in" || handleId === "jacket_out") {
     return "thermal_idle";
   }
-  if (handleId === "inlet" || handleId === "outlet") return "water";
+  if (handleId === "permeate") return "permeate";
+  if (handleId === "inlet" || handleId === "outlet" || handleId === "retentate") {
+    return "water";
+  }
   return null;
 }
 
@@ -284,11 +317,16 @@ export function mediaFromEndpoint(
   handleId: string | null | undefined
 ): PipeMedia | null {
   if (!device) return null;
-  if (device.type === "bioreactor") {
+  if (device.type === "bioreactor" || device.type === "membrane_bioreactor") {
     return mediaFromReactorHandle(handleId);
   }
   const kind = kindFromDeviceConfig(device.config);
   if (!kind) return null;
+  if (kind === "membrane_cell") {
+    return handleId === "outlet" || handleId === "permeate"
+      ? "permeate"
+      : "water";
+  }
   return mediaFromFittingKind(kind);
 }
 
@@ -307,6 +345,7 @@ export function resolvePipeMedia(
 
   if (a && b) {
     if (mediaFamily(a) !== mediaFamily(b)) return "water";
+    if (a === "permeate" || b === "permeate") return "permeate";
     if (mediaFamily(a) === "dose") {
       if (a === "dose_acid" || a === "dose_base") return a;
       if (b === "dose_acid" || b === "dose_base") return b;
