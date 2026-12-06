@@ -135,7 +135,14 @@ class CallbackServer:
                     self.end_headers()
                     self.wfile.write(body)
 
-        self._httpd = ThreadingHTTPServer((self.host, self.port), Handler)
+        class ReusableThreadingHTTPServer(ThreadingHTTPServer):
+            allow_reuse_address = True
+
+        try:
+            self._httpd = ReusableThreadingHTTPServer((self.host, self.port), Handler)
+        except OSError:
+            self._httpd = ReusableThreadingHTTPServer((self.host, 0), Handler)
+        self.port = int(self._httpd.server_address[1])
         self._thread = threading.Thread(
             target=self._httpd.serve_forever,
             name="bioversee-auth-callback",

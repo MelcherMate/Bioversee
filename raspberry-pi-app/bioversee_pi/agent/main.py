@@ -11,7 +11,12 @@ from bioversee_pi.agent.service_sync import (
     probe_unit_runtime,
     write_remote_service_unit,
 )
-from bioversee_pi.config import AppSettings, load_local_config
+from bioversee_pi.config import (
+    DEFAULT_SUPABASE_ANON_KEY,
+    DEFAULT_SUPABASE_URL,
+    AppSettings,
+    load_local_config,
+)
 from bioversee_pi.devices import DevicesError, pi_ingest
 from bioversee_pi.version import display_version
 
@@ -167,10 +172,10 @@ async def _handle_remote_service_spec(
 async def run_loop(poll_seconds: float = 5.0) -> None:
     settings = AppSettings()
     cfg = load_local_config()
-    if cfg.supabase_url:
-        settings.supabase_url = cfg.supabase_url
-    if cfg.supabase_anon_key:
-        settings.supabase_anon_key = cfg.supabase_anon_key
+    settings.supabase_url = (cfg.supabase_url or settings.supabase_url or DEFAULT_SUPABASE_URL).strip()
+    settings.supabase_anon_key = (
+        cfg.supabase_anon_key or settings.supabase_anon_key or DEFAULT_SUPABASE_ANON_KEY
+    ).strip()
 
     if not cfg.api_key or not cfg.device_id:
         log.error(

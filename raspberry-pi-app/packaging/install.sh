@@ -13,6 +13,10 @@ PREFIX="${BIOVERSEE_PREFIX:-/opt/bioversee-pi}"
 SERVICE_USER="${BIOVERSEE_USER:-pi}"
 ENV_DIR="/etc/bioversee"
 ENV_FILE="${ENV_DIR}/pi.env"
+DEFAULT_SUPABASE_URL="https://duietzxmkepkfqztfrme.supabase.co"
+DEFAULT_SUPABASE_ANON_KEY="sb_publishable_aWXEFMXUrGdrWi2Ys8ClkQ_IpQ8wes2"
+BIOVERSEE_SUPABASE_URL="${BIOVERSEE_SUPABASE_URL:-${DEFAULT_SUPABASE_URL}}"
+BIOVERSEE_SUPABASE_ANON_KEY="${BIOVERSEE_SUPABASE_ANON_KEY:-${DEFAULT_SUPABASE_ANON_KEY}}"
 
 if [[ "$(id -u)" -ne 0 ]]; then
   echo "Run as root: sudo $0" >&2

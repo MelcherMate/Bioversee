@@ -195,6 +195,7 @@ class WizardApp:
             ),
         )
         self.callback.start()
+        self.settings.wizard_port = self.callback.port
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self.root.bind("<Button-1>", self._on_root_click, add="+")
 

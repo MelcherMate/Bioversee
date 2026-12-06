@@ -65,11 +65,15 @@ class LocalConfig(BaseModel):
     agent_service_ready: bool = False
 
 
+DEFAULT_SUPABASE_URL = "https://duietzxmkepkfqztfrme.supabase.co"
+DEFAULT_SUPABASE_ANON_KEY = "sb_publishable_aWXEFMXUrGdrWi2Ys8ClkQ_IpQ8wes2"
+
+
 class AppSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="BIOVERSEE_", extra="ignore")
 
-    supabase_url: str = ""
-    supabase_anon_key: str = ""
+    supabase_url: str = DEFAULT_SUPABASE_URL
+    supabase_anon_key: str = DEFAULT_SUPABASE_ANON_KEY
     wizard_host: str = "0.0.0.0"
     wizard_port: int = 8787
     website_url: str = "https://www.bioversee.com"
@@ -101,7 +105,7 @@ def bootstrap_env_from_system(env_file: Path | None = None) -> None:
         key, _, value = line.partition("=")
         key = key.strip()
         value = value.strip().strip('"').strip("'")
-        if not key:
+        if not key or not value:
             continue
         if key not in os.environ or not os.environ.get(key):
             os.environ[key] = value

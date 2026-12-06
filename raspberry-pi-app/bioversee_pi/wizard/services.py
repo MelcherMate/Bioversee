@@ -13,6 +13,8 @@ from urllib.parse import urlencode
 from bioversee_pi import auth
 from bioversee_pi.config import (
     CONFIG_PATH,
+    DEFAULT_SUPABASE_ANON_KEY,
+    DEFAULT_SUPABASE_URL,
     AgentServiceEntry,
     AppSettings,
     ControllerProfile,
@@ -47,18 +49,23 @@ _pending_oauth_logins: dict[str, float] = {}
 def load_settings() -> AppSettings:
     bootstrap_env_from_system()
     settings = AppSettings()
-    if not settings.supabase_url:
-        settings.supabase_url = os.environ.get("VITE_SUPABASE_URL", "")
-    if not settings.supabase_anon_key:
-        settings.supabase_anon_key = os.environ.get(
-            "VITE_SUPABASE_PUBLISHABLE_KEY", ""
-        ) or os.environ.get("BIOVERSEE_SUPABASE_ANON_KEY", "")
+    if not (settings.supabase_url or "").strip():
+        settings.supabase_url = (
+            os.environ.get("VITE_SUPABASE_URL", "").strip()
+            or DEFAULT_SUPABASE_URL
+        )
+    if not (settings.supabase_anon_key or "").strip():
+        settings.supabase_anon_key = (
+            os.environ.get("VITE_SUPABASE_PUBLISHABLE_KEY", "").strip()
+            or os.environ.get("BIOVERSEE_SUPABASE_ANON_KEY", "").strip()
+            or DEFAULT_SUPABASE_ANON_KEY
+        )
     cfg = load_local_config()
     if cfg.supabase_url:
         settings.supabase_url = cfg.supabase_url
     if cfg.supabase_anon_key:
         settings.supabase_anon_key = cfg.supabase_anon_key
-    # Persist installer keys into user config so the next launch works without env.
+    # Persist keys into user config so the agent/wizard always share them.
     if settings.supabase_url and settings.supabase_anon_key:
         if not cfg.supabase_url or not cfg.supabase_anon_key:
             cfg.supabase_url = settings.supabase_url
@@ -68,11 +75,15 @@ def load_settings() -> AppSettings:
 
 
 def ensure_project(settings: AppSettings) -> None:
-    if not settings.supabase_url or not settings.supabase_anon_key:
+    if not (settings.supabase_url or "").strip() or not (settings.supabase_anon_key or "").strip():
         cfg = load_local_config()
         if cfg.supabase_url and cfg.supabase_anon_key:
             settings.supabase_url = cfg.supabase_url
             settings.supabase_anon_key = cfg.supabase_anon_key
+    if not (settings.supabase_url or "").strip():
+        settings.supabase_url = DEFAULT_SUPABASE_URL
+    if not (settings.supabase_anon_key or "").strip():
+        settings.supabase_anon_key = DEFAULT_SUPABASE_ANON_KEY
     if not settings.supabase_url or not settings.supabase_anon_key:
         raise RuntimeError(
             "Set Supabase URL and anon key first "
