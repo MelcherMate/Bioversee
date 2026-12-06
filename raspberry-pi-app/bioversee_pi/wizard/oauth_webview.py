@@ -64,12 +64,23 @@ def _spawn_with_check(
     return proc, ""
 
 
-def _open_via_browser(url: str) -> tuple[bool, str]:
+def _open_via_browser(
+    url: str,
+    *,
+    screen_size: tuple[int, int] | None = None,
+) -> tuple[str | None, str]:
     """Launch OAuth URL in a real desktop browser popup window."""
     global _oauth_proc, _oauth_is_embedded
     errors: list[str] = []
 
-    # 1. Chromium / Chrome `--app=` opens a clean 520x760 popup window.
+    win_w, win_h = 500, 700
+    pos_flag: list[str] = []
+    if screen_size and screen_size[0] > win_w and screen_size[1] > win_h:
+        pos_x = max(0, (screen_size[0] - win_w) // 2)
+        pos_y = max(0, (screen_size[1] - win_h) // 2)
+        pos_flag = [f"--window-position={pos_x},{pos_y}"]
+
+    # 1. Chromium / Chrome `--app=` opens a clean 500x700 centered popup window.
     for binary in (
         "chromium",
         "chromium-browser",
@@ -82,13 +93,13 @@ def _open_via_browser(url: str) -> tuple[bool, str]:
         if not exe:
             continue
         proc, err = _spawn_with_check(
-            [exe, f"--app={url}", "--new-window", "--window-size=520,760"]
+            [exe, f"--app={url}", "--new-window", f"--window-size={win_w},{win_h}", *pos_flag]
         )
         if proc is not None:
             _oauth_proc = proc
             _oauth_is_embedded = False
             log.info("Opened OAuth browser window (%s) pid=%s", binary, proc.pid)
-            return True, ""
+            return binary, ""
         if err:
             errors.append(f"{binary}: {err}")
 
@@ -102,7 +113,7 @@ def _open_via_browser(url: str) -> tuple[bool, str]:
             _oauth_proc = proc
             _oauth_is_embedded = False
             log.info("Opened OAuth browser window (%s) pid=%s", binary, proc.pid)
-            return True, ""
+            return binary, ""
         if err:
             errors.append(f"{binary}: {err}")
 
@@ -114,7 +125,7 @@ def _open_via_browser(url: str) -> tuple[bool, str]:
             _oauth_proc = proc
             _oauth_is_embedded = False
             log.info("Opened OAuth URL via %s pid=%s", opener, proc.pid)
-            return True, ""
+            return Path(opener).name, ""
         if err:
             errors.append(f"{opener}: {err}")
 
@@ -122,11 +133,11 @@ def _open_via_browser(url: str) -> tuple[bool, str]:
         if webbrowser.open(url, new=1):
             _oauth_is_embedded = False
             log.info("Opened OAuth URL via webbrowser")
-            return True, ""
+            return "webbrowser", ""
     except Exception as exc:  # noqa: BLE001
         errors.append(f"webbrowser: {exc}")
 
-    return False, "; ".join(errors)
+    return None, "; ".join(errors)
 
 
 def _open_via_webview(url: str) -> tuple[bool, str]:
@@ -160,15 +171,15 @@ def _open_via_webview(url: str) -> tuple[bool, str]:
     return False, "; ".join(errors)
 
 
-def open_oauth_window(url: str) -> None:
+def open_oauth_window(url: str, *, screen_size: tuple[int, int] | None = None) -> str:
     """Open the OAuth URL in a browser popup window, with pywebview fallback."""
     close_oauth_window()
-    ok, browser_err = _open_via_browser(url)
-    if ok:
-        return
+    launcher, browser_err = _open_via_browser(url, screen_size=screen_size)
+    if launcher:
+        return launcher
     ok, webview_err = _open_via_webview(url)
     if ok:
-        return
+        return "pywebview"
     detail = webview_err or browser_err or "no browser or GUI webview available"
     raise RuntimeError(
         f"Could not open Google sign-in window ({detail}). Open manually: {url}"

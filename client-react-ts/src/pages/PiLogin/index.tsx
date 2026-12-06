@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
 import GoogleMark from "../../components/GoogleMark";
@@ -47,6 +47,7 @@ function PiLogin() {
     [searchParams]
   );
   const state = searchParams.get("state") ?? "";
+  const provider = searchParams.get("provider");
 
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [email, setEmail] = useState("");
@@ -58,6 +59,9 @@ function PiLogin() {
   );
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  const [existingEmail, setExistingEmail] = useState<string | null>(null);
+  const [autoRedirecting, setAutoRedirecting] = useState(false);
+  const autoTriggeredRef = useRef(false);
 
   const rememberLoginMethod = (method: LastLoginMethod) => {
     setLastLoginMethod(method);
@@ -97,9 +101,29 @@ function PiLogin() {
         void returnToApp();
       }
     });
+
+    const oauthErr = searchParams.get("error_description") || searchParams.get("error");
+    const hasReturnTokens =
+      window.location.hash.includes("access_token") || searchParams.has("code");
+    if (oauthErr) {
+      setError(oauthErr);
+      setAutoRedirecting(false);
+    } else if (!hasReturnTokens) {
+      void supabase.auth.getSession().then(({ data }) => {
+        if (data.session?.user?.email) {
+          setExistingEmail(data.session.user.email);
+        }
+        if (provider === "google" && !autoTriggeredRef.current) {
+          autoTriggeredRef.current = true;
+          setAutoRedirecting(true);
+          void onGoogle();
+        }
+      });
+    }
+
     return () => subscription.unsubscribe();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [callback, state]);
+  }, [callback, state, provider]);
 
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -166,6 +190,7 @@ function PiLogin() {
       if (oauthError) throw oauthError;
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      setAutoRedirecting(false);
       setBusy(false);
     }
   };
@@ -178,6 +203,32 @@ function PiLogin() {
           <LogoMark size={56} className="auth-card__logo-mark" title={t("common.brand")} />
           <h1 className="auth-card__title">{t("piLogin.returning")}</h1>
           <p className="auth-card__subtitle">{t("piLogin.returningBody")}</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (autoRedirecting && !error) {
+    return (
+      <div className="auth-shell pi-login">
+        <div className="auth-shell__veil" aria-hidden />
+        <div className="auth-card">
+          <LogoMark size={56} className="auth-card__logo-mark" title={t("common.brand")} />
+          <h1 className="auth-card__title">{t("auth.continueGoogle")}</h1>
+          <p className="auth-card__subtitle">{t("auth.pleaseWait")}</p>
+          <div className="auth-card__body">
+            <button
+              type="button"
+              className="auth-social auth-social--google"
+              onClick={onGoogle}
+              disabled={!callback}
+            >
+              <span className="auth-social__icon" aria-hidden>
+                <GoogleMark size={18} />
+              </span>
+              <span className="auth-social__label">{t("auth.continueGoogle")}</span>
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -201,6 +252,16 @@ function PiLogin() {
 
         <div className="auth-card__body">
           {!callback && <p className="auth-error">{t("piLogin.openFromApp")}</p>}
+          {callback && existingEmail && (
+            <button
+              type="button"
+              className="auth-cta"
+              onClick={() => void returnToApp()}
+              disabled={busy}
+            >
+              {`${t("auth.signIn")} (${existingEmail})`}
+            </button>
+          )}
 
           <SegmentedControl<"signin" | "signup">
             className="auth-segment"

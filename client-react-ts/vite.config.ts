@@ -13,8 +13,11 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 function bioverseePiSetupPlugin(mode: string): Plugin {
   const writeSetup = () => {
     const env = loadEnv(mode, __dirname, "");
-    const supabaseUrl = env.VITE_SUPABASE_URL?.trim() ?? "";
-    const supabaseKey = env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() ?? "";
+    const supabaseUrl =
+      env.VITE_SUPABASE_URL?.trim() || "https://duietzxmkepkfqztfrme.supabase.co";
+    const supabaseKey =
+      env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() ||
+      "sb_publishable_aWXEFMXUrGdrWi2Ys8ClkQ_IpQ8wes2";
     const rawPublic = (env.VITE_PUBLIC_URL?.trim() || "https://www.bioversee.com").replace(
       /\/$/,
       ""
@@ -23,7 +26,15 @@ function bioverseePiSetupPlugin(mode: string): Plugin {
     const publicUrl = rawPublic.includes("vercel.app")
       ? "https://www.bioversee.com"
       : rawPublic;
-    const setupVersion = "1.4.0";
+    let setupVersion = "2.1.0";
+    try {
+      setupVersion = readFileSync(
+        resolve(__dirname, "../raspberry-pi-app/VERSION"),
+        "utf8"
+      ).trim() || setupVersion;
+    } catch {
+      // keep fallback
+    }
     const setupShUrl = `${publicUrl}/downloads/bioversee-pi-setup.sh`;
 
     const templatePath = resolve(

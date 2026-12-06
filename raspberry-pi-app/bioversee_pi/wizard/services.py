@@ -166,20 +166,29 @@ def _prune_pending_logins() -> None:
         _pending_oauth_logins.pop(key, None)
 
 
-def start_oauth_login(settings: AppSettings) -> dict[str, Any]:
-    """Start Google / website OAuth inside an embedded webview (no system browser)."""
+def start_oauth_login(
+    settings: AppSettings,
+    *,
+    provider: str = "google",
+    screen_size: tuple[int, int] | None = None,
+) -> dict[str, Any]:
+    """Start Google / website OAuth inside a browser popup window."""
     ensure_project(settings)
     _prune_pending_logins()
     state = secrets.token_urlsafe(24)
     _pending_oauth_logins[state] = time.time() + _OAUTH_LOGIN_TTL_S
     redirect = f"http://127.0.0.1:{settings.wizard_port}/auth/callback"
     website = (settings.website_url or "https://www.bioversee.com").rstrip("/")
-    login_url = f"{website}/pi-login?{urlencode({'redirect': redirect, 'state': state})}"
-    oauth_webview.open_oauth_window(login_url)
+    params = {"redirect": redirect, "state": state}
+    if provider:
+        params["provider"] = provider
+    login_url = f"{website}/pi-login?{urlencode(params)}"
+    launcher = oauth_webview.open_oauth_window(login_url, screen_size=screen_size)
     return {
         "ok": True,
         "login_url": login_url,
         "state": state,
+        "launcher": launcher,
         "expires_in": int(_OAUTH_LOGIN_TTL_S),
     }
 
@@ -523,8 +532,6 @@ async def finish_setup(settings: AppSettings) -> dict[str, Any]:
     cfg = load_local_config()
     if not cfg.device_id or not cfg.api_key:
         raise RuntimeError("Select a device first")
-    if not cfg.wiring:
-        raise RuntimeError("Confirm at least one wired peripheral")
 
     cloud_error = None
     try:
@@ -562,6 +569,10 @@ async def finish_setup(settings: AppSettings) -> dict[str, Any]:
         "agent": enable,
         "cloud_error": cloud_error,
         "config_path": str(CONFIG_PATH),
+        "device_id": cfg.device_id,
+        "device_name": cfg.device_name,
+        "wiring_count": len(cfg.wiring),
+        "active_unit": cfg.active_agent_unit,
     }
 
 

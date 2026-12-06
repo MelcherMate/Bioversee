@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import zipfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.request import Request, urlopen
 
 from bioversee_pi.version import __version__, compare_versions, display_version
@@ -223,8 +223,17 @@ def apply_update(
     branch: str = DEFAULT_BRANCH,
     subdir: str = DEFAULT_SUBDIR,
     restart_services: bool = True,
+    progress_cb: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     """Download repo zip, sync raspberry-pi-app into prefix, reinstall package."""
+    def emit(msg: str) -> None:
+        if progress_cb is not None:
+            try:
+                progress_cb(msg)
+            except Exception:  # noqa: BLE001
+                pass
+
+    emit(f"[1/4] Checking GitHub ({repo}@{branch})…")
     status_before = check_for_update(repo, branch, subdir)
     if not status_before.get("ok"):
         return {"ok": False, "error": status_before.get("error"), **status_before}
@@ -240,6 +249,7 @@ def apply_update(
     prefix = Path(prefix)
     unwritable = _find_unwritable_path(prefix)
     if unwritable is not None:
+        emit(f"[2/4] Elevating via bioversee-privileged…")
         return _apply_update_privileged(
             prefix=prefix,
             repo=repo,
@@ -252,14 +262,31 @@ def apply_update(
 
     zip_url = f"https://github.com/{repo}/archive/refs/heads/{branch}.zip"
     req = Request(zip_url, headers={"User-Agent": f"bioversee-pi/{__version__}"})
+    remote_disp = status_before.get("remote_display") or status_before.get("remote")
 
     try:
         with tempfile.TemporaryDirectory(prefix="bioversee-update-") as tmp:
             tmp_path = Path(tmp)
             archive = tmp_path / "repo.zip"
+            emit(f"[2/4] Downloading Bioversee {remote_disp}…")
             with urlopen(req, timeout=120) as resp, archive.open("wb") as out:  # noqa: S310
-                shutil.copyfileobj(resp, out)
+                total_hdr = resp.headers.get("Content-Length") if hasattr(resp, "headers") else None
+                total = int(total_hdr) if total_hdr and str(total_hdr).isdigit() else 0
+                downloaded = 0
+                last_pct = -10
+                while True:
+                    chunk = resp.read(65536)
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                    downloaded += len(chunk)
+                    if total > 0:
+                        pct = int(downloaded * 100 / total)
+                        if pct >= last_pct + 20:
+                            last_pct = pct
+                            emit(f"      Downloaded {downloaded / (1024 * 1024):.1f} MB ({pct}%)")
 
+            emit(f"[3/4] Unpacking & updating {prefix}…")
             with zipfile.ZipFile(archive) as zf:
                 zf.extractall(tmp_path)
 
@@ -299,6 +326,7 @@ def apply_update(
 
             pip = venv / "bin" / "pip"
             if pip.exists():
+                emit("      Reinstalling Python package in .venv…")
                 subprocess.run(
                     [str(pip), "install", "-e", str(prefix)],
                     check=True,
@@ -328,6 +356,7 @@ def apply_update(
 
     # Install helper + sudoers and restart agents in ONE sudo prompt.
     if restart_services:
+        emit("[4/4] Refreshing helper & restarting Website <-> Pi bridge…")
         _post_update_privileged(prefix)
 
     after = local_version()
@@ -407,6 +436,7 @@ USER_HOME=$(getent passwd "$USER_NAME" | cut -d: -f6 || true)
 mkdir -p "$PREFIX/bin"
 cp "$PREFIX/packaging/bioversee-privileged" "$PREFIX/bin/bioversee-privileged"
 chmod 755 "$PREFIX/bin/bioversee-privileged"
+chmod 755 "$PREFIX/packaging/update.sh" "$PREFIX/packaging/install.sh" 2>/dev/null || true
 if [[ -f "$PREFIX/packaging/sudoers.bioversee" ]]; then
   sed "s|SERVICE_USER_PLACEHOLDER|$USER_NAME|g; s|/opt/bioversee-pi|$PREFIX|g" \\
     "$PREFIX/packaging/sudoers.bioversee" > /etc/sudoers.d/bioversee-pi
@@ -509,12 +539,18 @@ def main() -> None:
     if args.command == "check":
         result = check_for_update(repo=args.repo, branch=args.branch, subdir=args.subdir)
     else:
+        def _cli_progress(msg: str) -> None:
+            import sys
+
+            print(msg, file=sys.stderr, flush=True)
+
         result = apply_update(
             prefix=args.prefix,
             repo=args.repo,
             branch=args.branch,
             subdir=args.subdir,
             restart_services=not args.no_restart,
+            progress_cb=None if args.json else _cli_progress,
         )
 
     if args.json:

@@ -9,8 +9,31 @@ from __future__ import annotations
 from importlib import metadata
 from pathlib import Path
 
+_FALLBACK_VERSION = "2.1.0"
+
+
+def read_version_file(path: Path | None = None) -> str:
+    candidates = (
+        [path]
+        if path is not None
+        else [
+            Path(__file__).resolve().parents[1] / "VERSION",
+            Path("/opt/bioversee-pi/VERSION"),
+        ]
+    )
+    for file_path in candidates:
+        if file_path.exists():
+            text = file_path.read_text(encoding="utf-8").strip()
+            if text:
+                return text
+    try:
+        return metadata.version("bioversee-pi")
+    except metadata.PackageNotFoundError:
+        return _FALLBACK_VERSION
+
+
 # Source of truth for this tree (also in VERSION file + pyproject.toml).
-__version__ = "1.6.6"
+__version__ = read_version_file()
 
 
 def display_version(version: str | None = None) -> str:
@@ -45,13 +68,3 @@ def compare_versions(a: str, b: str) -> int:
     if pa > pb:
         return 1
     return 0
-
-
-def read_version_file(path: Path | None = None) -> str:
-    file_path = path or Path(__file__).resolve().parents[1] / "VERSION"
-    if file_path.exists():
-        return file_path.read_text(encoding="utf-8").strip() or __version__
-    try:
-        return metadata.version("bioversee-pi")
-    except metadata.PackageNotFoundError:
-        return __version__

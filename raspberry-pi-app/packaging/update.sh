@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Pull the latest Bioversee Pi app from GitHub into /opt/bioversee-pi.
-# Usage: sudo ./packaging/update.sh
-#    or: sudo bioversee-update apply
+# Usage: sudo bash /opt/bioversee-pi/packaging/update.sh
 
 set -euo pipefail
 
@@ -11,30 +10,43 @@ export BIOVERSEE_UPDATE_REPO="${BIOVERSEE_UPDATE_REPO:-MelcherMate/Bioversee}"
 export BIOVERSEE_UPDATE_BRANCH="${BIOVERSEE_UPDATE_BRANCH:-master}"
 export BIOVERSEE_UPDATE_SUBDIR="${BIOVERSEE_UPDATE_SUBDIR:-raspberry-pi-app}"
 
+if [[ -t 1 ]] && [[ -z "${NO_COLOR:-}" ]]; then
+  C_RESET=$'\033[0m' C_BOLD=$'\033[1m' C_TEAL=$'\033[38;5;37m' C_GREEN=$'\033[32m' C_RED=$'\033[31m'
+else
+  C_RESET="" C_BOLD="" C_TEAL="" C_GREEN="" C_RED=""
+fi
+
 if [[ "$(id -u)" -ne 0 ]]; then
-  echo "Run as root: sudo $0" >&2
+  printf "%s✗ Run as root: sudo bash %s%s\n" "${C_RED}" "$0" "${C_RESET}" >&2
   exit 1
 fi
+
+BEFORE_VER="$(tr -d '[:space:]' < "${PREFIX}/VERSION" 2>/dev/null || echo "unknown")"
+printf "\n%s┌──────────────────────────────────────────────────────────────┐%s\n" "${C_TEAL}" "${C_RESET}"
+printf "%s│%s  %sBioversee Edge Studio Updater%s  %s(installed: v%s)%s\n" \
+  "${C_TEAL}" "${C_RESET}" "${C_BOLD}" "${C_RESET}" "${C_TEAL}" "${BEFORE_VER}" "${C_RESET}"
+printf "%s└──────────────────────────────────────────────────────────────┘%s\n" "${C_TEAL}" "${C_RESET}"
 
 if [[ -x "${PREFIX}/.venv/bin/bioversee-update" ]]; then
-  "${PREFIX}/.venv/bin/bioversee-update" apply
+  "${PREFIX}/.venv/bin/bioversee-update" apply --prefix "${PREFIX}"
 elif command -v bioversee-update >/dev/null 2>&1; then
-  bioversee-update apply
+  bioversee-update apply --prefix "${PREFIX}"
 else
-  echo "bioversee-update not found. Install first with packaging/install.sh" >&2
+  printf "%s✗ bioversee-update not found. Run packaging/install.sh first.%s\n" "${C_RED}" "${C_RESET}" >&2
   exit 1
 fi
 
-# apply_update already installs the privileged helper and restarts agent units.
-# Only fall back here if the helper is missing (very old installs).
 if [[ -x "${PREFIX}/bin/bioversee-privileged" ]]; then
   "${PREFIX}/bin/bioversee-privileged" restart-agents || true
 else
   systemctl try-restart bioversee-agent.service || true
 fi
-# Legacy desktop-as-service unit (never restart — app is a window now).
 systemctl disable --now bioversee-wizard.service 2>/dev/null || true
 rm -f /etc/systemd/system/bioversee-wizard.service
 systemctl daemon-reload 2>/dev/null || true
 
-echo "Update finished. Reopen Bioversee if it is still running."
+AFTER_VER="$(tr -d '[:space:]' < "${PREFIX}/VERSION" 2>/dev/null || echo "${BEFORE_VER}")"
+BRIDGE_STATE="$(systemctl is-active bioversee-agent.service 2>/dev/null || echo "inactive")"
+printf "\n%s✓ Update complete%s — version: %sv%s%s · bridge: %s%s\n" \
+  "${C_GREEN}${C_BOLD}" "${C_RESET}" "${C_BOLD}" "${AFTER_VER}" "${C_RESET}" "${BRIDGE_STATE}" "${C_RESET}"
+printf "  Reopen Bioversee if it was still running.\n\n"

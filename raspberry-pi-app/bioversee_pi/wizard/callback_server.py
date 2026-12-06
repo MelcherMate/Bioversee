@@ -18,21 +18,28 @@ _CALLBACK_HTML = """<!DOCTYPE html>
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Bioversee — Returning to app</title>
   <style>
-    body { font-family: system-ui, sans-serif; background: #f5f5f7; color: #1d1d1f;
-           display: grid; place-items: center; min-height: 100vh; margin: 0; }
-    main { background: #fff; padding: 28px 32px; border-radius: 16px;
-           box-shadow: 0 12px 40px rgba(0,0,0,.08); max-width: 420px; text-align: center; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: #f2f4f3; color: #1a2b28;
+           display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 16px; }
+    main { background: #fff; padding: 32px; border-radius: 18px; border: 1px solid #d7e0dc;
+           box-shadow: 0 14px 40px rgba(15, 23, 42, .08); max-width: 420px; width: 100%; text-align: center; }
+    .badge { width: 48px; height: 48px; border-radius: 999px; margin: 0 auto 14px;
+             background: #e8f5f3; color: #0d9488; display: grid; place-items: center;
+             font-size: 22px; font-weight: 700; }
+    .badge.ok { background: #dcfce7; color: #166534; }
+    .badge.err { background: #fee2e2; color: #b42318; }
     h1 { font-size: 1.25rem; margin: 0 0 8px; }
-    p { color: #6e6e73; margin: 0; line-height: 1.45; }
+    p { color: #5c6f6a; margin: 0; line-height: 1.5; font-size: 0.95rem; }
   </style>
 </head>
 <body>
   <main>
+    <div id="badge" class="badge">…</div>
     <h1 id="t">Signing you in…</h1>
-    <p id="d">Returning to the Bioversee desktop app.</p>
+    <p id="d">Connecting your Google session to Bioversee on this Raspberry Pi.</p>
   </main>
   <script>
     (async () => {
+      const badge = document.getElementById("badge");
       const t = document.getElementById("t");
       const d = document.getElementById("d");
       const p = new URLSearchParams(location.hash.replace(/^#/, ""));
@@ -44,6 +51,8 @@ _CALLBACK_HTML = """<!DOCTYPE html>
         email: p.get("email") || "",
       };
       if (!body.access_token || !body.state) {
+        badge.className = "badge err";
+        badge.textContent = "!";
         t.textContent = "Sign-in incomplete";
         d.textContent = "Go back to the Bioversee app and try again.";
         return;
@@ -57,11 +66,14 @@ _CALLBACK_HTML = """<!DOCTYPE html>
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || res.statusText);
         history.replaceState(null, "", "/auth/callback");
-        t.textContent = "You're signed in";
-        d.textContent = data.email
-          ? ("Welcome, " + data.email + ". Return to the Bioversee app — you can close this window.")
-          : "Return to the Bioversee app window — you can close this window.";
+        badge.className = "badge ok";
+        badge.textContent = "✓";
+        t.textContent = data.email ? ("Signed in as " + data.email) : "You're signed in";
+        d.textContent = "Returning to the Bioversee desktop app — this window will close automatically.";
+        setTimeout(() => { try { window.close(); } catch (_) {} }, 900);
       } catch (err) {
+        badge.className = "badge err";
+        badge.textContent = "!";
         t.textContent = "Could not finish sign-in";
         d.textContent = (err && err.message) || "Try again from the Bioversee app.";
       }

@@ -1,24 +1,41 @@
 #!/usr/bin/env bash
-# Bioversee Pi Setup — GUI installer (cloud preconfigured).
-# Prefer launching via "Install Bioversee.desktop" (double-click in Downloads).
-# Or: curl -fsSL https://YOUR_SITE/downloads/bioversee-pi-setup.sh | bash
+# Bioversee Pi Setup — GUI & Terminal installer (cloud preconfigured).
+# Prefer launching via "Install Bioversee.desktop" or:
+#   curl -fsSL https://www.bioversee.com/downloads/bioversee-pi-setup.sh | bash
 
 set -euo pipefail
 
-BIOVERSEE_SUPABASE_URL="@@BIOVERSEE_SUPABASE_URL@@"
-BIOVERSEE_SUPABASE_ANON_KEY="@@BIOVERSEE_SUPABASE_ANON_KEY@@"
+DEFAULT_SUPABASE_URL="https://duietzxmkepkfqztfrme.supabase.co"
+DEFAULT_SUPABASE_ANON_KEY="sb_publishable_aWXEFMXUrGdrWi2Ys8ClkQ_IpQ8wes2"
+RAW_URL="@@BIOVERSEE_SUPABASE_URL@@"
+RAW_KEY="@@BIOVERSEE_SUPABASE_ANON_KEY@@"
+BIOVERSEE_SUPABASE_URL="${BIOVERSEE_SUPABASE_URL:-${RAW_URL}}"
+BIOVERSEE_SUPABASE_ANON_KEY="${BIOVERSEE_SUPABASE_ANON_KEY:-${RAW_KEY}}"
+if [[ -z "${BIOVERSEE_SUPABASE_URL}" || "${BIOVERSEE_SUPABASE_URL}" == @@* ]]; then
+  BIOVERSEE_SUPABASE_URL="${DEFAULT_SUPABASE_URL}"
+fi
+if [[ -z "${BIOVERSEE_SUPABASE_ANON_KEY}" || "${BIOVERSEE_SUPABASE_ANON_KEY}" == @@* ]]; then
+  BIOVERSEE_SUPABASE_ANON_KEY="${DEFAULT_SUPABASE_ANON_KEY}"
+fi
+
 BIOVERSEE_UPDATE_REPO="${BIOVERSEE_UPDATE_REPO:-MelcherMate/Bioversee}"
 BIOVERSEE_UPDATE_BRANCH="${BIOVERSEE_UPDATE_BRANCH:-master}"
 BIOVERSEE_UPDATE_SUBDIR="${BIOVERSEE_UPDATE_SUBDIR:-raspberry-pi-app}"
 PREFIX="${BIOVERSEE_PREFIX:-/opt/bioversee-pi}"
 SETUP_VERSION="@@BIOVERSEE_SETUP_VERSION@@"
+if [[ -z "${SETUP_VERSION}" || "${SETUP_VERSION}" == @@* ]]; then
+  SETUP_VERSION="2.1.0"
+fi
 SETUP_SH_URL="@@BIOVERSEE_SETUP_SH_URL@@"
+if [[ -z "${SETUP_SH_URL}" || "${SETUP_SH_URL}" == @@* ]]; then
+  SETUP_SH_URL="https://www.bioversee.com/downloads/bioversee-pi-setup.sh"
+fi
 
 TITLE="Bioversee Setup"
 
 die() {
   local msg="$1"
-  if [[ -n "${DISPLAY:-}" ]] && command -v zenity >/dev/null 2>&1; then
+  if [[ ! -t 1 && -n "${DISPLAY:-}" ]] && command -v zenity >/dev/null 2>&1; then
     zenity --error --title="$TITLE" --width=420 --text="$msg" || true
   fi
   echo "$msg" >&2
@@ -26,52 +43,43 @@ die() {
 }
 
 info() {
-  if [[ -n "${DISPLAY:-}" ]] && command -v zenity >/dev/null 2>&1; then
+  if [[ ! -t 1 && -n "${DISPLAY:-}" ]] && command -v zenity >/dev/null 2>&1; then
     zenity --info --title="$TITLE" --width=420 --text="$1" || true
   else
     echo "$1"
   fi
 }
 
-if [[ -z "${BIOVERSEE_SUPABASE_URL}" || -z "${BIOVERSEE_SUPABASE_ANON_KEY}" ]] \
-  || [[ "${BIOVERSEE_SUPABASE_URL}" == @@* ]] \
-  || [[ "${BIOVERSEE_SUPABASE_ANON_KEY}" == @@* ]]; then
-  die "Setup was built without cloud credentials. Open bioversee.com and try again."
-fi
-
 if [[ "$(uname -s)" != "Linux" ]]; then
   die "Run this installer on your Raspberry Pi."
 fi
 
-# --- GUI confirm (non-root) ---
+# --- Elevation (interactive TTY uses sudo, desktop click uses pkexec) ---
 if [[ "$(id -u)" -ne 0 ]]; then
-  if [[ -n "${DISPLAY:-}" ]] && command -v zenity >/dev/null 2>&1; then
+  if [[ ! -t 1 && -n "${DISPLAY:-}" ]] && command -v zenity >/dev/null 2>&1; then
     if ! zenity --question --title="$TITLE" --width=420 \
       --ok-label="Install" --cancel-label="Cancel" \
-      --text="Install Bioversee on this Raspberry Pi?\n\nVersion ${SETUP_VERSION}\nConnects to Bioversee cloud automatically."; then
+      --text="Install Bioversee Edge Studio on this Raspberry Pi?\n\nVersion ${SETUP_VERSION}\nConnects to Bioversee cloud automatically."; then
       exit 0
     fi
   fi
 
-  # Elevate with a password dialog (like Windows UAC), then re-run this script
   export BIOVERSEE_SUPABASE_URL BIOVERSEE_SUPABASE_ANON_KEY
   export BIOVERSEE_UPDATE_REPO BIOVERSEE_UPDATE_BRANCH BIOVERSEE_UPDATE_SUBDIR
   export BIOVERSEE_PREFIX="${PREFIX}"
   export SETUP_SH_URL
 
-  if command -v pkexec >/dev/null 2>&1; then
-    if [[ -n "${SETUP_SH_URL}" && "${SETUP_SH_URL}" != @@* ]]; then
-      exec pkexec env \
-        DISPLAY="${DISPLAY:-}" \
-        XAUTHORITY="${XAUTHORITY:-}" \
-        BIOVERSEE_SUPABASE_URL="${BIOVERSEE_SUPABASE_URL}" \
-        BIOVERSEE_SUPABASE_ANON_KEY="${BIOVERSEE_SUPABASE_ANON_KEY}" \
-        BIOVERSEE_UPDATE_REPO="${BIOVERSEE_UPDATE_REPO}" \
-        BIOVERSEE_UPDATE_BRANCH="${BIOVERSEE_UPDATE_BRANCH}" \
-        BIOVERSEE_UPDATE_SUBDIR="${BIOVERSEE_UPDATE_SUBDIR}" \
-        BIOVERSEE_PREFIX="${PREFIX}" \
-        bash -c "curl -fsSL '${SETUP_SH_URL}' | bash"
-    fi
+  if [[ ! -t 1 ]] && command -v pkexec >/dev/null 2>&1; then
+    exec pkexec env \
+      DISPLAY="${DISPLAY:-}" \
+      XAUTHORITY="${XAUTHORITY:-}" \
+      BIOVERSEE_SUPABASE_URL="${BIOVERSEE_SUPABASE_URL}" \
+      BIOVERSEE_SUPABASE_ANON_KEY="${BIOVERSEE_SUPABASE_ANON_KEY}" \
+      BIOVERSEE_UPDATE_REPO="${BIOVERSEE_UPDATE_REPO}" \
+      BIOVERSEE_UPDATE_BRANCH="${BIOVERSEE_UPDATE_BRANCH}" \
+      BIOVERSEE_UPDATE_SUBDIR="${BIOVERSEE_UPDATE_SUBDIR}" \
+      BIOVERSEE_PREFIX="${PREFIX}" \
+      bash -c "curl -fsSL '${SETUP_SH_URL}' | bash"
   fi
 
   exec sudo -E env \
@@ -84,12 +92,12 @@ if [[ "$(id -u)" -ne 0 ]]; then
     bash -c "curl -fsSL '${SETUP_SH_URL}' | bash"
 fi
 
-# --- root install ---
+# --- Root install ---
 export BIOVERSEE_SUPABASE_URL BIOVERSEE_SUPABASE_ANON_KEY
 export BIOVERSEE_PREFIX="${PREFIX}"
 
 run_install() {
-  echo "==> Bioversee Pi Setup ${SETUP_VERSION}"
+  local zenity_mode="${1:-0}"
   TMP="$(mktemp -d /tmp/bioversee-setup.XXXXXX)"
   cleanup() { rm -rf "${TMP}"; }
   trap cleanup EXIT
@@ -97,16 +105,32 @@ run_install() {
   ZIP_URL="https://github.com/${BIOVERSEE_UPDATE_REPO}/archive/refs/heads/${BIOVERSEE_UPDATE_BRANCH}.zip"
   ZIP_PATH="${TMP}/bioversee.zip"
 
-  echo "==> Downloading…"
+  if [[ "${zenity_mode}" -eq 1 ]]; then
+    echo "15"
+    echo "# Downloading Bioversee ${SETUP_VERSION} from GitHub…"
+  else
+    printf "\n==> Bioversee Pi Setup v%s\n" "${SETUP_VERSION}"
+    printf "==> Downloading %s (%s)…\n" "${BIOVERSEE_UPDATE_REPO}" "${BIOVERSEE_UPDATE_BRANCH}"
+  fi
+
   if command -v curl >/dev/null 2>&1; then
-    curl -fsSL "${ZIP_URL}" -o "${ZIP_PATH}"
+    if [[ -t 1 && "${zenity_mode}" -eq 0 ]]; then
+      curl -fL --progress-bar "${ZIP_URL}" -o "${ZIP_PATH}"
+    else
+      curl -fsSL "${ZIP_URL}" -o "${ZIP_PATH}"
+    fi
   elif command -v wget >/dev/null 2>&1; then
     wget -qO "${ZIP_PATH}" "${ZIP_URL}"
   else
     die "Need curl or wget."
   fi
 
-  echo "==> Unpacking…"
+  if [[ "${zenity_mode}" -eq 1 ]]; then
+    echo "40"
+    echo "# Unpacking application files…"
+  else
+    printf "==> Unpacking archive…\n"
+  fi
   if ! command -v unzip >/dev/null 2>&1; then
     apt-get update -y
     apt-get install -y unzip
@@ -126,7 +150,10 @@ run_install() {
   fi
 
   chmod +x "${SOURCE}/packaging/install.sh"
-  echo "==> Installing…"
+  if [[ "${zenity_mode}" -eq 1 ]]; then
+    echo "65"
+    echo "# Installing dependencies & Website <-> Pi bridge…"
+  fi
   BIOVERSEE_SUPABASE_URL="${BIOVERSEE_SUPABASE_URL}" \
   BIOVERSEE_SUPABASE_ANON_KEY="${BIOVERSEE_SUPABASE_ANON_KEY}" \
   bash "${SOURCE}/packaging/install.sh"
@@ -138,18 +165,17 @@ BIOVERSEE_SUPABASE_ANON_KEY=${BIOVERSEE_SUPABASE_ANON_KEY}
 BIOVERSEE_WIZARD_HOST=127.0.0.1
 BIOVERSEE_WIZARD_PORT=8787
 EOF
-  chmod 600 /etc/bioversee/pi.env
+  chmod 644 /etc/bioversee/pi.env
 
-  # Do not start a browser — desktop app is launched after install.
   systemctl disable --now bioversee-wizard.service 2>/dev/null || true
 }
 
-if [[ -n "${DISPLAY:-}" ]] && command -v zenity >/dev/null 2>&1; then
+if [[ ! -t 1 && -n "${DISPLAY:-}" ]] && command -v zenity >/dev/null 2>&1; then
   LOG="$(mktemp /tmp/bioversee-setup.XXXXXX.log)"
   (
     echo "10"
-    echo "# Installing Bioversee…"
-    if run_install >"$LOG" 2>&1; then
+    echo "# Starting Bioversee Setup…"
+    if run_install 1 >"$LOG" 2>&1; then
       echo "100"
       echo "# Done"
     else
@@ -157,18 +183,17 @@ if [[ -n "${DISPLAY:-}" ]] && command -v zenity >/dev/null 2>&1; then
       echo "# Failed"
       exit 1
     fi
-  ) | zenity --progress --title="$TITLE" --width=420 --auto-close --no-cancel \
+  ) | zenity --progress --title="$TITLE" --width=440 --auto-close --no-cancel \
       --text="Installing Bioversee…" || {
     die "Install failed.\n$(tail -n 15 "$LOG" 2>/dev/null | sed 's/&/\&amp;/g')"
   }
   rm -f "$LOG"
 else
-  run_install
+  run_install 0
 fi
 
 info "Bioversee is installed on this Pi.\n\nOpening the Bioversee desktop app…"
 
-# Launch the desktop app as the logged-in user (not as root).
 APP_BIN="/opt/bioversee-pi/.venv/bin/bioversee"
 LAUNCH_USER="${SUDO_USER:-${USER:-}}"
 if [[ -x "${APP_BIN}" ]]; then
