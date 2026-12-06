@@ -637,8 +637,8 @@ class WizardApp:
         ctk = self.ctk
         win = ctk.CTkToplevel(self.root)
         win.title(self._tr("settings"))
-        win.geometry("460x620")
-        win.minsize(420, 520)
+        win.geometry("560x680")
+        win.minsize(480, 560)
         win.configure(fg_color=_BG)
         win.transient(self.root)
         win.grab_set()
@@ -650,186 +650,95 @@ class WizardApp:
 
         win.protocol("WM_DELETE_WINDOW", on_close)
 
+        def _set_btn(btn: Any, enabled: bool, *, variant: str = "primary") -> None:
+            if not enabled:
+                if variant == "danger_outline":
+                    btn.configure(
+                        state="disabled",
+                        fg_color="transparent",
+                        border_color=_LINE,
+                        text_color="#9CA3AF",
+                    )
+                else:
+                    btn.configure(
+                        state="disabled",
+                        fg_color=_IDLE,
+                        border_color=_LINE,
+                        text_color="#9CA3AF",
+                    )
+                return
+            if variant == "primary":
+                btn.configure(
+                    state="normal",
+                    fg_color=_ACCENT,
+                    hover_color=_ACCENT_HOVER,
+                    text_color="#FFFFFF",
+                )
+            elif variant == "danger_outline":
+                btn.configure(
+                    state="normal",
+                    fg_color="transparent",
+                    border_color=_DANGER,
+                    text_color=_DANGER,
+                    hover_color="#FCEBEA",
+                )
+            else:
+                btn.configure(
+                    state="normal",
+                    fg_color="transparent",
+                    border_color=_LINE,
+                    text_color=_TEXT,
+                    hover_color="#E8F5F3",
+                )
+
+        def make_card(parent: Any, *, border_color: str = _LINE) -> Any:
+            card = ctk.CTkFrame(
+                parent,
+                fg_color=_CARD,
+                corner_radius=12,
+                border_width=1,
+                border_color=border_color,
+            )
+            card.pack(fill="x", pady=(0, 12))
+            inner = ctk.CTkFrame(card, fg_color="transparent")
+            inner.pack(fill="x", padx=16, pady=14)
+            return inner
+
         body = ctk.CTkScrollableFrame(win, fg_color="transparent")
-        body.pack(fill="both", expand=True, padx=20, pady=16)
+        body.pack(fill="both", expand=True, padx=18, pady=14)
 
+        # Header row
+        hdr = ctk.CTkFrame(body, fg_color="transparent")
+        hdr.pack(fill="x", pady=(0, 12))
         ctk.CTkLabel(
-            body,
+            hdr,
             text=self._tr("settings"),
-            font=ctk.CTkFont(size=20, weight="bold"),
+            font=ctk.CTkFont(size=22, weight="bold"),
             text_color=_TEXT,
-        ).pack(anchor="w", pady=(0, 12))
-
-        # Language
+        ).pack(side="left")
         ctk.CTkLabel(
-            body,
-            text=self._tr("language"),
-            font=ctk.CTkFont(size=14, weight="bold"),
-            text_color=_TEXT,
-        ).pack(anchor="w")
-        lang_labels = [f"{native} ({label})" for _code, label, native in LANGUAGE_OPTIONS]
-        lang_by_label = {
-            f"{native} ({label})": code for code, label, native in LANGUAGE_OPTIONS
-        }
-        current_label = next(
-            (f"{native} ({label})" for code, label, native in LANGUAGE_OPTIONS if code == self.lang),
-            lang_labels[0],
-        )
-        lang_menu = ctk.CTkOptionMenu(body, values=lang_labels, width=280)
-        lang_menu.set(current_label)
-        lang_menu.pack(anchor="w", pady=(6, 16))
-
-        def on_lang(choice: str) -> None:
-            code = lang_by_label.get(choice, "en")
-            services.set_language(code)
-            self.lang = normalize_language(code)
-            on_close()
-            self._apply_language()
-            self._open_settings()
-
-        lang_menu.configure(command=on_lang)
-
-        # Updates
-        ctk.CTkLabel(
-            body,
-            text=self._tr("updates"),
-            font=ctk.CTkFont(size=14, weight="bold"),
-            text_color=_TEXT,
-        ).pack(anchor="w")
-        update_status = ctk.CTkLabel(body, text="", text_color=_MUTED, wraplength=400, justify="left")
-        update_status.pack(anchor="w", pady=(4, 8))
-        update_row = ctk.CTkFrame(body, fg_color="transparent")
-        update_row.pack(fill="x", pady=(0, 16))
-        update_btn = ctk.CTkButton(
-            update_row,
-            text=self._tr("update_now"),
-            height=34,
-            fg_color=_ACCENT,
-            hover_color=_ACCENT_HOVER,
-            state="disabled",
-            width=130,
-        )
-        check_btn = ctk.CTkButton(
-            update_row,
-            text=self._tr("check_updates"),
-            height=34,
-            fg_color="transparent",
-            border_width=1,
-            border_color=_LINE,
-            text_color=_ACCENT,
-            width=150,
-        )
-        check_btn.pack(side="left", padx=(0, 8))
-        update_btn.pack(side="left")
-
-        def do_check() -> None:
-            check_btn.configure(state="disabled", text=self._tr("checking"))
-            update_status.configure(text="")
-
-            def ok(result: dict[str, Any]) -> None:
-                def apply() -> None:
-                    check_btn.configure(state="normal", text=self._tr("check_updates"))
-                    if not result.get("ok"):
-                        update_status.configure(
-                            text=str(result.get("error") or self._tr("update_failed")),
-                            text_color=_DANGER,
-                        )
-                        update_btn.configure(state="disabled")
-                        return
-                    if result.get("update_available"):
-                        update_status.configure(
-                            text=self._tr(
-                                "update_available",
-                                remote=result.get("remote_display"),
-                                current=result.get("current_display"),
-                            ),
-                            text_color=_ACCENT,
-                        )
-                        update_btn.configure(state="normal")
-                    else:
-                        update_status.configure(
-                            text=self._tr(
-                                "up_to_date",
-                                version=result.get("current_display") or self._version_display,
-                            ),
-                            text_color=_MUTED,
-                        )
-                        update_btn.configure(state="disabled")
-
-                win.after(0, apply)
-
-            def err(exc: Exception) -> None:
-                win.after(
-                    0,
-                    lambda: (
-                        check_btn.configure(state="normal", text=self._tr("check_updates")),
-                        update_status.configure(text=str(exc), text_color=_DANGER),
-                    ),
-                )
-
-            _run_sync(lambda: services.update_status(self.settings), on_ok=ok, on_err=err)
-
-        def do_update() -> None:
-            update_btn.configure(state="disabled", text=self._tr("updating"))
-            check_btn.configure(state="disabled")
-
-            def ok(result: dict[str, Any]) -> None:
-                def apply() -> None:
-                    update_btn.configure(text=self._tr("update_now"))
-                    check_btn.configure(state="normal")
-                    msg = result.get("message") or "OK"
-                    update_status.configure(text=str(msg), text_color=_ACCENT)
-                    if result.get("current_display"):
-                        self._version_display = str(result["current_display"])
-                        self.title_label.configure(
-                            text=f"{self._tr('setup_title')}  {self._version_display}"
-                        )
-                    if result.get("updated") and result.get("relaunch"):
-                        # Brief delay so the status text is visible, then reload.
-                        win.after(600, lambda: self._relaunch_after_update(result))
-
-                win.after(0, apply)
-
-            def err(exc: Exception) -> None:
-                win.after(
-                    0,
-                    lambda: (
-                        update_btn.configure(state="normal", text=self._tr("update_now")),
-                        check_btn.configure(state="normal"),
-                        update_status.configure(text=str(exc), text_color=_DANGER),
-                    ),
-                )
-
-            _run_sync(lambda: services.update_apply(self.settings), on_ok=ok, on_err=err)
-
-        check_btn.configure(command=do_check)
-        update_btn.configure(command=do_update)
-
-        # Agent services — select active + start/stop (create happens in setup step 3)
-        ctk.CTkLabel(
-            body,
-            text=self._tr("agent_service"),
-            font=ctk.CTkFont(size=14, weight="bold"),
-            text_color=_TEXT,
-        ).pack(anchor="w")
-        ctk.CTkLabel(
-            body,
-            text=self._tr("agent_service_sub"),
+            hdr,
+            text=self._version_display,
+            corner_radius=999,
+            fg_color=_IDLE,
             text_color=_MUTED,
-            wraplength=400,
-            justify="left",
-        ).pack(anchor="w", pady=(2, 8))
+            padx=10,
+            pady=3,
+            font=ctk.CTkFont(size=11, weight="bold"),
+        ).pack(side="right")
 
-        svc_state: dict[str, Any] = {"unit": None, "by_label": {}, "labels": []}
-
-        ctk.CTkLabel(body, text=self._tr("service_select"), text_color=_MUTED).pack(anchor="w")
-        service_menu = ctk.CTkOptionMenu(body, values=["—"], width=340)
-        service_menu.pack(anchor="w", pady=(4, 8))
-
-        status_row = ctk.CTkFrame(body, fg_color="transparent")
-        status_row.pack(fill="x", pady=(0, 6))
+        # Card 1: Website <-> Pi Bridge & Background Services
+        bridge_card = make_card(body)
+        bridge_hdr = ctk.CTkFrame(bridge_card, fg_color="transparent")
+        bridge_hdr.pack(fill="x")
+        ctk.CTkLabel(
+            bridge_hdr,
+            text=self._tr("bridge_title"),
+            font=ctk.CTkFont(size=15, weight="bold"),
+            text_color=_TEXT,
+        ).pack(side="left")
         service_status_badge = ctk.CTkLabel(
-            status_row,
+            bridge_hdr,
             text=self._tr("service_status_off"),
             corner_radius=999,
             fg_color=_LINE,
@@ -838,45 +747,97 @@ class WizardApp:
             pady=4,
             font=ctk.CTkFont(size=12, weight="bold"),
         )
-        service_status_badge.pack(side="left")
+        service_status_badge.pack(side="right")
+
+        ctk.CTkLabel(
+            bridge_card,
+            text=self._tr("bridge_sub"),
+            text_color=_MUTED,
+            font=ctk.CTkFont(size=12),
+            wraplength=470,
+            justify="left",
+        ).pack(anchor="w", pady=(4, 10))
+
+        # Cloud & device target info pill box
+        from urllib.parse import urlparse
+        from bioversee_pi.config import load_local_config
+
+        cfg_now = load_local_config()
+        supa_host = urlparse(self.settings.supabase_url or "").netloc or "supabase.co"
+        target_text = (
+            self._tr(
+                "bridge_target_bound",
+                device=cfg_now.device_name or cfg_now.device_id,
+                host=supa_host,
+            )
+            if (cfg_now.device_id and cfg_now.api_key)
+            else self._tr("bridge_target_standby", host=supa_host)
+        )
+        info_box = ctk.CTkFrame(bridge_card, fg_color="#F7FAF9", corner_radius=8)
+        info_box.pack(fill="x", pady=(0, 10))
+        ctk.CTkLabel(
+            info_box,
+            text=target_text,
+            text_color=_TEXT,
+            font=ctk.CTkFont(size=12),
+            anchor="w",
+            wraplength=450,
+            justify="left",
+        ).pack(fill="x", padx=12, pady=(8, 2))
         service_file_lbl = ctk.CTkLabel(
-            status_row,
+            info_box,
             text="",
             text_color=_MUTED,
             font=ctk.CTkFont(size=11),
             anchor="w",
             justify="left",
-            wraplength=300,
+            wraplength=450,
         )
-        service_file_lbl.pack(side="left", padx=(10, 0), fill="x", expand=True)
-        service_status = ctk.CTkLabel(body, text="", text_color=_MUTED)
+        service_file_lbl.pack(fill="x", padx=12, pady=(0, 8))
+
+        svc_state: dict[str, Any] = {"unit": None, "by_label": {}, "labels": []}
+
+        sel_row = ctk.CTkFrame(bridge_card, fg_color="transparent")
+        sel_row.pack(fill="x", pady=(0, 8))
+        ctk.CTkLabel(sel_row, text=self._tr("service_select"), text_color=_MUTED).pack(side="left")
+        service_menu = ctk.CTkOptionMenu(sel_row, values=["—"], width=320)
+        service_menu.pack(side="right")
+
+        service_status = ctk.CTkLabel(
+            bridge_card, text="", text_color=_MUTED, wraplength=470, justify="left"
+        )
         service_status.pack(anchor="w", pady=(0, 8))
 
-        svc_row = ctk.CTkFrame(body, fg_color="transparent")
-        svc_row.pack(fill="x", pady=(0, 8))
-        start_btn = ctk.CTkButton(
-            svc_row,
-            text=self._tr("start_service"),
-            height=34,
-            width=100,
-            fg_color=_ACCENT,
-            hover_color=_ACCENT_HOVER,
-        )
+        svc_row = ctk.CTkFrame(bridge_card, fg_color="transparent")
+        svc_row.pack(fill="x", pady=(0, 10))
+        start_btn = ctk.CTkButton(svc_row, text=self._tr("start_service"), height=34, width=90)
         stop_btn = ctk.CTkButton(
             svc_row,
             text=self._tr("stop_service"),
             height=34,
-            width=100,
-            fg_color="transparent",
+            width=90,
             border_width=1,
-            border_color=_LINE,
-            text_color=_TEXT,
         )
-        start_btn.pack(side="left", padx=(0, 8))
-        stop_btn.pack(side="left")
+        restart_btn = ctk.CTkButton(
+            svc_row,
+            text=self._tr("restart_service"),
+            height=34,
+            width=95,
+            border_width=1,
+        )
+        restore_btn = ctk.CTkButton(
+            svc_row,
+            text=self._tr("bridge_restore"),
+            height=34,
+            border_width=1,
+        )
+        start_btn.pack(side="left", padx=(0, 6))
+        stop_btn.pack(side="left", padx=(0, 6))
+        restart_btn.pack(side="left", padx=(0, 6))
+        restore_btn.pack(side="right")
 
-        autostart_row = ctk.CTkFrame(body, fg_color="transparent")
-        autostart_row.pack(fill="x", pady=(4, 10))
+        autostart_row = ctk.CTkFrame(bridge_card, fg_color="transparent")
+        autostart_row.pack(fill="x", pady=(2, 2))
         ctk.CTkLabel(
             autostart_row,
             text=self._tr("service_autostart"),
@@ -893,12 +854,194 @@ class WizardApp:
         )
         autostart_switch.pack(side="right")
         ctk.CTkLabel(
-            body,
+            bridge_card,
             text=self._tr("service_autostart_sub"),
             text_color=_MUTED,
             font=ctk.CTkFont(size=11),
-            wraplength=400,
+            wraplength=470,
             justify="left",
+        ).pack(anchor="w")
+
+        # Card 2: Updates
+        upd_card = make_card(body)
+        ctk.CTkLabel(
+            upd_card,
+            text=self._tr("updates"),
+            font=ctk.CTkFont(size=15, weight="bold"),
+            text_color=_TEXT,
+        ).pack(anchor="w")
+        update_status = ctk.CTkLabel(
+            upd_card, text="", text_color=_MUTED, wraplength=470, justify="left"
+        )
+        update_status.pack(anchor="w", pady=(4, 10))
+        update_row = ctk.CTkFrame(upd_card, fg_color="transparent")
+        update_row.pack(fill="x")
+        check_btn = ctk.CTkButton(
+            update_row,
+            text=self._tr("check_updates"),
+            height=34,
+            fg_color="transparent",
+            border_width=1,
+            border_color=_LINE,
+            text_color=_ACCENT,
+            width=160,
+        )
+        update_btn = ctk.CTkButton(
+            update_row,
+            text=self._tr("update_now"),
+            height=34,
+            width=140,
+        )
+        _set_btn(update_btn, False, variant="primary")
+        check_btn.pack(side="left", padx=(0, 8))
+        update_btn.pack(side="left")
+
+        def do_check() -> None:
+            check_btn.configure(state="disabled", text=self._tr("checking"))
+            update_status.configure(text="")
+
+            def ok(result: dict[str, Any]) -> None:
+                def apply() -> None:
+                    check_btn.configure(state="normal", text=self._tr("check_updates"))
+                    if not result.get("ok"):
+                        update_status.configure(
+                            text=str(result.get("error") or self._tr("update_failed")),
+                            text_color=_DANGER,
+                        )
+                        _set_btn(update_btn, False, variant="primary")
+                        return
+                    if result.get("update_available"):
+                        update_status.configure(
+                            text=self._tr(
+                                "update_available",
+                                remote=result.get("remote_display"),
+                                current=result.get("current_display"),
+                            ),
+                            text_color=_ACCENT,
+                        )
+                        _set_btn(update_btn, True, variant="primary")
+                    else:
+                        update_status.configure(
+                            text=self._tr(
+                                "up_to_date",
+                                version=result.get("current_display") or self._version_display,
+                            ),
+                            text_color=_MUTED,
+                        )
+                        _set_btn(update_btn, False, variant="primary")
+
+                win.after(0, apply)
+
+            def err(exc: Exception) -> None:
+                win.after(
+                    0,
+                    lambda: (
+                        check_btn.configure(state="normal", text=self._tr("check_updates")),
+                        update_status.configure(text=str(exc), text_color=_DANGER),
+                    ),
+                )
+
+            _run_sync(lambda: services.update_status(self.settings), on_ok=ok, on_err=err)
+
+        def do_update() -> None:
+            _set_btn(update_btn, False, variant="primary")
+            update_btn.configure(text=self._tr("updating"))
+            check_btn.configure(state="disabled")
+
+            def ok(result: dict[str, Any]) -> None:
+                def apply() -> None:
+                    update_btn.configure(text=self._tr("update_now"))
+                    check_btn.configure(state="normal")
+                    msg = result.get("message") or "OK"
+                    update_status.configure(text=str(msg), text_color=_ACCENT)
+                    _set_btn(update_btn, False, variant="primary")
+                    if result.get("current_display"):
+                        self._version_display = str(result["current_display"])
+                        self.title_label.configure(
+                            text=f"{self._tr('setup_title')}  {self._version_display}"
+                        )
+                    if result.get("updated") and result.get("relaunch"):
+                        win.after(600, lambda: self._relaunch_after_update(result))
+
+                win.after(0, apply)
+
+            def err(exc: Exception) -> None:
+                win.after(
+                    0,
+                    lambda: (
+                        update_btn.configure(text=self._tr("update_now")),
+                        _set_btn(update_btn, True, variant="primary"),
+                        check_btn.configure(state="normal"),
+                        update_status.configure(text=str(exc), text_color=_DANGER),
+                    ),
+                )
+
+            _run_sync(lambda: services.update_apply(self.settings), on_ok=ok, on_err=err)
+
+        check_btn.configure(command=do_check)
+        update_btn.configure(command=do_update)
+
+        # Card 3: Language & Account
+        prefs_card = make_card(body)
+        lang_row = ctk.CTkFrame(prefs_card, fg_color="transparent")
+        lang_row.pack(fill="x", pady=(0, 10))
+        ctk.CTkLabel(
+            lang_row,
+            text=self._tr("language"),
+            font=ctk.CTkFont(size=14, weight="bold"),
+            text_color=_TEXT,
+        ).pack(side="left")
+        lang_labels = [f"{native} ({label})" for _code, label, native in LANGUAGE_OPTIONS]
+        lang_by_label = {
+            f"{native} ({label})": code for code, label, native in LANGUAGE_OPTIONS
+        }
+        current_label = next(
+            (f"{native} ({label})" for code, label, native in LANGUAGE_OPTIONS if code == self.lang),
+            lang_labels[0],
+        )
+        lang_menu = ctk.CTkOptionMenu(lang_row, values=lang_labels, width=240)
+        lang_menu.set(current_label)
+        lang_menu.pack(side="right")
+
+        def on_lang(choice: str) -> None:
+            code = lang_by_label.get(choice, "en")
+            services.set_language(code)
+            self.lang = normalize_language(code)
+            on_close()
+            self._apply_language()
+            self._open_settings()
+
+        lang_menu.configure(command=on_lang)
+
+        acct_row = ctk.CTkFrame(prefs_card, fg_color="transparent")
+        acct_row.pack(fill="x")
+        ctk.CTkLabel(
+            acct_row,
+            text=f"{self._tr('account_label')}: {self.user_email or self._tr('not_signed_in')}",
+            text_color=_MUTED,
+            font=ctk.CTkFont(size=12),
+        ).pack(side="left")
+        if self.user_email:
+            ctk.CTkButton(
+                acct_row,
+                text=self._tr("log_out"),
+                height=30,
+                width=90,
+                fg_color="transparent",
+                border_width=1,
+                border_color=_LINE,
+                text_color=_TEXT,
+                hover_color="#FEE2E2",
+                command=lambda: (on_close(), self._logout()),
+            ).pack(side="right")
+
+        # Card 4: Danger Zone
+        danger_card = make_card(body, border_color="#FCA5A5")
+        ctk.CTkLabel(
+            danger_card,
+            text=self._tr("danger_zone"),
+            font=ctk.CTkFont(size=14, weight="bold"),
+            text_color=_DANGER,
         ).pack(anchor="w", pady=(0, 8))
 
         def selected_unit() -> str | None:
@@ -910,52 +1053,24 @@ class WizardApp:
                 return f"{name}  ·  {self._tr('service_status_on')}"
             return f"{name}  ·  {self._tr('service_status_off')}"
 
-        def apply_service_list(listed: dict[str, Any] | None = None) -> None:
-            data = listed or services.list_agent_services()
-            rows = data.get("services") or []
-            active = data.get("active_unit")
-            labels: list[str] = []
-            by_label: dict[str, str] = {}
-            for row in rows:
-                label = status_label_for(row)
-                labels.append(label)
-                by_label[label] = str(row["unit"])
-            if not labels:
-                labels = ["—"]
-            svc_state["by_label"] = by_label
-            svc_state["labels"] = labels
-            service_menu.configure(values=labels)
-            chosen = None
-            for label, unit in by_label.items():
-                if unit == active:
-                    chosen = label
-                    break
-            if chosen is None:
-                chosen = labels[0]
-            service_menu.set(chosen)
-            svc_state["unit"] = by_label.get(chosen)
-            refresh_service()
-
-        def on_service_pick(choice: str) -> None:
-            unit = svc_state["by_label"].get(choice)
-            if not unit:
-                return
-            svc_state["unit"] = unit
-
-            def ok(_r: dict[str, Any]) -> None:
-                win.after(0, refresh_service)
-
-            def err(exc: Exception) -> None:
-                win.after(0, lambda: service_status.configure(text=str(exc), text_color=_DANGER))
-
-            _run_sync(lambda: services.set_active_agent_service(unit), on_ok=ok, on_err=err)
-
-        service_menu.configure(command=on_service_pick)
+        delete_svc_btn = ctk.CTkButton(
+            danger_card,
+            text=self._tr("delete_service"),
+            height=34,
+            border_width=1,
+        )
+        delete_svc_hint = ctk.CTkLabel(
+            danger_card,
+            text=self._tr("bridge_unit_protected"),
+            text_color=_MUTED,
+            font=ctk.CTkFont(size=11),
+            anchor="w",
+        )
 
         def refresh_service(st: dict[str, Any] | None = None) -> None:
             unit = selected_unit()
             data = st if st and "installed" in st else services.agent_service_status(unit)
-            unit = data.get("unit") or unit
+            unit = data.get("unit") or unit or "bioversee-agent.service"
             if unit:
                 service_file_lbl.configure(text=self._tr("service_file", file=unit))
             installed = bool(data.get("installed"))
@@ -976,8 +1091,17 @@ class WizardApp:
                 text=badge_text, fg_color=badge_bg, text_color=badge_fg
             )
             service_status.configure(text=detail, text_color=_MUTED)
-            start_btn.configure(state="normal" if installed and not active else "disabled")
-            stop_btn.configure(state="normal" if installed and active else "disabled")
+            _set_btn(start_btn, installed and not active, variant="primary")
+            _set_btn(stop_btn, installed and active, variant="secondary")
+            _set_btn(restart_btn, installed, variant="secondary")
+            _set_btn(restore_btn, True, variant="secondary")
+            is_default_bridge = unit == "bioversee-agent.service"
+            _set_btn(delete_svc_btn, installed and not is_default_bridge, variant="danger_outline")
+            if is_default_bridge:
+                delete_svc_hint.configure(text=self._tr("bridge_unit_protected"))
+            else:
+                delete_svc_hint.configure(text=f"({unit})")
+
             svc_state["refreshing_autostart"] = True
             try:
                 if installed and data.get("enabled"):
@@ -987,7 +1111,7 @@ class WizardApp:
                 autostart_switch.configure(state="normal" if installed else "disabled")
             finally:
                 svc_state["refreshing_autostart"] = False
-            # Keep dropdown labels in sync with live on/off state
+
             listed = services.list_agent_services()
             rows = listed.get("services") or []
             labels: list[str] = []
@@ -1006,6 +1130,45 @@ class WizardApp:
                 )
                 service_menu.set(match)
                 svc_state["unit"] = by_label.get(match)
+
+        def apply_service_list(listed: dict[str, Any] | None = None) -> None:
+            data = listed or services.list_agent_services()
+            rows = data.get("services") or []
+            active = data.get("active_unit")
+            labels: list[str] = []
+            by_label: dict[str, str] = {}
+            for row in rows:
+                label = status_label_for(row)
+                labels.append(label)
+                by_label[label] = str(row["unit"])
+            if not labels:
+                labels = ["—"]
+            svc_state["by_label"] = by_label
+            svc_state["labels"] = labels
+            service_menu.configure(values=labels)
+            chosen = next(
+                (label for label, unit in by_label.items() if unit == active),
+                labels[0],
+            )
+            service_menu.set(chosen)
+            svc_state["unit"] = by_label.get(chosen)
+            refresh_service()
+
+        def on_service_pick(choice: str) -> None:
+            unit = svc_state["by_label"].get(choice)
+            if not unit:
+                return
+            svc_state["unit"] = unit
+
+            def ok(_r: dict[str, Any]) -> None:
+                win.after(0, refresh_service)
+
+            def err(exc: Exception) -> None:
+                win.after(0, lambda: service_status.configure(text=str(exc), text_color=_DANGER))
+
+            _run_sync(lambda: services.set_active_agent_service(unit), on_ok=ok, on_err=err)
+
+        service_menu.configure(command=on_service_pick)
 
         def on_autostart_toggle() -> None:
             if svc_state.get("refreshing_autostart"):
@@ -1034,10 +1197,12 @@ class WizardApp:
         autostart_switch.configure(command=on_autostart_toggle)
 
         def svc_action(fn: Callable[[], dict[str, Any]]) -> None:
-            start_btn.configure(state="disabled")
-            stop_btn.configure(state="disabled")
+            _set_btn(start_btn, False, variant="primary")
+            _set_btn(stop_btn, False, variant="secondary")
+            _set_btn(restart_btn, False, variant="secondary")
+            _set_btn(restore_btn, False, variant="secondary")
             autostart_switch.configure(state="disabled")
-            service_status.configure(text=self._tr("working"))
+            service_status.configure(text=self._tr("working"), text_color=_MUTED)
 
             def ok(result: dict[str, Any]) -> None:
                 def apply() -> None:
@@ -1065,17 +1230,20 @@ class WizardApp:
         stop_btn.configure(
             command=lambda: svc_action(lambda: services.agent_service_stop(selected_unit()))
         )
-        apply_service_list()
+        restart_btn.configure(
+            command=lambda: svc_action(lambda: services.agent_service_restart(selected_unit()))
+        )
+        restore_btn.configure(
+            command=lambda: svc_action(
+                lambda: services.ensure_default_bridge_service(
+                    self.settings, start=True, autostart=True, make_active=True
+                )
+            )
+        )
 
-        # Danger zone
-        ctk.CTkLabel(
-            body,
-            text=self._tr("danger_zone"),
-            font=ctk.CTkFont(size=14, weight="bold"),
-            text_color=_DANGER,
-        ).pack(anchor="w", pady=(12, 6))
-
-        def confirm_action(message: str, action: Callable[[], dict[str, Any]], after: Callable[[], None]) -> None:
+        def confirm_action(
+            message: str, action: Callable[[], dict[str, Any]], after: Callable[[], None]
+        ) -> None:
             dialog = ctk.CTkToplevel(win)
             dialog.title(self._tr("confirm"))
             dialog.geometry("420x220")
@@ -1128,21 +1296,15 @@ class WizardApp:
                 command=go,
             ).pack(side="right")
 
-        ctk.CTkButton(
-            body,
-            text=self._tr("delete_service"),
-            height=36,
-            fg_color="transparent",
-            border_width=1,
-            border_color=_DANGER,
-            text_color=_DANGER,
-            hover_color="#FCEBEA",
+        delete_svc_btn.configure(
             command=lambda: confirm_action(
                 self._tr("confirm_delete_service"),
                 lambda: services.agent_service_delete(selected_unit()),
                 lambda: None,
-            ),
-        ).pack(fill="x", pady=(0, 8))
+            )
+        )
+        delete_svc_btn.pack(fill="x", pady=(0, 4))
+        delete_svc_hint.pack(anchor="w", pady=(0, 10))
 
         def after_uninstall() -> None:
             on_close()
@@ -1150,9 +1312,9 @@ class WizardApp:
             self.root.after(400, self._on_close)
 
         ctk.CTkButton(
-            body,
+            danger_card,
             text=self._tr("delete_app"),
-            height=36,
+            height=34,
             fg_color=_DANGER,
             hover_color="#912018",
             command=lambda: confirm_action(
@@ -1160,7 +1322,7 @@ class WizardApp:
                 lambda: services.uninstall_app(self.settings),
                 after_uninstall,
             ),
-        ).pack(fill="x", pady=(0, 16))
+        ).pack(fill="x")
 
         ctk.CTkButton(
             body,
@@ -1169,11 +1331,12 @@ class WizardApp:
             fg_color="transparent",
             border_width=1,
             border_color=_LINE,
-            text_color=_MUTED,
+            text_color=_TEXT,
+            hover_color="#E8F5F3",
             command=on_close,
-        ).pack(anchor="e", pady=(8, 0))
+        ).pack(anchor="e", pady=(4, 4))
 
-        # Kick off an update check quietly
+        apply_service_list()
         do_check()
 
     def _frame_boot(self):
@@ -1829,9 +1992,10 @@ class WizardApp:
         active = listed.get("active_unit")
         rows = listed.get("services") or []
         match = next((r for r in rows if r.get("unit") == active), None)
-        if match and match.get("name") and not self.service_step_name.get().strip():
+        if match and not self.service_step_name.get().strip():
+            prefill = "Default" if match.get("is_default") else str(match.get("name") or "Default")
             self.service_step_name.delete(0, "end")
-            self.service_step_name.insert(0, str(match["name"]))
+            self.service_step_name.insert(0, prefill)
         status = services.agent_service_status(active)
         if status.get("installed") and status.get("enabled"):
             self.service_step_autostart.select()

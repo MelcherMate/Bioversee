@@ -1,5 +1,5 @@
 [Unit]
-Description=Bioversee Raspberry Pi monitoring agent
+Description=Bioversee Website Bridge (default Pi/RevPi agent)
 After=network-online.target
 Wants=network-online.target
 

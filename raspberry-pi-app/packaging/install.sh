@@ -189,8 +189,8 @@ if [[ -n "${USER_HOME}" && -d "${USER_HOME}" ]]; then
 fi
 
 systemctl daemon-reload
-# Agent is enabled after the user finishes in-app setup; ensure unit is installed.
-systemctl enable bioversee-agent.service 2>/dev/null || true
+# Start and enable the default Website <-> Pi bridge service right away.
+systemctl enable --now bioversee-agent.service 2>/dev/null || true
 
 chown -R "${SERVICE_USER}:${SERVICE_USER}" "${PREFIX}"
 mkdir -p "/home/${SERVICE_USER}/.config/bioversee" 2>/dev/null || true

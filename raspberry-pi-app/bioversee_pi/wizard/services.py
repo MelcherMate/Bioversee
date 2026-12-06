@@ -302,10 +302,14 @@ async def select_device(
     cfg.wiring = []
     cfg.agent_service_ready = False
     save_local_config(cfg)
+    bridge_status = ensure_default_bridge_service(
+        settings, start=True, autostart=True, make_active=False
+    )
     return {
         "ok": True,
         "device_id": device_id,
         "credential_id": cfg.credential_id,
+        "bridge": bridge_status,
     }
 
 
@@ -766,13 +770,18 @@ def list_agent_services() -> dict[str, Any]:
     if _SYSTEMD_DIR.is_dir():
         for path in sorted(_SYSTEMD_DIR.glob("bioversee-agent*.service")):
             unit = path.name
-            display = name_by_unit.get(unit) or _read_unit_description(path) or unit.replace(
-                ".service", ""
+            default_label = "Default Bridge" if unit == _DEFAULT_AGENT_UNIT else None
+            display = (
+                name_by_unit.get(unit)
+                or default_label
+                or _read_unit_description(path)
+                or unit.replace(".service", "")
             )
             status = agent_service_status(unit)
             units[unit] = {
                 "unit": unit,
                 "name": display,
+                "is_default": unit == _DEFAULT_AGENT_UNIT,
                 "path": str(path),
                 "active": bool(status.get("active")),
                 "enabled": bool(status.get("enabled")),
@@ -785,32 +794,40 @@ def list_agent_services() -> dict[str, Any]:
             units[entry.unit] = {
                 "unit": entry.unit,
                 "name": entry.name,
+                "is_default": entry.unit == _DEFAULT_AGENT_UNIT,
                 "path": str(_unit_path(entry.unit)),
                 "active": False,
                 "enabled": False,
                 "state": "missing",
             }
 
-    if not units:
+    if _DEFAULT_AGENT_UNIT not in units:
         units[_DEFAULT_AGENT_UNIT] = {
             "unit": _DEFAULT_AGENT_UNIT,
-            "name": "Default",
+            "name": "Default Bridge",
+            "is_default": True,
             "path": str(_unit_path(_DEFAULT_AGENT_UNIT)),
             "active": False,
             "enabled": False,
             "state": "missing",
         }
 
+    ordered = sorted(
+        units.values(),
+        key=lambda row: (0 if row["unit"] == _DEFAULT_AGENT_UNIT else 1, str(row["unit"])),
+    )
+
     active = _active_unit()
     if active not in units:
-        active = next(iter(units))
+        active = ordered[0]["unit"]
         cfg.active_agent_unit = active
         save_local_config(cfg)
 
     return {
         "ok": True,
         "active_unit": active,
-        "services": list(units.values()),
+        "default_unit": _DEFAULT_AGENT_UNIT,
+        "services": ordered,
     }
 
 
@@ -1113,9 +1130,95 @@ def agent_service_set_autostart(enabled: bool, unit: str | None = None) -> dict[
     }
 
 
-def agent_service_delete(unit: str | None = None) -> dict[str, Any]:
+def ensure_default_bridge_service(
+    settings: AppSettings | None = None,
+    *,
+    start: bool = True,
+    autostart: bool = True,
+    make_active: bool = False,
+) -> dict[str, Any]:
+    """Ensure bioversee-agent.service (default Website <-> Pi bridge) exists and runs."""
+    unit = _DEFAULT_AGENT_UNIT
+    path = _unit_path(unit)
+    errors: list[str] = []
+
+    if _SYSTEMD_DIR.is_dir() and not path.exists():
+        content = _agent_unit_template(
+            display_name="Bioversee Website Bridge (default Pi/RevPi agent)",
+            settings=settings,
+        )
+        res = _run_privileged("write-unit", unit, input_text=content)
+        if res.returncode != 0:
+            tee_res = subprocess.run(
+                ["sudo", "tee", str(path)],
+                input=content,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            if tee_res.returncode != 0:
+                detail = (tee_res.stderr or tee_res.stdout or res.stderr or "").strip()
+                errors.append(detail or f"Could not write {path}")
+            else:
+                _run_sudo(["systemctl", "daemon-reload"])
+
+    cfg = load_local_config()
+    if not any(s.unit == unit for s in cfg.agent_services):
+        cfg.agent_services.append(
+            AgentServiceEntry(unit=unit, name="Default Bridge", wiring=list(cfg.wiring))
+        )
+    if make_active or not cfg.active_agent_unit:
+        cfg.active_agent_unit = unit
+    save_local_config(cfg)
+
+    if _SYSTEMD_DIR.is_dir() and path.exists():
+        if start and autostart:
+            cmd_res = _run_sudo(["systemctl", "enable", "--now", unit])
+            if cmd_res.returncode != 0:
+                errors.append((cmd_res.stderr or cmd_res.stdout or "").strip())
+        elif start:
+            cmd_res = _run_sudo(["systemctl", "start", unit])
+            if cmd_res.returncode != 0:
+                errors.append((cmd_res.stderr or cmd_res.stdout or "").strip())
+        elif autostart:
+            cmd_res = _run_sudo(["systemctl", "enable", unit])
+            if cmd_res.returncode != 0:
+                errors.append((cmd_res.stderr or cmd_res.stdout or "").strip())
+
+    status = agent_service_status(unit)
+    return {
+        "ok": not errors,
+        "errors": [e for e in errors if e],
+        **status,
+    }
+
+
+def agent_service_restart(unit: str | None = None) -> dict[str, Any]:
+    """Restart a systemd agent unit cleanly."""
+    unit = _active_unit(unit)
+    if not _unit_path(unit).exists():
+        if unit == _DEFAULT_AGENT_UNIT:
+            return ensure_default_bridge_service(start=True, autostart=True)
+        raise RuntimeError("Service unit not installed — create one first")
+    _run_sudo(["systemctl", "daemon-reload"])
+    _run_sudo(["systemctl", "stop", unit])
+    result = _run_sudo(["systemctl", "start", unit])
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "").strip()
+        raise RuntimeError(detail or f"Could not restart {unit}")
+    cfg = load_local_config()
+    cfg.agent_enabled = True
+    save_local_config(cfg)
+    return {"ok": True, **agent_service_status(unit)}
+
+
+def agent_service_delete(unit: str | None = None, *, force: bool = False) -> dict[str, Any]:
     """Stop, disable, and remove a systemd unit file."""
     unit = _active_unit(unit)
+    if unit == _DEFAULT_AGENT_UNIT and not force:
+        raise RuntimeError(
+            "Default bridge service (bioversee-agent.service) cannot be deleted — stop or restart it instead."
+        )
     path = _unit_path(unit)
     errors: list[str] = []
     if path.exists():
@@ -1177,7 +1280,7 @@ def uninstall_app(settings: AppSettings | None = None) -> dict[str, Any]:
     listed = list_agent_services().get("services") or []
     for svc in listed:
         try:
-            agent_service_delete(str(svc.get("unit")))
+            agent_service_delete(str(svc.get("unit")), force=True)
         except RuntimeError:
             pass
 

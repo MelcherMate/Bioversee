@@ -177,12 +177,22 @@ async def run_loop(poll_seconds: float = 5.0) -> None:
         cfg.supabase_anon_key or settings.supabase_anon_key or DEFAULT_SUPABASE_ANON_KEY
     ).strip()
 
-    if not cfg.api_key or not cfg.device_id:
-        log.error(
-            "Missing device binding in %s — run bioversee-wizard first",
-            Path.home() / ".config" / "bioversee" / "config.toml",
-        )
-        return
+    standby_logged = False
+    while not (cfg.api_key and cfg.device_id):
+        if not standby_logged:
+            log.info(
+                "Website bridge active in standby (no device paired yet in %s)",
+                Path.home() / ".config" / "bioversee" / "config.toml",
+            )
+            standby_logged = True
+        await asyncio.sleep(3.0)
+        cfg = load_local_config()
+        settings.supabase_url = (
+            cfg.supabase_url or settings.supabase_url or DEFAULT_SUPABASE_URL
+        ).strip()
+        settings.supabase_anon_key = (
+            cfg.supabase_anon_key or settings.supabase_anon_key or DEFAULT_SUPABASE_ANON_KEY
+        ).strip()
 
     log.info(
         "Agent started for device %s (%s) on %s — %s",
@@ -198,8 +208,13 @@ async def run_loop(poll_seconds: float = 5.0) -> None:
 
     while True:
         cfg = load_local_config()
-        settings.supabase_url = cfg.supabase_url or settings.supabase_url
-        settings.supabase_anon_key = cfg.supabase_anon_key or settings.supabase_anon_key
+        if not cfg.api_key or not cfg.device_id:
+            await asyncio.sleep(3.0)
+            continue
+        settings.supabase_url = cfg.supabase_url or settings.supabase_url or DEFAULT_SUPABASE_URL
+        settings.supabase_anon_key = (
+            cfg.supabase_anon_key or settings.supabase_anon_key or DEFAULT_SUPABASE_ANON_KEY
+        )
 
         meta_digest = json.dumps(
             {
