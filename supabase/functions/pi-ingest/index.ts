@@ -64,10 +64,11 @@ Deno.serve(async (req) => {
     }
 
     if (action === "handshake" || action === "actuators") {
+      // Always mint/return live_secret so the Pi can verify signed PTY / actuator frames.
       const state = await fetchControlBundle(
         supabase,
         deviceId as string,
-        action === "handshake" || Boolean(body.include_secret),
+        true,
       );
       return json({ ok: true, ...state }, 200);
     }
@@ -107,10 +108,13 @@ Deno.serve(async (req) => {
           return json({ ok: false, error: merged.error }, 500);
         }
       }
+      // Default to returning live_secret on sync so agents without a cached secret recover quickly.
+      const includeSecret =
+        body.include_secret === undefined ? true : Boolean(body.include_secret);
       const state = await fetchControlBundle(
         supabase,
         deviceId as string,
-        Boolean(body.include_secret),
+        includeSecret,
       );
       return json({ ok: true, inserted: insertedCount, ...state }, 200);
     }

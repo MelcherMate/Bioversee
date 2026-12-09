@@ -452,6 +452,9 @@ class PlcRealtimeBridge:
                             "plc_ts": int(time.time() * 1000),
                         },
                     )
+                    # Let the agent immediately refresh live_secret from pi-ingest.
+                    if err == "no_live_secret":
+                        await self._on_event("__need_live_secret__", {}, None)
                     return
                 self.note_viewer_activity()
                 await self._on_event(user_event, verified_body, role)

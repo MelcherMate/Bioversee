@@ -417,6 +417,13 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
             wake_db_event.set()
             return
 
+        if event == "__need_live_secret__":
+            # Signed frame arrived before this Pi cached live_secret — force an ingest refresh.
+            nonlocal last_secret_retry_mono
+            last_secret_retry_mono = 0.0
+            wake_db_event.set()
+            return
+
         if event == "actuator_cmd":
             if role not in ("owner", "admin", "operator"):
                 return
@@ -697,9 +704,8 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
 
             if woken or (now_mono - last_db_sync_mono >= db_cycle_s):
                 last_db_sync_mono = now_mono
-                need_secret = (
-                    not bridge.verifier.has_secret
-                    and (now_mono - last_secret_retry_mono >= 15.0)
+                need_secret = not bridge.verifier.has_secret and (
+                    now_mono - last_secret_retry_mono >= 2.0
                 )
                 if need_secret:
                     last_secret_retry_mono = now_mono
@@ -756,7 +762,11 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
                         actuators_bundle = await pi_ingest(
                             settings,
                             cfg.api_key,  # type: ignore[arg-type]
-                            {"action": "actuators"},
+                            {
+                                "action": "actuators",
+                                "include_secret": need_secret
+                                or not bridge.verifier.has_secret,
+                            },
                         )
                     except DevicesError as exc:
                         log.warning("Fetch actuators failed: %s", exc)
