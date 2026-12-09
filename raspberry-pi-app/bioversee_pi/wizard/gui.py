@@ -3060,39 +3060,45 @@ class WizardApp:
             )
 
     def _open_sensor_stream(self, index: int, label: str) -> None:
+        """Live readings sheet — no CTkToplevel/grab_set (freezes on Pi)."""
         ctk = self.ctk
-        win = ctk.CTkToplevel(self.root)
-        win.title(self._tr("stream_title", label=label))
-        win.minsize(380, 420)
-        win.configure(fg_color=_BG)
-        win.transient(self.root)
-        win.grab_set()
-        _center_window(win, 430, 490, parent=self.root)
+        sheet = self._push_sheet()
 
-        body = ctk.CTkFrame(win, fg_color="transparent")
-        body.pack(fill="both", expand=True, padx=20, pady=16)
+        header = ctk.CTkFrame(sheet, fg_color="transparent")
+        header.pack(fill="x", padx=22, pady=(18, 8))
+        ctk.CTkLabel(
+            header,
+            text=self._tr("stream_title", label=label),
+            font=ctk.CTkFont(size=18, weight="bold"),
+            text_color=_TEXT,
+            anchor="w",
+        ).pack(fill="x")
+        ctk.CTkLabel(
+            header,
+            text=self._tr("stream_sub"),
+            text_color=_MUTED,
+            wraplength=720,
+            justify="left",
+            anchor="w",
+        ).pack(fill="x", pady=(4, 0))
 
-        ctk.CTkLabel(
-            body, text=label, font=ctk.CTkFont(size=18, weight="bold"), text_color=_TEXT
-        ).pack(anchor="w")
-        ctk.CTkLabel(
-            body, text=self._tr("stream_sub"), text_color=_MUTED, wraplength=380, justify="left"
-        ).pack(anchor="w", pady=(4, 16))
+        body = ctk.CTkFrame(sheet, fg_color="transparent")
+        body.pack(fill="both", expand=True, padx=22, pady=(8, 0))
 
         value_lbl = ctk.CTkLabel(
-            body, text="—", font=ctk.CTkFont(size=42, weight="bold"), text_color=_ACCENT
+            body, text="—", font=ctk.CTkFont(size=48, weight="bold"), text_color=_ACCENT
         )
-        value_lbl.pack(anchor="center", pady=(8, 4))
+        value_lbl.pack(anchor="center", pady=(16, 4))
         unit_lbl = ctk.CTkLabel(body, text="", text_color=_MUTED, font=ctk.CTkFont(size=14))
         unit_lbl.pack(anchor="center")
         status_lbl = ctk.CTkLabel(
             body,
             text=self._tr("stream_waiting"),
             text_color=_MUTED,
-            wraplength=380,
+            wraplength=640,
             justify="center",
         )
-        status_lbl.pack(anchor="center", pady=(10, 12))
+        status_lbl.pack(anchor="center", pady=(10, 14))
 
         ctk.CTkLabel(
             body,
@@ -3100,10 +3106,13 @@ class WizardApp:
             font=ctk.CTkFont(size=13, weight="bold"),
             text_color=_TEXT,
         ).pack(anchor="w")
-        history = ctk.CTkTextbox(body, height=180, fg_color=_SUBCARD, state="disabled")
+        history = ctk.CTkTextbox(body, height=220, fg_color=_SUBCARD, state="disabled")
         history.pack(fill="both", expand=True, pady=(6, 12))
 
-        poll_job: dict[str, Any] = {"id": None, "closed": False}
+        footer = ctk.CTkFrame(sheet, fg_color="transparent")
+        footer.pack(fill="x", padx=22, pady=(4, 18))
+
+        poll_job: dict[str, Any] = {"id": None, "closed": False, "busy": False}
 
         def append_history(line: str) -> None:
             if not _alive(history):
@@ -3112,50 +3121,66 @@ class WizardApp:
             history.insert("1.0", line + "\n")
             history.configure(state="disabled")
 
-        def sample() -> None:
-            if poll_job["closed"] or not _alive(win):
+        def apply_reading(reading: dict[str, Any]) -> None:
+            if poll_job["closed"] or not _alive(sheet):
                 return
-            try:
-                reading = services.gpio_read_wiring(index)
-            except Exception as exc:  # noqa: BLE001
-                value_lbl.configure(text="—")
-                status_lbl.configure(text=str(exc), text_color=_DANGER)
-            else:
-                unit = str(reading.get("unit") or "")
-                unit_lbl.configure(text=unit)
-                if reading.get("has_reading") and reading.get("value") is not None:
-                    val = float(reading["value"])
-                    shown = f"{val:.1f}" if unit == "°C" else f"{val:.3g}"
-                    value_lbl.configure(text=shown, text_color=_ACCENT)
-                    status_lbl.configure(text=self._tr("stream_live"), text_color=_MUTED)
-                    from datetime import datetime
+            unit = str(reading.get("unit") or "")
+            unit_lbl.configure(text=unit)
+            if reading.get("has_reading") and reading.get("value") is not None:
+                val = float(reading["value"])
+                shown = f"{val:.1f}" if unit == "°C" else f"{val:.3g}"
+                value_lbl.configure(text=shown, text_color=_ACCENT)
+                status_lbl.configure(text=self._tr("stream_live"), text_color=_MUTED)
+                from datetime import datetime
 
-                    stamp = datetime.now().strftime("%H:%M:%S")
-                    suffix = f" {unit}" if unit else ""
-                    append_history(f"{stamp}  {shown}{suffix}")
-                else:
-                    value_lbl.configure(text="—", text_color=_MUTED)
-                    status_lbl.configure(text=self._tr("stream_no_data"), text_color=_DANGER)
-            if not poll_job["closed"] and _alive(win):
-                poll_job["id"] = win.after(1000, sample)
+                stamp = datetime.now().strftime("%H:%M:%S")
+                suffix = f" {unit}" if unit else ""
+                append_history(f"{stamp}  {shown}{suffix}")
+            else:
+                value_lbl.configure(text="—", text_color=_MUTED)
+                status_lbl.configure(text=self._tr("stream_no_data"), text_color=_DANGER)
+
+        def apply_error(exc: Exception) -> None:
+            if poll_job["closed"] or not _alive(sheet):
+                return
+            value_lbl.configure(text="—")
+            status_lbl.configure(text=str(exc), text_color=_DANGER)
+
+        def schedule_next() -> None:
+            if poll_job["closed"] or not _alive(self.root):
+                return
+            poll_job["id"] = self.root.after(1000, sample)
+
+        def sample() -> None:
+            if poll_job["closed"] or not _alive(sheet) or poll_job["busy"]:
+                return
+            poll_job["busy"] = True
+
+            def ok(reading: dict[str, Any]) -> None:
+                poll_job["busy"] = False
+                if _alive(self.root):
+                    self.root.after(0, lambda: (apply_reading(reading), schedule_next()))
+
+            def err(exc: Exception) -> None:
+                poll_job["busy"] = False
+                if _alive(self.root):
+                    self.root.after(0, lambda: (apply_error(exc), schedule_next()))
+
+            # Hardware reads off the UI thread so the sheet stays responsive.
+            _run_sync(lambda: services.gpio_read_wiring(index), on_ok=ok, on_err=err)
 
         def on_close() -> None:
             poll_job["closed"] = True
             job = poll_job.get("id")
-            if job is not None and _alive(win):
+            if job is not None and _alive(self.root):
                 try:
-                    win.after_cancel(job)
+                    self.root.after_cancel(job)
                 except Exception:  # noqa: BLE001
                     pass
-            try:
-                win.grab_release()
-            except Exception:  # noqa: BLE001
-                pass
-            if _alive(win):
-                win.destroy()
+            self._dismiss_sheet()
 
         ctk.CTkButton(
-            body,
+            footer,
             text=self._tr("close"),
             height=36,
             fg_color="transparent",
@@ -3163,9 +3188,8 @@ class WizardApp:
             border_color=_LINE,
             text_color=_MUTED,
             command=on_close,
-        ).pack(anchor="e")
-        win.protocol("WM_DELETE_WINDOW", on_close)
-        win.bind("<Escape>", lambda _e: on_close())
+        ).pack(side="left")
+        sheet.bind("<Escape>", lambda _e: on_close())
         sample()
 
     def _remove_confirmed(self, index: int) -> None:
