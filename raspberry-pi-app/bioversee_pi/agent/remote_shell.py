@@ -280,6 +280,11 @@ class LivePtySession:
             {
                 "TERM": "xterm-256color",
                 "COLORTERM": "truecolor",
+                # Encourage colored CLI output in the remote shell (systemctl, ls, grep, …).
+                "FORCE_COLOR": "1",
+                "CLICOLOR": "1",
+                "CLICOLOR_FORCE": "1",
+                "SYSTEMD_COLORS": "1",
                 "COLUMNS": str(self.cols),
                 "LINES": str(self.rows),
                 "HOME": home_dir,

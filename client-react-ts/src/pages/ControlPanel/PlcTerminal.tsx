@@ -153,6 +153,25 @@ function formatPromptCwd(cwd: string, homeDir: string): string {
   return cwd;
 }
 
+/** ANSI helpers embedded in Pi-side quick commands (xterm renders them). */
+const SH_COLOR = {
+  // bold cyan / green / red / yellow / dim / reset
+  head: String.raw`$'\033[1;36m'`,
+  ok: String.raw`$'\033[1;32m'`,
+  bad: String.raw`$'\033[1;31m'`,
+  warn: String.raw`$'\033[1;33m'`,
+  dim: String.raw`$'\033[2m'`,
+  reset: String.raw`$'\033[0m'`,
+} as const;
+
+function shHeader(title: string): string {
+  return `printf '%s\\n' ${SH_COLOR.head}"=== ${title} ==="${SH_COLOR.reset}`;
+}
+
+function shSub(title: string): string {
+  return `printf '%s\\n' ${SH_COLOR.dim}"--- ${title} ---"${SH_COLOR.reset}`;
+}
+
 export default function PlcTerminal({
   device,
   canAdmin,
@@ -832,15 +851,18 @@ export default function PlcTerminal({
         primary: true,
         label: t("controllerPanel.termQuickHealth"),
         cmd: [
-          "echo '=== Bioversee health ==='",
-          "echo -n 'Version: '; cat /opt/bioversee-pi/VERSION 2>/dev/null || echo unknown",
-          "echo -n 'Agent: '; systemctl is-active bioversee-agent.service 2>/dev/null || echo missing",
-          "systemctl --no-pager -l status bioversee-agent.service 2>/dev/null | head -n 12",
-          "echo '--- network ---'",
-          "hostname -I 2>/dev/null; ip -br addr 2>/dev/null || true",
-          "echo '--- host ---'",
-          "uptime; free -h | head -n 2; df -h / | tail -n 1",
-          "(vcgencmd measure_temp 2>/dev/null || awk '{printf \"temp=%.1f°C\\n\", $1/1000}' /sys/class/thermal/thermal_zone0/temp 2>/dev/null || true)",
+          shHeader("Bioversee health"),
+          `printf '%s' ${SH_COLOR.dim}"Version: "${SH_COLOR.reset}; printf '%s\\n' ${SH_COLOR.ok}"$(cat /opt/bioversee-pi/VERSION 2>/dev/null || echo unknown)"${SH_COLOR.reset}`,
+          `st=$(systemctl is-active bioversee-agent.service 2>/dev/null || echo missing); if [ "\$st" = active ]; then printf '%s' ${SH_COLOR.dim}"Agent: "${SH_COLOR.reset}; printf '%s\\n' ${SH_COLOR.ok}"\$st"${SH_COLOR.reset}; else printf '%s' ${SH_COLOR.dim}"Agent: "${SH_COLOR.reset}; printf '%s\\n' ${SH_COLOR.bad}"\$st"${SH_COLOR.reset}; fi`,
+          "SYSTEMD_COLORS=1 systemctl --no-pager -l status bioversee-agent.service 2>/dev/null | head -n 12",
+          shSub("network"),
+          `printf '%s\\n' ${SH_COLOR.ok}"$(hostname -I 2>/dev/null)"${SH_COLOR.reset}`,
+          "ip -br -c addr 2>/dev/null || ip -br addr 2>/dev/null || true",
+          shSub("host"),
+          "uptime",
+          "free -h | head -n 2",
+          "df -h / | tail -n 1",
+          `(vcgencmd measure_temp 2>/dev/null || awk '{printf "temp=%.1f°C\\n", $1/1000}' /sys/class/thermal/thermal_zone0/temp 2>/dev/null || true)`,
         ].join(" && "),
       },
       {
@@ -848,12 +870,12 @@ export default function PlcTerminal({
         primary: true,
         label: t("controllerPanel.termQuickServices"),
         cmd: [
-          "echo '=== Bioversee units ==='",
-          "systemctl list-units 'bioversee*' --all --no-pager 2>/dev/null || true",
-          "echo '--- unit files ---'",
-          "ls -la /etc/systemd/system/bioversee* /opt/bioversee-pi/packaging/*.service 2>/dev/null || true",
-          "echo '--- bioversee-agent.service ---'",
-          "systemctl cat bioversee-agent.service --no-pager 2>/dev/null | head -n 50",
+          shHeader("Bioversee units"),
+          "SYSTEMD_COLORS=1 systemctl list-units 'bioversee*' --all --no-pager 2>/dev/null || true",
+          shSub("unit files"),
+          "ls --color=always -la /etc/systemd/system/bioversee* /opt/bioversee-pi/packaging/*.service 2>/dev/null || true",
+          shSub("bioversee-agent.service"),
+          "SYSTEMD_COLORS=1 systemctl cat bioversee-agent.service --no-pager 2>/dev/null | head -n 50",
         ].join(" && "),
       },
       {
@@ -862,19 +884,19 @@ export default function PlcTerminal({
         label: t("controllerPanel.termQuickLogs"),
         cmd:
           stage === "connected_pty"
-            ? "journalctl -u bioversee-agent.service -n 50 -f"
-            : "journalctl -u bioversee-agent.service -n 40 --no-pager",
+            ? "SYSTEMD_COLORS=1 journalctl -u bioversee-agent.service -n 50 -f --output=short-iso"
+            : "SYSTEMD_COLORS=1 journalctl -u bioversee-agent.service -n 40 --no-pager --output=short-iso",
       },
       {
         id: "ip",
         primary: true,
         label: t("controllerPanel.termQuickIp"),
         cmd: [
-          "echo '=== Pi addresses ==='",
-          "hostname -I 2>/dev/null || true",
+          shHeader("Pi addresses"),
+          `printf '%s\\n' ${SH_COLOR.ok}"$(hostname -I 2>/dev/null)"${SH_COLOR.reset}`,
           "ip -br -c addr 2>/dev/null || ip addr",
-          "echo '--- routes ---'",
-          "ip route 2>/dev/null || route -n",
+          shSub("routes"),
+          "ip -c route 2>/dev/null || ip route 2>/dev/null || route -n",
         ].join(" && "),
       },
       {
@@ -883,9 +905,9 @@ export default function PlcTerminal({
         label: t("controllerPanel.termQuickPing"),
         cmd: [
           "GW=$(ip route 2>/dev/null | awk '/default/ {print $3; exit}')",
-          "echo \"Gateway: ${GW:-none}\"",
-          "if [ -n \"$GW\" ]; then ping -c 3 -W 2 \"$GW\"; else echo 'No default gateway'; fi",
-          "echo '--- internet ---'",
+          `printf '%s' ${SH_COLOR.dim}"Gateway: "${SH_COLOR.reset}; printf '%s\\n' ${SH_COLOR.warn}"\${GW:-none}"${SH_COLOR.reset}`,
+          `if [ -n "\$GW" ]; then ping -c 3 -W 2 "\$GW"; else printf '%s\\n' ${SH_COLOR.bad}"No default gateway"${SH_COLOR.reset}; fi`,
+          shSub("internet"),
           "ping -c 2 -W 2 1.1.1.1 || ping -c 2 -W 2 8.8.8.8",
         ].join("; "),
       },
@@ -893,15 +915,21 @@ export default function PlcTerminal({
         id: "restart",
         primary: false,
         label: t("controllerPanel.termQuickRestart"),
-        cmd: "sudo systemctl restart bioversee-agent.service && sleep 1 && systemctl --no-pager -l status bioversee-agent.service | head -n 18",
+        cmd: [
+          `printf '%s\\n' ${SH_COLOR.warn}"Restarting bioversee-agent…"${SH_COLOR.reset}`,
+          "sudo systemctl restart bioversee-agent.service",
+          "sleep 1",
+          "SYSTEMD_COLORS=1 systemctl --no-pager -l status bioversee-agent.service | head -n 18",
+        ].join(" && "),
       },
       {
         id: "version",
         primary: false,
         label: t("controllerPanel.termQuickVersion"),
         cmd: [
-          "echo -n 'Installed: '; cat /opt/bioversee-pi/VERSION 2>/dev/null || echo unknown",
-          "ls -la /opt/bioversee-pi/VERSION /opt/bioversee-pi/.venv/bin/bioversee-* 2>/dev/null | head -n 20",
+          shHeader("Version / update"),
+          `printf '%s' ${SH_COLOR.dim}"Installed: "${SH_COLOR.reset}; printf '%s\\n' ${SH_COLOR.ok}"$(cat /opt/bioversee-pi/VERSION 2>/dev/null || echo unknown)"${SH_COLOR.reset}`,
+          "ls --color=always -la /opt/bioversee-pi/VERSION /opt/bioversee-pi/.venv/bin/bioversee-* 2>/dev/null | head -n 20",
           "/opt/bioversee-pi/.venv/bin/bioversee-update check 2>/dev/null || true",
         ].join(" && "),
       },
@@ -909,7 +937,12 @@ export default function PlcTerminal({
         id: "sys",
         primary: false,
         label: t("controllerPanel.termQuickSys"),
-        cmd: "uname -a && uptime && (vcgencmd measure_temp 2>/dev/null || awk '{printf \"CPU %.1f°C\\n\", $1/1000}' /sys/class/thermal/thermal_zone0/temp 2>/dev/null || true)",
+        cmd: [
+          shHeader("System & temp"),
+          `printf '%s\\n' ${SH_COLOR.dim}"$(uname -a)"${SH_COLOR.reset}`,
+          "uptime",
+          `(vcgencmd measure_temp 2>/dev/null || awk '{printf "CPU %.1f°C\\n", $1/1000}' /sys/class/thermal/thermal_zone0/temp 2>/dev/null || true)`,
+        ].join(" && "),
       },
       {
         id: "io",
@@ -917,14 +950,19 @@ export default function PlcTerminal({
         label: t("controllerPanel.termQuickIo"),
         cmd:
           platformMeta.family === "revpi"
-            ? "piTest -d 2>/dev/null || ls -la /dev/piControl* /dev/i2c* /dev/gpiochip* 2>/dev/null"
-            : "i2cdetect -y 1 2>/dev/null || ls -la /dev/i2c* /dev/gpiochip* /sys/bus/w1/devices 2>/dev/null",
+            ? `${shHeader("I2C / RevPi I/O")} && (piTest -d 2>/dev/null || ls --color=always -la /dev/piControl* /dev/i2c* /dev/gpiochip* 2>/dev/null)`
+            : `${shHeader("I2C / GPIO")} && (i2cdetect -y 1 2>/dev/null || ls --color=always -la /dev/i2c* /dev/gpiochip* /sys/bus/w1/devices 2>/dev/null)`,
       },
       {
         id: "disk",
         primary: false,
         label: t("controllerPanel.termQuickDisk"),
-        cmd: "free -h && echo '---' && df -h /",
+        cmd: [
+          shHeader("RAM & disk"),
+          "free -h",
+          shSub("filesystem"),
+          "df -h /",
+        ].join(" && "),
       },
       {
         id: "clear",
