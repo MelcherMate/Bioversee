@@ -22,10 +22,13 @@ function bioverseePiSetupPlugin(mode: string): Plugin {
       /\/$/,
       ""
     );
-    // Installer must self-fetch from the public site (not a Vercel preview URL).
-    const publicUrl = rawPublic.includes("vercel.app")
-      ? "https://www.bioversee.com"
-      : rawPublic;
+    // Installer must self-fetch from the public site (never localhost or a Vercel preview URL).
+    const publicUrl =
+      rawPublic.includes("vercel.app") ||
+      rawPublic.includes("localhost") ||
+      rawPublic.includes("127.0.0.1")
+        ? "https://www.bioversee.com"
+        : rawPublic;
     let setupVersion = "2.1.0";
     try {
       setupVersion = readFileSync(

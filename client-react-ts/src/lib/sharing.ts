@@ -16,7 +16,8 @@ export type DeviceRosterMember = {
 };
 
 export type RedeemResult = {
-  status?: "pending" | "already_member";
+  /** `joined` = link accepted immediately; `pending` = legacy / email-style. */
+  status?: "joined" | "pending" | "already_member";
   invite_id?: string;
   plant_id?: string;
   device_id?: string;

@@ -45,6 +45,14 @@
   border-color: #fde68a;
 }
 
+.bv-toast--success .bv-toast__title {
+  color: #047857;
+}
+
+.bv-toast--error .bv-toast__title {
+  color: #b91c1c;
+}
+
 .bv-toast--warning .bv-toast__title {
   color: #92400e;
 }

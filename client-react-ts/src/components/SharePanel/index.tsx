@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import {
   canAdminPlant,
@@ -7,6 +8,7 @@ import {
 } from "../../lib/plants";
 import { roleLabel } from "../../lib/sharing";
 import type { AppUser } from "../../lib/user";
+import { ToastStack, useToasts } from "../Toast";
 import PlantShareForm from "./PlantShareForm";
 import "./SharePanel.css";
 
@@ -15,7 +17,7 @@ type SharePanelProps = {
   open: boolean;
   onClose: () => void;
   onChanged?: () => void | Promise<void>;
-  /** Prefer this plant when the panel opens (e.g. from a device menu). */
+  /** Prefer this plant when the panel opens (e.g. from overview Team). */
   plantId?: string | null;
   className?: string;
 };
@@ -29,38 +31,33 @@ function SharePanel({
   className,
 }: SharePanelProps) {
   const { t } = useTranslation();
+  const { toasts, push, dismiss } = useToasts();
   const panelRef = useRef<HTMLDivElement | null>(null);
 
   const [plants, setPlants] = useState<Plant[]>([]);
   const [plantId, setPlantId] = useState<string>("");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
 
   const selected = plants.find((p) => p.id === plantId) ?? null;
-  const canAdmin = selected ? canAdminPlant(selected.role) : false;
+  const lockedPlant = Boolean(initialPlantId);
 
   useEffect(() => {
-    if (!open) return;
-
-    const handleClickOutside = (event: MouseEvent) => {
-      if (
-        panelRef.current &&
-        event.target instanceof Node &&
-        !panelRef.current.contains(event.target)
-      ) {
-        onClose();
-      }
-    };
+    if (!open) {
+      setLoading(true);
+      return;
+    }
 
     const handleKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
     };
 
-    document.addEventListener("mousedown", handleClickOutside);
     document.addEventListener("keydown", handleKey);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
     return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
       document.removeEventListener("keydown", handleKey);
+      document.body.style.overflow = prevOverflow;
     };
   }, [open, onClose]);
 
@@ -69,7 +66,6 @@ function SharePanel({
 
     let cancelled = false;
     setLoading(true);
-    setError(null);
 
     listMyPlants()
       .then((list) => {
@@ -83,7 +79,8 @@ function SharePanel({
       })
       .catch((err) => {
         if (cancelled) return;
-        setError(
+        push(
+          "error",
           err instanceof Error ? err.message : t("share.failedLoadPlants")
         );
       })
@@ -94,81 +91,99 @@ function SharePanel({
     return () => {
       cancelled = true;
     };
-  }, [open, user.id, initialPlantId, t]);
+  }, [open, user.id, initialPlantId, t, push]);
 
   if (!open) return null;
 
-  const lockedPlant = Boolean(initialPlantId);
   const plantChoices = lockedPlant
     ? plants.filter((p) => p.id === plantId)
     : plants;
 
-  return (
-    <div
-      className={className ? `share-panel ${className}` : "share-panel"}
-      ref={panelRef}
-      role="dialog"
-      aria-label={t("share.title")}
-    >
-      <div className="share-panel__head">
-        <div>
-          <p className="share-panel__eyebrow">{t("share.title")}</p>
-          <h2 className="share-panel__title">
-            {canAdmin ? t("share.invitePeople") : t("share.peopleWithAccess")}
-          </h2>
+  const panelClass = ["share-panel", "share-panel--floating", className]
+    .filter(Boolean)
+    .join(" ");
+
+  return createPortal(
+    <div className="share-panel__layer">
+      <button
+        type="button"
+        className="share-panel__backdrop"
+        aria-label={t("common.close")}
+        onClick={onClose}
+      />
+      <div
+        className={panelClass}
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("share.teamTitle")}
+      >
+        <div className="share-panel__head">
+          <div>
+            <p className="share-panel__eyebrow">{t("share.teamTitle")}</p>
+            <h2 className="share-panel__title">
+              {selected?.name ?? t("share.peopleWithAccess")}
+            </h2>
+            {selected && !lockedPlant ? (
+              <p className="share-panel__subtitle">
+                {roleLabel(selected.role)}
+              </p>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            className="share-panel__close"
+            onClick={onClose}
+            aria-label={t("common.close")}
+          >
+            ×
+          </button>
         </div>
-        <button
-          type="button"
-          className="share-panel__close"
-          onClick={onClose}
-          aria-label={t("common.close")}
-        >
-          ×
-        </button>
+
+        {loading ? (
+          <p className="share-panel__muted">{t("share.loadingPlants")}</p>
+        ) : plants.length === 0 ? (
+          <p className="share-panel__muted">{t("share.noPlants")}</p>
+        ) : (
+          <>
+            {!lockedPlant ? (
+              <>
+                <label className="share-panel__label" htmlFor="share-plant">
+                  {t("share.plant")}
+                </label>
+                <select
+                  id="share-plant"
+                  className="share-panel__select"
+                  value={plantId}
+                  onChange={(event) => setPlantId(event.target.value)}
+                >
+                  {plantChoices.map((plant) => (
+                    <option key={plant.id} value={plant.id}>
+                      {plant.name}
+                      {plant.role !== "owner"
+                        ? ` · ${roleLabel(plant.role)}`
+                        : ""}
+                    </option>
+                  ))}
+                </select>
+              </>
+            ) : null}
+
+            {selected ? (
+              <PlantShareForm
+                user={user}
+                plant={selected}
+                onChanged={onChanged}
+                onLeft={onClose}
+              />
+            ) : null}
+          </>
+        )}
+
       </div>
-
-      {loading ? (
-        <p className="share-panel__muted">{t("share.loadingPlants")}</p>
-      ) : plants.length === 0 ? (
-        <p className="share-panel__muted">{t("share.noPlants")}</p>
-      ) : (
-        <>
-          {lockedPlant && selected ? (
-            <p className="share-panel__hint">{selected.name}</p>
-          ) : (
-            <>
-              <label className="share-panel__label" htmlFor="share-plant">
-                {t("share.plant")}
-              </label>
-              <select
-                id="share-plant"
-                className="share-panel__select"
-                value={plantId}
-                onChange={(event) => setPlantId(event.target.value)}
-              >
-                {plantChoices.map((plant) => (
-                  <option key={plant.id} value={plant.id}>
-                    {plant.name}
-                    {plant.role !== "owner" ? ` · ${roleLabel(plant.role)}` : ""}
-                  </option>
-                ))}
-              </select>
-            </>
-          )}
-
-          {selected ? (
-            <PlantShareForm
-              user={user}
-              plant={selected}
-              onChanged={onChanged}
-              onLeft={onClose}
-            />
-          ) : null}
-        </>
-      )}
-
-      {error ? <p className="share-panel__error">{error}</p> : null}
-    </div>
+      <ToastStack toasts={toasts} onDismiss={dismiss} />
+    </div>,
+    document.body
   );
 }
 

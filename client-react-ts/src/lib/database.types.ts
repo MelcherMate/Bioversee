@@ -704,6 +704,18 @@ export type Database = {
         Args: { p_notification_id: string };
         Returns: undefined;
       };
+      get_device_live_ticket: {
+        Args: { p_device_id: string };
+        Returns: Json;
+      };
+      mint_device_credential: {
+        Args: { p_device_id: string; p_label?: string };
+        Returns: Json;
+      };
+      revoke_device_credential: {
+        Args: { p_credential_id: string };
+        Returns: boolean;
+      };
     };
     Enums: {
       device_type: DeviceType;

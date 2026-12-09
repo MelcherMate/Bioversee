@@ -25,6 +25,7 @@ import {
   insertSwitchState,
 } from "../../lib/actuators";
 import { subscribeDeviceActuators } from "../../lib/actuatorsSync";
+import { subscribePlcLive } from "../../lib/plcLive";
 import { canOperateDevice, type DeviceWithAccess } from "../../lib/devices";
 import {
   getLevelTransfer,
@@ -1681,10 +1682,26 @@ export function useBioreactorController(
       return Promise.all(jobs);
     };
     pull();
-    // Match Chart's 5s refresh so control and graphs stay in step.
-    const timer = window.setInterval(pull, 5000);
+    // Instant sub-60ms live PLC stream + 10s durable DB fallback
+    const unsubLive = subscribePlcLive(device.id, (snap) => {
+      if (cancelled) return;
+      if (needTemp && typeof snap.sensors.temperature === "number") {
+        setLiveTempC(snap.sensors.temperature);
+      }
+      if (needPh && typeof snap.sensors.ph === "number") {
+        setLivePh(snap.sensors.ph);
+      }
+      if (snap.interlocks.switchJacketPump && snap.actualSwitches.switchJacketPump === false) {
+        setJacketOn(false);
+      }
+      if (snap.interlocks.rotor && typeof snap.actualSliders.rotor === "number") {
+        setRotorVal(snap.actualSliders.rotor);
+      }
+    });
+    const timer = window.setInterval(pull, 10_000);
     return () => {
       cancelled = true;
+      unsubLive();
       window.clearInterval(timer);
     };
   }, [device, pumpsHydrated]);

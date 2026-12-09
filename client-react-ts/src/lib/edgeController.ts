@@ -416,7 +416,7 @@ export function defaultControllerConfig(
     platform,
     modules: [...meta.defaultModules],
     protocol: meta.defaultProtocol,
-    poll_ms: 5000,
+    poll_ms: 2500,
   };
 }
 
@@ -631,10 +631,35 @@ export async function patchControllerHost(
   host: string
 ): Promise<Record<string, unknown>> {
   const trimmed = host.trim();
+  // Read existing controller sub-object so even unmigrated shallow-merge DBs preserve all fields.
+  const { data: existingRow } = await supabase
+    .from("devices")
+    .select("config")
+    .eq("id", deviceId)
+    .maybeSingle();
+  const existingCfg =
+    existingRow?.config &&
+    typeof existingRow.config === "object" &&
+    !Array.isArray(existingRow.config)
+      ? (existingRow.config as Record<string, unknown>)
+      : {};
+  const existingCtrl =
+    existingCfg.controller &&
+    typeof existingCfg.controller === "object" &&
+    !Array.isArray(existingCfg.controller)
+      ? { ...(existingCfg.controller as Record<string, unknown>) }
+      : {};
+
+  if (trimmed) {
+    existingCtrl.host = trimmed;
+  } else {
+    existingCtrl.host = null;
+  }
+
   const { data, error } = await supabase.rpc("update_my_device_config", {
     p_device_id: deviceId,
     p_config: {
-      controller: trimmed ? { host: trimmed } : { host: null },
+      controller: existingCtrl,
     } as unknown as Json,
   });
   if (error) throw error;

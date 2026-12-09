@@ -11,6 +11,8 @@ import {
   YAxis,
 } from "recharts";
 import { getSensorReadings } from "../../lib/actuators";
+import { subscribePlcLive } from "../../lib/plcLive";
+import { supabase } from "../../lib/supabase";
 import AnimatedNumber from "../AnimatedNumber";
 import "./Chart.css";
 
@@ -40,30 +42,100 @@ const Chart: React.FC<ChartProps> = (props) => {
   const [data, setData] = useState<
     { name: string; value: number; created_at: string }[]
   >([]);
-
-  const fetchData = () => {
-    if (!props.deviceId) return;
-    getSensorReadings(props.deviceId, props.name)
-      .then((rows) => setData(rows as any))
-      .catch((error) => console.error("Fetch error:", error));
-  };
+  const [liveStreaming, setLiveStreaming] = useState(false);
 
   useEffect(() => {
+    if (!props.deviceId) return;
+    let cancelled = false;
+
+    const appendPoint = (value: number, createdAt: string) => {
+      if (!Number.isFinite(value)) return;
+      setData((prev) => {
+        const last = prev[prev.length - 1];
+        if (last && last.created_at === createdAt && last.value === value) {
+          return prev;
+        }
+        // Coalesce sub-second duplicate ticks (<400ms apart with identical rounded value)
+        if (
+          last &&
+          Math.abs(Date.parse(createdAt) - Date.parse(last.created_at)) < 450 &&
+          round2(last.value) === round2(value)
+        ) {
+          return prev;
+        }
+        return [...prev.slice(-47), { name: props.name, value, created_at: createdAt }];
+      });
+    };
+
+    const fetchData = () => {
+      getSensorReadings(props.deviceId, props.name, 32)
+        .then((rows) => {
+          if (!cancelled) setData(rows);
+        })
+        .catch((error) => console.error("Fetch error:", error));
+    };
+
     fetchData();
-    const interval = setInterval(fetchData, 5000);
-    return () => clearInterval(interval);
+
+    // 1. Sub-60ms live PLC WebSocket telemetry stream
+    const unsubLive = subscribePlcLive(props.deviceId, (snap) => {
+      if (cancelled) return;
+      setLiveStreaming(snap.online);
+      if (props.name in snap.sensors) {
+        const val = snap.sensors[props.name];
+        if (typeof val === "number" && Number.isFinite(val)) {
+          const ts = snap.sensorTs[props.name] || new Date().toISOString();
+          appendPoint(val, ts);
+        }
+      }
+    });
+
+    // 2. Durable Postgres Realtime INSERT stream (covers multi-tab / simulator writes)
+    const dbChannel = supabase
+      .channel(`sensor-chart:${props.deviceId}:${props.name}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "sensors",
+          filter: `device_id=eq.${props.deviceId}`,
+        },
+        (payload) => {
+          const row = payload.new as {
+            name?: string;
+            value?: number | string;
+            created_at?: string;
+          };
+          if (row?.name === props.name && row.value != null) {
+            appendPoint(
+              Number(row.value),
+              row.created_at || new Date().toISOString(),
+            );
+          }
+        },
+      )
+      .subscribe();
+
+    const interval = window.setInterval(fetchData, 12_000);
+    return () => {
+      cancelled = true;
+      unsubLive();
+      window.clearInterval(interval);
+      void supabase.removeChannel(dbChannel);
+    };
   }, [props.deviceId, props.name]);
 
   const formattedData = useMemo<ChartPoint[]>(() => {
     if (isEmpty(data)) return [];
 
-    const lastSixData = data.slice(-6);
-    const times = lastSixData.map((item) =>
+    const recentData = data.slice(-16);
+    const times = recentData.map((item) =>
       formatClock(item.created_at, false),
     );
     const needsSeconds = new Set(times).size < times.length;
 
-    return lastSixData.map((item) => ({
+    return recentData.map((item) => ({
       time: formatClock(item.created_at, needsSeconds),
       fullTime: formatClock(item.created_at, true),
       value: round2(Number(item.value)),
@@ -231,8 +303,8 @@ const Chart: React.FC<ChartProps> = (props) => {
                   stroke: "var(--bv-accent)",
                   fill: "#fff",
                 }}
-                isAnimationActive
-                animationDuration={450}
+                isAnimationActive={!liveStreaming}
+                animationDuration={320}
               />
             </AreaChart>
           </ResponsiveContainer>

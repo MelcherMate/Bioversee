@@ -11,6 +11,13 @@ import {
   insertSliderState,
 } from "../../lib/actuators";
 import { subscribeDeviceActuators } from "../../lib/actuatorsSync";
+import {
+  formatInterlockLabel,
+  nudgePlcDbWake,
+  sendLiveActuatorCommand,
+  subscribePlcLive,
+  type InterlockReason,
+} from "../../lib/plcLive";
 import type { AppUser } from "../../lib/user";
 import AnimatedNumber from "../AnimatedNumber";
 import "./Slider.css";
@@ -31,6 +38,7 @@ type SliderProps = {
 
 function Slider(props: SliderProps) {
   const [isSliding, setIsSliding] = useState(false);
+  const [interlock, setInterlock] = useState<InterlockReason | undefined>();
   const disabled = Boolean(props.disabled);
   const min = props.min ?? 0;
   const max = props.max ?? 100;
@@ -43,6 +51,7 @@ function Slider(props: SliderProps) {
   const slidingRef = useRef(false);
   /** Skip remote updates briefly after a local commit so we don't snap back. */
   const localWriteUntilRef = useRef(0);
+  const lastLivePushAtRef = useRef(0);
 
   useEffect(() => {
     if (!props.deviceId) return;
@@ -64,7 +73,7 @@ function Slider(props: SliderProps) {
 
     pull();
 
-    const unsubscribe = subscribeDeviceActuators(props.deviceId, (change) => {
+    const unsubscribeDb = subscribeDeviceActuators(props.deviceId, (change) => {
       if (cancelled) return;
       if (slidingRef.current || Date.now() < localWriteUntilRef.current) return;
 
@@ -77,9 +86,31 @@ function Slider(props: SliderProps) {
       pull();
     });
 
+    const unsubscribePlc = subscribePlcLive(props.deviceId, (snap) => {
+      if (cancelled) return;
+      const reason = snap.interlocks[props.name];
+      setInterlock(reason);
+
+      if (!snap.online || slidingRef.current) return;
+      const pending = Boolean(snap.pendingCmds[props.name]);
+      if (props.name in snap.actualSliders && !pending) {
+        const hwVal = Number(snap.actualSliders[props.name]);
+        if (!Number.isFinite(hwVal)) return;
+        if (reason) {
+          localWriteUntilRef.current = 0;
+          setValRef.current(hwVal);
+          return;
+        }
+        if (Date.now() >= localWriteUntilRef.current) {
+          setValRef.current(hwVal);
+        }
+      }
+    });
+
     return () => {
       cancelled = true;
-      unsubscribe();
+      unsubscribeDb();
+      unsubscribePlc();
     };
   }, [props.deviceId, props.name, props.user.id]);
 
@@ -89,6 +120,17 @@ function Slider(props: SliderProps) {
     slidingRef.current = true;
     setIsSliding(true);
     props.setVal(newValue);
+
+    // Stream smooth ~16 Hz analog updates directly to PLC while dragging!
+    const now = Date.now();
+    if (now - lastLivePushAtRef.current >= 60) {
+      lastLivePushAtRef.current = now;
+      void sendLiveActuatorCommand(props.deviceId, {
+        kind: "slider",
+        name: props.name,
+        state: newValue,
+      });
+    }
   };
 
   const commitValue = (raw: string) => {
@@ -99,14 +141,25 @@ function Slider(props: SliderProps) {
     const newValue = parseInt(raw, 10);
     if (!Number.isFinite(newValue)) return;
 
-    localWriteUntilRef.current = Date.now() + 1500;
+    localWriteUntilRef.current = Date.now() + 1400;
     props.setVal(newValue);
+
+    void sendLiveActuatorCommand(props.deviceId, {
+      kind: "slider",
+      name: props.name,
+      state: newValue,
+    });
+
     insertSliderState(
       props.deviceId,
       props.name,
       newValue,
       props.user.id,
-    ).catch((error) => console.log(error));
+    )
+      .then(() => {
+        void nudgePlcDbWake(props.deviceId);
+      })
+      .catch((error) => console.log(error));
   };
 
   const handlePointerDown = (event: PointerEvent<HTMLInputElement>) => {
@@ -123,10 +176,17 @@ function Slider(props: SliderProps) {
     commitValue(event.currentTarget.value);
   };
 
+  const interlockLabel = formatInterlockLabel(interlock);
+
   return (
     <div className={`bv-slider${disabled ? " bv-slider--disabled" : ""}`}>
       <div className="bv-slider__meta">
-        <span className="bv-slider__label">{props.label}</span>
+        <span className="bv-slider__label-group">
+          <span className="bv-slider__label">{props.label}</span>
+          {interlockLabel ? (
+            <span className="bv-slider__interlock">{interlockLabel}</span>
+          ) : null}
+        </span>
         {isSliding ? (
           <span className="bv-slider__value bv-slider__value--live">
             {Math.round(value)}

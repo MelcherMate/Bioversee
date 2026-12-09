@@ -13,6 +13,7 @@ import {
 } from "recharts";
 import { getSensorReadings } from "../../lib/actuators";
 import type { AccessibleDevice } from "../../lib/devices";
+import { subscribePlcLive } from "../../lib/plcLive";
 import { deviceDisplayTag } from "./dashboardMetrics";
 
 type ChannelOption = {
@@ -77,7 +78,7 @@ export default function MultiUnitChart({
     }
     void Promise.all(
       devices.map(async (dev) => {
-        const rows = await getSensorReadings(dev.id, channel).catch(() => []);
+        const rows = await getSensorReadings(dev.id, channel, 32).catch(() => []);
         return [dev.id, rows.slice(-24)] as const;
       })
     ).then((entries) => {
@@ -88,8 +89,34 @@ export default function MultiUnitChart({
       }
       setSeriesByDevice(map);
     });
+
+    const unsubs = devices.map((dev) =>
+      subscribePlcLive(dev.id, (snap) => {
+        if (cancelled || !(channel in snap.sensors)) return;
+        const val = snap.sensors[channel];
+        if (typeof val !== "number" || !Number.isFinite(val)) return;
+        const ts = snap.sensorTs[channel] || new Date().toISOString();
+        setSeriesByDevice((prev) => {
+          const cur = prev[dev.id] ?? [];
+          const last = cur[cur.length - 1];
+          if (
+            last &&
+            Math.abs(Date.parse(ts) - Date.parse(last.created_at)) < 800 &&
+            Math.abs(last.value - val) < 0.005
+          ) {
+            return prev;
+          }
+          return {
+            ...prev,
+            [dev.id]: [...cur.slice(-27), { value: val, created_at: ts }],
+          };
+        });
+      }),
+    );
+
     return () => {
       cancelled = true;
+      for (const u of unsubs) u();
     };
   }, [deviceKey, channel, refreshTick, devices]);
 

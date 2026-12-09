@@ -19,11 +19,28 @@
   gap: 12px;
 }
 
+.bv-slider__label-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
 .bv-slider__label {
   font-size: 15px;
   font-weight: 400;
   letter-spacing: -0.01em;
   color: var(--bv-text);
+}
+
+.bv-slider__interlock {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.16);
+  color: #d97706;
+  font-size: 9.5px;
+  font-weight: 750;
+  letter-spacing: 0.04em;
 }
 
 .bv-slider__value {

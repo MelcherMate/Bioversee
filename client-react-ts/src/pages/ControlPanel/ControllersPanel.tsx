@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import {
@@ -18,6 +18,7 @@ import {
   type ControllerProtocol,
   type DeviceCredentialSummary,
 } from "../../lib/edgeController";
+import { subscribePlcLive, type PlcLiveSnapshot } from "../../lib/plcLive";
 import { parsePlantTag } from "../../lib/plantTags";
 import { snapshotLatestMs } from "./dashboardMetrics";
 
@@ -66,6 +67,25 @@ export default function ControllersPanel({
 }: ControllersPanelProps) {
   const { t } = useTranslation();
   const [filter, setFilter] = useState<ControllerFilter>("all");
+  const [liveByDevice, setLiveByDevice] = useState<
+    Record<string, PlcLiveSnapshot>
+  >({});
+
+  const deviceIdsKey = useMemo(
+    () => devices.map((d) => d.id).join(","),
+    [devices],
+  );
+
+  useEffect(() => {
+    const unsubs = devices.map((d) =>
+      subscribePlcLive(d.id, (snap) => {
+        setLiveByDevice((prev) => ({ ...prev, [d.id]: snap }));
+      }),
+    );
+    return () => {
+      for (const u of unsubs) u();
+    };
+  }, [deviceIdsKey, devices]);
 
   const snapById = useMemo(
     () => new Map(snapshots.map((s) => [s.id, s])),
@@ -90,17 +110,25 @@ export default function ControllersPanel({
       const creds = credsByDevice.get(device.id) ?? [];
       const termState = parseTerminalState(device.config);
       const piHost = parsePiHostInfo(device.config);
+      const live = liveByDevice[device.id];
       const credTimes = creds
         .map((c) => (c.last_used_at ? Date.parse(c.last_used_at) : NaN))
         .filter((n) => Number.isFinite(n));
       const snapMs = snapshotLatestMs(snapById.get(device.id));
+      const liveMs = live?.lastStateAt ?? null;
       const latestMs =
-        credTimes.length > 0 || snapMs != null
-          ? Math.max(...credTimes, ...(snapMs != null ? [snapMs] : []))
+        credTimes.length > 0 || snapMs != null || liveMs != null
+          ? Math.max(
+              ...credTimes,
+              ...(snapMs != null ? [snapMs] : []),
+              ...(liveMs != null ? [liveMs] : []),
+            )
           : null;
 
       let heartbeat: HeartbeatState = "unbound";
-      if (latestMs != null) {
+      if (live?.online) {
+        heartbeat = "online";
+      } else if (latestMs != null) {
         const ageMs = Date.now() - latestMs;
         if (ageMs < 2 * 60 * 1000) heartbeat = "online";
         else if (ageMs < 15 * 60 * 1000) heartbeat = "stale";
@@ -110,8 +138,15 @@ export default function ControllersPanel({
       }
 
       const host =
-        termState?.hostname || piHost.hostname || cfg.host || creds[0]?.label || null;
-      const lanIp = termState?.lan_ip || piHost.lan_ip || cfg.lan_ip || null;
+        live?.hostname ||
+        termState?.hostname ||
+        piHost.hostname ||
+        cfg.host ||
+        creds[0]?.label ||
+        null;
+      const lanIp =
+        live?.lanIp || termState?.lan_ip || piHost.lan_ip || cfg.lan_ip || null;
+      const rttMs = live?.online ? live.rttMs : null;
 
       return {
         device,
@@ -123,9 +158,10 @@ export default function ControllersPanel({
         heartbeat,
         host,
         lanIp,
+        rttMs,
       };
     });
-  }, [devices, credsByDevice, snapById]);
+  }, [devices, credsByDevice, snapById, liveByDevice]);
 
   const counts = useMemo(() => {
     let rpi = 0;
@@ -269,7 +305,9 @@ export default function ControllersPanel({
                       <span className="cp-ctrl-card__dot" aria-hidden />
                       {t(`controllerPanel.hb.${row.heartbeat}`)}
                     </span>
-                    {row.latestMs != null ? (
+                    {row.rttMs != null ? (
+                      <span className="cp-card__age">{row.rttMs} ms · WS</span>
+                    ) : row.latestMs != null ? (
                       <span className="cp-card__age">{formatRelativeMs(row.latestMs)}</span>
                     ) : null}
                   </div>

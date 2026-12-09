@@ -39,6 +39,8 @@ function Invite({ user }: InviteProps) {
         setResult(redeemed);
         setStatus("done");
         notifyDevicesChanged();
+        const joinedImmediately =
+          redeemed.status === "joined" || !redeemed.status;
         const nextPath =
           redeemed.plant_id || !redeemed.device_id || !redeemed.type
             ? APP_HOME_PATH
@@ -46,10 +48,16 @@ function Invite({ user }: InviteProps) {
                 id: redeemed.device_id,
                 type: redeemed.type,
               });
-        window.setTimeout(
-          () => navigate(nextPath, { replace: true }),
-          redeemed.status === "already_member" ? 700 : 1200
-        );
+        // Pending invites still need the bell; don't auto-redirect away too fast.
+        const delay =
+          redeemed.status === "already_member"
+            ? 700
+            : redeemed.status === "pending"
+              ? 1600
+              : joinedImmediately
+                ? 900
+                : 1200;
+        window.setTimeout(() => navigate(nextPath, { replace: true }), delay);
       })
       .catch((err) => {
         if (cancelled) return;
@@ -70,10 +78,11 @@ function Invite({ user }: InviteProps) {
         <div className="invite-card">
           <p className="invite-card__eyebrow">{t("invite.title")}</p>
           <h1 className="invite-card__title">{t("invite.signInToContinue")}</h1>
-          <p className="invite-card__body">
-            {t("auth.subtitle")}
-          </p>
-          <Link className="invite-card__cta" to={`/login?next=/invite/${token ?? ""}`}>
+          <p className="invite-card__body">{t("auth.subtitle")}</p>
+          <Link
+            className="invite-card__cta"
+            to={`/login?next=/invite/${token ?? ""}`}
+          >
             {t("invite.signIn")}
           </Link>
         </div>
@@ -88,7 +97,18 @@ function Invite({ user }: InviteProps) {
         {status === "working" && (
           <>
             <h1 className="invite-card__title">{t("invite.opening")}</h1>
-            <p className="invite-card__body">{t("invite.pendingBody")}</p>
+            <p className="invite-card__body">{t("invite.workingBody")}</p>
+          </>
+        )}
+        {status === "done" && result?.status === "joined" && (
+          <>
+            <h1 className="invite-card__title">{t("invite.joined")}</h1>
+            <p className="invite-card__body">
+              {t("invite.joinedBody", {
+                name: result.name,
+                role: roleLabel(result.role),
+              })}
+            </p>
           </>
         )}
         {status === "done" && result?.status === "pending" && (
@@ -105,10 +125,27 @@ function Invite({ user }: InviteProps) {
             <p className="invite-card__body">{t("invite.alreadyMemberBody")}</p>
           </>
         )}
+        {status === "done" &&
+          result &&
+          result.status !== "joined" &&
+          result.status !== "pending" &&
+          result.status !== "already_member" && (
+            <>
+              <h1 className="invite-card__title">{t("invite.joined")}</h1>
+              <p className="invite-card__body">
+                {t("invite.joinedBody", {
+                  name: result.name,
+                  role: roleLabel(result.role),
+                })}
+              </p>
+            </>
+          )}
         {status === "error" && (
           <>
             <h1 className="invite-card__title">{t("invite.unavailable")}</h1>
-            <p className="invite-card__body">{error ?? t("invite.failedBody")}</p>
+            <p className="invite-card__body">
+              {error ?? t("invite.failedBody")}
+            </p>
             <Link className="invite-card__cta" to={APP_HOME_PATH}>
               {t("invite.backToApp")}
             </Link>

@@ -1,19 +1,25 @@
-"""Remote interactive shell bridge for Bioversee PLC, RevPi & Raspberry Pi."""
+"""Remote interactive PTY & fallback command shell bridge for Bioversee PLC, RevPi & Raspberry Pi."""
 
 from __future__ import annotations
 
 import asyncio
+import errno
+import fcntl
 import getpass
 import logging
 import os
 import platform
+import pty
 import secrets
 import signal
 import socket
+import struct
+import subprocess
+import termios
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Awaitable, Callable
 
 from bioversee_pi.config import detect_lan_ip, detect_service_user
 
@@ -25,6 +31,13 @@ STALE_CMD_SECONDS = 90.0
 MAX_SESSION_LEASE_SECONDS = 600.0
 DEFAULT_TIMEOUT_SECONDS = 25.0
 MAX_TIMEOUT_SECONDS = 60.0
+
+PTY_SCROLLBACK_BYTES = 32_768
+PTY_COALESCE_S = 0.014
+PTY_MAX_FRAME_CHARS = 12_000
+PTY_IDLE_TIMEOUT_S = 1800.0
+
+PtyEmitFn = Callable[[str, dict[str, Any]], Awaitable[None]]
 
 
 def _utc_now() -> datetime:
@@ -56,8 +69,410 @@ def _bound_text(text: str, limit: int = MAX_OUTPUT_CHARS) -> str:
     return text[:limit] + "\n… [output truncated at 24 KB]"
 
 
+def _resolve_shell_user() -> str:
+    try:
+        current = getpass.getuser()
+    except Exception:  # noqa: BLE001
+        current = (os.environ.get("USER") or "").strip()
+    return current if current and current != "root" else detect_service_user()
+
+
+def _set_winsize(fd: int, rows: int, cols: int) -> None:
+    r = max(8, min(240, int(rows)))
+    c = max(20, min(500, int(cols)))
+    winsize = struct.pack("HHHH", r, c, 0, 0)
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, winsize)
+
+
+def _pty_child_preexec(slave_fd: int) -> None:
+    os.setsid()
+    try:
+        fcntl.ioctl(slave_fd, termios.TIOCSCTTY, 0)
+    except OSError:
+        pass
+
+
+class LivePtySession:
+    """Persistent POSIX pseudo-terminal streamed live over Realtime WebSocket Broadcast."""
+
+    def __init__(self, emit_fn: PtyEmitFn, initial_cwd: Path | None = None) -> None:
+        self._emit = emit_fn
+        default_dir = Path("/opt/bioversee-pi")
+        start_dir = initial_cwd or (default_dir if default_dir.is_dir() else Path.home())
+        try:
+            self.cwd = str(start_dir.resolve())
+        except OSError:
+            self.cwd = str(Path.home())
+        self.home_dir = str(Path.home())
+        self.user = _resolve_shell_user()
+        self.hostname = socket.gethostname()
+        self.os_info = f"{platform.system()} {platform.release()} {platform.machine()}".strip()
+
+        self.session_id: str | None = None
+        self.cols: int = 100
+        self.rows: int = 28
+
+        self._master_fd: int | None = None
+        self._proc: subprocess.Popen[bytes] | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._reader_registered = False
+        self._scrollback = bytearray()
+        self._pending_out = bytearray()
+        self._flush_task: asyncio.Task[None] | None = None
+        self._watch_task: asyncio.Task[None] | None = None
+        self._out_seq = 0
+        self._last_activity_mono = 0.0
+
+    @property
+    def is_alive(self) -> bool:
+        return (
+            self._proc is not None
+            and self._proc.poll() is None
+            and self._master_fd is not None
+        )
+
+    def meta_payload(self, platform_id: str = "raspberry_pi") -> dict[str, Any]:
+        self.hostname = socket.gethostname()
+        self.user = _resolve_shell_user()
+        return {
+            "pty_active": self.is_alive,
+            "session_id": self.session_id,
+            "user": self.user,
+            "hostname": self.hostname,
+            "lan_ip": detect_lan_ip(),
+            "platform": platform_id,
+            "os_info": self.os_info,
+            "cwd": self._live_proc_cwd() or self.cwd,
+            "home_dir": self.home_dir,
+            "cols": self.cols,
+            "rows": self.rows,
+        }
+
+    def _live_proc_cwd(self) -> str | None:
+        if self._proc is None or self._proc.poll() is not None:
+            return None
+        proc_cwd = Path(f"/proc/{self._proc.pid}/cwd")
+        if proc_cwd.exists():
+            try:
+                resolved = str(proc_cwd.resolve())
+                self.cwd = resolved
+                return resolved
+            except OSError:
+                return None
+        return None
+
+    async def open_or_attach(
+        self,
+        *,
+        cols: int = 100,
+        rows: int = 28,
+        reset: bool = False,
+        platform_id: str = "raspberry_pi",
+    ) -> None:
+        self.cols = max(20, min(500, int(cols or 100)))
+        self.rows = max(8, min(240, int(rows or 28)))
+        self._last_activity_mono = time.monotonic()
+
+        if reset and self.is_alive:
+            await self.close(emit_exit=False)
+
+        if not self.is_alive:
+            self._spawn_pty()
+
+        if self._master_fd is not None:
+            try:
+                _set_winsize(self._master_fd, self.rows, self.cols)
+            except OSError:
+                pass
+
+        replay = self._scrollback.decode("utf-8", errors="replace")
+        await self._emit(
+            "pty_ready",
+            {
+                **self.meta_payload(platform_id),
+                "scrollback": replay,
+                "seq": self._out_seq,
+                "plc_ts": int(time.time() * 1000),
+            },
+        )
+
+    def _spawn_pty(self) -> None:
+        self._cleanup_fds()
+        self._loop = asyncio.get_running_loop()
+        master_fd, slave_fd = pty.openpty()
+        _set_winsize(master_fd, self.rows, self.cols)
+
+        flags = fcntl.fcntl(master_fd, fcntl.F_GETFL)
+        fcntl.fcntl(master_fd, fcntl.F_SETFL, flags | os.O_NONBLOCK)
+
+        shell_candidates = [
+            os.environ.get("SHELL") or "",
+            "/bin/bash",
+            "/usr/bin/bash",
+            "/bin/zsh",
+            "/bin/sh",
+        ]
+        shell_bin = next(
+            (s for s in shell_candidates if s and Path(s).is_file()), "/bin/sh"
+        )
+        shell_args = [shell_bin, "-i"]
+
+        env = os.environ.copy()
+        env.update(
+            {
+                "TERM": "xterm-256color",
+                "COLORTERM": "truecolor",
+                "COLUMNS": str(self.cols),
+                "LINES": str(self.rows),
+                "HOME": self.home_dir,
+                "USER": self.user,
+                "LOGNAME": self.user,
+                "PYTHONUNBUFFERED": "1",
+            }
+        )
+
+        spawn_cwd = self.cwd if Path(self.cwd).is_dir() else self.home_dir
+        try:
+            proc = subprocess.Popen(
+                shell_args,
+                stdin=slave_fd,
+                stdout=slave_fd,
+                stderr=slave_fd,
+                cwd=spawn_cwd,
+                env=env,
+                preexec_fn=lambda: _pty_child_preexec(slave_fd),
+                close_fds=True,
+            )
+        except Exception:
+            os.close(slave_fd)
+            os.close(master_fd)
+            raise
+
+        os.close(slave_fd)
+        self._master_fd = master_fd
+        self._proc = proc
+        self.session_id = f"pty-{secrets.token_hex(5)}"
+        self._scrollback.clear()
+        self._pending_out.clear()
+        self._out_seq = 0
+        self._last_activity_mono = time.monotonic()
+
+        self._loop.add_reader(master_fd, self._on_master_readable)
+        self._reader_registered = True
+        self._watch_task = asyncio.create_task(
+            self._watch_lifecycle(), name="pty-lifecycle"
+        )
+        log.info(
+            "Opened live PTY session %s (pid=%s, shell=%s, %sx%s)",
+            self.session_id,
+            proc.pid,
+            shell_bin,
+            self.cols,
+            self.rows,
+        )
+
+    def _on_master_readable(self) -> None:
+        fd = self._master_fd
+        if fd is None:
+            return
+        try:
+            chunk = os.read(fd, 8192)
+        except OSError as exc:
+            if exc.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
+                return
+            # EIO on Linux means the slave side of the PTY closed (shell exited).
+            self._remove_reader()
+            return
+
+        if not chunk:
+            self._remove_reader()
+            return
+
+        self._last_activity_mono = time.monotonic()
+        self._scrollback.extend(chunk)
+        if len(self._scrollback) > PTY_SCROLLBACK_BYTES:
+            del self._scrollback[: len(self._scrollback) - PTY_SCROLLBACK_BYTES]
+
+        self._pending_out.extend(chunk)
+        if self._flush_task is None or self._flush_task.done():
+            self._flush_task = asyncio.create_task(self._flush_output_soon())
+
+    async def _flush_output_soon(self) -> None:
+        await asyncio.sleep(PTY_COALESCE_S)
+        while self._pending_out:
+            raw_bytes = bytes(self._pending_out)
+            self._pending_out.clear()
+            text = raw_bytes.decode("utf-8", errors="replace")
+            for idx in range(0, len(text), PTY_MAX_FRAME_CHARS):
+                piece = text[idx : idx + PTY_MAX_FRAME_CHARS]
+                self._out_seq += 1
+                await self._emit(
+                    "pty_output",
+                    {
+                        "session_id": self.session_id,
+                        "seq": self._out_seq,
+                        "data": piece,
+                        "cwd": self._live_proc_cwd() or self.cwd,
+                        "plc_ts": int(time.time() * 1000),
+                    },
+                )
+
+    async def write_input(self, data: str) -> None:
+        if not data:
+            return
+        if not self.is_alive:
+            await self.open_or_attach(cols=self.cols, rows=self.rows)
+        fd = self._master_fd
+        if fd is None:
+            return
+        self._last_activity_mono = time.monotonic()
+        raw = data.encode("utf-8", errors="replace")
+        view = memoryview(raw)
+        offset = 0
+        while offset < len(view):
+            try:
+                written = os.write(fd, view[offset:])
+                offset += written
+            except OSError as exc:
+                if exc.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
+                    await asyncio.sleep(0.005)
+                    continue
+                break
+
+    async def resize(self, cols: int, rows: int) -> None:
+        self.cols = max(20, min(500, int(cols or self.cols)))
+        self.rows = max(8, min(240, int(rows or self.rows)))
+        self._last_activity_mono = time.monotonic()
+        fd = self._master_fd
+        if fd is None or not self.is_alive:
+            return
+        try:
+            _set_winsize(fd, self.rows, self.cols)
+            if self._proc is not None:
+                os.killpg(self._proc.pid, signal.SIGWINCH)
+        except OSError:
+            pass
+
+    async def send_signal(self, sig_name: str = "SIGINT") -> None:
+        self._last_activity_mono = time.monotonic()
+        if not self.is_alive or self._proc is None:
+            return
+        if sig_name == "SIGINT" and self._master_fd is not None:
+            # Writing ETX (\x03) through the PTY line discipline triggers kernel foreground SIGINT cleanly!
+            await self.write_input("\x03")
+            return
+        sig_map = {
+            "SIGINT": signal.SIGINT,
+            "SIGTERM": signal.SIGTERM,
+            "SIGHUP": signal.SIGHUP,
+            "SIGKILL": signal.SIGKILL,
+        }
+        sig = sig_map.get(sig_name.upper(), signal.SIGINT)
+        try:
+            pgrp = (
+                os.tcgetpgrp(self._master_fd)
+                if self._master_fd is not None
+                else self._proc.pid
+            )
+            os.killpg(pgrp, sig)
+        except OSError:
+            try:
+                os.killpg(self._proc.pid, sig)
+            except OSError:
+                pass
+
+    async def _watch_lifecycle(self) -> None:
+        try:
+            while self._proc is not None:
+                rc = self._proc.poll()
+                if rc is not None:
+                    await asyncio.sleep(0.03)
+                    if self._flush_task and not self._flush_task.done():
+                        await self._flush_task
+                    sid = self.session_id
+                    self._cleanup_fds()
+                    await self._emit(
+                        "pty_exit",
+                        {
+                            "session_id": sid,
+                            "exit_code": int(rc),
+                            "plc_ts": int(time.time() * 1000),
+                        },
+                    )
+                    return
+
+                if (time.monotonic() - self._last_activity_mono) > PTY_IDLE_TIMEOUT_S:
+                    log.info("Closing idle PTY session %s after 30m", self.session_id)
+                    await self.close(emit_exit=True)
+                    return
+
+                await asyncio.sleep(0.25)
+        except asyncio.CancelledError:
+            return
+
+    def _remove_reader(self) -> None:
+        if self._reader_registered and self._master_fd is not None and self._loop is not None:
+            try:
+                self._loop.remove_reader(self._master_fd)
+            except Exception:  # noqa: BLE001
+                pass
+        self._reader_registered = False
+
+    def _cleanup_fds(self) -> None:
+        self._remove_reader()
+        if self._master_fd is not None:
+            try:
+                os.close(self._master_fd)
+            except OSError:
+                pass
+            self._master_fd = None
+        self._proc = None
+        self.session_id = None
+
+    async def close(self, *, emit_exit: bool = False) -> None:
+        sid = self.session_id
+        if self._watch_task is not None and self._watch_task is not asyncio.current_task():
+            self._watch_task.cancel()
+            try:
+                await self._watch_task
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                pass
+            self._watch_task = None
+
+        proc = self._proc
+        if proc is not None and proc.poll() is None:
+            try:
+                os.killpg(proc.pid, signal.SIGHUP)
+            except OSError:
+                pass
+            for _ in range(10):
+                if proc.poll() is not None:
+                    break
+                await asyncio.sleep(0.03)
+            if proc.poll() is None:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except OSError:
+                    try:
+                        proc.kill()
+                    except OSError:
+                        pass
+
+        rc = proc.returncode if proc is not None and proc.returncode is not None else 0
+        self._cleanup_fds()
+        if emit_exit and sid:
+            await self._emit(
+                "pty_exit",
+                {
+                    "session_id": sid,
+                    "exit_code": int(rc),
+                    "plc_ts": int(time.time() * 1000),
+                },
+            )
+
+
 class RemoteShellManager:
-    """Executes authenticated remote shell commands for the paired PLC / Pi."""
+    """Fallback one-shot remote shell command runner (used if WebSocket tickets are unavailable)."""
 
     def __init__(self, initial_cwd: Path | None = None) -> None:
         default_dir = Path("/opt/bioversee-pi")
@@ -67,16 +482,7 @@ class RemoteShellManager:
         except OSError:
             self.cwd = str(Path.home())
         self.home_dir = str(Path.home())
-        try:
-            current = getpass.getuser()
-        except Exception:  # noqa: BLE001
-            current = (os.environ.get("USER") or "").strip()
-        # Prefer the real desktop/service account on custom-named Pis (not root/"pi").
-        self.user = (
-            current
-            if current and current != "root"
-            else detect_service_user()
-        )
+        self.user = _resolve_shell_user()
         self.hostname = socket.gethostname()
         self.os_info = f"{platform.system()} {platform.release()} {platform.machine()}".strip()
 
@@ -105,7 +511,6 @@ class RemoteShellManager:
         existing_state: dict[str, Any] | None,
         req: dict[str, Any] | None,
     ) -> None:
-        """Seed last_seq & history once on startup so old commands never replay."""
         if self.last_seq is not None:
             return
         state_seq = 0
@@ -143,14 +548,7 @@ class RemoteShellManager:
 
     def state_payload(self, platform_id: str = "raspberry_pi") -> dict[str, Any]:
         self.hostname = socket.gethostname()
-        try:
-            current = getpass.getuser()
-        except Exception:  # noqa: BLE001
-            current = (os.environ.get("USER") or "").strip()
-        if current and current != "root":
-            self.user = current
-        elif not self.user or self.user == "root":
-            self.user = detect_service_user()
+        self.user = _resolve_shell_user()
         return {
             "online": True,
             "user": self.user,
@@ -296,11 +694,9 @@ class RemoteShellManager:
         self._interrupted = False
 
     async def step(self, req: dict[str, Any] | None) -> bool:
-        """Advance shell execution by one tick; return True if terminal_state changed."""
         if self.last_seq is None:
             self.hydrate_from_cloud(None, req)
 
-        # 1. Manage active running subprocess (interrupts, timeouts, completion)
         if self._proc is not None and self._task is not None:
             interrupt_id = req.get("interrupt_id") if isinstance(req, dict) else None
             if (
@@ -342,10 +738,9 @@ class RemoteShellManager:
                 return True
 
             if not self._task.done():
-                # Wait briefly so fast commands (<300ms) complete in a single round-trip!
                 try:
                     out_b, err_b = await asyncio.wait_for(
-                        asyncio.shield(self._task), timeout=0.32
+                        asyncio.shield(self._task), timeout=0.12
                     )
                 except asyncio.TimeoutError:
                     if not self._running_reported:
@@ -358,7 +753,6 @@ class RemoteShellManager:
             self._finish_running(out_b, err_b, rc)
             return True
 
-        # 2. Start next pending command if seq > last_seq and fresh
         if not isinstance(req, dict):
             return False
         seq = req.get("seq")
@@ -367,7 +761,6 @@ class RemoteShellManager:
 
         cmd = str(req.get("cmd") or "").strip()
         if not cmd:
-            # Session wakeup / heartbeat ping with no command to run
             self.last_seq = seq
             return True
 
@@ -378,13 +771,16 @@ class RemoteShellManager:
             return True
 
         await self._start_command(req)
-        # Wait up to 0.35s immediately so fast commands complete in one cycle!
         if self._task is not None:
             try:
                 out_b, err_b = await asyncio.wait_for(
-                    asyncio.shield(self._task), timeout=0.35
+                    asyncio.shield(self._task), timeout=0.2
                 )
-                rc = self._proc.returncode if self._proc is not None and self._proc.returncode is not None else 0
+                rc = (
+                    self._proc.returncode
+                    if self._proc is not None and self._proc.returncode is not None
+                    else 0
+                )
                 self._finish_running(out_b, err_b, rc)
                 return True
             except asyncio.TimeoutError:

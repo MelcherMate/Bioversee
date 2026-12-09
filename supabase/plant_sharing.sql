@@ -623,7 +623,7 @@ begin
     raise exception 'Invalid share role';
   end if;
 
-  v_token := encode(gen_random_bytes(24), 'hex');
+  v_token := encode(extensions.gen_random_bytes(24), 'hex');
 
   insert into public.plant_share_links (
     plant_id, token, role, created_by, expires_at, max_uses
@@ -652,8 +652,8 @@ as $$
 declare
   v_link public.plant_share_links%rowtype;
   v_plant public.plants%rowtype;
-  v_invite_id uuid;
   v_uid uuid := auth.uid();
+  v_member_role public.device_member_role;
 begin
   if v_uid is null then
     raise exception 'Not authenticated';
@@ -686,25 +686,49 @@ begin
     select 1 from public.plant_members
     where plant_id = v_link.plant_id and user_id = v_uid
   ) then
+    select role into v_member_role
+    from public.plant_members
+    where plant_id = v_link.plant_id and user_id = v_uid;
+
     return jsonb_build_object(
       'status', 'already_member',
       'plant_id', v_plant.id,
       'name', v_plant.name,
-      'role', v_link.role
+      'role', coalesce(v_member_role, v_link.role)
     );
   end if;
 
-  v_invite_id := public.create_pending_plant_invite_as(
-    v_link.plant_id, v_uid, v_link.created_by, v_link.role, v_link.id
-  );
+  -- Opening a share link is consent: join immediately (no bell step).
+  insert into public.plant_members (plant_id, user_id, role)
+  values (v_link.plant_id, v_uid, v_link.role)
+  on conflict (plant_id, user_id) do update
+    set role = excluded.role,
+        updated_at = now()
+    where public.plant_members.role <> 'owner';
+
+  -- Clear any leftover pending invite/notification for this plant.
+  update public.plant_invites
+  set status = 'accepted',
+      responded_at = coalesce(responded_at, now())
+  where plant_id = v_link.plant_id
+    and invitee_id = v_uid
+    and status = 'pending';
+
+  update public.notifications n
+  set read_at = coalesce(n.read_at, now()),
+      data = n.data || jsonb_build_object('resolved', 'accepted')
+  from public.plant_invites i
+  where i.notification_id = n.id
+    and i.plant_id = v_link.plant_id
+    and i.invitee_id = v_uid
+    and i.status = 'accepted';
 
   update public.plant_share_links
   set use_count = use_count + 1
   where id = v_link.id;
 
   return jsonb_build_object(
-    'status', 'pending',
-    'invite_id', v_invite_id,
+    'status', 'joined',
     'plant_id', v_plant.id,
     'name', v_plant.name,
     'role', v_link.role

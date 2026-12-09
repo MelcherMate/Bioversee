@@ -90,14 +90,21 @@ run_logged "Copying files into ${PREFIX}" rsync -a --delete \
   "${ROOT}/" "${PREFIX}/"
 chmod 755 "${PREFIX}/packaging/install.sh" "${PREFIX}/packaging/update.sh" 2>/dev/null || true
 
-step 2 6 "Installing OS & desktop dependencies"
+step 2 6 "Installing OS & edge dependencies"
 if command -v apt-get >/dev/null 2>&1; then
   run_logged "Refreshing apt package index" apt-get update -y || warn "apt-get update failed; continuing with cached packages"
-  run_logged "Installing python3, Tk, i2c-tools & WebKit2" \
-    apt-get install -y python3 python3-venv python3-pip python3-tk i2c-tools gir1.2-webkit2-4.1 \
-    || run_logged "Installing fallback WebKit2 packages" \
-      apt-get install -y python3 python3-venv python3-pip python3-tk i2c-tools gir1.2-webkit2-4.0 \
-    || warn "Some optional OS packages could not be installed"
+  run_logged "Installing core Python, venv & I2C packages" \
+    apt-get install -y python3 python3-venv python3-pip i2c-tools \
+    || warn "Could not install some core apt packages"
+  if [[ "${BIOVERSEE_HEADLESS:-0}" != "1" ]] && [[ -n "${DISPLAY:-}" || -d /usr/share/xsessions || -d /usr/share/wayland-sessions ]]; then
+    run_logged "Installing desktop wizard packages (Tk & WebKit2)" \
+      apt-get install -y python3-tk gir1.2-webkit2-4.1 \
+      || run_logged "Installing fallback WebKit2 packages" \
+        apt-get install -y python3-tk gir1.2-webkit2-4.0 \
+      || warn "Desktop GUI packages skipped (headless agent unaffected)"
+  else
+    info "Headless PLC / server OS detected — skipping desktop WebKit packages"
+  fi
 else
   info "Skipping apt-get (not a Debian/Raspberry Pi OS host)"
 fi

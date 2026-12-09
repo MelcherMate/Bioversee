@@ -8,6 +8,7 @@ import {
   insertSwitchState,
 } from "../../lib/actuators";
 import { subscribeDeviceActuators } from "../../lib/actuatorsSync";
+import { subscribePlcLive } from "../../lib/plcLive";
 import { fluidMotionFactors } from "../../lib/bioreactorGeometry";
 import { canOperateDevice, type DeviceWithAccess } from "../../lib/devices";
 import {
@@ -185,10 +186,35 @@ export function useMembraneReactorController(
 
     pull();
     const unsub = subscribeDeviceActuators(device.id, pull);
-    const interval = window.setInterval(pull, 5000);
+    const unsubLive = subscribePlcLive(device.id, (snap) => {
+      if (!active) return;
+      if (typeof snap.sensors.tmp === "number") setTmpKpa(snap.sensors.tmp);
+      if (typeof snap.sensors.uvIrradiance === "number") {
+        setUvIrradiance(snap.sensors.uvIrradiance);
+      }
+      if (typeof snap.sensors.turbidity === "number") {
+        setTurbidity(snap.sensors.turbidity);
+      }
+      if (typeof snap.sensors.temperature === "number") {
+        setTemperature(snap.sensors.temperature);
+      }
+      if (typeof snap.sensors.ph === "number") setPh(snap.sensors.ph);
+
+      if (snap.interlocks[UV_SWITCH_KEY] && snap.actualSwitches[UV_SWITCH_KEY] === false) {
+        setUvOnState(false);
+      }
+      if (snap.interlocks[PERMEATE_PUMP_KEY] && snap.actualSwitches[PERMEATE_PUMP_KEY] === false) {
+        setPermeateOnState(false);
+      }
+      if (snap.interlocks[ROTOR_KEY] && typeof snap.actualSliders[ROTOR_KEY] === "number") {
+        setRotorValState(snap.actualSliders[ROTOR_KEY]);
+      }
+    });
+    const interval = window.setInterval(pull, 10_000);
     return () => {
       active = false;
       unsub();
+      unsubLive();
       window.clearInterval(interval);
     };
   }, [device, capacityL]);

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Bioversee Pi Setup — GUI & Terminal installer (cloud preconfigured).
-# Prefer launching via "Install Bioversee.desktop" or:
-#   curl -fsSL https://www.bioversee.com/downloads/bioversee-pi-setup.sh | bash
+# Bioversee Pi & Headless PLC Setup — GUI & Terminal installer (cloud preconfigured).
+# Usage:
+#   curl -fsSL https://www.bioversee.com/downloads/bioversee-pi-setup.sh | sudo bash
+#   curl -fsSL https://www.bioversee.com/downloads/bioversee-pi-setup.sh | sudo bash -s -- --pair bvpi_...
 
 set -euo pipefail
 
@@ -24,18 +25,58 @@ BIOVERSEE_UPDATE_SUBDIR="${BIOVERSEE_UPDATE_SUBDIR:-raspberry-pi-app}"
 PREFIX="${BIOVERSEE_PREFIX:-/opt/bioversee-pi}"
 SETUP_VERSION="@@BIOVERSEE_SETUP_VERSION@@"
 if [[ -z "${SETUP_VERSION}" || "${SETUP_VERSION}" == @@* ]]; then
-  SETUP_VERSION="2.1.0"
+  SETUP_VERSION="2.3.0"
 fi
 SETUP_SH_URL="@@BIOVERSEE_SETUP_SH_URL@@"
-if [[ -z "${SETUP_SH_URL}" || "${SETUP_SH_URL}" == @@* ]]; then
+if [[ -z "${SETUP_SH_URL}" || "${SETUP_SH_URL}" == @@* || "${SETUP_SH_URL}" == *localhost* || "${SETUP_SH_URL}" == *127.0.0.1* ]]; then
   SETUP_SH_URL="https://www.bioversee.com/downloads/bioversee-pi-setup.sh"
 fi
 
+PAIR_KEY="${BIOVERSEE_PAIR_KEY:-}"
+PAIR_HOST="${BIOVERSEE_PAIR_HOST:-}"
+PAIR_PLATFORM="${BIOVERSEE_PAIR_PLATFORM:-}"
+HEADLESS_MODE="${BIOVERSEE_HEADLESS:-0}"
+ORIG_ARGS=("$@")
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --pair)
+      PAIR_KEY="${2:-}"
+      HEADLESS_MODE=1
+      shift 2 || shift
+      ;;
+    --pair=*)
+      PAIR_KEY="${1#*=}"
+      HEADLESS_MODE=1
+      shift
+      ;;
+    --host)
+      PAIR_HOST="${2:-}"
+      shift 2 || shift
+      ;;
+    --platform)
+      PAIR_PLATFORM="${2:-}"
+      shift 2 || shift
+      ;;
+    --headless)
+      HEADLESS_MODE=1
+      shift
+      ;;
+    *)
+      shift
+      ;;
+  esac
+done
+
 TITLE="Bioversee Setup"
+IS_GUI_ONLY=0
+if [[ "${HEADLESS_MODE}" -eq 0 && ! -t 0 && ! -t 1 && ! -r /dev/tty && -n "${DISPLAY:-}" ]]; then
+  IS_GUI_ONLY=1
+fi
 
 die() {
   local msg="$1"
-  if [[ ! -t 1 && -n "${DISPLAY:-}" ]] && command -v zenity >/dev/null 2>&1; then
+  if [[ "${IS_GUI_ONLY}" -eq 1 ]] && command -v zenity >/dev/null 2>&1; then
     zenity --error --title="$TITLE" --width=420 --text="$msg" || true
   fi
   echo "$msg" >&2
@@ -43,7 +84,7 @@ die() {
 }
 
 info() {
-  if [[ ! -t 1 && -n "${DISPLAY:-}" ]] && command -v zenity >/dev/null 2>&1; then
+  if [[ "${IS_GUI_ONLY}" -eq 1 ]] && command -v zenity >/dev/null 2>&1; then
     zenity --info --title="$TITLE" --width=420 --text="$1" || true
   else
     echo "$1"
@@ -51,12 +92,12 @@ info() {
 }
 
 if [[ "$(uname -s)" != "Linux" ]]; then
-  die "Run this installer on your Raspberry Pi."
+  die "Run this installer on your Raspberry Pi or Revolution Pi PLC."
 fi
 
-# --- Elevation (interactive TTY uses sudo, desktop click uses pkexec) ---
+# --- Elevation (terminal uses sudo via /dev/tty; desktop launcher uses pkexec) ---
 if [[ "$(id -u)" -ne 0 ]]; then
-  if [[ ! -t 1 && -n "${DISPLAY:-}" ]] && command -v zenity >/dev/null 2>&1; then
+  if [[ "${IS_GUI_ONLY}" -eq 1 ]] && command -v zenity >/dev/null 2>&1; then
     if ! zenity --question --title="$TITLE" --width=420 \
       --ok-label="Install" --cancel-label="Cancel" \
       --text="Install Bioversee Edge Studio on this Raspberry Pi?\n\nVersion ${SETUP_VERSION}\nConnects to Bioversee cloud automatically."; then
@@ -67,9 +108,13 @@ if [[ "$(id -u)" -ne 0 ]]; then
   export BIOVERSEE_SUPABASE_URL BIOVERSEE_SUPABASE_ANON_KEY
   export BIOVERSEE_UPDATE_REPO BIOVERSEE_UPDATE_BRANCH BIOVERSEE_UPDATE_SUBDIR
   export BIOVERSEE_PREFIX="${PREFIX}"
+  export BIOVERSEE_PAIR_KEY="${PAIR_KEY}"
+  export BIOVERSEE_PAIR_HOST="${PAIR_HOST}"
+  export BIOVERSEE_PAIR_PLATFORM="${PAIR_PLATFORM}"
+  export BIOVERSEE_HEADLESS="${HEADLESS_MODE}"
   export SETUP_SH_URL
 
-  if [[ ! -t 1 ]] && command -v pkexec >/dev/null 2>&1; then
+  if [[ "${IS_GUI_ONLY}" -eq 1 ]] && command -v pkexec >/dev/null 2>&1; then
     exec pkexec env \
       DISPLAY="${DISPLAY:-}" \
       XAUTHORITY="${XAUTHORITY:-}" \
@@ -79,22 +124,48 @@ if [[ "$(id -u)" -ne 0 ]]; then
       BIOVERSEE_UPDATE_BRANCH="${BIOVERSEE_UPDATE_BRANCH}" \
       BIOVERSEE_UPDATE_SUBDIR="${BIOVERSEE_UPDATE_SUBDIR}" \
       BIOVERSEE_PREFIX="${PREFIX}" \
+      BIOVERSEE_PAIR_KEY="${PAIR_KEY}" \
+      BIOVERSEE_PAIR_HOST="${PAIR_HOST}" \
+      BIOVERSEE_PAIR_PLATFORM="${PAIR_PLATFORM}" \
+      BIOVERSEE_HEADLESS="${HEADLESS_MODE}" \
       bash -c "curl -fsSL '${SETUP_SH_URL}' | bash"
   fi
 
-  exec sudo -E env \
-    BIOVERSEE_SUPABASE_URL="${BIOVERSEE_SUPABASE_URL}" \
-    BIOVERSEE_SUPABASE_ANON_KEY="${BIOVERSEE_SUPABASE_ANON_KEY}" \
-    BIOVERSEE_UPDATE_REPO="${BIOVERSEE_UPDATE_REPO}" \
-    BIOVERSEE_UPDATE_BRANCH="${BIOVERSEE_UPDATE_BRANCH}" \
-    BIOVERSEE_UPDATE_SUBDIR="${BIOVERSEE_UPDATE_SUBDIR}" \
-    BIOVERSEE_PREFIX="${PREFIX}" \
-    bash -c "curl -fsSL '${SETUP_SH_URL}' | bash"
+  # When run from a downloaded file, re-exec directly with sudo; when piped (`curl | bash`),
+  # fetch into a temp file first and bind stdin to /dev/tty so sudo password prompts work cleanly!
+  if [[ -f "$0" && "$0" != "bash" && "$0" != "-bash" && "$0" != "/bin/bash" ]]; then
+    if [[ -r /dev/tty ]]; then
+      exec sudo -E bash "$0" "${ORIG_ARGS[@]}" </dev/tty
+    else
+      exec sudo -E bash "$0" "${ORIG_ARGS[@]}"
+    fi
+  fi
+
+  SELF_TMP="$(mktemp /tmp/bioversee-bootstrap.XXXXXX.sh)"
+  curl -fsSL "${SETUP_SH_URL}" -o "${SELF_TMP}"
+  chmod 755 "${SELF_TMP}"
+  if [[ -r /dev/tty ]]; then
+    exec sudo -E env \
+      BIOVERSEE_SUPABASE_URL="${BIOVERSEE_SUPABASE_URL}" \
+      BIOVERSEE_SUPABASE_ANON_KEY="${BIOVERSEE_SUPABASE_ANON_KEY}" \
+      BIOVERSEE_UPDATE_REPO="${BIOVERSEE_UPDATE_REPO}" \
+      BIOVERSEE_UPDATE_BRANCH="${BIOVERSEE_UPDATE_BRANCH}" \
+      BIOVERSEE_UPDATE_SUBDIR="${BIOVERSEE_UPDATE_SUBDIR}" \
+      BIOVERSEE_PREFIX="${PREFIX}" \
+      BIOVERSEE_PAIR_KEY="${PAIR_KEY}" \
+      BIOVERSEE_PAIR_HOST="${PAIR_HOST}" \
+      BIOVERSEE_PAIR_PLATFORM="${PAIR_PLATFORM}" \
+      BIOVERSEE_HEADLESS="${HEADLESS_MODE}" \
+      bash "${SELF_TMP}" "${ORIG_ARGS[@]}" </dev/tty
+  else
+    exec sudo -E bash "${SELF_TMP}" "${ORIG_ARGS[@]}"
+  fi
 fi
 
 # --- Root install ---
 export BIOVERSEE_SUPABASE_URL BIOVERSEE_SUPABASE_ANON_KEY
 export BIOVERSEE_PREFIX="${PREFIX}"
+export BIOVERSEE_HEADLESS="${HEADLESS_MODE}"
 
 run_install() {
   local zenity_mode="${1:-0}"
@@ -109,7 +180,7 @@ run_install() {
     echo "15"
     echo "# Downloading Bioversee ${SETUP_VERSION} from GitHub…"
   else
-    printf "\n==> Bioversee Pi Setup v%s\n" "${SETUP_VERSION}"
+    printf "\n==> Bioversee Edge & PLC Setup v%s\n" "${SETUP_VERSION}"
     printf "==> Downloading %s (%s)…\n" "${BIOVERSEE_UPDATE_REPO}" "${BIOVERSEE_UPDATE_BRANCH}"
   fi
 
@@ -152,10 +223,11 @@ run_install() {
   chmod +x "${SOURCE}/packaging/install.sh"
   if [[ "${zenity_mode}" -eq 1 ]]; then
     echo "65"
-    echo "# Installing dependencies & Website <-> Pi bridge…"
+    echo "# Installing dependencies & Website <-> PLC bridge…"
   fi
   BIOVERSEE_SUPABASE_URL="${BIOVERSEE_SUPABASE_URL}" \
   BIOVERSEE_SUPABASE_ANON_KEY="${BIOVERSEE_SUPABASE_ANON_KEY}" \
+  BIOVERSEE_HEADLESS="${HEADLESS_MODE}" \
   bash "${SOURCE}/packaging/install.sh"
 
   mkdir -p /etc/bioversee
@@ -168,9 +240,20 @@ EOF
   chmod 644 /etc/bioversee/pi.env
 
   systemctl disable --now bioversee-wizard.service 2>/dev/null || true
+
+  if [[ -n "${PAIR_KEY}" ]]; then
+    PAIR_BIN="${PREFIX}/.venv/bin/bioversee-pair"
+    if [[ -x "${PAIR_BIN}" ]]; then
+      printf "\n==> Pairing headless controller with Bioversee cloud…\n"
+      PAIR_ARGS=(--key "${PAIR_KEY}")
+      [[ -n "${PAIR_HOST}" ]] && PAIR_ARGS+=(--host "${PAIR_HOST}")
+      [[ -n "${PAIR_PLATFORM}" ]] && PAIR_ARGS+=(--platform "${PAIR_PLATFORM}")
+      "${PAIR_BIN}" "${PAIR_ARGS[@]}"
+    fi
+  fi
 }
 
-if [[ ! -t 1 && -n "${DISPLAY:-}" ]] && command -v zenity >/dev/null 2>&1; then
+if [[ "${IS_GUI_ONLY}" -eq 1 ]] && command -v zenity >/dev/null 2>&1; then
   LOG="$(mktemp /tmp/bioversee-setup.XXXXXX.log)"
   (
     echo "10"
@@ -192,9 +275,17 @@ else
   run_install 0
 fi
 
+if [[ "${HEADLESS_MODE}" -eq 1 || -z "${DISPLAY:-}" ]]; then
+  echo "✓ Bioversee headless bridge ready (service: bioversee-agent.service)."
+  if [[ -z "${PAIR_KEY}" ]]; then
+    echo "  To pair from SSH: sudo ${PREFIX}/.venv/bin/bioversee-pair --key bvpi_..."
+  fi
+  exit 0
+fi
+
 info "Bioversee is installed on this Pi.\n\nOpening the Bioversee desktop app…"
 
-APP_BIN="/opt/bioversee-pi/.venv/bin/bioversee"
+APP_BIN="${PREFIX}/.venv/bin/bioversee"
 LAUNCH_USER="${SUDO_USER:-${USER:-}}"
 if [[ -x "${APP_BIN}" ]]; then
   if [[ -n "${LAUNCH_USER}" && "${LAUNCH_USER}" != "root" ]]; then
