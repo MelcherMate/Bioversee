@@ -3208,14 +3208,33 @@ class WizardApp:
         translated = self._tr(key)
         return translated if translated != key else category.replace("_", " ").title()
 
+    def _picker_columns(self) -> int:
+        try:
+            width = int(self.root.winfo_width() or 0)
+        except Exception:  # noqa: BLE001
+            width = 0
+        if width >= 1100:
+            return 3
+        if width >= 760:
+            return 2
+        return 1
+
+    def _bus_label(self, bus: str) -> str:
+        key = f"catalog_bus_{bus}"
+        translated = self._tr(key)
+        return translated if translated != key else (bus or "gpio").upper()
+
     def _fill_choice_list(
         self,
         body: Any,
         *,
         sections: list[tuple[str, list[tuple[str, Any]]]],
         on_pick: Callable[[Any], None],
+        layout: str = "list",
     ) -> None:
         ctk = self.ctk
+        columns = self._picker_columns() if layout == "grid" else 1
+
         for section_title, rows in sections:
             if section_title:
                 ctk.CTkLabel(
@@ -3224,21 +3243,94 @@ class WizardApp:
                     font=ctk.CTkFont(size=12, weight="bold"),
                     text_color=_MUTED,
                     anchor="w",
-                ).pack(fill="x", padx=4, pady=(10, 4))
-            for label, value in rows:
-                ctk.CTkButton(
-                    body,
-                    text=label,
-                    height=36,
-                    anchor="w",
+                ).pack(fill="x", padx=4, pady=(12, 6))
+
+            if layout != "grid" or columns <= 1:
+                for label, value in rows:
+                    ctk.CTkButton(
+                        body,
+                        text=label,
+                        height=36,
+                        anchor="w",
+                        fg_color=_CARD,
+                        hover_color=_ACCENT_SOFT,
+                        text_color=_TEXT,
+                        border_width=1,
+                        border_color=_LINE,
+                        font=ctk.CTkFont(size=13),
+                        command=lambda v=value: on_pick(v),
+                    ).pack(fill="x", pady=3, padx=2)
+                continue
+
+            grid = ctk.CTkFrame(body, fg_color="transparent")
+            grid.pack(fill="x", padx=2, pady=(0, 4))
+            for col in range(columns):
+                grid.grid_columnconfigure(col, weight=1, uniform="picker")
+
+            for index, (label, value) in enumerate(rows):
+                row_i, col_i = divmod(index, columns)
+                meta = ""
+                title = label
+                if isinstance(value, dict):
+                    title = str(value.get("label") or label)
+                    bus = str(value.get("bus") or "")
+                    role = str(value.get("role") or "sensor")
+                    role_txt = (
+                        self._tr("catalog_role_sensor")
+                        if role == "sensor"
+                        else self._tr("catalog_role_actuator")
+                    )
+                    meta = " · ".join(
+                        part for part in (self._bus_label(bus), role_txt) if part
+                    )
+
+                card = ctk.CTkFrame(
+                    grid,
                     fg_color=_CARD,
-                    hover_color=_ACCENT_SOFT,
-                    text_color=_TEXT,
+                    corner_radius=10,
                     border_width=1,
                     border_color=_LINE,
-                    font=ctk.CTkFont(size=13),
-                    command=lambda v=value: on_pick(v),
-                ).pack(fill="x", pady=3, padx=2)
+                )
+                card.grid(row=row_i, column=col_i, sticky="nsew", padx=4, pady=4)
+
+                title_lbl = ctk.CTkLabel(
+                    card,
+                    text=title,
+                    font=ctk.CTkFont(size=13, weight="bold"),
+                    text_color=_TEXT,
+                    anchor="w",
+                    justify="left",
+                    wraplength=260,
+                )
+                title_lbl.pack(fill="x", padx=12, pady=(10, 2))
+                meta_lbl = ctk.CTkLabel(
+                    card,
+                    text=meta or " ",
+                    font=ctk.CTkFont(size=11),
+                    text_color=_MUTED,
+                    anchor="w",
+                )
+                meta_lbl.pack(fill="x", padx=12, pady=(0, 10))
+
+                def bind_pick(widget: Any, picked: Any = value) -> None:
+                    widget.bind("<Button-1>", lambda _e, v=picked: on_pick(v))
+                    widget.configure(cursor="hand2")
+
+                bind_pick(card)
+                bind_pick(title_lbl)
+                bind_pick(meta_lbl)
+
+                def on_enter(_e: Any, target: Any = card) -> None:
+                    if _alive(target):
+                        target.configure(fg_color=_ACCENT_SOFT, border_color=_ACCENT)
+
+                def on_leave(_e: Any, target: Any = card) -> None:
+                    if _alive(target):
+                        target.configure(fg_color=_CARD, border_color=_LINE)
+
+                for widget in (card, title_lbl, meta_lbl):
+                    widget.bind("<Enter>", on_enter)
+                    widget.bind("<Leave>", on_leave)
 
     def _open_list_picker(
         self,
@@ -3248,8 +3340,9 @@ class WizardApp:
         options: list[tuple[str, Any]],
         on_pick: Callable[[Any], None],
         sections: list[tuple[str, list[tuple[str, Any]]]] | None = None,
+        layout: str = "list",
     ) -> None:
-        """Button list inside an in-app sheet (no secondary OS window)."""
+        """Choice sheet inside the app window (grid or list)."""
         ctk = self.ctk
         sheet = self._push_sheet()
 
@@ -3267,13 +3360,13 @@ class WizardApp:
                 header,
                 text=subtitle,
                 text_color=_MUTED,
-                wraplength=640,
+                wraplength=720,
                 justify="left",
                 anchor="w",
             ).pack(fill="x", pady=(4, 0))
 
         body = ctk.CTkScrollableFrame(sheet, fg_color="transparent")
-        body.pack(fill="both", expand=True, padx=18, pady=(0, 8))
+        body.pack(fill="both", expand=True, padx=16, pady=(0, 8))
 
         status = ctk.CTkLabel(
             body,
@@ -3309,7 +3402,9 @@ class WizardApp:
                 status.destroy()
             except Exception:  # noqa: BLE001
                 pass
-            self._fill_choice_list(body, sections=groups, on_pick=pick)
+            self._fill_choice_list(
+                body, sections=groups, on_pick=pick, layout=layout
+            )
 
         # Let the click handler return before building dozens of widgets.
         self.root.after(1, populate)
@@ -3331,10 +3426,8 @@ class WizardApp:
         by_cat: dict[str, list[tuple[str, dict[str, Any]]]] = {}
         for item in self.catalog:
             cat = str(item.get("category") or "general")
-            role = str(item.get("role") or "sensor")
             label = str(item.get("label") or item.get("id") or "sensor")
-            hint = "sensor" if role == "sensor" else "actuator"
-            by_cat.setdefault(cat, []).append((f"{label}  ·  {hint}", item))
+            by_cat.setdefault(cat, []).append((label, item))
 
         sections: list[tuple[str, list[tuple[str, Any]]]] = []
         seen: set[str] = set()
@@ -3353,6 +3446,7 @@ class WizardApp:
             options=[],
             sections=sections,
             on_pick=self._open_manual_wiring_popup,
+            layout="grid",
         )
 
     def _pin_choice_label(self, physical: int | None) -> str:
