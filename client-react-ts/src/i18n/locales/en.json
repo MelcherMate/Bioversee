@@ -904,7 +904,7 @@
     "processUnit": "process unit",
     "btnHardware": "Hardware",
     "btnService": ".service",
-    "btnShell": "Shell",
+    "btnShell": "Remote Shell",
     "sectionTitle": "PLC & Edge Controllers",
     "sectionSummary": "{{online}}/{{total}} connected · Raspberry Pi: {{rpi}} · RevPi / PLC: {{revpi}} · {{channels}} I/O channels",
     "filterAll": "All ({{count}})",

@@ -278,93 +278,98 @@ export default function ControllersPanel({
             return (
               <article
                 key={row.device.id}
-                className={`cp-card cp-ctrl-card${isRevPi ? " is-revpi" : ""}`}
+                className={`cp-ctrl-card is-${row.heartbeat}${isRevPi ? " is-revpi" : ""}`}
               >
-                <div className="cp-card__head">
-                  <span
-                    className={`cp-card__preview cp-ctrl-card__chip${isRevPi ? " is-revpi" : ""}`}
-                    aria-hidden
-                  >
-                    <HardwareChipOutline color="currentColor" height="22px" width="22px" />
-                  </span>
-
-                  <div className="cp-card__titles">
-                    <div className="cp-card__name-row">
-                      <span
-                        className={`cp-card__tag cp-ctrl-card__plc-id${
-                          row.plcIdAssigned ? "" : " is-suggested"
-                        }`}
-                        title={
-                          row.plcIdAssigned
-                            ? t("controllerPanel.plcIdLabel")
-                            : t("controllerPanel.plcIdSuggested")
-                        }
-                      >
-                        {row.plcId}
+                <header className="cp-ctrl-card__top">
+                  <div className="cp-ctrl-card__identity">
+                    <span
+                      className={`cp-ctrl-card__plc-id${
+                        row.plcIdAssigned ? "" : " is-suggested"
+                      }`}
+                      title={
+                        row.plcIdAssigned
+                          ? t("controllerPanel.plcIdLabel")
+                          : t("controllerPanel.plcIdSuggested")
+                      }
+                    >
+                      {row.plcId}
+                    </span>
+                    <h4 className="cp-ctrl-card__title">
+                      {row.platform.shortLabel}
+                    </h4>
+                    <p className="cp-ctrl-card__sub">
+                      <span>
+                        {t("controllerPanel.forProcess", { unit: processLabel })}
                       </span>
-                      <span className="cp-card__name">
-                        {row.platform.shortLabel}
-                      </span>
-                    </div>
-                    <span className="cp-card__type">
-                      {t("controllerPanel.forProcess", { unit: processLabel })}
                       {row.host ? (
                         <>
-                          {" · "}
+                          <span className="cp-ctrl-card__sep" aria-hidden>
+                            ·
+                          </span>
                           <span
                             className="cp-ctrl-card__host"
-                            title={row.lanIp ? `${row.host} · ${row.lanIp}` : row.host}
+                            title={
+                              row.lanIp
+                                ? `${row.host} · ${row.lanIp}`
+                                : row.host
+                            }
                           >
                             {row.host}
                           </span>
                         </>
                       ) : null}
-                    </span>
+                      {row.lanIp ? (
+                        <>
+                          <span className="cp-ctrl-card__sep" aria-hidden>
+                            ·
+                          </span>
+                          <span className="cp-ctrl-card__ip">{row.lanIp}</span>
+                        </>
+                      ) : null}
+                    </p>
                   </div>
 
                   <div
-                    className="cp-card__status"
+                    className="cp-ctrl-card__live"
                     title={t(`controllerPanel.hb.${row.heartbeat}`)}
                   >
-                    <span className={`cp-ctrl-card__state is-${row.heartbeat}`}>
+                    <span
+                      className={`cp-ctrl-card__badge is-${row.heartbeat}`}
+                    >
                       <span className="cp-ctrl-card__dot" aria-hidden />
                       {t(`controllerPanel.hb.${row.heartbeat}`)}
                     </span>
                     {row.rttMs != null ? (
-                      <span className="cp-card__age">{row.rttMs} ms · WS</span>
+                      <span className="cp-ctrl-card__rtt">{row.rttMs} ms</span>
                     ) : row.latestMs != null ? (
-                      <span className="cp-card__age">{formatRelativeMs(row.latestMs)}</span>
+                      <span className="cp-ctrl-card__rtt">
+                        {formatRelativeMs(row.latestMs)}
+                      </span>
                     ) : null}
                   </div>
-                </div>
+                </header>
 
                 {isRevPi && row.cfg.modules.length > 0 ? (
-                  <div className="cp-card__specs">
+                  <div className="cp-ctrl-card__modules">
                     {row.cfg.modules.map((m) => (
-                      <span key={m} className="cp-card__spec-chip">
+                      <span key={m} className="cp-ctrl-card__module">
                         {MODULE_LABEL_MAP[m] ?? m}
                       </span>
                     ))}
                   </div>
                 ) : null}
 
-                <div className="cp-card__metrics cp-ctrl-card__metrics">
-                  <div className="cp-card__metric">
-                    <span className="cp-card__metric-label">
-                      {t("controllerPanel.metricProtocol")}
-                    </span>
-                    <span className="cp-ctrl-card__metric-value">
+                <dl className="cp-ctrl-card__stats">
+                  <div className="cp-ctrl-card__stat">
+                    <dt>{t("controllerPanel.metricProtocol")}</dt>
+                    <dd>
                       {PROTOCOL_SHORT[row.cfg.protocol] ?? row.cfg.protocol}
-                    </span>
+                    </dd>
                   </div>
-                  <div className="cp-card__metric">
-                    <span className="cp-card__metric-label">
-                      {t("controllerPanel.metricIo")}
-                    </span>
-                    <span
-                      className={`cp-ctrl-card__metric-value${
-                        row.wiring.length === 0 ? " is-muted" : ""
-                      }`}
+                  <div className="cp-ctrl-card__stat">
+                    <dt>{t("controllerPanel.metricIo")}</dt>
+                    <dd
+                      className={row.wiring.length === 0 ? "is-muted" : undefined}
                       title={t("controllerPanel.ioCounts", {
                         sensors: sensorCount,
                         actuators: actuatorCount,
@@ -373,58 +378,72 @@ export default function ControllersPanel({
                       {row.wiring.length === 0
                         ? t("controllerPanel.ioNone")
                         : `${sensorCount} · ${actuatorCount}`}
-                    </span>
+                    </dd>
                   </div>
-                  <div className="cp-card__metric">
-                    <span className="cp-card__metric-label">
-                      {t("controllerPanel.metricService")}
-                    </span>
-                    <span
-                      className={`cp-ctrl-card__metric-value${
-                        svcPending ? " is-warn" : !svc ? " is-muted" : ""
-                      }`}
+                  <div className="cp-ctrl-card__stat">
+                    <dt>{t("controllerPanel.metricService")}</dt>
+                    <dd
+                      className={
+                        svcPending ? "is-warn" : !svc ? "is-muted" : undefined
+                      }
                       title={svc?.unit ?? ".service"}
                     >
                       {svcLabel}
-                    </span>
+                    </dd>
                   </div>
-                </div>
+                </dl>
 
-                <div className="cp-card__foot cp-ctrl-card__foot">
+                <footer className="cp-ctrl-card__actions">
                   {needsSetup ? (
-                    <Link className="cp-ctrl-card__action cp-ctrl-card__action--accent" to="/pi-setup">
+                    <Link className="cp-ctrl-card__setup" to="/pi-setup">
                       <span>{t("controllerPanel.setupPi")}</span>
-                      <ArrowForwardOutline color="currentColor" height="14px" width="14px" />
+                      <ArrowForwardOutline
+                        color="currentColor"
+                        height="14px"
+                        width="14px"
+                      />
                     </Link>
                   ) : (
                     <>
                       <button
                         type="button"
-                        className="cp-ctrl-card__action"
+                        className="cp-ctrl-card__btn"
                         onClick={() => onConfigure(row.device, "hardware")}
                       >
-                        <HardwareChipOutline color="currentColor" height="14px" width="14px" />
+                        <HardwareChipOutline
+                          color="currentColor"
+                          height="13px"
+                          width="13px"
+                        />
                         <span>{t("controllerPanel.btnHardware")}</span>
                       </button>
                       <button
                         type="button"
-                        className="cp-ctrl-card__action"
+                        className="cp-ctrl-card__btn"
                         onClick={() => onConfigure(row.device, "service")}
                       >
-                        <SettingsOutline color="currentColor" height="14px" width="14px" />
+                        <SettingsOutline
+                          color="currentColor"
+                          height="13px"
+                          width="13px"
+                        />
                         <span>{t("controllerPanel.btnService")}</span>
                       </button>
                       <button
                         type="button"
-                        className="cp-ctrl-card__action"
+                        className="cp-ctrl-card__btn cp-ctrl-card__btn--shell"
                         onClick={() => onConfigure(row.device, "terminal")}
                       >
-                        <TerminalOutline color="currentColor" height="14px" width="14px" />
+                        <TerminalOutline
+                          color="currentColor"
+                          height="13px"
+                          width="13px"
+                        />
                         <span>{t("controllerPanel.btnShell")}</span>
                       </button>
                     </>
                   )}
-                </div>
+                </footer>
               </article>
             );
           })}

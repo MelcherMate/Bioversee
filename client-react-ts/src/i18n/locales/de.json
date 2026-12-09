@@ -904,7 +904,7 @@
     "processUnit": "Prozesseinheit",
     "btnHardware": "Hardware",
     "btnService": ".service",
-    "btnShell": "Shell",
+    "btnShell": "Remote Shell",
     "sectionTitle": "SPS & Edge-Controller",
     "sectionSummary": "{{online}}/{{total}} verbunden · Raspberry Pi: {{rpi}} · RevPi / SPS: {{revpi}} · {{channels}} I/O-Kanäle",
     "filterAll": "Alle ({{count}})",

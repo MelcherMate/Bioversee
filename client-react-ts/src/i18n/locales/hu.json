@@ -904,7 +904,7 @@
     "processUnit": "folyamatelem",
     "btnHardware": "Hardver",
     "btnService": ".service",
-    "btnShell": "Shell",
+    "btnShell": "Remote Shell",
     "sectionTitle": "PLC és Raspberry Pi vezérlők",
     "sectionSummary": "{{online}}/{{total}} csatlakozva · Raspberry Pi: {{rpi}} · RevPi / PLC: {{revpi}} · {{channels}} I/O csatorna",
     "filterAll": "Összes ({{count}})",
