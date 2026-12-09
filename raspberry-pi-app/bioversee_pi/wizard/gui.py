@@ -207,6 +207,7 @@ class WizardApp:
         self._pin_meta: dict[int, dict[str, Any]] = {}
         self._wired_pin_owners: dict[int, str] = {}
         self._catalog_by_label: dict[str, str] = {}
+        self._sheet_stack: list[Any] = []
         self._logo_image = None
         self._settings_win: Any | None = None
         self._version_display = display_version()
@@ -3181,93 +3182,41 @@ class WizardApp:
         except Exception as exc:  # noqa: BLE001
             self._set_banner(str(exc))
 
-    def _prepare_modal(
-        self,
-        win: Any,
-        *,
-        parent: Any | None = None,
-        width: int = 480,
-        height: int = 520,
-        grab: bool = True,
-    ) -> None:
-        """Lift a Toplevel reliably on Pi displays without breaking nested pickers."""
-        host = parent or self.root
-        win.configure(fg_color=_BG)
-        win.transient(host)
-        _center_window(win, width, height, parent=host)
-        win.lift()
-        try:
-            win.attributes("-topmost", True)
-            win.after(250, lambda: win.attributes("-topmost", False) if _alive(win) else None)
-        except Exception:  # noqa: BLE001
-            pass
-        win.after(10, win.focus_force)
-        if grab:
-            # Delay grab so the window is mapped first (Common CTk/Pi race).
-            win.after(80, lambda: win.grab_set() if _alive(win) else None)
-        win.bind("<Escape>", lambda _e: win.destroy())
+    def _dismiss_sheet(self, *, all_sheets: bool = False) -> None:
+        while self._sheet_stack:
+            sheet = self._sheet_stack.pop()
+            if _alive(sheet):
+                try:
+                    sheet.destroy()
+                except Exception:  # noqa: BLE001
+                    pass
+            if not all_sheets:
+                break
+
+    def _push_sheet(self) -> Any:
+        """In-window overlay — avoids CTkToplevel/grab_set freezes on Raspberry Pi."""
+        ctk = self.ctk
+        sheet = ctk.CTkFrame(self.root, fg_color=_BG, corner_radius=0)
+        sheet.place(relx=0, rely=0, relwidth=1, relheight=1)
+        sheet.lift()
+        self._sheet_stack.append(sheet)
+        sheet.bind("<Escape>", lambda _e: self._dismiss_sheet())
+        return sheet
 
     def _category_label(self, category: str) -> str:
         key = f"catalog_cat_{category}"
         translated = self._tr(key)
         return translated if translated != key else category.replace("_", " ").title()
 
-    def _open_list_picker(
+    def _fill_choice_list(
         self,
+        body: Any,
         *,
-        title: str,
-        subtitle: str | None,
-        options: list[tuple[str, Any]],
+        sections: list[tuple[str, list[tuple[str, Any]]]],
         on_pick: Callable[[Any], None],
-        parent: Any | None = None,
-        width: int = 440,
-        height: int = 520,
-        sections: list[tuple[str, list[tuple[str, Any]]]] | None = None,
     ) -> None:
-        """Button-based chooser — CTkOptionMenu is unreliable with modals on Pi."""
         ctk = self.ctk
-        host = parent or self.root
-        win = ctk.CTkToplevel(host)
-        win.title(title)
-        win.minsize(min(360, width), min(280, height))
-        self._prepare_modal(win, parent=host, width=width, height=height, grab=True)
-
-        header = ctk.CTkFrame(win, fg_color="transparent")
-        header.pack(fill="x", padx=18, pady=(16, 8))
-        ctk.CTkLabel(
-            header,
-            text=title,
-            font=ctk.CTkFont(size=17, weight="bold"),
-            text_color=_TEXT,
-            anchor="w",
-        ).pack(fill="x")
-        if subtitle:
-            ctk.CTkLabel(
-                header,
-                text=subtitle,
-                text_color=_MUTED,
-                wraplength=width - 48,
-                justify="left",
-                anchor="w",
-            ).pack(fill="x", pady=(4, 0))
-
-        body = ctk.CTkScrollableFrame(win, fg_color="transparent")
-        body.pack(fill="both", expand=True, padx=14, pady=(0, 8))
-
-        def pick(value: Any) -> None:
-            if _alive(win):
-                try:
-                    win.grab_release()
-                except Exception:  # noqa: BLE001
-                    pass
-                win.destroy()
-            on_pick(value)
-
-        groups = sections
-        if groups is None:
-            groups = [("", options)]
-
-        for section_title, rows in groups:
+        for section_title, rows in sections:
             if section_title:
                 ctk.CTkLabel(
                     body,
@@ -3276,8 +3225,6 @@ class WizardApp:
                     text_color=_MUTED,
                     anchor="w",
                 ).pack(fill="x", padx=4, pady=(10, 4))
-            if not rows:
-                continue
             for label, value in rows:
                 ctk.CTkButton(
                     body,
@@ -3290,11 +3237,54 @@ class WizardApp:
                     border_width=1,
                     border_color=_LINE,
                     font=ctk.CTkFont(size=13),
-                    command=lambda v=value: pick(v),
+                    command=lambda v=value: on_pick(v),
                 ).pack(fill="x", pady=3, padx=2)
 
-        footer = ctk.CTkFrame(win, fg_color="transparent")
-        footer.pack(fill="x", padx=18, pady=(4, 16))
+    def _open_list_picker(
+        self,
+        *,
+        title: str,
+        subtitle: str | None,
+        options: list[tuple[str, Any]],
+        on_pick: Callable[[Any], None],
+        sections: list[tuple[str, list[tuple[str, Any]]]] | None = None,
+    ) -> None:
+        """Button list inside an in-app sheet (no secondary OS window)."""
+        ctk = self.ctk
+        sheet = self._push_sheet()
+
+        header = ctk.CTkFrame(sheet, fg_color="transparent")
+        header.pack(fill="x", padx=22, pady=(18, 8))
+        ctk.CTkLabel(
+            header,
+            text=title,
+            font=ctk.CTkFont(size=18, weight="bold"),
+            text_color=_TEXT,
+            anchor="w",
+        ).pack(fill="x")
+        if subtitle:
+            ctk.CTkLabel(
+                header,
+                text=subtitle,
+                text_color=_MUTED,
+                wraplength=640,
+                justify="left",
+                anchor="w",
+            ).pack(fill="x", pady=(4, 0))
+
+        body = ctk.CTkScrollableFrame(sheet, fg_color="transparent")
+        body.pack(fill="both", expand=True, padx=18, pady=(0, 8))
+
+        status = ctk.CTkLabel(
+            body,
+            text=self._tr("working"),
+            text_color=_MUTED,
+            font=ctk.CTkFont(size=12),
+        )
+        status.pack(anchor="w", padx=4, pady=8)
+
+        footer = ctk.CTkFrame(sheet, fg_color="transparent")
+        footer.pack(fill="x", padx=22, pady=(4, 18))
         ctk.CTkButton(
             footer,
             text=self._tr("cancel"),
@@ -3303,8 +3293,26 @@ class WizardApp:
             border_width=1,
             border_color=_LINE,
             text_color=_MUTED,
-            command=win.destroy,
+            command=self._dismiss_sheet,
         ).pack(side="left")
+
+        groups = sections if sections is not None else [("", options)]
+
+        def pick(value: Any) -> None:
+            self._dismiss_sheet()
+            on_pick(value)
+
+        def populate() -> None:
+            if not _alive(body):
+                return
+            try:
+                status.destroy()
+            except Exception:  # noqa: BLE001
+                pass
+            self._fill_choice_list(body, sections=groups, on_pick=pick)
+
+        # Let the click handler return before building dozens of widgets.
+        self.root.after(1, populate)
 
     def _open_sensor_catalog_picker(self) -> None:
         if not self.catalog:
@@ -3344,9 +3352,7 @@ class WizardApp:
             subtitle=self._tr("choose_sensor_sub"),
             options=[],
             sections=sections,
-            on_pick=lambda item: self._open_manual_wiring_popup(item),
-            width=480,
-            height=560,
+            on_pick=self._open_manual_wiring_popup,
         )
 
     def _pin_choice_label(self, physical: int | None) -> str:
@@ -3413,32 +3419,32 @@ class WizardApp:
                 self._set_banner(str(exc))
                 return
 
-        win = ctk.CTkToplevel(self.root)
-        win.title(self._tr("manual_wiring_title"))
-        win.minsize(460, 440)
-        # No grab here — nested pin pickers need to receive clicks.
-        self._prepare_modal(win, width=500, height=560, grab=False)
+        sheet = self._push_sheet()
 
-        body = ctk.CTkScrollableFrame(win, fg_color="transparent")
-        body.pack(fill="both", expand=True, padx=18, pady=(16, 8))
-
+        header = ctk.CTkFrame(sheet, fg_color="transparent")
+        header.pack(fill="x", padx=22, pady=(18, 8))
         ctk.CTkLabel(
-            body,
+            header,
             text=item.get("label") or item.get("id"),
             font=ctk.CTkFont(size=18, weight="bold"),
             text_color=_TEXT,
-        ).pack(anchor="w")
+            anchor="w",
+        ).pack(fill="x")
         ctk.CTkLabel(
-            body,
+            header,
             text=self._tr("manual_wiring_sub"),
             text_color=_MUTED,
-            wraplength=440,
+            wraplength=640,
             justify="left",
-        ).pack(anchor="w", pady=(4, 14))
+            anchor="w",
+        ).pack(fill="x", pady=(4, 0))
+
+        body = ctk.CTkScrollableFrame(sheet, fg_color="transparent")
+        body.pack(fill="both", expand=True, padx=18, pady=(0, 8))
 
         selections: dict[str, int | None] = {}
         pin_buttons: dict[str, Any] = {}
-        err = ctk.CTkLabel(body, text="", text_color=_DANGER, wraplength=420, justify="left")
+        err = ctk.CTkLabel(body, text="", text_color=_DANGER, wraplength=560, justify="left")
 
         def refresh_btn(lead_id: str) -> None:
             btn = pin_buttons.get(lead_id)
@@ -3457,21 +3463,15 @@ class WizardApp:
                 err.configure(text="")
 
         def open_pin_picker(lead_id: str, lead: dict[str, Any]) -> None:
-            options: list[tuple[str, Any]] = [
-                (self._tr("manual_clear_pin"), None)
-            ]
+            options: list[tuple[str, Any]] = [(self._tr("manual_clear_pin"), None)]
             for pin in self.pins:
                 physical = int(pin["physical"])
                 options.append((f"{physical} · {pin['label']}", physical))
-
             self._open_list_picker(
                 title=self._tr("manual_pin"),
                 subtitle=str(lead.get("label") or lead_id),
                 options=options,
                 on_pick=lambda physical, lid=lead_id: apply_pin(lid, physical),
-                parent=win,
-                width=420,
-                height=520,
             )
 
         for lead in wires:
@@ -3514,8 +3514,8 @@ class WizardApp:
 
         err.pack(anchor="w", pady=(8, 0))
 
-        actions = ctk.CTkFrame(win, fg_color="transparent")
-        actions.pack(fill="x", padx=18, pady=(4, 16))
+        actions = ctk.CTkFrame(sheet, fg_color="transparent")
+        actions.pack(fill="x", padx=22, pady=(4, 18))
 
         def save() -> None:
             pin_map: dict[str, int] = {}
@@ -3533,7 +3533,7 @@ class WizardApp:
             except Exception as exc:  # noqa: BLE001
                 err.configure(text=str(exc))
                 return
-            win.destroy()
+            self._dismiss_sheet(all_sheets=True)
             self._refresh_wiring_view()
 
         ctk.CTkButton(
@@ -3544,7 +3544,7 @@ class WizardApp:
             border_width=1,
             border_color=_LINE,
             text_color=_MUTED,
-            command=win.destroy,
+            command=lambda: self._dismiss_sheet(all_sheets=True),
         ).pack(side="left")
         ctk.CTkButton(
             actions,
