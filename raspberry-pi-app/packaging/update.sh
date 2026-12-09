@@ -27,14 +27,22 @@ printf "%s│%s  %sBioversee Edge Studio Updater%s  %s(installed: v%s)%s\n" \
   "${C_TEAL}" "${C_RESET}" "${C_BOLD}" "${C_RESET}" "${C_TEAL}" "${BEFORE_VER}" "${C_RESET}"
 printf "%s└──────────────────────────────────────────────────────────────┘%s\n" "${C_TEAL}" "${C_RESET}"
 
-# --force: always pull tip commit (raw.githubusercontent branch tip can be CDN-stale)
+UPDATE_BIN=""
 if [[ -x "${PREFIX}/.venv/bin/bioversee-update" ]]; then
-  "${PREFIX}/.venv/bin/bioversee-update" apply --force --prefix "${PREFIX}"
+  UPDATE_BIN="${PREFIX}/.venv/bin/bioversee-update"
 elif command -v bioversee-update >/dev/null 2>&1; then
-  bioversee-update apply --force --prefix "${PREFIX}"
+  UPDATE_BIN="$(command -v bioversee-update)"
 else
   printf "%s✗ bioversee-update not found. Run packaging/install.sh first.%s\n" "${C_RED}" "${C_RESET}" >&2
   exit 1
+fi
+
+# Prefer --force when available (bypasses stale CDN "already up to date").
+# Older installs reject unknown flags — fall back to plain apply.
+if "${UPDATE_BIN}" apply --help 2>&1 | grep -q -- '--force'; then
+  "${UPDATE_BIN}" apply --force --prefix "${PREFIX}"
+else
+  "${UPDATE_BIN}" apply --prefix "${PREFIX}"
 fi
 
 if [[ -x "${PREFIX}/bin/bioversee-privileged" ]]; then
