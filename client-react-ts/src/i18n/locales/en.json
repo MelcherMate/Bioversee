@@ -999,6 +999,8 @@
     "rcExitedCode": "Shell exited with status {{code}}.",
     "rcOfflineTitle": "{{host}} is offline",
     "rcOfflineBody": "Make sure {{host}} is powered on and bioversee-agent is running. Its live hostname and shell appear automatically once online.",
+    "rcBlockedTitle": "Remote shell not ready on {{host}}",
+    "rcBlockedBody": "The live bridge is up, but the encrypted shell channel did not open. Retry in a few seconds so the Pi can pick up its live auth key, or update bioversee-agent on {{host}}.",
     "rcLinkTitle": "Connect a Raspberry Pi to {{device}}",
     "rcLinkBody": "Sign in with the Bioversee app on your Pi, or link it from terminal using an auth key — its real hostname and login shell connect automatically."
   }

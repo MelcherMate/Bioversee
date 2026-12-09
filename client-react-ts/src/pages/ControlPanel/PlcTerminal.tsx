@@ -31,6 +31,7 @@ import {
 import {
   mintHeadlessPairingKey,
   nudgePlcDbWake,
+  resetPlcLiveAuth,
   sendPtyClose,
   sendPtyInput,
   sendPtyOpen,
@@ -55,7 +56,8 @@ type RemoteShellStage =
   | "connected_pty"
   | "connected_legacy"
   | "disconnected"
-  | "offline";
+  | "offline"
+  | "blocked";
 
 function publicSetupUrl(): string {
   const origin = window.location.origin;
@@ -255,6 +257,10 @@ export default function PlcTerminal({
     }
     if (connectTimedOut && !liveSnap?.online) {
       return "offline";
+    }
+    // Bridge can be online while signed PTY frames never land (missing live ticket / secret).
+    if (connectTimedOut && liveSnap?.online) {
+      return "blocked";
     }
     return "connecting";
   }, [
@@ -664,6 +670,8 @@ export default function PlcTerminal({
     setUserEndedSession(false);
     setExitCode(null);
     setConnectTimedOut(false);
+    resetPlcLiveAuth(device.id);
+    void nudgePlcDbWake(device.id);
     setConnectAttempt((n) => n + 1);
     const term = xtermRef.current;
     const cols = term && term.cols >= 20 ? term.cols : 100;
@@ -685,8 +693,10 @@ export default function PlcTerminal({
     setSendError(null);
     setUserEndedSession(false);
     setConnectTimedOut(false);
+    resetPlcLiveAuth(device.id);
+    void nudgePlcDbWake(device.id);
     setConnectAttempt((n) => n + 1);
-  }, []);
+  }, [device.id]);
 
   const mintAndCopyCommand = useCallback(
     async (mode: "signin" | "install") => {
@@ -876,22 +886,32 @@ export default function PlcTerminal({
                   </div>
                 ) : null}
               </div>
-            ) : stage === "offline" ? (
+            ) : stage === "offline" || stage === "blocked" ? (
               <div className="plc-term__state-card">
                 <span className="plc-term__state-glyph is-muted" aria-hidden>
                   <TerminalOutline color="currentColor" height="20px" width="20px" />
                 </span>
                 <h3 className="plc-term__state-title">
-                  {t("controllerPanel.rcOfflineTitle", {
-                    host: piTargetName,
-                    defaultValue: `${piTargetName} is offline`,
-                  })}
+                  {stage === "blocked"
+                    ? t("controllerPanel.rcBlockedTitle", {
+                        host: piTargetName,
+                        defaultValue: `Remote shell not ready on ${piTargetName}`,
+                      })
+                    : t("controllerPanel.rcOfflineTitle", {
+                        host: piTargetName,
+                        defaultValue: `${piTargetName} is offline`,
+                      })}
                 </h3>
                 <p className="plc-term__state-body">
-                  {t("controllerPanel.rcOfflineBody", {
-                    host: piTargetName,
-                    defaultValue: `Make sure ${piTargetName} is powered on and bioversee-agent is running. The Pi's real hostname and shell appear automatically once online.`,
-                  })}
+                  {stage === "blocked"
+                    ? t("controllerPanel.rcBlockedBody", {
+                        host: piTargetName,
+                        defaultValue: `The live bridge is up, but the encrypted shell channel did not open. Retry in a few seconds so the Pi can pick up its live auth key, or update bioversee-agent on ${piTargetName}.`,
+                      })
+                    : t("controllerPanel.rcOfflineBody", {
+                        host: piTargetName,
+                        defaultValue: `Make sure ${piTargetName} is powered on and bioversee-agent is running. The Pi's real hostname and shell appear automatically once online.`,
+                      })}
                 </p>
                 {canAdmin ? (
                   <div className="plc-term__state-actions">
@@ -904,36 +924,38 @@ export default function PlcTerminal({
                         defaultValue: "Try again",
                       })}
                     </button>
-                    <button
-                      type="button"
-                      className="plc-term__secondary-btn"
-                      disabled={pairBusy}
-                      onClick={() => void mintAndCopyCommand("signin")}
-                    >
-                      {copiedMode === "signin" ? (
-                        <CheckmarkOutline
-                          color="currentColor"
-                          height="14px"
-                          width="14px"
-                        />
-                      ) : (
-                        <CopyOutline
-                          color="currentColor"
-                          height="14px"
-                          width="14px"
-                        />
-                      )}
-                      <span>
-                        {copiedMode === "signin"
-                          ? t("piSetup.copied")
-                          : t("controllerPanel.rcCopyAuthKey", {
-                              defaultValue: "Copy link command",
-                            })}
-                      </span>
-                    </button>
+                    {stage === "offline" ? (
+                      <button
+                        type="button"
+                        className="plc-term__secondary-btn"
+                        disabled={pairBusy}
+                        onClick={() => void mintAndCopyCommand("signin")}
+                      >
+                        {copiedMode === "signin" ? (
+                          <CheckmarkOutline
+                            color="currentColor"
+                            height="14px"
+                            width="14px"
+                          />
+                        ) : (
+                          <CopyOutline
+                            color="currentColor"
+                            height="14px"
+                            width="14px"
+                          />
+                        )}
+                        <span>
+                          {copiedMode === "signin"
+                            ? t("piSetup.copied")
+                            : t("controllerPanel.rcCopyAuthKey", {
+                                defaultValue: "Copy link command",
+                              })}
+                        </span>
+                      </button>
+                    ) : null}
                   </div>
                 ) : null}
-                {authKey ? (
+                {authKey && stage === "offline" ? (
                   <pre className="plc-term__snippet">{signinSnippet}</pre>
                 ) : null}
               </div>

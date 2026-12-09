@@ -724,6 +724,17 @@ export function subscribePlcPty(
   };
 }
 
+/** Drop cached live ticket so the next shell/IO attempt can remint after SQL deploy. */
+export function resetPlcLiveAuth(deviceId: string): void {
+  if (!deviceId) return;
+  const hub = hubs.get(deviceId.trim().toLowerCase());
+  if (!hub) return;
+  hub.ticket = null;
+  hub.ticketPromise = null;
+  hub.ticketUnsupportedUntil = 0;
+  hub.seq = 0;
+}
+
 export async function sendPtyOpen(
   deviceId: string,
   opts: { cols: number; rows: number; reset?: boolean },

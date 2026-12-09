@@ -467,27 +467,39 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
         if event.startswith("pty_"):
             if role not in ("owner", "admin"):
                 return
-            if event == "pty_open":
-                await pty_session.open_or_attach(
-                    cols=int(payload.get("cols") or 100),
-                    rows=int(payload.get("rows") or 28),
-                    reset=bool(payload.get("reset", False)),
-                    platform_id=cfg.controller.platform,
-                )
-            elif event == "pty_input":
-                data = payload.get("data")
-                if isinstance(data, str) and data:
-                    await pty_session.write_input(data)
-            elif event == "pty_resize":
-                await pty_session.resize(
-                    int(payload.get("cols") or 100),
-                    int(payload.get("rows") or 28),
-                )
-            elif event == "pty_signal":
-                sig = str(payload.get("sig") or "SIGINT")
-                await pty_session.send_signal(sig)
-            elif event == "pty_close":
-                await pty_session.close(emit_exit=True)
+            try:
+                if event == "pty_open":
+                    await pty_session.open_or_attach(
+                        cols=int(payload.get("cols") or 100),
+                        rows=int(payload.get("rows") or 28),
+                        reset=bool(payload.get("reset", False)),
+                        platform_id=cfg.controller.platform,
+                    )
+                elif event == "pty_input":
+                    data = payload.get("data")
+                    if isinstance(data, str) and data:
+                        await pty_session.write_input(data)
+                elif event == "pty_resize":
+                    await pty_session.resize(
+                        int(payload.get("cols") or 100),
+                        int(payload.get("rows") or 28),
+                    )
+                elif event == "pty_signal":
+                    sig = str(payload.get("sig") or "SIGINT")
+                    await pty_session.send_signal(sig)
+                elif event == "pty_close":
+                    await pty_session.close(emit_exit=True)
+            except Exception as exc:  # noqa: BLE001
+                log.exception("PTY event %s failed: %s", event, exc)
+                if b is not None and b.is_connected:
+                    await b.broadcast(
+                        "auth_error",
+                        {
+                            "event": event,
+                            "reason": f"pty_error:{exc}",
+                            "plc_ts": int(time.time() * 1000),
+                        },
+                    )
 
     # Perform initial handshake with pi-ingest to hydrate actuator states & live_secret
     live_secret: str | None = None

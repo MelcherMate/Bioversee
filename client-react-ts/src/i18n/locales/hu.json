@@ -999,6 +999,8 @@
     "rcExitedCode": "A shell kilépett (kód: {{code}}).",
     "rcOfflineTitle": "{{host}} offline",
     "rcOfflineBody": "Ellenőrizze, hogy {{host}} be van-e kapcsolva és fut-e a bioversee-agent. A valódi gépnév és shell automatikusan megjelenik, amint online lesz.",
+    "rcBlockedTitle": "A távoli shell még nem kész: {{host}}",
+    "rcBlockedBody": "Az élő bridge működik, de a titkosított shell csatorna nem nyílt meg. Próbálja újra pár másodperc múlva, hogy a Pi átvegye az élő auth kulcsot, vagy frissítse a bioversee-agentet itt: {{host}}.",
     "rcLinkTitle": "Raspberry Pi csatlakoztatása: {{device}}",
     "rcLinkBody": "Jelentkezzen be a Pi-n futó Bioversee appban, vagy kapcsolja össze terminálból auth-kulccsal — a valódi gépnév és login shell automatikusan csatlakozik."
   }
