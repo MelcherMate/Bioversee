@@ -192,6 +192,10 @@ export default function PlcTerminal({
   const fitAddonRef = useRef<FitAddon | null>(null);
   const stageRef = useRef<RemoteShellStage>("connecting");
   const moreWrapRef = useRef<HTMLDivElement | null>(null);
+  const ptySessionIdRef = useRef<string | null>(null);
+  const ptyLastSeqRef = useRef(0);
+  const ptyInputBufRef = useRef("");
+  const ptyInputFlushRef = useRef<number | null>(null);
 
   const fallbackLineRef = useRef<string>("");
   const fallbackRunningIdRef = useRef<string | null>(null);
@@ -357,10 +361,30 @@ export default function PlcTerminal({
   const writeLegacyPromptRef = useRef(writeLegacyPrompt);
   writeLegacyPromptRef.current = writeLegacyPrompt;
 
+  const flushPtyInput = useCallback(() => {
+    ptyInputFlushRef.current = null;
+    const chunk = ptyInputBufRef.current;
+    ptyInputBufRef.current = "";
+    if (!chunk) return;
+    void sendPtyInput(device.id, chunk);
+  }, [device.id]);
+
+  const queuePtyInput = useCallback(
+    (data: string) => {
+      if (!data) return;
+      ptyInputBufRef.current += data;
+      if (ptyInputFlushRef.current != null) return;
+      // Batch keystrokes in the same frame — cuts HMAC/WS overhead and lag.
+      ptyInputFlushRef.current = window.setTimeout(() => flushPtyInput(), 0);
+    },
+    [flushPtyInput],
+  );
+
   // Mount @xterm/xterm container (kept ready in DOM so incoming pty_ready writes immediately)
   useEffect(() => {
     const hostEl = containerRef.current;
     if (!hostEl) return;
+    hostEl.replaceChildren();
 
     const term = new Terminal({
       cursorBlink: true,
@@ -384,7 +408,7 @@ export default function PlcTerminal({
     const dataDispose = term.onData((data) => {
       if (!canAdmin) return;
       if (stageRef.current === "connected_pty") {
-        void sendPtyInput(device.id, data);
+        queuePtyInput(data);
         return;
       }
       if (stageRef.current !== "connected_legacy") return;
@@ -451,11 +475,17 @@ export default function PlcTerminal({
       themeObserver.disconnect();
       resizeObserver.disconnect();
       dataDispose.dispose();
+      if (ptyInputFlushRef.current != null) {
+        window.clearTimeout(ptyInputFlushRef.current);
+        ptyInputFlushRef.current = null;
+      }
+      ptyInputBufRef.current = "";
       term.dispose();
       xtermRef.current = null;
       fitAddonRef.current = null;
+      hostEl.replaceChildren();
     };
-  }, [device.id, canAdmin]);
+  }, [device.id, canAdmin, queuePtyInput]);
 
   // Fit & focus xterm whenever session becomes visible or modal expands
   useEffect(() => {
@@ -491,11 +521,18 @@ export default function PlcTerminal({
         setConnectTimedOut(false);
         setSendError(null);
         const term = xtermRef.current;
-        if (term) {
-          term.reset();
-          if (ev.scrollback) {
-            term.write(ev.scrollback);
-          }
+        if (!term) return;
+
+        const sessionId = ev.session_id ?? null;
+        const remoteSeq = Number(ev.seq) || 0;
+        const alreadyLive =
+          sessionId != null &&
+          sessionId === ptySessionIdRef.current &&
+          ptyLastSeqRef.current > 0 &&
+          remoteSeq <= ptyLastSeqRef.current;
+
+        if (alreadyLive) {
+          // Attach ack for a session we are already streaming — don't replay scrollback.
           window.setTimeout(() => {
             try {
               fitAddonRef.current?.fit();
@@ -505,11 +542,41 @@ export default function PlcTerminal({
               // ignore
             }
           }, 40);
+          return;
         }
+
+        ptySessionIdRef.current = sessionId;
+        ptyLastSeqRef.current = remoteSeq;
+        term.reset();
+        if (ev.scrollback) {
+          term.write(ev.scrollback);
+        }
+        window.setTimeout(() => {
+          try {
+            fitAddonRef.current?.fit();
+            void sendPtyResize(device.id, term.cols, term.rows);
+            term.focus();
+          } catch {
+            // ignore
+          }
+        }, 40);
       },
       onOutput: (ev) => {
         setPtyAttached(true);
         setUserEndedSession(false);
+        const sessionId = ev.session_id ?? null;
+        const seq = Number(ev.seq) || 0;
+        if (
+          sessionId &&
+          sessionId === ptySessionIdRef.current &&
+          seq > 0 &&
+          seq <= ptyLastSeqRef.current
+        ) {
+          // Drop frames already covered by pty_ready scrollback (or duplicates).
+          return;
+        }
+        if (sessionId) ptySessionIdRef.current = sessionId;
+        if (seq > ptyLastSeqRef.current) ptyLastSeqRef.current = seq;
         if (ev.cwd) {
           setPtyMeta((prev) => (prev ? { ...prev, cwd: ev.cwd! } : prev));
         }
@@ -519,6 +586,8 @@ export default function PlcTerminal({
         setPtyAttached(false);
         setExitCode(ev.exit_code);
         setUserEndedSession(true);
+        ptySessionIdRef.current = null;
+        ptyLastSeqRef.current = 0;
       },
       onAuthError: (reason) => {
         setSendError(`Authentication error: ${reason}`);
@@ -673,6 +742,8 @@ export default function PlcTerminal({
     setUserEndedSession(false);
     setExitCode(null);
     setConnectTimedOut(false);
+    ptySessionIdRef.current = null;
+    ptyLastSeqRef.current = 0;
     resetPlcLiveAuth(device.id);
     void nudgePlcDbWake(device.id);
     setConnectAttempt((n) => n + 1);
@@ -687,6 +758,8 @@ export default function PlcTerminal({
     setUserEndedSession(true);
     setPtyAttached(false);
     setExitCode(null);
+    ptySessionIdRef.current = null;
+    ptyLastSeqRef.current = 0;
     if (canAdmin) {
       await sendPtyClose(device.id);
     }
@@ -875,6 +948,56 @@ export default function PlcTerminal({
 
         <div className="plc-term__tools">
           {isTerminalVisible && canAdmin ? (
+            <div
+              className="plc-term__macros"
+              role="toolbar"
+              aria-label={t("controllerPanel.termQuickBar")}
+            >
+              {primaryMacros.map((macro) => (
+                <button
+                  key={macro.id}
+                  type="button"
+                  className="plc-term__macro-chip"
+                  onClick={() => sendMacro(macro.cmd)}
+                >
+                  {macro.label}
+                </button>
+              ))}
+              <div className="plc-term__more-wrap" ref={moreWrapRef}>
+                <button
+                  type="button"
+                  className={`plc-term__macro-chip plc-term__macro-chip--more${moreOpen ? " is-open" : ""}`}
+                  aria-expanded={moreOpen}
+                  aria-haspopup="menu"
+                  onClick={() => setMoreOpen((open) => !open)}
+                >
+                  <span>{t("controllerPanel.termQuickMore")}</span>
+                  <ChevronDownOutline
+                    color="currentColor"
+                    height="12px"
+                    width="12px"
+                  />
+                </button>
+                {moreOpen ? (
+                  <div className="plc-term__more-menu" role="menu">
+                    {moreMacros.map((macro) => (
+                      <button
+                        key={macro.id}
+                        type="button"
+                        role="menuitem"
+                        className="plc-term__more-item"
+                        onClick={() => sendMacro(macro.cmd)}
+                      >
+                        {macro.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
+          {isTerminalVisible && canAdmin ? (
             <>
               <button
                 type="button"
@@ -920,48 +1043,6 @@ export default function PlcTerminal({
           </button>
         </div>
       </header>
-
-      {isTerminalVisible && canAdmin ? (
-        <div className="plc-term__macros" role="toolbar" aria-label={t("controllerPanel.termQuickBar")}>
-          {primaryMacros.map((macro) => (
-            <button
-              key={macro.id}
-              type="button"
-              className="plc-term__macro-chip"
-              onClick={() => sendMacro(macro.cmd)}
-            >
-              {macro.label}
-            </button>
-          ))}
-          <div className="plc-term__more-wrap" ref={moreWrapRef}>
-            <button
-              type="button"
-              className={`plc-term__macro-chip plc-term__macro-chip--more${moreOpen ? " is-open" : ""}`}
-              aria-expanded={moreOpen}
-              aria-haspopup="menu"
-              onClick={() => setMoreOpen((open) => !open)}
-            >
-              <span>{t("controllerPanel.termQuickMore")}</span>
-              <ChevronDownOutline color="currentColor" height="12px" width="12px" />
-            </button>
-            {moreOpen ? (
-              <div className="plc-term__more-menu" role="menu">
-                {moreMacros.map((macro) => (
-                  <button
-                    key={macro.id}
-                    type="button"
-                    role="menuitem"
-                    className="plc-term__more-item"
-                    onClick={() => sendMacro(macro.cmd)}
-                  >
-                    {macro.label}
-                  </button>
-                ))}
-              </div>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
 
       <div className="plc-term__stage">
         {/* Real xterm canvas — ONLY visible once connected to the actual Pi */}

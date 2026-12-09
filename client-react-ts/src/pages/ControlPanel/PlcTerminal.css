@@ -18,12 +18,13 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   min-height: 42px;
   padding: 6px 10px 6px 14px;
   background: color-mix(in srgb, var(--bv-fill) 52%, var(--bv-card));
   border-bottom: 1px solid var(--bv-line);
   flex-shrink: 0;
+  flex-wrap: wrap;
 }
 
 .plc-term__identity {
@@ -123,12 +124,11 @@
 .plc-term__macros {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex-wrap: wrap;
-  padding: 7px 10px 8px 14px;
-  background: color-mix(in srgb, var(--bv-fill) 34%, var(--bv-card));
-  border-bottom: 1px solid var(--bv-line);
-  flex-shrink: 0;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  min-width: 0;
 }
 
 .plc-term__macro-chip {
@@ -171,7 +171,7 @@
 .plc-term__more-menu {
   position: absolute;
   top: calc(100% + 6px);
-  left: 0;
+  right: 0;
   z-index: 30;
   min-width: 180px;
   padding: 5px;

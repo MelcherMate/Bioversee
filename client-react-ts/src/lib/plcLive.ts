@@ -101,6 +101,7 @@ type PlcHub = {
   ticketPromise: Promise<LiveTicket | null> | null;
   ticketUnsupportedUntil: number;
   seq: number;
+  lastPtyOutKey: string | null;
   pingTimer: number | null;
   teardownTimer: number | null;
   destroy: () => void;
@@ -334,6 +335,7 @@ function getOrCreateHub(deviceId: string): PlcHub {
     ticketPromise: null,
     ticketUnsupportedUntil: 0,
     seq: 0,
+    lastPtyOutKey: null,
     pingTimer: null,
     teardownTimer: null,
     destroy: () => {
@@ -527,6 +529,10 @@ function getOrCreateHub(deviceId: string): PlcHub {
     .on("broadcast", { event: "pty_output" }, ({ payload }) => {
       if (!payload || typeof payload !== "object") return;
       const ev = payload as PtyOutputEvent;
+      const key =
+        ev.session_id && ev.seq != null ? `${ev.session_id}:${ev.seq}` : null;
+      if (key && hub.lastPtyOutKey === key) return;
+      if (key) hub.lastPtyOutKey = key;
       for (const l of hub.ptyListeners) l.onOutput?.(ev);
     })
     .on("broadcast", { event: "pty_exit" }, ({ payload }) => {

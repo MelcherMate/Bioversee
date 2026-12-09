@@ -222,6 +222,21 @@ class LivePtySession:
             except OSError:
                 pass
 
+        # Absorb any coalesced-but-unsent bytes into scrollback-only replay.
+        # Otherwise pty_ready scrollback and the pending pty_output flush both
+        # deliver the same prompt/MOTD and the browser shows doubled characters.
+        flush = self._flush_task
+        if flush is not None and not flush.done():
+            flush.cancel()
+            try:
+                await flush
+            except asyncio.CancelledError:
+                pass
+            except Exception:  # noqa: BLE001
+                pass
+        self._flush_task = None
+        self._pending_out.clear()
+
         replay = self._scrollback.decode("utf-8", errors="replace")
         await self._emit(
             "pty_ready",
