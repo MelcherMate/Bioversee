@@ -4,7 +4,7 @@ from typing import Any
 
 import httpx
 
-from bioversee_pi.auth import get_access_token
+from bioversee_pi.auth import get_access_token, is_jwt_expired_error
 from bioversee_pi.config import (
     AppSettings,
     ControllerProfile,
@@ -21,15 +21,42 @@ class DevicesError(Exception):
     pass
 
 
-async def _authed_headers(settings: AppSettings) -> dict[str, str]:
-    token = await get_access_token(settings)
+async def _authed_headers(
+    settings: AppSettings,
+    *,
+    force_refresh: bool = False,
+) -> dict[str, str]:
+    token = await get_access_token(settings, force_refresh=force_refresh)
     if not token:
-        raise DevicesError("Not signed in")
+        raise DevicesError("Not signed in — open Settings and sign in again")
     return {
         "apikey": settings.supabase_anon_key,
         "Authorization": f"Bearer {token}",
         "Content-Type": "application/json",
     }
+
+
+def _auth_error_message(res: httpx.Response) -> str:
+    text = res.text
+    if is_jwt_expired_error(text):
+        return "Session expired — open Settings and sign in again, then retry Finish setup"
+    return text
+
+
+async def _post_rpc(
+    settings: AppSettings,
+    path: str,
+    payload: dict[str, Any],
+) -> httpx.Response:
+    """POST a REST/RPC call, refreshing the JWT once if PostgREST says it expired."""
+    base = settings.supabase_url.rstrip("/")
+    headers = await _authed_headers(settings)
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        res = await client.post(f"{base}{path}", headers=headers, json=payload)
+        if res.status_code >= 400 and is_jwt_expired_error(res.text):
+            headers = await _authed_headers(settings, force_refresh=True)
+            res = await client.post(f"{base}{path}", headers=headers, json=payload)
+        return res
 
 
 def _extract_tag(config: Any) -> dict[str, str] | None:
@@ -137,27 +164,20 @@ async def create_device(
     plant_id: str | None = None,
 ) -> dict[str, Any]:
     """Create a named device owned by the signed-in user (RPC create_my_device)."""
-    headers = await _authed_headers(settings)
-    base = settings.supabase_url.rstrip("/")
     trimmed = (name or "").strip()
     if not trimmed:
         raise DevicesError("Device name is required")
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        payload: dict[str, Any] = {
-            "p_type": device_type,
-            "p_name": trimmed,
-            "p_member_emails": [],
-            "p_member_role": "viewer",
-        }
-        if plant_id:
-            payload["p_plant_id"] = plant_id
-        res = await client.post(
-            f"{base}/rest/v1/rpc/create_my_device",
-            headers=headers,
-            json=payload,
-        )
+    payload: dict[str, Any] = {
+        "p_type": device_type,
+        "p_name": trimmed,
+        "p_member_emails": [],
+        "p_member_role": "viewer",
+    }
+    if plant_id:
+        payload["p_plant_id"] = plant_id
+    res = await _post_rpc(settings, "/rest/v1/rpc/create_my_device", payload)
     if res.status_code >= 400:
-        raise DevicesError(res.text)
+        raise DevicesError(_auth_error_message(res))
     device_id = res.json()
     if isinstance(device_id, dict):
         device_id = device_id.get("id") or device_id.get("create_my_device")
@@ -215,8 +235,6 @@ async def update_device_pi_wiring(
     wiring: list[WiringEntry],
     controller: ControllerProfile | None = None,
 ) -> dict[str, Any]:
-    headers = await _authed_headers(settings)
-    base = settings.supabase_url.rstrip("/")
     live_host = read_system_hostname()
     lan_ip = detect_lan_ip()
     svc_user = detect_service_user()
@@ -238,14 +256,13 @@ async def update_device_pi_wiring(
         if lan_ip:
             ctrl_dump["lan_ip"] = lan_ip
         patch["controller"] = ctrl_dump
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        res = await client.post(
-            f"{base}/rest/v1/rpc/update_my_device_config",
-            headers=headers,
-            json={"p_device_id": device_id, "p_config": patch},
-        )
+    res = await _post_rpc(
+        settings,
+        "/rest/v1/rpc/update_my_device_config",
+        {"p_device_id": device_id, "p_config": patch},
+    )
     if res.status_code >= 400:
-        raise DevicesError(res.text)
+        raise DevicesError(_auth_error_message(res))
     return res.json() if res.content else {}
 
 

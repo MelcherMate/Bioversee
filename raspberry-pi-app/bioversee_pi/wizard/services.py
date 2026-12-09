@@ -570,6 +570,10 @@ async def finish_setup(settings: AppSettings) -> dict[str, Any]:
 
     cloud_error = None
     try:
+        # Refresh a stale browser/password session before pushing wiring to the cloud.
+        from bioversee_pi import auth as auth_mod
+
+        await auth_mod.get_access_token(settings, force_refresh=False)
         await update_device_pi_wiring(
             settings, cfg.device_id, cfg.wiring, controller=cfg.controller
         )
