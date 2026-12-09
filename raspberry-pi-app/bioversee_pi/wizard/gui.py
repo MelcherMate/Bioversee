@@ -3460,38 +3460,115 @@ class WizardApp:
             return f"Pin {physical}"
         return f"{physical} · {pin.get('label')}"
 
-    def _default_pin_for_lead(self, item: dict[str, Any], lead: dict[str, Any]) -> int | None:
+    def _occupied_signal_pins(self) -> set[int]:
+        """GPIO pins already claimed by confirmed wiring (power/GND are shareable)."""
+        occupied: set[int] = set()
+        for physical, (meta) in list(self._pin_meta.items()):
+            if physical not in self._wired_pin_owners:
+                continue
+            # Only exclusive signal GPIOs count as occupied.
+            if meta.get("bcm") is not None and str(meta.get("kind") or "gpio") == "gpio":
+                occupied.add(int(physical))
+        if occupied:
+            return occupied
+        # Fallback if header board hasn't painted owners yet.
+        try:
+            st = services.gpio_wiring_snapshot()
+        except Exception:  # noqa: BLE001
+            return occupied
+        by_phys = {
+            int(p["physical"]): p for p in self.pins if p.get("physical") is not None
+        }
+        for num in st.get("confirmed_physical") or []:
+            pin = by_phys.get(int(num))
+            if pin and pin.get("bcm") is not None:
+                occupied.add(int(num))
+        return occupied
+
+    def _default_pin_for_lead(
+        self,
+        item: dict[str, Any],
+        lead: dict[str, Any],
+        *,
+        occupied: set[int] | None = None,
+        reserved: set[int] | None = None,
+    ) -> int | None:
+        """Suggest pins for a new peripheral.
+
+        Power / GND are shared rails — always suggest the usual ones.
+        I2C SDA/SCL stay on the fixed bus pins (shared by multiple devices).
+        Data / signal / trig / echo auto-pick the first free GPIO.
+        """
         from bioversee_pi.gpio.header import BCM_TO_PHYSICAL, HEADER_PINS
 
         by_phys = {p.physical: p for p in HEADER_PINS}
-        kind = lead.get("kind")
+        kind = str(lead.get("kind") or "")
         default_bcm = item.get("default_bcm")
-        bus = item.get("bus")
-        pick: int | None = None
-        if kind in ("data", "signal", "trig"):
-            if default_bcm is not None:
-                pick = BCM_TO_PHYSICAL.get(int(default_bcm))
-        elif kind == "echo":
-            if default_bcm is not None:
-                pick = BCM_TO_PHYSICAL.get(int(default_bcm) + 1) or BCM_TO_PHYSICAL.get(24)
-        elif kind == "sda":
-            pick = BCM_TO_PHYSICAL.get(2)
-        elif kind == "scl":
-            pick = BCM_TO_PHYSICAL.get(3)
-        elif kind == "power":
-            pick = 2 if bus in ("ultrasonic", "analog") else 1
-        elif kind == "gnd":
+        bus = str(item.get("bus") or "")
+        taken = set(occupied or ())
+        session = reserved if reserved is not None else set()
+
+        # Shared power / ground — user wires these separately; reuse is fine.
+        if kind == "power":
+            return 2 if bus in ("ultrasonic", "analog") else 1
+        if kind == "gnd":
             if default_bcm is not None:
                 data_phys = BCM_TO_PHYSICAL.get(int(default_bcm))
                 if data_phys:
                     for candidate in (data_phys + 2, data_phys - 1, data_phys + 1, 6, 9, 14):
                         pin = by_phys.get(candidate)
                         if pin and pin.kind == "gnd":
-                            pick = candidate
-                            break
-            if pick is None:
-                pick = 6
-        return pick
+                            return candidate
+            return 6
+
+        # Shared I2C bus pins — multiple probes use the same SDA/SCL.
+        if kind == "sda":
+            return BCM_TO_PHYSICAL.get(2)
+        if kind == "scl":
+            return BCM_TO_PHYSICAL.get(3)
+
+        # Exclusive signal GPIOs — auto-select a free pin.
+        preferred: list[int] = []
+        if kind in ("data", "signal", "trig") and default_bcm is not None:
+            phys = BCM_TO_PHYSICAL.get(int(default_bcm))
+            if phys is not None:
+                preferred.append(phys)
+        elif kind == "echo":
+            if default_bcm is not None:
+                phys = BCM_TO_PHYSICAL.get(int(default_bcm) + 1)
+                if phys is not None:
+                    preferred.append(phys)
+            preferred.append(BCM_TO_PHYSICAL.get(24) or 18)
+
+        # Prefer non-I2C GPIOs for general signals so the I2C bus stays clean.
+        i2c_pins = {BCM_TO_PHYSICAL.get(2), BCM_TO_PHYSICAL.get(3)}
+        gpio_order = [
+            p.physical
+            for p in HEADER_PINS
+            if p.bcm is not None and p.physical not in i2c_pins
+        ]
+        # Fall back to I2C pins only if nothing else is free.
+        gpio_order.extend(
+            p.physical for p in HEADER_PINS if p.physical in i2c_pins and p.bcm is not None
+        )
+
+        candidates: list[int] = []
+        for phys in preferred:
+            if phys is not None and phys not in candidates:
+                candidates.append(phys)
+        for phys in gpio_order:
+            if phys not in candidates:
+                candidates.append(phys)
+
+        for phys in candidates:
+            if phys in taken or phys in session:
+                continue
+            pin = by_phys.get(phys)
+            if not pin or pin.bcm is None:
+                continue
+            session.add(phys)
+            return phys
+        return None
 
     def _open_manual_wiring_popup(self, item: dict[str, Any]) -> None:
         ctk = self.ctk
@@ -3539,6 +3616,8 @@ class WizardApp:
         selections: dict[str, int | None] = {}
         pin_buttons: dict[str, Any] = {}
         err = ctk.CTkLabel(body, text="", text_color=_DANGER, wraplength=560, justify="left")
+        occupied = self._occupied_signal_pins()
+        reserved: set[int] = set()
 
         def refresh_btn(lead_id: str) -> None:
             btn = pin_buttons.get(lead_id)
@@ -3551,16 +3630,32 @@ class WizardApp:
             )
 
         def apply_pin(lead_id: str, physical: int | None) -> None:
+            previous = selections.get(lead_id)
+            if previous is not None:
+                reserved.discard(previous)
             selections[lead_id] = physical
+            if physical is not None:
+                reserved.add(physical)
             refresh_btn(lead_id)
             if _alive(err):
                 err.configure(text="")
 
         def open_pin_picker(lead_id: str, lead: dict[str, Any]) -> None:
+            kind = str(lead.get("kind") or "")
             options: list[tuple[str, Any]] = [(self._tr("manual_clear_pin"), None)]
             for pin in self.pins:
                 physical = int(pin["physical"])
-                options.append((f"{physical} · {pin['label']}", physical))
+                label = f"{physical} · {pin['label']}"
+                is_gpio = pin.get("bcm") is not None
+                # For exclusive signal leads, mark GPIOs already used elsewhere.
+                if (
+                    kind in ("data", "signal", "trig", "echo")
+                    and is_gpio
+                    and physical in occupied
+                    and selections.get(lead_id) != physical
+                ):
+                    label = f"{label}  ·  {self._tr('pin_used')}"
+                options.append((label, physical))
             self._open_list_picker(
                 title=self._tr("manual_pin"),
                 subtitle=str(lead.get("label") or lead_id),
@@ -3570,7 +3665,9 @@ class WizardApp:
 
         for lead in wires:
             lead_id = str(lead["id"])
-            selections[lead_id] = self._default_pin_for_lead(item, lead)
+            selections[lead_id] = self._default_pin_for_lead(
+                item, lead, occupied=occupied, reserved=reserved
+            )
             card = ctk.CTkFrame(
                 body, fg_color=_CARD, corner_radius=10, border_width=1, border_color=_LINE
             )

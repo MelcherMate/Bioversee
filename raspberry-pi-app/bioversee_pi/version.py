@@ -9,7 +9,7 @@ from __future__ import annotations
 from importlib import metadata
 from pathlib import Path
 
-_FALLBACK_VERSION = "2.3.5"
+_FALLBACK_VERSION = "2.3.6"
 
 
 def read_version_file(path: Path | None = None) -> str:
