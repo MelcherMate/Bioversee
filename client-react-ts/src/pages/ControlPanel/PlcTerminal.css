@@ -2,9 +2,9 @@
 .plc-term {
   display: flex;
   flex-direction: column;
-  flex: 1;
-  min-height: 430px;
-  height: 100%;
+  flex: 1 1 auto;
+  /* Compact modal: keep a usable terminal height without forcing overflow. */
+  min-height: min(430px, calc(100vh - 180px));
   margin: 14px 18px 18px;
   border-radius: var(--bv-radius-md, 12px);
   overflow: hidden;
@@ -12,6 +12,11 @@
   color: var(--bv-text);
   border: 1px solid var(--bv-line);
   font-family: var(--bv-font);
+}
+
+/* Expanded modal has a fixed viewport-fit height — allow the terminal to shrink into it. */
+.ctrl-modal__dialog.is-expanded .plc-term {
+  min-height: 0;
 }
 
 .plc-term__header {
@@ -213,8 +218,8 @@
 .plc-term__stage {
   position: relative;
   display: flex;
-  flex: 1;
-  min-height: 340px;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: hidden;
 }
 

@@ -22,10 +22,11 @@
 .ctrl-modal__dialog {
   position: relative;
   width: min(980px, 100%);
-  max-height: min(92vh, 740px);
+  max-height: min(740px, calc(100vh - 40px));
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  min-height: 0;
   border-radius: var(--bv-radius-md, 16px);
   background: var(--bv-card);
   border: 1px solid var(--bv-glass-border, rgba(148, 163, 184, 0.24));
@@ -34,9 +35,9 @@
 }
 
 .ctrl-modal__dialog.is-expanded {
-  width: min(1360px, 96vw);
-  height: min(88vh, 880px);
-  max-height: 92vh;
+  width: min(1360px, calc(100vw - 40px));
+  height: min(880px, calc(100vh - 40px));
+  max-height: calc(100vh - 40px);
 }
 
 .ctrl-modal__form {
@@ -54,6 +55,7 @@
   padding: 13px 20px;
   border-bottom: 1px solid var(--bv-line);
   background: color-mix(in srgb, var(--bv-fill) 45%, var(--bv-card));
+  flex-shrink: 0;
 }
 
 .ctrl-modal__head-left {
