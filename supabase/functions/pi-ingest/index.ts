@@ -3,9 +3,11 @@
 // Auth: X-Device-Key: bvpi_...  (or Authorization: Bearer bvpi_...)
 //
 // POST body actions:
-//   { "action": "sensors", "readings": [{ "name": "temperature", "value": 28.1 }, ...] }
-//   { "action": "actuators" }  → latest slider/switch states for the device
-//   { "action": "config", "config": { "pi": { "wiring": [...] } } }  → merge devices.config
+//   { "action": "handshake" } → device_id, device_name, live_secret, sliders, switches, config
+//   { "action": "sensors", "readings": [{ "name": "temperature", "value": 28.1, "created_at"?: "..." }] }
+//   { "action": "actuators" } → latest slider/switch states + live_secret + service/terminal specs
+//   { "action": "config", "config": { ... } } → atomic deep-merge into devices.config
+//   { "action": "sync", "readings"?: [...], "config"?: {...} } → combined batch flush + state fetch
 //
 // Secrets: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (auto-injected)
 
@@ -54,80 +56,20 @@ Deno.serve(async (req) => {
     const action = (body.action as string | undefined) ?? "sensors";
 
     if (action === "sensors") {
-      const readings = Array.isArray(body.readings) ? body.readings : [];
-      if (!readings.length) {
-        return json({ ok: false, error: "readings required" }, 400);
+      const inserted = await insertReadings(supabase, deviceId as string, body.readings);
+      if ("error" in inserted) {
+        return json({ ok: false, error: inserted.error }, inserted.status);
       }
-
-      const rows = readings.map(
-        (r: { name?: string; value?: number; created_at?: string }) => ({
-          device_id: deviceId,
-          name: String(r.name ?? ""),
-          value: Number(r.value),
-          user_id: null,
-          ...(r.created_at ? { created_at: r.created_at, updated_at: r.created_at } : {}),
-        }),
-      );
-
-      for (const row of rows) {
-        if (!row.name || Number.isNaN(row.value)) {
-          return json({ ok: false, error: "Each reading needs name and numeric value" }, 400);
-        }
-      }
-
-      const { error } = await supabase.from("sensors").insert(rows);
-      if (error) {
-        console.error("sensors insert", error);
-        return json({ ok: false, error: error.message }, 500);
-      }
-      return json({ ok: true, inserted: rows.length, device_id: deviceId }, 200);
+      return json({ ok: true, inserted: inserted.count, device_id: deviceId }, 200);
     }
 
-    if (action === "actuators") {
-      const [sliders, switches, devRes] = await Promise.all([
-        latestByName(supabase, "actuator_sliders", deviceId as string, "state"),
-        latestByName(supabase, "actuator_switches", deviceId as string, "state"),
-        supabase
-          .from("devices")
-          .select("config")
-          .eq("id", deviceId)
-          .maybeSingle(),
-      ]);
-      const cfgObj =
-        devRes.data?.config &&
-        typeof devRes.data.config === "object" &&
-        !Array.isArray(devRes.data.config)
-          ? (devRes.data.config as Record<string, unknown>)
-          : {};
-      const ctrlObj =
-        cfgObj.controller &&
-        typeof cfgObj.controller === "object" &&
-        !Array.isArray(cfgObj.controller)
-          ? (cfgObj.controller as Record<string, unknown>)
-          : {};
-      const controllerService =
-        ctrlObj.service &&
-        typeof ctrlObj.service === "object" &&
-        !Array.isArray(ctrlObj.service)
-          ? ctrlObj.service
-          : null;
-      const terminalReq =
-        cfgObj.terminal_req &&
-        typeof cfgObj.terminal_req === "object" &&
-        !Array.isArray(cfgObj.terminal_req)
-          ? cfgObj.terminal_req
-          : null;
-      return json(
-        {
-          ok: true,
-          device_id: deviceId,
-          sliders,
-          switches,
-          controller_service: controllerService,
-          terminal_req: terminalReq,
-        },
-        200,
+    if (action === "handshake" || action === "actuators") {
+      const state = await fetchControlBundle(
+        supabase,
+        deviceId as string,
+        action === "handshake" || Boolean(body.include_secret),
       );
+      return json({ ok: true, ...state }, 200);
     }
 
     if (action === "config") {
@@ -135,34 +77,42 @@ Deno.serve(async (req) => {
       if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
         return json({ ok: false, error: "config object required" }, 400);
       }
-
-      const { data: device, error: fetchError } = await supabase
-        .from("devices")
-        .select("config")
-        .eq("id", deviceId)
-        .maybeSingle();
-
-      if (fetchError) {
-        return json({ ok: false, error: fetchError.message }, 500);
+      const merged = await atomicMergeConfig(
+        supabase,
+        deviceId as string,
+        patch as Record<string, unknown>,
+      );
+      if ("error" in merged) {
+        return json({ ok: false, error: merged.error }, 500);
       }
+      return json({ ok: true, device_id: deviceId, config: merged.config }, 200);
+    }
 
-      const current =
-        device?.config && typeof device.config === "object" && !Array.isArray(device.config)
-          ? (device.config as Record<string, unknown>)
-          : {};
-      const merged = deepMerge(current, patch as Record<string, unknown>);
-
-      const { data: updated, error: updateError } = await supabase
-        .from("devices")
-        .update({ config: merged })
-        .eq("id", deviceId)
-        .select("config")
-        .maybeSingle();
-
-      if (updateError) {
-        return json({ ok: false, error: updateError.message }, 500);
+    if (action === "sync") {
+      let insertedCount = 0;
+      if (Array.isArray(body.readings) && body.readings.length > 0) {
+        const res = await insertReadings(supabase, deviceId as string, body.readings);
+        if ("error" in res) {
+          return json({ ok: false, error: res.error }, res.status);
+        }
+        insertedCount = res.count;
       }
-      return json({ ok: true, device_id: deviceId, config: updated?.config ?? merged }, 200);
+      if (body.config && typeof body.config === "object" && !Array.isArray(body.config)) {
+        const merged = await atomicMergeConfig(
+          supabase,
+          deviceId as string,
+          body.config as Record<string, unknown>,
+        );
+        if ("error" in merged) {
+          return json({ ok: false, error: merged.error }, 500);
+        }
+      }
+      const state = await fetchControlBundle(
+        supabase,
+        deviceId as string,
+        Boolean(body.include_secret),
+      );
+      return json({ ok: true, inserted: insertedCount, ...state }, 200);
     }
 
     return json({ ok: false, error: `Unknown action: ${action}` }, 400);
@@ -181,6 +131,153 @@ function extractApiKey(req: Request): string | null {
     if (token.startsWith("bvpi_")) return token;
   }
   return null;
+}
+
+async function insertReadings(
+  supabase: ReturnType<typeof createClient>,
+  deviceId: string,
+  rawReadings: unknown,
+): Promise<{ count: number } | { error: string; status: number }> {
+  const readings = Array.isArray(rawReadings) ? rawReadings : [];
+  if (!readings.length) {
+    return { error: "readings required", status: 400 };
+  }
+
+  const rows = readings.map(
+    (r: { name?: string; value?: number; created_at?: string }) => ({
+      device_id: deviceId,
+      name: String(r.name ?? ""),
+      value: Number(r.value),
+      user_id: null,
+      ...(r.created_at ? { created_at: r.created_at, updated_at: r.created_at } : {}),
+    }),
+  );
+
+  for (const row of rows) {
+    if (!row.name || Number.isNaN(row.value)) {
+      return { error: "Each reading needs name and numeric value", status: 400 };
+    }
+  }
+
+  const { error } = await supabase.from("sensors").insert(rows);
+  if (error) {
+    console.error("sensors insert", error);
+    return { error: error.message, status: 500 };
+  }
+  return { count: rows.length };
+}
+
+async function fetchLiveSecret(
+  supabase: ReturnType<typeof createClient>,
+  deviceId: string,
+): Promise<string | null> {
+  try {
+    const { data, error } = await supabase.rpc("ensure_device_live_secret", {
+      p_device_id: deviceId,
+    });
+    if (error || typeof data !== "string" || !data.trim()) return null;
+    return data.trim();
+  } catch {
+    return null;
+  }
+}
+
+async function fetchControlBundle(
+  supabase: ReturnType<typeof createClient>,
+  deviceId: string,
+  includeSecret: boolean,
+): Promise<Record<string, unknown>> {
+  const [sliders, switches, devRes, liveSecret] = await Promise.all([
+    latestByName(supabase, "actuator_sliders", deviceId, "state"),
+    latestByName(supabase, "actuator_switches", deviceId, "state"),
+    supabase
+      .from("devices")
+      .select("name, type, config")
+      .eq("id", deviceId)
+      .maybeSingle(),
+    includeSecret ? fetchLiveSecret(supabase, deviceId) : Promise.resolve(null),
+  ]);
+
+  const cfgObj =
+    devRes.data?.config &&
+    typeof devRes.data.config === "object" &&
+    !Array.isArray(devRes.data.config)
+      ? (devRes.data.config as Record<string, unknown>)
+      : {};
+  const ctrlObj =
+    cfgObj.controller &&
+    typeof cfgObj.controller === "object" &&
+    !Array.isArray(cfgObj.controller)
+      ? (cfgObj.controller as Record<string, unknown>)
+      : {};
+  const controllerService =
+    ctrlObj.service &&
+    typeof ctrlObj.service === "object" &&
+    !Array.isArray(ctrlObj.service)
+      ? ctrlObj.service
+      : null;
+  const terminalReq =
+    cfgObj.terminal_req &&
+    typeof cfgObj.terminal_req === "object" &&
+    !Array.isArray(cfgObj.terminal_req)
+      ? cfgObj.terminal_req
+      : null;
+
+  return {
+    device_id: deviceId,
+    device_name: devRes.data?.name ?? null,
+    device_type: devRes.data?.type ?? null,
+    sliders,
+    switches,
+    controller_service: controllerService,
+    terminal_req: terminalReq,
+    config: cfgObj,
+    ...(liveSecret ? { live_secret: liveSecret } : {}),
+  };
+}
+
+async function atomicMergeConfig(
+  supabase: ReturnType<typeof createClient>,
+  deviceId: string,
+  patch: Record<string, unknown>,
+): Promise<{ config: Record<string, unknown> } | { error: string }> {
+  // Prefer atomic server-side jsonb_deep_merge RPC when plc_live_realtime.sql is applied.
+  const rpcRes = await supabase.rpc("merge_device_config", {
+    p_device_id: deviceId,
+    p_patch: patch,
+  });
+  if (!rpcRes.error && rpcRes.data && typeof rpcRes.data === "object" && !Array.isArray(rpcRes.data)) {
+    return { config: rpcRes.data as Record<string, unknown> };
+  }
+
+  // Graceful fallback if merge_device_config SQL hasn't been executed yet.
+  const { data: device, error: fetchError } = await supabase
+    .from("devices")
+    .select("config")
+    .eq("id", deviceId)
+    .maybeSingle();
+
+  if (fetchError) {
+    return { error: fetchError.message };
+  }
+
+  const current =
+    device?.config && typeof device.config === "object" && !Array.isArray(device.config)
+      ? (device.config as Record<string, unknown>)
+      : {};
+  const merged = deepMerge(current, patch);
+
+  const { data: updated, error: updateError } = await supabase
+    .from("devices")
+    .update({ config: merged })
+    .eq("id", deviceId)
+    .select("config")
+    .maybeSingle();
+
+  if (updateError) {
+    return { error: updateError.message };
+  }
+  return { config: (updated?.config as Record<string, unknown>) ?? merged };
 }
 
 async function latestByName(

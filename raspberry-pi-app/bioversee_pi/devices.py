@@ -262,13 +262,38 @@ async def update_device_controller(
     return res.json() if res.content else {}
 
 
+_INGEST_CLIENT: httpx.AsyncClient | None = None
+
+
+def _get_ingest_client() -> httpx.AsyncClient:
+    global _INGEST_CLIENT
+    if _INGEST_CLIENT is None or _INGEST_CLIENT.is_closed:
+        _INGEST_CLIENT = httpx.AsyncClient(
+            timeout=httpx.Timeout(15.0, connect=6.0),
+            limits=httpx.Limits(
+                max_keepalive_connections=6,
+                max_connections=12,
+                keepalive_expiry=60.0,
+            ),
+        )
+    return _INGEST_CLIENT
+
+
+async def close_ingest_client() -> None:
+    global _INGEST_CLIENT
+    if _INGEST_CLIENT is not None and not _INGEST_CLIENT.is_closed:
+        await _INGEST_CLIENT.aclose()
+    _INGEST_CLIENT = None
+
+
 async def pi_ingest(
     settings: AppSettings,
     api_key: str,
     payload: dict[str, Any],
 ) -> dict[str, Any]:
     url = f"{settings.supabase_url.rstrip('/')}{settings.ingest_path}"
-    async with httpx.AsyncClient(timeout=20.0) as client:
+    client = _get_ingest_client()
+    try:
         res = await client.post(
             url,
             headers={
@@ -277,6 +302,9 @@ async def pi_ingest(
             },
             json=payload,
         )
+    except httpx.TransportError as exc:
+        await close_ingest_client()
+        raise DevicesError(f"Transport error talking to pi-ingest: {exc}") from exc
     if res.status_code >= 400:
         raise DevicesError(res.text)
     data = res.json()

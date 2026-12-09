@@ -2,9 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowForwardOutline,
-  GridOutline,
   HardwareChipOutline,
-  ListOutline,
   PulseOutline,
 } from "react-ionicons";
 import SegmentedControl from "../../components/SegmentedControl";
@@ -29,7 +27,6 @@ import { listPlantRoster } from "../../lib/sharing";
 import type { AppUser } from "../../lib/user";
 import ControllerSpecModal, { type ControllerModalTab } from "./ControllerSpecModal";
 import ControllersPanel from "./ControllersPanel";
-import DeviceCard from "./DeviceCard";
 import MultiUnitChart from "./MultiUnitChart";
 import PlantInfo from "./PlantInfo";
 import ScadaMatrix from "./ScadaMatrix";
@@ -39,7 +36,6 @@ import {
   type ProcessAlert,
 } from "./dashboardMetrics";
 
-type UnitViewMode = "cards" | "scada";
 type DashboardSection = "process" | "controllers";
 
 type OverviewProps = {
@@ -73,7 +69,6 @@ export default function Overview({
   const [refreshTick, setRefreshTick] = useState(0);
 
   const [section, setSection] = useState<DashboardSection>("process");
-  const [unitView, setUnitView] = useState<UnitViewMode>("cards");
   const [shareOpen, setShareOpen] = useState(false);
   const [settingsDevice, setSettingsDevice] = useState<AccessibleDevice | null>(
     null
@@ -277,62 +272,14 @@ export default function Overview({
                       </h3>
                       <span className="cp-panel__unit">{processDevices.length}</span>
                     </div>
-                    <SegmentedControl<UnitViewMode>
-                      className="cp-unit-segment"
-                      shape="rounded"
-                      accent
-                      aria-label={t("controlPanel.deviceCards")}
-                      value={unitView}
-                      onChange={setUnitView}
-                      options={[
-                        {
-                          value: "cards",
-                          ariaLabel: t("controlPanel.dashViewCards"),
-                          label: (
-                            <span className="cp-seg-label">
-                              <GridOutline color="currentColor" height="14px" width="14px" />
-                              <span>{t("controlPanel.dashViewCards")}</span>
-                            </span>
-                          ),
-                        },
-                        {
-                          value: "scada",
-                          ariaLabel: t("controlPanel.dashViewScada"),
-                          label: (
-                            <span className="cp-seg-label">
-                              <ListOutline color="currentColor" height="14px" width="14px" />
-                              <span>{t("controlPanel.dashViewScada")}</span>
-                            </span>
-                          ),
-                        },
-                      ]}
-                    />
                   </div>
 
-                  {unitView === "scada" ? (
-                    <ScadaMatrix
-                      devices={devices}
-                      snapshots={snapshots}
-                      onInspect={onOpenBlueprint}
-                      onSettings={setSettingsDevice}
-                    />
-                  ) : processDevices.length === 0 ? (
-                    <div className="cp-panel__empty">
-                      <p>{t("controlPanel.emptyBody")}</p>
-                    </div>
-                  ) : (
-                    <div className="cp-overview__grid">
-                      {processDevices.map((dev) => (
-                        <DeviceCard
-                          key={dev.id}
-                          device={dev}
-                          snapshot={snapById.get(dev.id)}
-                          onInspect={onOpenBlueprint}
-                          onSettings={setSettingsDevice}
-                        />
-                      ))}
-                    </div>
-                  )}
+                  <ScadaMatrix
+                    devices={devices}
+                    snapshots={snapshots}
+                    onInspect={onOpenBlueprint}
+                    onSettings={setSettingsDevice}
+                  />
                 </section>
 
                 <div className="cp-analytics-split">

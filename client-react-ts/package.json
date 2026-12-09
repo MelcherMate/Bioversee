@@ -12,6 +12,8 @@
   "dependencies": {
     "@react-hookz/web": "^24.0.4",
     "@supabase/supabase-js": "^2.49.1",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
     "@xyflow/react": "^12.12.0",
     "docx": "^9.15.0",
     "i18next": "^26.4.2",

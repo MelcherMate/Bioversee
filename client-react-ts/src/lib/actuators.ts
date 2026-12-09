@@ -73,20 +73,24 @@ export type SensorReading = {
 export async function getSensorReadings(
   deviceId: string,
   name: string,
+  limit = 64,
 ): Promise<SensorReading[]> {
   const { data, error } = await supabase
     .from("sensors")
     .select("name, value, created_at")
     .eq("device_id", deviceId)
     .eq("name", name)
-    .order("created_at", { ascending: true });
+    .order("created_at", { ascending: false })
+    .limit(Math.max(1, Math.min(1000, limit)));
 
   if (error) throw error;
-  return (data ?? []).map((row) => ({
-    name: row.name,
-    value: Number(row.value),
-    created_at: row.created_at,
-  }));
+  return (data ?? [])
+    .reverse()
+    .map((row) => ({
+      name: row.name,
+      value: Number(row.value),
+      created_at: row.created_at,
+    }));
 }
 
 /** Latest sample for one sensor channel, or null when none exist yet. */
