@@ -325,6 +325,20 @@ export default function ControllerSpecModal({
             />
           ) : mode === "hardware" ? (
             <div className="ctrl-modal__body">
+              <section className="ctrl-modal__setup-banner">
+                <div className="ctrl-modal__setup-banner-copy">
+                  <p className="ctrl-modal__setup-banner-title">
+                    {t("controllerPanel.openPiWizardTitle")}
+                  </p>
+                  <p className="ctrl-modal__setup-banner-body">
+                    {t("controllerPanel.openPiWizardBody")}
+                  </p>
+                </div>
+                <Link className="ctrl-modal__wizard-btn" to="/pi-setup">
+                  {t("controllerPanel.openPiWizard")}
+                </Link>
+              </section>
+
               <div className="ctrl-modal__col">
                 <section className="ctrl-modal__card">
                   <label className="ctrl-modal__field">
@@ -457,9 +471,6 @@ export default function ControllerSpecModal({
                         ? t("controllerPanel.revpiMapLabel")
                         : t("controllerPanel.gpioMapLabel")}
                     </p>
-                    <Link className="ctrl-modal__wizard-link" to="/pi-setup">
-                      {t("controllerPanel.openPiWizard")}
-                    </Link>
                   </div>
 
                   {wiring.length === 0 ? (

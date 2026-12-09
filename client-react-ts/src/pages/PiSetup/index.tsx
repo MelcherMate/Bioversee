@@ -12,6 +12,9 @@ import "./PiSetup.css";
 
 const SETUP_HREF = "/downloads/bioversee-pi-setup.sh";
 const SETUP_FILENAME = "bioversee-pi-setup.sh";
+const PAIR_LOGIN_CMD = "sudo /opt/bioversee-pi/.venv/bin/bioversee-pair login";
+
+type SetupPath = "shell" | "desktop" | null;
 
 function resolvePublicSetupOrigin(): string {
   const origin = window.location.origin;
@@ -27,16 +30,15 @@ function resolvePublicSetupOrigin(): string {
 
 function PiSetup() {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
+  const [path, setPath] = useState<SetupPath>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [downloaded, setDownloaded] = useState(false);
 
-  // Optional one-line headless PLC / SSH pairing for signed-in admins
   const [adminDevices, setAdminDevices] = useState<AccessibleDevice[]>([]);
-  const [selectedDeviceId, setSelectedDeviceId] = useState<string>("");
+  const [selectedDeviceId, setSelectedDeviceId] = useState("");
   const [pairKey, setPairKey] = useState<string | null>(null);
   const [pairBusy, setPairBusy] = useState(false);
   const [pairError, setPairError] = useState<string | null>(null);
-  const [pairCopied, setPairCopied] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -52,7 +54,7 @@ function PiSetup() {
         }
       })
       .catch(() => {
-        // Signed-out visitors still get the standard installer
+        // Signed-out visitors still get the standard installer paths.
       });
     return () => {
       active = false;
@@ -61,7 +63,7 @@ function PiSetup() {
 
   const publicOrigin = useMemo(() => resolvePublicSetupOrigin(), []);
 
-  const command = useMemo(
+  const installCommand = useMemo(
     () => `curl -fsSL ${publicOrigin}${SETUP_HREF} | sudo bash`,
     [publicOrigin],
   );
@@ -74,22 +76,15 @@ function PiSetup() {
     [publicOrigin, pairKey],
   );
 
-  const triggerDownload = () => {
-    const a = document.createElement("a");
-    a.href = SETUP_HREF;
-    a.download = SETUP_FILENAME;
-    a.rel = "noopener";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setDownloaded(true);
-    window.setTimeout(() => setDownloaded(false), 2500);
+  const flashCopied = (id: string) => {
+    setCopiedId(id);
+    window.setTimeout(() => setCopiedId(null), 2500);
   };
 
   const copyToClipboard = async (
     text: string,
     elementId: string,
-    onDone: () => void,
+    copyId: string,
   ) => {
     try {
       if (navigator.clipboard?.writeText) {
@@ -97,7 +92,7 @@ function PiSetup() {
       } else {
         throw new Error("clipboard unavailable");
       }
-      onDone();
+      flashCopied(copyId);
     } catch {
       const pre = document.getElementById(elementId);
       if (pre) {
@@ -111,11 +106,17 @@ function PiSetup() {
     }
   };
 
-  const copyCommand = () =>
-    copyToClipboard(command, "pi-setup-cmd", () => {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2500);
-    });
+  const triggerDownload = () => {
+    const a = document.createElement("a");
+    a.href = SETUP_HREF;
+    a.download = SETUP_FILENAME;
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setDownloaded(true);
+    window.setTimeout(() => setDownloaded(false), 2500);
+  };
 
   const handleMintHeadlessKey = async () => {
     if (!selectedDeviceId || pairBusy) return;
@@ -129,10 +130,7 @@ function PiSetup() {
       );
       setPairKey(minted.api_key);
       const nextCmd = `curl -fsSL ${publicOrigin}${SETUP_HREF} | sudo bash -s -- --pair ${minted.api_key}`;
-      await copyToClipboard(nextCmd, "pi-setup-pair-cmd", () => {
-        setPairCopied(true);
-        window.setTimeout(() => setPairCopied(false), 2600);
-      });
+      await copyToClipboard(nextCmd, "pi-setup-pair-cmd", "pair");
     } catch (err) {
       setPairError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -142,108 +140,274 @@ function PiSetup() {
 
   return (
     <div className="pi-setup" data-theme="light">
-      <div className="pi-setup__card">
-        <img
-          className="pi-setup__logo"
-          src="/assets/logo/d-mark-light.svg"
-          alt="Bioversee"
-          width={64}
-          height={64}
-        />
-        <p className="pi-setup__kicker">{t("piSetup.kicker")}</p>
-        <h1 className="pi-setup__title">{t("piSetup.title")}</h1>
-        <p className="pi-setup__lede">{t("piSetup.lede")}</p>
+      <div className="pi-setup__shell">
+        <header className="pi-setup__hero">
+          <img
+            className="pi-setup__logo"
+            src="/assets/logo/d-mark-light.svg"
+            alt="Bioversee"
+            width={56}
+            height={56}
+          />
+          <p className="pi-setup__kicker">{t("piSetup.kicker")}</p>
+          <h1 className="pi-setup__title">{t("piSetup.title")}</h1>
+          <p className="pi-setup__lede">{t("piSetup.lede")}</p>
+        </header>
 
-        <button
-          type="button"
-          className={`pi-setup__btn${downloaded ? " is-copied" : ""}`}
-          onClick={triggerDownload}
-        >
-          {downloaded ? t("piSetup.downloaded") : t("piSetup.download")}
-        </button>
+        {!path ? (
+          <div className="pi-setup__chooser" role="list">
+            <button
+              type="button"
+              className="pi-setup__option"
+              role="listitem"
+              onClick={() => setPath("shell")}
+            >
+              <span className="pi-setup__option-kicker">
+                {t("piSetup.shellBadge")}
+              </span>
+              <span className="pi-setup__option-title">
+                {t("piSetup.shellTitle")}
+              </span>
+              <span className="pi-setup__option-body">
+                {t("piSetup.shellBody")}
+              </span>
+              <span className="pi-setup__option-cta">
+                {t("piSetup.shellCta")}
+              </span>
+            </button>
 
-        <button
-          type="button"
-          className={`pi-setup__btn pi-setup__btn--ghost${copied ? " is-copied" : ""}`}
-          onClick={() => void copyCommand()}
-        >
-          {copied ? t("piSetup.copied") : t("piSetup.copyCommand")}
-        </button>
+            <button
+              type="button"
+              className="pi-setup__option"
+              role="listitem"
+              onClick={() => setPath("desktop")}
+            >
+              <span className="pi-setup__option-kicker">
+                {t("piSetup.desktopBadge")}
+              </span>
+              <span className="pi-setup__option-title">
+                {t("piSetup.desktopTitle")}
+              </span>
+              <span className="pi-setup__option-body">
+                {t("piSetup.desktopBody")}
+              </span>
+              <span className="pi-setup__option-cta">
+                {t("piSetup.desktopCta")}
+              </span>
+            </button>
+          </div>
+        ) : null}
 
-        {adminDevices.length > 0 ? (
-          <section className="pi-setup__headless">
-            <h2 className="pi-setup__headless-title">
-              {t("piSetup.headlessTitle")}
+        {path === "shell" ? (
+          <section className="pi-setup__panel" aria-labelledby="pi-shell-title">
+            <button
+              type="button"
+              className="pi-setup__back-path"
+              onClick={() => setPath(null)}
+            >
+              {t("piSetup.backToOptions")}
+            </button>
+            <h2 id="pi-shell-title" className="pi-setup__panel-title">
+              {t("piSetup.shellTitle")}
             </h2>
-            <p className="pi-setup__headless-body">
-              {t("piSetup.headlessBody")}
-            </p>
-            <div className="pi-setup__headless-row">
-              <select
-                className="pi-setup__select"
-                value={selectedDeviceId}
-                onChange={(e) => {
-                  setSelectedDeviceId(e.target.value);
-                  setPairKey(null);
-                }}
-              >
-                {adminDevices.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name} ({d.type.replace(/_/g, " ")})
-                  </option>
-                ))}
-              </select>
+            <p className="pi-setup__panel-lede">{t("piSetup.shellPanelLede")}</p>
+
+            <ol className="pi-setup__steps">
+              <li>
+                <strong>{t("piSetup.shellStep1Title")}</strong>
+                <span>{t("piSetup.shellStep1Body")}</span>
+              </li>
+              <li>
+                <strong>{t("piSetup.shellStep2Title")}</strong>
+                <span>{t("piSetup.shellStep2Body")}</span>
+              </li>
+              <li>
+                <strong>{t("piSetup.shellStep3Title")}</strong>
+                <span>{t("piSetup.shellStep3Body")}</span>
+              </li>
+              <li>
+                <strong>{t("piSetup.shellStep4Title")}</strong>
+                <span>{t("piSetup.shellStep4Body")}</span>
+              </li>
+            </ol>
+
+            <div className="pi-setup__cmd-block">
+              <div className="pi-setup__cmd-label">
+                {t("piSetup.installCommandLabel")}
+              </div>
+              <pre className="pi-setup__cmd" id="pi-setup-cmd" tabIndex={0}>
+                {installCommand}
+              </pre>
               <button
                 type="button"
-                className={`pi-setup__pair-btn${pairCopied ? " is-copied" : ""}`}
-                disabled={pairBusy}
-                onClick={() => void handleMintHeadlessKey()}
+                className={`pi-setup__btn${copiedId === "install" ? " is-copied" : ""}`}
+                onClick={() =>
+                  void copyToClipboard(installCommand, "pi-setup-cmd", "install")
+                }
               >
-                {pairBusy
-                  ? "…"
-                  : pairCopied
-                    ? t("piSetup.copied")
-                    : t("piSetup.headlessMintBtn")}
+                {copiedId === "install"
+                  ? t("piSetup.copied")
+                  : t("piSetup.copyInstallCommand")}
               </button>
             </div>
-            {pairError ? (
-              <p className="pi-setup__error">{pairError}</p>
-            ) : null}
-            {headlessPairCommand ? (
-              <pre
-                className="pi-setup__cmd pi-setup__cmd--pair"
-                id="pi-setup-pair-cmd"
-                tabIndex={0}
-              >
-                {headlessPairCommand}
+
+            <div className="pi-setup__cmd-block">
+              <div className="pi-setup__cmd-label">
+                {t("piSetup.loginCommandLabel")}
+              </div>
+              <pre className="pi-setup__cmd" id="pi-setup-login-cmd" tabIndex={0}>
+                {PAIR_LOGIN_CMD}
               </pre>
+              <button
+                type="button"
+                className={`pi-setup__btn pi-setup__btn--ghost${copiedId === "login" ? " is-copied" : ""}`}
+                onClick={() =>
+                  void copyToClipboard(
+                    PAIR_LOGIN_CMD,
+                    "pi-setup-login-cmd",
+                    "login",
+                  )
+                }
+              >
+                {copiedId === "login"
+                  ? t("piSetup.copied")
+                  : t("piSetup.copyLoginCommand")}
+              </button>
+            </div>
+
+            {adminDevices.length > 0 ? (
+              <div className="pi-setup__power">
+                <h3 className="pi-setup__power-title">
+                  {t("piSetup.powerTitle")}
+                </h3>
+                <p className="pi-setup__power-body">
+                  {t("piSetup.powerBody")}
+                </p>
+                <div className="pi-setup__power-row">
+                  <select
+                    className="pi-setup__select"
+                    value={selectedDeviceId}
+                    onChange={(e) => {
+                      setSelectedDeviceId(e.target.value);
+                      setPairKey(null);
+                    }}
+                  >
+                    {adminDevices.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name} ({d.type.replace(/_/g, " ")})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className={`pi-setup__pair-btn${copiedId === "pair" ? " is-copied" : ""}`}
+                    disabled={pairBusy}
+                    onClick={() => void handleMintHeadlessKey()}
+                  >
+                    {pairBusy
+                      ? "…"
+                      : copiedId === "pair"
+                        ? t("piSetup.copied")
+                        : t("piSetup.powerMintBtn")}
+                  </button>
+                </div>
+                {pairError ? (
+                  <p className="pi-setup__error">{pairError}</p>
+                ) : null}
+                {headlessPairCommand ? (
+                  <pre
+                    className="pi-setup__cmd pi-setup__cmd--pair"
+                    id="pi-setup-pair-cmd"
+                    tabIndex={0}
+                  >
+                    {headlessPairCommand}
+                  </pre>
+                ) : null}
+              </div>
             ) : null}
           </section>
         ) : null}
 
-        <ol className="pi-setup__steps">
-          <li>
-            <strong>{t("piSetup.step1Title")}</strong>
-            <span>{t("piSetup.step1Body")}</span>
-          </li>
-          <li>
-            <strong>{t("piSetup.step2Title")}</strong>
-            <span>{t("piSetup.step2Body")}</span>
-          </li>
-          <li>
-            <strong>{t("piSetup.step3Title")}</strong>
-            <span>{t("piSetup.step3Body")}</span>
-          </li>
-        </ol>
+        {path === "desktop" ? (
+          <section
+            className="pi-setup__panel"
+            aria-labelledby="pi-desktop-title"
+          >
+            <button
+              type="button"
+              className="pi-setup__back-path"
+              onClick={() => setPath(null)}
+            >
+              {t("piSetup.backToOptions")}
+            </button>
+            <h2 id="pi-desktop-title" className="pi-setup__panel-title">
+              {t("piSetup.desktopTitle")}
+            </h2>
+            <p className="pi-setup__panel-lede">
+              {t("piSetup.desktopPanelLede")}
+            </p>
 
-        <pre className="pi-setup__cmd" id="pi-setup-cmd" tabIndex={0}>
-          {command}
-        </pre>
+            <ol className="pi-setup__steps">
+              <li>
+                <strong>{t("piSetup.desktopStep1Title")}</strong>
+                <span>{t("piSetup.desktopStep1Body")}</span>
+              </li>
+              <li>
+                <strong>{t("piSetup.desktopStep2Title")}</strong>
+                <span>{t("piSetup.desktopStep2Body")}</span>
+              </li>
+              <li>
+                <strong>{t("piSetup.desktopStep3Title")}</strong>
+                <span>{t("piSetup.desktopStep3Body")}</span>
+              </li>
+              <li>
+                <strong>{t("piSetup.desktopStep4Title")}</strong>
+                <span>{t("piSetup.desktopStep4Body")}</span>
+              </li>
+            </ol>
 
-        <p className="pi-setup__hint">{t("piSetup.hint")}</p>
-        <Link className="pi-setup__back" to="/about">
-          {t("piSetup.back")}
-        </Link>
+            <div className="pi-setup__actions">
+              <button
+                type="button"
+                className={`pi-setup__btn${downloaded ? " is-copied" : ""}`}
+                onClick={triggerDownload}
+              >
+                {downloaded ? t("piSetup.downloaded") : t("piSetup.download")}
+              </button>
+              <button
+                type="button"
+                className={`pi-setup__btn pi-setup__btn--ghost${copiedId === "desktop-install" ? " is-copied" : ""}`}
+                onClick={() =>
+                  void copyToClipboard(
+                    installCommand,
+                    "pi-setup-desktop-cmd",
+                    "desktop-install",
+                  )
+                }
+              >
+                {copiedId === "desktop-install"
+                  ? t("piSetup.copied")
+                  : t("piSetup.copyInstallCommand")}
+              </button>
+            </div>
+
+            <pre
+              className="pi-setup__cmd"
+              id="pi-setup-desktop-cmd"
+              tabIndex={0}
+            >
+              {installCommand}
+            </pre>
+          </section>
+        ) : null}
+
+        <footer className="pi-setup__footer">
+          <p className="pi-setup__hint">{t("piSetup.hint")}</p>
+          <p className="pi-setup__hint">{t("piSetup.hintFollowup")}</p>
+          <Link className="pi-setup__back" to="/dashboard">
+            {t("piSetup.back")}
+          </Link>
+        </footer>
       </div>
     </div>
   );

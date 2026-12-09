@@ -142,6 +142,69 @@
   flex: 1;
 }
 
+.ctrl-modal__setup-banner {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--bv-accent) 32%, var(--bv-line));
+  background:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--bv-accent-soft) 88%, transparent),
+      color-mix(in srgb, var(--bv-accent-muted) 55%, var(--bv-fill))
+    );
+}
+
+.ctrl-modal__setup-banner-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.ctrl-modal__setup-banner-title {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--bv-text);
+}
+
+.ctrl-modal__setup-banner-body {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--bv-text-secondary);
+}
+
+.ctrl-modal__wizard-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 11px;
+  border: 1px solid color-mix(in srgb, var(--bv-accent) 40%, transparent);
+  background: var(--bv-accent);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background 0.15s var(--bv-ease, ease),
+    border-color 0.15s var(--bv-ease, ease),
+    transform 0.15s var(--bv-ease, ease);
+}
+
+.ctrl-modal__wizard-btn:hover {
+  background: var(--bv-accent-hover);
+  border-color: var(--bv-accent-hover);
+  transform: translateY(-1px);
+}
+
 .ctrl-modal__col {
   display: flex;
   flex-direction: column;
@@ -286,17 +349,6 @@
 
 .ctrl-modal__map-head .ctrl-modal__label {
   margin-bottom: 0;
-}
-
-.ctrl-modal__wizard-link {
-  font-size: 11.5px;
-  font-weight: 650;
-  color: var(--bv-accent-hover);
-  text-decoration: none;
-}
-
-.ctrl-modal__wizard-link:hover {
-  text-decoration: underline;
 }
 
 .ctrl-modal__empty {
@@ -533,5 +585,14 @@
   .ctrl-modal__svc-grid,
   .ctrl-modal__deploy-bar {
     grid-template-columns: 1fr;
+  }
+
+  .ctrl-modal__setup-banner {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ctrl-modal__wizard-btn {
+    width: 100%;
   }
 }

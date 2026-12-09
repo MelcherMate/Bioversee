@@ -4,16 +4,22 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import getpass as getpass_mod
 import os
 import pwd
+import secrets
 import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+from urllib.parse import urlencode
 
 import tomli_w
 
+from bioversee_pi import auth
 from bioversee_pi.config import (
     DEFAULT_SUPABASE_ANON_KEY,
     DEFAULT_SUPABASE_URL,
@@ -30,7 +36,13 @@ from bioversee_pi.config import (
     read_system_hostname,
 )
 from bioversee_pi.agent.realtime_bridge import _open_websocket, _ws_url_from_supabase
-from bioversee_pi.devices import DevicesError, close_ingest_client, pi_ingest
+from bioversee_pi.devices import (
+    DevicesError,
+    close_ingest_client,
+    list_accessible_devices,
+    mint_device_key,
+    pi_ingest,
+)
 from bioversee_pi.version import display_version
 
 
@@ -287,18 +299,250 @@ async def _status_or_doctor(doctor: bool = False) -> int:
     return 0
 
 
+def _prompt(text: str) -> str:
+    try:
+        return input(text).strip()
+    except EOFError:
+        return ""
+
+
+def _settings_from_env() -> AppSettings:
+    bootstrap_env_from_system()
+    cfg = load_local_config()
+    settings = AppSettings()
+    settings.supabase_url = (
+        cfg.supabase_url or settings.supabase_url or DEFAULT_SUPABASE_URL
+    ).strip()
+    settings.supabase_anon_key = (
+        cfg.supabase_anon_key or settings.supabase_anon_key or DEFAULT_SUPABASE_ANON_KEY
+    ).strip()
+    return settings
+
+
+async def _sign_in_email(settings: AppSettings) -> None:
+    email = _prompt("Bioversee email: ")
+    if not email:
+        raise SystemExit("Email required")
+    password = getpass_mod.getpass("Password: ")
+    if not password:
+        raise SystemExit("Password required")
+    await auth.sign_in(settings, email, password)
+    print(f"✓ Signed in as {auth.current_user_email() or email}")
+
+
+def _sign_in_browser(settings: AppSettings) -> None:
+    """Open /pi-login and wait for tokens on the local callback server."""
+    from bioversee_pi.wizard.callback_server import CallbackServer
+
+    state = secrets.token_urlsafe(24)
+    done = threading.Event()
+    result: dict[str, Any] = {}
+
+    def on_complete(payload: dict[str, Any]) -> dict[str, Any]:
+        if str(payload.get("state") or "") != state:
+            raise RuntimeError("Login state mismatch — try again")
+        access = str(payload.get("access_token") or "").strip()
+        if not access:
+            raise RuntimeError("Missing access token")
+        auth.accept_browser_session(
+            access_token=access,
+            refresh_token=str(payload.get("refresh_token") or ""),
+            expires_at=payload.get("expires_at"),
+            email=str(payload.get("email") or ""),
+        )
+        result["email"] = auth.current_user_email()
+        done.set()
+        return {"ok": True, "email": result.get("email") or ""}
+
+    server = CallbackServer(
+        host="127.0.0.1",
+        port=int(settings.wizard_port or 8787),
+        on_complete=on_complete,
+    )
+    server.start()
+    redirect = f"http://127.0.0.1:{server.port}/auth/callback"
+    website = (settings.website_url or "https://www.bioversee.com").rstrip("/")
+    login_url = f"{website}/pi-login?{urlencode({'redirect': redirect, 'state': state})}"
+
+    print("\nOpen this URL in a browser and sign in:")
+    print(f"  {login_url}")
+    print(
+        "\nIf you are on SSH from another computer, forward the callback port first:\n"
+        f"  ssh -L {server.port}:127.0.0.1:{server.port} <user>@{read_system_hostname()}\n"
+        "Then open the URL on that computer."
+    )
+    print("Waiting for sign-in (5 minutes)…")
+
+    if not done.wait(timeout=300):
+        server.stop()
+        raise SystemExit("Timed out waiting for browser sign-in")
+    server.stop()
+    print(f"✓ Signed in as {result.get('email') or auth.current_user_email() or 'user'}")
+
+
+async def _pick_device(settings: AppSettings) -> dict[str, Any]:
+    devices = await list_accessible_devices(settings)
+    eligible = [d for d in devices if d.get("role") in ("owner", "admin")]
+    if not eligible:
+        print(
+            "No admin devices found. Create a controller/device on bioversee.com first, "
+            "then run this again.",
+            file=sys.stderr,
+        )
+        raise SystemExit(1)
+
+    print("\nSelect a Bioversee device to pair with this Pi:\n")
+    for idx, d in enumerate(eligible, start=1):
+        plant = f" · {d['plant_name']}" if d.get("plant_name") else ""
+        role = d.get("role") or "?"
+        print(f"  {idx}. {d.get('name') or 'Device'} [{d.get('id')}] ({role}{plant})")
+
+    while True:
+        raw = _prompt(f"\nNumber (1–{len(eligible)}): ")
+        if not raw.isdigit():
+            print("Enter a number from the list.")
+            continue
+        choice = int(raw)
+        if 1 <= choice <= len(eligible):
+            return eligible[choice - 1]
+        print("Out of range.")
+
+
+async def _login_and_pair_async(
+    *,
+    host: str | None = None,
+    platform: str | None = None,
+    user: str | None = None,
+    no_restart: bool = False,
+) -> int:
+    settings = _settings_from_env()
+    print("Bioversee shell pairing")
+    print("=======================")
+    print("1) Email + password")
+    print("2) Browser sign-in (pi-login — use SSH -L if remote)")
+    print("3) Paste a device key (bvpi_…) from the website")
+    mode = _prompt("Choice [1/2/3]: ") or "1"
+
+    if mode == "3":
+        key = _prompt("Device key (bvpi_…): ")
+        args = SimpleNamespace(
+            key=key,
+            device_id=None,
+            name=None,
+            host=host,
+            platform=platform,
+            poll_ms=None,
+            user=user,
+            supabase_url=None,
+            anon_key=None,
+            no_restart=no_restart,
+        )
+        return await _pair_async(args)
+
+    token = await auth.get_access_token(settings)
+    if token and auth.current_user_email():
+        reuse = _prompt(
+            f"Already signed in as {auth.current_user_email()}. Continue? [Y/n]: "
+        )
+        if reuse.lower() in ("n", "no"):
+            auth.logout()
+            token = None
+
+    if not token:
+        if mode == "2":
+            _sign_in_browser(settings)
+        else:
+            try:
+                await _sign_in_email(settings)
+            except auth.AuthError as exc:
+                print(f"Sign-in failed: {exc}", file=sys.stderr)
+                return 1
+
+    try:
+        device = await _pick_device(settings)
+    except DevicesError as exc:
+        print(f"Could not list devices: {exc}", file=sys.stderr)
+        return 1
+
+    device_id = str(device.get("id") or "")
+    device_name = str(device.get("name") or "Controller")
+    label = f"{read_system_hostname()} ({device_name})"
+    print(f"\nMinting device credential for {device_name}…")
+    try:
+        minted = await mint_device_key(settings, device_id, label=label)
+    except DevicesError as exc:
+        print(f"Could not mint key: {exc}", file=sys.stderr)
+        return 1
+
+    api_key = str(minted.get("api_key") or "").strip()
+    if not api_key.startswith("bvpi_"):
+        print("Mint response missing api_key", file=sys.stderr)
+        return 1
+
+    args = SimpleNamespace(
+        key=api_key,
+        device_id=device_id,
+        name=device_name,
+        host=host,
+        platform=platform,
+        poll_ms=None,
+        user=user,
+        supabase_url=None,
+        anon_key=None,
+        no_restart=no_restart,
+    )
+    code = await _pair_async(args)
+    if code == 0:
+        print("\nNext on bioversee.com:")
+        print("  • Controllers → confirm Online")
+        print("  • Remote Shell for live Terminal / health checks")
+        print("  • Controllers → .service to send unit files to this Pi")
+    return code
+
+
 def main(argv: list[str] | None = None) -> None:
     raw_args = list(sys.argv[1:] if argv is None else argv)
     if raw_args and raw_args[0] in ("status", "doctor"):
         raise SystemExit(asyncio.run(_status_or_doctor(doctor=(raw_args[0] == "doctor"))))
+    if raw_args and raw_args[0] in ("login", "interactive"):
+        rest = raw_args[1:]
+        parser = argparse.ArgumentParser(prog="bioversee-pair login")
+        parser.add_argument("--host", default=None)
+        parser.add_argument(
+            "--platform",
+            choices=["raspberry_pi", "revpi_connect", "revpi_core", "revpi_compact", "plc_modbus"],
+            default=None,
+        )
+        parser.add_argument("--user", default=None)
+        parser.add_argument("--no-restart", action="store_true")
+        ns = parser.parse_args(rest)
+        raise SystemExit(
+            asyncio.run(
+                _login_and_pair_async(
+                    host=ns.host,
+                    platform=ns.platform,
+                    user=ns.user,
+                    no_restart=bool(ns.no_restart),
+                )
+            )
+        )
     if raw_args and raw_args[0] == "signin":
         raw_args = raw_args[1:]
 
     parser = argparse.ArgumentParser(
         prog="bioversee-pair",
-        description="Link a Raspberry Pi or KUNBUS RevPi PLC with Bioversee Remote Shell & Live I/O (like rpi-connect).",
+        description=(
+            "Link a Raspberry Pi or KUNBUS RevPi PLC with Bioversee Remote Shell & Live I/O. "
+            "Use `bioversee-pair login` for interactive shell pairing, or --key for a minted bvpi_ key."
+        ),
     )
-    parser.add_argument("--key", "--auth-key", dest="key", required=True, help="Device auth key minted from Bioversee (bvpi_...)")
+    parser.add_argument(
+        "--key",
+        "--auth-key",
+        dest="key",
+        required=False,
+        help="Device auth key minted from Bioversee (bvpi_...). Omit to run interactive login.",
+    )
     parser.add_argument("--device-id", default=None, help="Optional fallback device UUID")
     parser.add_argument("--name", default=None, help="Optional display name override")
     parser.add_argument("--host", default=None, help="Optional hostname label override")
@@ -313,7 +557,27 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--supabase-url", default=None, help="Override Supabase project URL")
     parser.add_argument("--anon-key", default=None, help="Override Supabase publishable anon key")
     parser.add_argument("--no-restart", action="store_true", help="Do not restart bioversee-agent.service")
-    args = parser.parse_args(argv)
+    args = parser.parse_args(raw_args)
+
+    if not args.key:
+        if sys.stdin.isatty() and sys.stdout.isatty():
+            raise SystemExit(
+                asyncio.run(
+                    _login_and_pair_async(
+                        host=args.host,
+                        platform=args.platform,
+                        user=args.user,
+                        no_restart=bool(args.no_restart),
+                    )
+                )
+            )
+        print(
+            "Error: --key is required in non-interactive mode. "
+            "Run `bioversee-pair login` on a TTY, or pass --key bvpi_…",
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
+
     raise SystemExit(asyncio.run(_pair_async(args)))
 
 

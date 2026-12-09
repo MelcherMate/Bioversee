@@ -276,9 +276,21 @@ else
 fi
 
 if [[ "${HEADLESS_MODE}" -eq 1 || -z "${DISPLAY:-}" ]]; then
-  echo "✓ Bioversee headless bridge ready (service: bioversee-agent.service)."
-  if [[ -z "${PAIR_KEY}" ]]; then
-    echo "  To pair from SSH: sudo ${PREFIX}/.venv/bin/bioversee-pair --key bvpi_..."
+  echo "✓ Bioversee agent installed (service: bioversee-agent.service)."
+  PAIR_BIN="${PREFIX}/.venv/bin/bioversee-pair"
+  if [[ -z "${PAIR_KEY}" && -x "${PAIR_BIN}" ]]; then
+    # curl|bash has no TTY on stdin — attach /dev/tty when available (SSH/local Terminal).
+    if [[ -r /dev/tty ]]; then
+      printf "\n==> Pair this Pi with a Bioversee device (sign in + pick device)…\n"
+      if ! "${PAIR_BIN}" login </dev/tty >/dev/tty 2>/dev/tty; then
+        echo "  Pairing skipped or failed. Run later: sudo ${PAIR_BIN} login" >&2
+      fi
+    else
+      echo "  Next: sudo ${PAIR_BIN} login"
+      echo "  Or non-interactive: sudo ${PAIR_BIN} --key bvpi_..."
+    fi
+  elif [[ -z "${PAIR_KEY}" ]]; then
+    echo "  Next: sudo ${PREFIX}/.venv/bin/bioversee-pair login"
   fi
   exit 0
 fi
