@@ -27,10 +27,11 @@ printf "%s│%s  %sBioversee Edge Studio Updater%s  %s(installed: v%s)%s\n" \
   "${C_TEAL}" "${C_RESET}" "${C_BOLD}" "${C_RESET}" "${C_TEAL}" "${BEFORE_VER}" "${C_RESET}"
 printf "%s└──────────────────────────────────────────────────────────────┘%s\n" "${C_TEAL}" "${C_RESET}"
 
+# --force: always pull tip commit (raw.githubusercontent branch tip can be CDN-stale)
 if [[ -x "${PREFIX}/.venv/bin/bioversee-update" ]]; then
-  "${PREFIX}/.venv/bin/bioversee-update" apply --prefix "${PREFIX}"
+  "${PREFIX}/.venv/bin/bioversee-update" apply --force --prefix "${PREFIX}"
 elif command -v bioversee-update >/dev/null 2>&1; then
-  bioversee-update apply --prefix "${PREFIX}"
+  bioversee-update apply --force --prefix "${PREFIX}"
 else
   printf "%s✗ bioversee-update not found. Run packaging/install.sh first.%s\n" "${C_RED}" "${C_RESET}" >&2
   exit 1

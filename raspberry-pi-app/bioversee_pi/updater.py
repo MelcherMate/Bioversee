@@ -38,10 +38,57 @@ def remote_version_url(
     repo: str = DEFAULT_REPO,
     branch: str = DEFAULT_BRANCH,
     subdir: str = DEFAULT_SUBDIR,
+    *,
+    ref: str | None = None,
 ) -> str:
-    return (
-        f"https://raw.githubusercontent.com/{repo}/{branch}/{subdir}/VERSION"
+    # Prefer a commit SHA ref — raw.githubusercontent.com CDN often serves a
+    # stale branch tip for minutes/hours after push.
+    tip = (ref or branch).strip() or branch
+    return f"https://raw.githubusercontent.com/{repo}/{tip}/{subdir}/VERSION"
+
+
+def _http_get_text(url: str, *, timeout: float = 15.0) -> str:
+    req = Request(
+        url,
+        headers={
+            "User-Agent": f"bioversee-pi/{__version__}",
+            "Cache-Control": "no-cache",
+            "Pragma": "no-cache",
+        },
     )
+    with urlopen(req, timeout=timeout) as resp:  # noqa: S310 — fixed GitHub URL
+        return resp.read().decode("utf-8")
+
+
+def resolve_branch_sha(
+    repo: str = DEFAULT_REPO,
+    branch: str = DEFAULT_BRANCH,
+    timeout: float = 15.0,
+) -> str:
+    """Resolve branch tip commit SHA (avoids stale raw.githubusercontent CDN)."""
+    # Lightweight Git protocol: refs/heads/<branch>
+    url = f"https://github.com/{repo}.git/info/refs?service=git-upload-pack"
+    try:
+        text = _http_get_text(url, timeout=timeout)
+        needle = f"refs/heads/{branch}"
+        for line in text.splitlines():
+            # pkt-line payload looks like: "0045<sha> refs/heads/master\n"
+            if needle in line and " " in line:
+                parts = line.strip().split()
+                for part in parts:
+                    if len(part) == 40 and all(c in "0123456789abcdef" for c in part):
+                        return part
+    except Exception as exc:  # noqa: BLE001
+        log.debug("git info/refs resolve failed: %s", exc)
+
+    # Fallback: GitHub commits API
+    api = f"https://api.github.com/repos/{repo}/commits/{branch}"
+    raw = _http_get_text(api, timeout=timeout)
+    data = json.loads(raw)
+    sha = data.get("sha") if isinstance(data, dict) else None
+    if not isinstance(sha, str) or len(sha) < 7:
+        raise RuntimeError(f"Could not resolve tip commit for {repo}@{branch}")
+    return sha
 
 
 def fetch_remote_version(
@@ -49,14 +96,23 @@ def fetch_remote_version(
     branch: str = DEFAULT_BRANCH,
     subdir: str = DEFAULT_SUBDIR,
     timeout: float = 15.0,
-) -> str:
-    url = remote_version_url(repo, branch, subdir)
-    req = Request(url, headers={"User-Agent": f"bioversee-pi/{__version__}"})
-    with urlopen(req, timeout=timeout) as resp:  # noqa: S310 — fixed GitHub URL
-        text = resp.read().decode("utf-8").strip()
+) -> tuple[str, str | None]:
+    """Return (version, tip_sha). tip_sha may be None if only branch URL worked."""
+    tip_sha: str | None = None
+    try:
+        tip_sha = resolve_branch_sha(repo, branch, timeout=timeout)
+        url = remote_version_url(repo, branch, subdir, ref=tip_sha)
+        text = _http_get_text(url, timeout=timeout).strip()
+    except Exception as primary:  # noqa: BLE001
+        # Last resort: branch tip URL (may be CDN-stale).
+        try:
+            url = remote_version_url(repo, branch, subdir)
+            text = _http_get_text(url, timeout=timeout).strip()
+        except Exception as secondary:  # noqa: BLE001
+            raise RuntimeError(str(primary)) from secondary
     if not text:
         raise RuntimeError("Remote VERSION file was empty")
-    return text.splitlines()[0].strip()
+    return text.splitlines()[0].strip(), tip_sha
 
 
 def check_for_update(
@@ -66,7 +122,7 @@ def check_for_update(
 ) -> dict[str, Any]:
     current = local_version()
     try:
-        remote = fetch_remote_version(repo, branch, subdir)
+        remote, tip_sha = fetch_remote_version(repo, branch, subdir)
     except Exception as exc:  # noqa: BLE001
         return {
             "ok": False,
@@ -85,6 +141,7 @@ def check_for_update(
         "current_display": display_version(current),
         "remote": remote,
         "remote_display": display_version(remote),
+        "remote_sha": tip_sha,
         "update_available": cmp < 0,
         "up_to_date": cmp >= 0,
         "repo": repo,
@@ -223,6 +280,7 @@ def apply_update(
     branch: str = DEFAULT_BRANCH,
     subdir: str = DEFAULT_SUBDIR,
     restart_services: bool = True,
+    force: bool = False,
     progress_cb: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     """Download repo zip, sync raspberry-pi-app into prefix, reinstall package."""
@@ -237,7 +295,7 @@ def apply_update(
     status_before = check_for_update(repo, branch, subdir)
     if not status_before.get("ok"):
         return {"ok": False, "error": status_before.get("error"), **status_before}
-    if not status_before.get("update_available"):
+    if not force and not status_before.get("update_available"):
         return {
             "ok": True,
             "updated": False,
@@ -260,8 +318,18 @@ def apply_update(
             status_before=status_before,
         )
 
-    zip_url = f"https://github.com/{repo}/archive/refs/heads/{branch}.zip"
-    req = Request(zip_url, headers={"User-Agent": f"bioversee-pi/{__version__}"})
+    tip_sha = status_before.get("remote_sha")
+    if isinstance(tip_sha, str) and len(tip_sha) >= 7:
+        zip_url = f"https://github.com/{repo}/archive/{tip_sha}.zip"
+    else:
+        zip_url = f"https://github.com/{repo}/archive/refs/heads/{branch}.zip"
+    req = Request(
+        zip_url,
+        headers={
+            "User-Agent": f"bioversee-pi/{__version__}",
+            "Cache-Control": "no-cache",
+        },
+    )
     remote_disp = status_before.get("remote_display") or status_before.get("remote")
 
     try:
@@ -536,6 +604,11 @@ def main() -> None:
     parser.add_argument("--branch", default=DEFAULT_BRANCH)
     parser.add_argument("--subdir", default=DEFAULT_SUBDIR)
     parser.add_argument("--no-restart", action="store_true")
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Reinstall tip even when the local version string already matches",
+    )
     args = parser.parse_args()
 
     if args.command == "check":
@@ -552,6 +625,7 @@ def main() -> None:
             branch=args.branch,
             subdir=args.subdir,
             restart_services=not args.no_restart,
+            force=bool(args.force),
             progress_cb=None if args.json else _cli_progress,
         )
 
