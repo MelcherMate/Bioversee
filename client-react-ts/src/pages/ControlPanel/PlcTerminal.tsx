@@ -9,13 +9,10 @@ import { useTranslation } from "react-i18next";
 import {
   CheckmarkOutline,
   ContractOutline,
-  DownloadOutline,
+  CopyOutline,
   ExpandOutline,
-  FlashOutline,
-  KeyOutline,
   RefreshOutline,
-  StopCircleOutline,
-  TrashOutline,
+  TerminalOutline,
 } from "react-ionicons";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal, type ITheme } from "@xterm/xterm";
@@ -23,11 +20,10 @@ import "@xterm/xterm/css/xterm.css";
 import type { AccessibleDevice } from "../../lib/devices";
 import {
   CONTROLLER_PLATFORM_BY_ID,
+  fetchPlantDeviceCredentials,
   parseControllerConfig,
-  parsePiHostInfo,
   parseTerminalRequest,
   parseTerminalState,
-  patchControllerHost,
   resolveControllerShellIdentity,
   sendTerminalRequest,
   type TerminalState,
@@ -35,10 +31,10 @@ import {
 import {
   mintHeadlessPairingKey,
   nudgePlcDbWake,
+  sendPtyClose,
   sendPtyInput,
   sendPtyOpen,
   sendPtyResize,
-  sendPtySignal,
   subscribePlcPty,
   usePlcLive,
   type PtyReadyEvent,
@@ -53,16 +49,13 @@ type PlcTerminalProps = {
   onToggleExpand: () => void;
 };
 
-type ShellMode = "connecting" | "pty" | "fallback";
-
-function formatPromptCwd(cwd: string, homeDir: string): string {
-  if (!cwd) return "~";
-  if (homeDir && cwd === homeDir) return "~";
-  if (homeDir && cwd.startsWith(`${homeDir}/`)) {
-    return `~/${cwd.slice(homeDir.length + 1)}`;
-  }
-  return cwd;
-}
+type RemoteShellStage =
+  | "unlinked"
+  | "connecting"
+  | "connected_pty"
+  | "connected_legacy"
+  | "disconnected"
+  | "offline";
 
 function publicSetupUrl(): string {
   const origin = window.location.origin;
@@ -98,7 +91,6 @@ function resolveBioverseeXtermTheme(): ITheme {
   const accentCss = `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
 
   if (isDark) {
-    // Matches :root[data-theme="dark"] soft charcoal stack in index.css
     return {
       background: "#1a1a1d",
       foreground: "#e4e4e8",
@@ -124,7 +116,6 @@ function resolveBioverseeXtermTheme(): ITheme {
     };
   }
 
-  // Matches light :root warm elevated surface & crisp ink in index.css
   return {
     background: "#fbfbfd",
     foreground: "#1d1d1f",
@@ -150,6 +141,15 @@ function resolveBioverseeXtermTheme(): ITheme {
   };
 }
 
+function formatPromptCwd(cwd: string, homeDir: string): string {
+  if (!cwd) return "~";
+  if (homeDir && cwd === homeDir) return "~";
+  if (homeDir && cwd.startsWith(`${homeDir}/`)) {
+    return `~/${cwd.slice(homeDir.length + 1)}`;
+  }
+  return cwd;
+}
+
 export default function PlcTerminal({
   device,
   canAdmin,
@@ -165,22 +165,28 @@ export default function PlcTerminal({
   const [configSnapshot, setConfigSnapshot] = useState<
     Record<string, unknown> | undefined
   >(device.config);
-  const [shellMode, setShellMode] = useState<ShellMode>("connecting");
+  const [credLabels, setCredLabels] = useState<(string | null)[]>([]);
+  const [credsLoaded, setCredsLoaded] = useState(false);
+
   const [ptyMeta, setPtyMeta] = useState<PtyReadyEvent | null>(null);
+  const [ptyAttached, setPtyAttached] = useState(false);
+  const [userEndedSession, setUserEndedSession] = useState(false);
+  const [exitCode, setExitCode] = useState<number | null>(null);
+  const [connectTimedOut, setConnectTimedOut] = useState(false);
+  const [connectAttempt, setConnectAttempt] = useState(0);
+
   const [sendError, setSendError] = useState<string | null>(null);
-  const [editingHost, setEditingHost] = useState(false);
-  const [hostDraft, setHostDraft] = useState("");
-  const [hostBusy, setHostBusy] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [authKey, setAuthKey] = useState<string | null>(null);
   const [pairBusy, setPairBusy] = useState(false);
-  const [pairCopied, setPairCopied] = useState(false);
+  const [copiedMode, setCopiedMode] = useState<"signin" | "install" | null>(
+    null,
+  );
+  const [showInstallCmd, setShowInstallCmd] = useState(false);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const menuWrapRef = useRef<HTMLDivElement | null>(null);
   const xtermRef = useRef<Terminal | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
-  const shellModeRef = useRef<ShellMode>("connecting");
-  shellModeRef.current = shellMode;
+  const stageRef = useRef<RemoteShellStage>("connecting");
 
   const fallbackLineRef = useRef<string>("");
   const fallbackRunningIdRef = useRef<string | null>(null);
@@ -194,82 +200,115 @@ export default function PlcTerminal({
     ),
   );
 
+  // Load device_credentials so we know the Pi's minted hostname label even when offline
+  useEffect(() => {
+    let cancelled = false;
+    fetchPlantDeviceCredentials([device.id])
+      .then((list) => {
+        if (cancelled) return;
+        setCredLabels(list.map((c) => c.label));
+        setCredsLoaded(true);
+      })
+      .catch(() => {
+        if (!cancelled) setCredsLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [device.id]);
+
   const activeConfig = configSnapshot ?? device.config;
   const ctrlCfg = useMemo(
     () => parseControllerConfig(activeConfig),
     [activeConfig],
   );
   const platformMeta = CONTROLLER_PLATFORM_BY_ID[ctrlCfg.platform];
-  const baseIdentity = useMemo(
-    () => resolveControllerShellIdentity(activeConfig, termState),
-    [activeConfig, termState],
-  );
-  const piInfo = useMemo(() => parsePiHostInfo(activeConfig), [activeConfig]);
 
-  const user = ptyMeta?.user || baseIdentity.user;
-  const host = ptyMeta?.hostname || liveSnap?.hostname || baseIdentity.host;
-  const lanIp = ptyMeta?.lan_ip || liveSnap?.lanIp || baseIdentity.lanIp;
-  const rawCwd = ptyMeta?.cwd || termState?.cwd || "/opt/bioversee-pi";
-  const homeDir = ptyMeta?.home_dir || termState?.home_dir || "";
-  const shortCwd = formatPromptCwd(rawCwd, homeDir);
-  const isPaired = Boolean(
-    baseIdentity.paired || liveSnap?.online || liveSnap?.hostname,
+  const identity = useMemo(
+    () =>
+      resolveControllerShellIdentity(activeConfig, termState, {
+        liveUser: ptyMeta?.user ?? liveSnap?.user,
+        liveHost: ptyMeta?.hostname ?? liveSnap?.hostname,
+        liveModel: ptyMeta?.model ?? liveSnap?.model,
+        liveLanIp: ptyMeta?.lan_ip ?? liveSnap?.lanIp,
+        liveAgentVersion: liveSnap?.agentVersion,
+        liveOnline: liveSnap?.online,
+        credentialLabels: credLabels,
+      }),
+    [activeConfig, termState, ptyMeta, liveSnap, credLabels],
   );
 
-  const connectionState: "online" | "waking" | "offline" = useMemo(() => {
-    if (liveSnap?.online || shellMode === "pty") return "online";
-    if (termState?.heartbeat_at) {
-      const ageMs = Date.now() - Date.parse(termState.heartbeat_at);
-      if (Number.isFinite(ageMs) && ageMs < 25_000) return "online";
-      if (Number.isFinite(ageMs) && ageMs < 90_000) return "waking";
+  const legacyAgentOnline = useMemo(() => {
+    if (!termState?.heartbeat_at || !termState.hostname) return false;
+    const ageMs = Date.now() - Date.parse(termState.heartbeat_at);
+    return Number.isFinite(ageMs) && ageMs < 25_000;
+  }, [termState?.heartbeat_at, termState?.hostname]);
+
+  const stage: RemoteShellStage = useMemo(() => {
+    if (userEndedSession) return "disconnected";
+    if (ptyAttached) return "connected_pty";
+    if (!identity.paired && credsLoaded && !liveSnap?.online) {
+      return "unlinked";
     }
-    return liveSnap?.channelSubscribed && isPaired ? "waking" : "offline";
+    if (legacyAgentOnline && connectTimedOut) {
+      return "connected_legacy";
+    }
+    if (connectTimedOut && !liveSnap?.online) {
+      return "offline";
+    }
+    return "connecting";
   }, [
+    userEndedSession,
+    ptyAttached,
+    identity.paired,
+    credsLoaded,
     liveSnap?.online,
-    liveSnap?.channelSubscribed,
-    shellMode,
-    termState?.heartbeat_at,
-    isPaired,
+    legacyAgentOnline,
+    connectTimedOut,
   ]);
+  stageRef.current = stage;
 
-  // Close quick-actions popover on outside click
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (
-        menuWrapRef.current &&
-        !menuWrapRef.current.contains(e.target as Node)
-      ) {
-        setMenuOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", onPointerDown);
-    return () => document.removeEventListener("mousedown", onPointerDown);
-  }, [menuOpen]);
+  const isTerminalVisible =
+    stage === "connected_pty" || stage === "connected_legacy";
 
-  const writeFallbackPrompt = useCallback(
+  // Authentic Pi display name — NEVER fabricates "pi@controller"
+  const piDisplayName = useMemo(() => {
+    if (identity.user && identity.host) {
+      return `${identity.user}@${identity.host}`;
+    }
+    if (identity.host) return identity.host;
+    return device.name;
+  }, [identity.user, identity.host, device.name]);
+
+  const piTargetName = identity.host || device.name;
+
+  const writeLegacyPrompt = useCallback(
     (term: Terminal, cwdOverride?: string) => {
-      const promptCwd = formatPromptCwd(cwdOverride ?? rawCwd, homeDir);
+      if (!identity.host) return;
+      const u = identity.user || "pi";
+      const promptCwd = formatPromptCwd(
+        cwdOverride ?? termState?.cwd ?? "~",
+        termState?.home_dir || "",
+      );
       term.write(
-        `\r\n\x1b[1;36m${user}@${host}\x1b[0m:\x1b[1;34m${promptCwd}\x1b[0m$ `,
+        `\r\n\x1b[1;36m${u}@${identity.host}\x1b[0m:\x1b[1;34m${promptCwd}\x1b[0m$ `,
       );
     },
-    [user, host, rawCwd, homeDir],
+    [identity.host, identity.user, termState?.cwd, termState?.home_dir],
   );
 
-  const dispatchFallbackCommand = useCallback(
+  const dispatchLegacyCommand = useCallback(
     async (rawCmd: string) => {
       const term = xtermRef.current;
       const trimmed = rawCmd.trim();
       if (!trimmed) {
-        if (term) writeFallbackPrompt(term);
+        if (term) writeLegacyPrompt(term);
         return;
       }
       if (!canAdmin) return;
-
       if (trimmed === "clear" || trimmed === "cls") {
         term?.clear();
-        if (term) writeFallbackPrompt(term);
+        if (term) writeLegacyPrompt(term);
         return;
       }
 
@@ -297,19 +336,19 @@ export default function PlcTerminal({
         setSendError(msg);
         if (term) {
           term.writeln(`\r\n\x1b[31m${msg}\x1b[0m`);
-          writeFallbackPrompt(term);
+          writeLegacyPrompt(term);
         }
       }
     },
-    [canAdmin, device.id, termState?.last_seq, writeFallbackPrompt],
+    [canAdmin, device.id, termState?.last_seq, writeLegacyPrompt],
   );
 
-  const dispatchFallbackRef = useRef(dispatchFallbackCommand);
-  dispatchFallbackRef.current = dispatchFallbackCommand;
-  const writeFallbackPromptRef = useRef(writeFallbackPrompt);
-  writeFallbackPromptRef.current = writeFallbackPrompt;
+  const dispatchLegacyRef = useRef(dispatchLegacyCommand);
+  dispatchLegacyRef.current = dispatchLegacyCommand;
+  const writeLegacyPromptRef = useRef(writeLegacyPrompt);
+  writeLegacyPromptRef.current = writeLegacyPrompt;
 
-  // Mount @xterm/xterm synced with Bioversee Light / Dark theme & user accent
+  // Mount @xterm/xterm container (kept ready in DOM so incoming pty_ready writes immediately)
   useEffect(() => {
     const hostEl = containerRef.current;
     if (!hostEl) return;
@@ -319,7 +358,7 @@ export default function PlcTerminal({
       cursorStyle: "bar",
       cursorWidth: 2,
       scrollback: 5000,
-      fontSize: 12.5,
+      fontSize: 13,
       lineHeight: 1.42,
       fontFamily:
         'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace',
@@ -330,32 +369,23 @@ export default function PlcTerminal({
     term.loadAddon(fitAddon);
     term.open(hostEl);
 
-    try {
-      fitAddon.fit();
-    } catch {
-      // ignore initial layout pass
-    }
-
     xtermRef.current = term;
     fitAddonRef.current = fitAddon;
 
-    if (!canAdmin) {
-      term.writeln(`\x1b[2m${t("controllerPanel.termReadOnly")}\x1b[0m`);
-    }
-
     const dataDispose = term.onData((data) => {
       if (!canAdmin) return;
-      if (shellModeRef.current === "pty") {
+      if (stageRef.current === "connected_pty") {
         void sendPtyInput(device.id, data);
         return;
       }
+      if (stageRef.current !== "connected_legacy") return;
 
       for (const ch of data) {
         if (ch === "\r") {
           term.write("\r\n");
           const cmdToRun = fallbackLineRef.current;
           fallbackLineRef.current = "";
-          void dispatchFallbackRef.current(cmdToRun);
+          void dispatchLegacyRef.current(cmdToRun);
         } else if (ch === "\x03") {
           term.write("^C");
           fallbackLineRef.current = "";
@@ -369,7 +399,7 @@ export default function PlcTerminal({
               requested_at: new Date().toISOString(),
             }).then(() => nudgePlcDbWake(device.id));
           } else {
-            writeFallbackPromptRef.current(term);
+            writeLegacyPromptRef.current(term);
           }
         } else if (ch === "\x7f" || ch === "\b") {
           if (fallbackLineRef.current.length > 0) {
@@ -378,7 +408,7 @@ export default function PlcTerminal({
           }
         } else if (ch === "\x0c") {
           term.clear();
-          writeFallbackPromptRef.current(term);
+          writeLegacyPromptRef.current(term);
           term.write(fallbackLineRef.current);
         } else if (ch >= " ") {
           fallbackLineRef.current += ch;
@@ -388,18 +418,18 @@ export default function PlcTerminal({
     });
 
     const resizeObserver = new ResizeObserver(() => {
+      if (hostEl.clientWidth < 40 || hostEl.clientHeight < 40) return;
       try {
         fitAddon.fit();
-        if (shellModeRef.current === "pty" && canAdmin) {
+        if (stageRef.current === "connected_pty" && canAdmin) {
           void sendPtyResize(device.id, term.cols, term.rows);
         }
       } catch {
-        // ignore transient zero-size
+        // ignore transient layout pass
       }
     });
     resizeObserver.observe(hostEl);
 
-    // Keep xterm palette synced if user toggles light/dark or accent color
     const themeObserver = new MutationObserver(() => {
       term.options.theme = resolveBioverseeXtermTheme();
     });
@@ -407,15 +437,6 @@ export default function PlcTerminal({
       attributes: true,
       attributeFilter: ["data-theme", "style"],
     });
-
-    window.setTimeout(() => {
-      try {
-        fitAddon.fit();
-        term.focus();
-      } catch {
-        // ignore
-      }
-    }, 60);
 
     return () => {
       themeObserver.disconnect();
@@ -425,34 +446,40 @@ export default function PlcTerminal({
       xtermRef.current = null;
       fitAddonRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [device.id, canAdmin]);
 
-  // Refit smoothly after expand/collapse transition
+  // Fit & focus xterm whenever session becomes visible or modal expands
   useEffect(() => {
+    if (!isTerminalVisible) return;
     const id = window.setTimeout(() => {
       const fit = fitAddonRef.current;
       const term = xtermRef.current;
       if (!fit || !term) return;
       try {
         fit.fit();
-        if (shellModeRef.current === "pty" && canAdmin) {
+        if (stageRef.current === "connected_pty" && canAdmin) {
           void sendPtyResize(device.id, term.cols, term.rows);
+        }
+        if (stageRef.current === "connected_legacy" && term.buffer.active.cursorX === 0 && term.buffer.active.baseY === 0) {
+          writeLegacyPromptRef.current(term);
         }
         term.focus();
       } catch {
         // ignore
       }
-    }, 210);
+    }, 80);
     return () => window.clearTimeout(id);
-  }, [expanded, device.id, canAdmin]);
+  }, [isTerminalVisible, expanded, device.id, canAdmin]);
 
-  // Live WebSocket PTY subscription
+  // Subscribe to live WebSocket PTY events from the Pi
   useEffect(() => {
     const unsub = subscribePlcPty(device.id, {
       onReady: (ev) => {
         setPtyMeta(ev);
-        setShellMode("pty");
+        setPtyAttached(true);
+        setUserEndedSession(false);
+        setExitCode(null);
+        setConnectTimedOut(false);
         setSendError(null);
         const term = xtermRef.current;
         if (term) {
@@ -460,68 +487,79 @@ export default function PlcTerminal({
           if (ev.scrollback) {
             term.write(ev.scrollback);
           }
-          term.focus();
+          window.setTimeout(() => {
+            try {
+              fitAddonRef.current?.fit();
+              void sendPtyResize(device.id, term.cols, term.rows);
+              term.focus();
+            } catch {
+              // ignore
+            }
+          }, 40);
         }
       },
       onOutput: (ev) => {
-        setShellMode("pty");
+        setPtyAttached(true);
+        setUserEndedSession(false);
         if (ev.cwd) {
           setPtyMeta((prev) => (prev ? { ...prev, cwd: ev.cwd! } : prev));
         }
         xtermRef.current?.write(ev.data);
       },
       onExit: (ev) => {
-        xtermRef.current?.writeln(
-          `\r\n\x1b[2m[Session exited (${ev.exit_code})]\x1b[0m`,
-        );
+        setPtyAttached(false);
+        setExitCode(ev.exit_code);
+        setUserEndedSession(true);
       },
       onAuthError: (reason) => {
-        setSendError(`Auth error: ${reason}`);
+        setSendError(`Authentication error: ${reason}`);
       },
     });
     return unsub;
   }, [device.id]);
 
-  // Attach PTY as soon as WebSocket connects
+  // Raspberry Pi Connect style signaling handshake: request remote PTY when paired or online
   useEffect(() => {
-    if (!canAdmin || !liveSnap?.channelSubscribed) return;
-    if (shellMode === "pty") return;
+    if (!canAdmin || userEndedSession || ptyAttached) return;
+    if (!identity.paired && !liveSnap?.online) return;
+    if (!liveSnap?.channelSubscribed) return;
 
     let cancelled = false;
-    const tryAttach = async () => {
+    setConnectTimedOut(false);
+
+    const requestPty = async () => {
       const term = xtermRef.current;
-      const cols = term?.cols ?? 100;
-      const rows = term?.rows ?? 28;
-      const sent = await sendPtyOpen(device.id, { cols, rows });
-      if (cancelled) return;
-      if (!sent && shellModeRef.current === "connecting") {
-        setShellMode("fallback");
-        if (term) writeFallbackPromptRef.current(term);
-      }
+      const cols = term && term.cols >= 20 ? term.cols : 100;
+      const rows = term && term.rows >= 8 ? term.rows : 28;
+      await sendPtyOpen(device.id, { cols, rows });
     };
 
-    void tryAttach();
-    const retry = window.setInterval(() => {
-      if (shellModeRef.current !== "pty") void tryAttach();
-    }, 3500);
+    void requestPty();
+    const retryId = window.setInterval(() => {
+      if (!cancelled) void requestPty();
+    }, 2200);
 
-    const fallbackTimer = window.setTimeout(() => {
-      if (!cancelled && shellModeRef.current === "connecting") {
-        setShellMode("fallback");
-        if (xtermRef.current) {
-          writeFallbackPromptRef.current(xtermRef.current);
-        }
-      }
-    }, 2400);
+    const timeoutId = window.setTimeout(() => {
+      if (!cancelled) setConnectTimedOut(true);
+    }, 4800);
 
     return () => {
       cancelled = true;
-      window.clearInterval(retry);
-      window.clearTimeout(fallbackTimer);
+      window.clearInterval(retryId);
+      window.clearTimeout(timeoutId);
     };
-  }, [canAdmin, device.id, liveSnap?.channelSubscribed, liveSnap?.online, shellMode]);
+  }, [
+    canAdmin,
+    device.id,
+    identity.paired,
+    liveSnap?.online,
+    liveSnap?.channelSubscribed,
+    userEndedSession,
+    ptyAttached,
+    connectAttempt,
+  ]);
 
-  // Fallback sync for legacy non-PTY agents
+  // Realtime sync of devices.config (receives Pi hostname immediately when paired via wizard or CLI!)
   const applyConfigSnapshot = useCallback(
     (cfg: Record<string, unknown> | undefined) => {
       if (!cfg) return;
@@ -535,7 +573,7 @@ export default function PlcTerminal({
         setTermState(nextState);
         seqRef.current = Math.max(seqRef.current, nextState.last_seq);
 
-        if (shellModeRef.current === "fallback" && xtermRef.current) {
+        if (stageRef.current === "connected_legacy" && xtermRef.current) {
           const term = xtermRef.current;
           const unseen = nextState.history.filter(
             (h) => h.seq > fallbackPrintedSeqRef.current,
@@ -559,7 +597,7 @@ export default function PlcTerminal({
               );
             }
             fallbackRunningIdRef.current = null;
-            writeFallbackPromptRef.current(term, nextState.cwd);
+            writeLegacyPromptRef.current(term, nextState.cwd);
           }
         }
       }
@@ -610,363 +648,145 @@ export default function PlcTerminal({
     });
 
     const pollTimer = window.setInterval(() => {
-      if (shellModeRef.current !== "pty") void fetchLatest();
-    }, 1500);
+      if (!ptyAttached) void fetchLatest();
+    }, 2000);
 
     return () => {
       cancelled = true;
       window.clearInterval(pollTimer);
       void supabase.removeChannel(channel);
     };
-  }, [device.id, applyConfigSnapshot]);
+  }, [device.id, applyConfigSnapshot, ptyAttached]);
 
-  const saveHostLabel = useCallback(async () => {
-    if (!canAdmin || hostBusy) return;
-    setHostBusy(true);
-    setSendError(null);
-    try {
-      const merged = await patchControllerHost(device.id, hostDraft);
-      applyConfigSnapshot(merged);
-      setEditingHost(false);
-    } catch (err) {
-      setSendError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setHostBusy(false);
-    }
-  }, [canAdmin, hostBusy, hostDraft, device.id, applyConfigSnapshot]);
-
-  const sendMacro = useCallback(
-    (cmd: string) => {
-      if (!canAdmin) return;
-      setMenuOpen(false);
-      const term = xtermRef.current;
-      term?.focus();
-      if (shellModeRef.current === "pty") {
-        void sendPtyInput(device.id, `${cmd}\r`);
-        return;
-      }
-      if (term) term.write(`${cmd}\r\n`);
-      fallbackLineRef.current = "";
-      void dispatchFallbackCommand(cmd);
-    },
-    [canAdmin, device.id, dispatchFallbackCommand],
-  );
-
-  const handleInterrupt = useCallback(() => {
-    if (!canAdmin) return;
-    setMenuOpen(false);
-    xtermRef.current?.focus();
-    if (shellModeRef.current === "pty") {
-      void sendPtySignal(device.id, "SIGINT");
-      return;
-    }
-    if (fallbackRunningIdRef.current) {
-      void sendTerminalRequest(device.id, {
-        session_until: new Date(Date.now() + 180_000).toISOString(),
-        seq: seqRef.current,
-        cmd_id: fallbackRunningIdRef.current,
-        cmd: "",
-        interrupt_id: fallbackRunningIdRef.current,
-        requested_at: new Date().toISOString(),
-      }).then(() => nudgePlcDbWake(device.id));
-    }
-  }, [canAdmin, device.id]);
-
-  const handleResetSession = useCallback(async () => {
+  const handleNewSession = useCallback(async () => {
     if (!canAdmin) return;
     setSendError(null);
+    setUserEndedSession(false);
+    setExitCode(null);
+    setConnectTimedOut(false);
+    setConnectAttempt((n) => n + 1);
     const term = xtermRef.current;
-    const cols = term?.cols ?? 100;
-    const rows = term?.rows ?? 28;
-    const ok = await sendPtyOpen(device.id, { cols, rows, reset: true });
-    if (!ok && term) {
-      term.reset();
-      writeFallbackPrompt(term);
-    }
+    const cols = term && term.cols >= 20 ? term.cols : 100;
+    const rows = term && term.rows >= 8 ? term.rows : 28;
+    await sendPtyOpen(device.id, { cols, rows, reset: true });
     term?.focus();
-  }, [canAdmin, device.id, writeFallbackPrompt]);
-
-  const handleClear = useCallback(() => {
-    const term = xtermRef.current;
-    if (!term) return;
-    if (shellModeRef.current === "pty" && canAdmin) {
-      void sendPtyInput(device.id, "\x0c");
-    } else {
-      term.clear();
-    }
-    term.focus();
   }, [canAdmin, device.id]);
 
-  const downloadTranscript = useCallback(() => {
-    setMenuOpen(false);
-    const term = xtermRef.current;
-    const lines: string[] = [
-      `# Bioversee Shell — ${device.name} (${host})`,
-      `# ${new Date().toISOString()}`,
-      "",
-    ];
-    if (term) {
-      const buf = term.buffer.active;
-      for (let i = 0; i < buf.length; i += 1) {
-        const line = buf.getLine(i)?.translateToString(true);
-        if (line !== undefined) lines.push(line);
-      }
+  const handleDisconnect = useCallback(async () => {
+    setUserEndedSession(true);
+    setPtyAttached(false);
+    setExitCode(null);
+    if (canAdmin) {
+      await sendPtyClose(device.id);
     }
-    const blob = new Blob([lines.join("\n").trimEnd() + "\n"], {
-      type: "text/plain;charset=utf-8",
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${device.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-terminal.log`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }, [device.name, host]);
+  }, [canAdmin, device.id]);
 
-  const copyHeadlessPairCommand = useCallback(async () => {
-    if (!canAdmin || pairBusy) return;
-    setPairBusy(true);
+  const handleRetryConnect = useCallback(() => {
     setSendError(null);
-    try {
-      const res = await mintHeadlessPairingKey(
-        device.id,
-        ctrlCfg.host || `${device.name} PLC`,
-      );
-      const cmd = `curl -fsSL ${publicSetupUrl()} | sudo bash -s -- --pair ${res.api_key}`;
-      try {
-        await navigator.clipboard.writeText(cmd);
-        setPairCopied(true);
-        window.setTimeout(() => setPairCopied(false), 2400);
-      } catch {
-        window.prompt(t("piSetup.copyFallback"), cmd);
-      }
-      setMenuOpen(false);
-    } catch (err) {
-      setSendError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setPairBusy(false);
-    }
-  }, [canAdmin, pairBusy, device.id, device.name, ctrlCfg.host, t]);
+    setUserEndedSession(false);
+    setConnectTimedOut(false);
+    setConnectAttempt((n) => n + 1);
+  }, []);
 
-  const quickMacros = useMemo(
-    () => [
-      {
-        label: t("controllerPanel.termQuickStatus"),
-        cmd: "systemctl status bioversee-agent.service --no-pager -l",
-      },
-      {
-        label: t("controllerPanel.termQuickLogs"),
-        cmd:
-          shellMode === "pty"
-            ? "journalctl -u bioversee-agent.service -n 40 -f"
-            : "journalctl -u bioversee-agent.service -n 35 --no-pager",
-      },
-      {
-        label: t("controllerPanel.termQuickSys"),
-        cmd: "uname -a && uptime && (vcgencmd measure_temp 2>/dev/null || awk '{printf \"CPU %.1f°C\\n\", $1/1000}' /sys/class/thermal/thermal_zone0/temp 2>/dev/null || true)",
-      },
-      {
-        label: t("controllerPanel.termQuickIo"),
-        cmd:
-          platformMeta.family === "revpi"
-            ? "piTest -d 2>/dev/null || ls -la /dev/piControl* /dev/i2c* /dev/gpiochip* 2>/dev/null"
-            : "i2cdetect -y 1 2>/dev/null || ls -la /dev/i2c* /dev/gpiochip* /sys/bus/w1/devices 2>/dev/null",
-      },
-      {
-        label: t("controllerPanel.termQuickNet"),
-        cmd: "ip -br -c addr 2>/dev/null || hostname -I",
-      },
-      {
-        label: t("controllerPanel.termQuickDisk"),
-        cmd: "free -h && echo '---' && df -h /",
-      },
-    ],
-    [t, platformMeta.family, shellMode],
+  const mintAndCopyCommand = useCallback(
+    async (mode: "signin" | "install") => {
+      if (!canAdmin || pairBusy) return;
+      setPairBusy(true);
+      setSendError(null);
+      try {
+        let key = authKey;
+        if (!key) {
+          const res = await mintHeadlessPairingKey(device.id, "Headless PLC");
+          key = res.api_key;
+          setAuthKey(key);
+        }
+        const cmd =
+          mode === "install"
+            ? `curl -fsSL ${publicSetupUrl()} | sudo bash -s -- --pair ${key}`
+            : `sudo /opt/bioversee-pi/.venv/bin/bioversee-pair signin --auth-key ${key}`;
+        try {
+          await navigator.clipboard.writeText(cmd);
+          setCopiedMode(mode);
+          window.setTimeout(() => setCopiedMode(null), 2400);
+        } catch {
+          window.prompt(t("piSetup.copyFallback"), cmd);
+        }
+      } catch (err) {
+        setSendError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setPairBusy(false);
+      }
+    },
+    [canAdmin, pairBusy, authKey, device.id, t],
   );
+
+  const signinSnippet = authKey
+    ? `sudo /opt/bioversee-pi/.venv/bin/bioversee-pair signin --auth-key ${authKey}`
+    : "";
+  const installSnippet = authKey
+    ? `curl -fsSL ${publicSetupUrl()} | sudo bash -s -- --pair ${authKey}`
+    : "";
 
   return (
     <div className="plc-term">
-      <div className="plc-term__bar">
+      <header className="plc-term__bar">
         <div className="plc-term__identity">
           <span
-            className={`plc-term__dot is-${connectionState}`}
+            className={`plc-term__dot${
+              isTerminalVisible
+                ? " is-online"
+                : stage === "connecting"
+                  ? " is-waking"
+                  : ""
+            }`}
             aria-hidden
           />
-
-          {editingHost && canAdmin ? (
-            <form
-              className="plc-term__host-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void saveHostLabel();
-              }}
-            >
-              <input
-                className="plc-term__host-input"
-                value={hostDraft}
-                autoFocus
-                disabled={hostBusy}
-                placeholder={t("controllerPanel.termHostPlaceholder")}
-                onChange={(e) => setHostDraft(e.target.value)}
-                onBlur={() => setEditingHost(false)}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") setEditingHost(false);
-                }}
-              />
-            </form>
-          ) : (
-            <button
-              type="button"
-              className="plc-term__host-btn"
-              title={canAdmin ? t("controllerPanel.termHostChipTip") : undefined}
-              disabled={!canAdmin}
-              onClick={() => {
-                if (!canAdmin) return;
-                setHostDraft(
-                  ptyMeta?.hostname ||
-                    liveSnap?.hostname ||
-                    termState?.hostname ||
-                    piInfo.hostname ||
-                    ctrlCfg.host ||
-                    lanIp ||
-                    "",
-                );
-                setEditingHost(true);
-              }}
-            >
-              {user}@{host}
-            </button>
-          )}
-
+          <span className="plc-term__host-title">{piDisplayName}</span>
           <span className="plc-term__meta">
-            {connectionState === "online"
-              ? liveSnap?.rttMs != null
-                ? `${liveSnap.rttMs} ms · ${shortCwd}`
-                : shortCwd
-              : connectionState === "waking"
-                ? t("controllerPanel.termWaking", { host })
-                : t("controllerPanel.termOffline")}
+            {isTerminalVisible
+              ? [
+                  identity.model || platformMeta.shortLabel,
+                  liveSnap?.rttMs != null ? `${liveSnap.rttMs} ms` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+              : stage === "connecting"
+                ? t("controllerPanel.termWaking", { host: piTargetName })
+                : stage === "disconnected"
+                  ? t("controllerPanel.rcSessionEnded", {
+                      defaultValue: "Session ended",
+                    })
+                  : stage === "unlinked"
+                    ? t("controllerPanel.rcNotLinked", {
+                        defaultValue: "Not linked",
+                      })
+                    : t("controllerPanel.termOffline")}
           </span>
         </div>
 
         <div className="plc-term__tools">
-          {connectionState === "offline" && canAdmin ? (
-            <button
-              type="button"
-              className={`plc-term__pair-pill${pairCopied ? " is-copied" : ""}`}
-              disabled={pairBusy}
-              onClick={() => void copyHeadlessPairCommand()}
-              title={t("controllerPanel.termHeadlessPairTip")}
-            >
-              {pairCopied ? (
-                <CheckmarkOutline color="currentColor" height="13px" width="13px" />
-              ) : (
-                <KeyOutline color="currentColor" height="13px" width="13px" />
-              )}
-              <span>
-                {pairCopied
-                  ? t("piSetup.copied")
-                  : t("controllerPanel.termHeadlessPairBtn")}
-              </span>
-            </button>
-          ) : null}
-
-          {canAdmin ? (
-            <div className="plc-term__menu-wrap" ref={menuWrapRef}>
+          {isTerminalVisible && canAdmin ? (
+            <>
               <button
                 type="button"
-                className={`plc-term__icon-btn${menuOpen ? " is-active" : ""}`}
-                onClick={() => setMenuOpen((v) => !v)}
-                aria-label="Quick commands"
-                title="Quick commands"
+                className="plc-term__icon-btn"
+                onClick={() => void handleNewSession()}
+                title={t("controllerPanel.termResetSession")}
+                aria-label={t("controllerPanel.termResetSession")}
               >
-                <FlashOutline color="currentColor" height="15px" width="15px" />
+                <RefreshOutline color="currentColor" height="15px" width="15px" />
               </button>
-
-              {menuOpen ? (
-                <div className="plc-term__menu" role="menu">
-                  <div className="plc-term__menu-section">
-                    {quickMacros.map((macro) => (
-                      <button
-                        key={macro.label}
-                        type="button"
-                        role="menuitem"
-                        className="plc-term__menu-item"
-                        onClick={() => sendMacro(macro.cmd)}
-                      >
-                        <span>{macro.label}</span>
-                      </button>
-                    ))}
-                  </div>
-                  <div className="plc-term__menu-divider" />
-                  <div className="plc-term__menu-section">
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="plc-term__menu-item"
-                      onClick={handleInterrupt}
-                    >
-                      <StopCircleOutline
-                        color="currentColor"
-                        height="14px"
-                        width="14px"
-                      />
-                      <span>{t("controllerPanel.termInterrupt")}</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="plc-term__menu-item"
-                      onClick={downloadTranscript}
-                    >
-                      <DownloadOutline
-                        color="currentColor"
-                        height="14px"
-                        width="14px"
-                      />
-                      <span>{t("controllerPanel.termDownload")}</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="plc-term__menu-item"
-                      disabled={pairBusy}
-                      onClick={() => void copyHeadlessPairCommand()}
-                    >
-                      <KeyOutline
-                        color="currentColor"
-                        height="14px"
-                        width="14px"
-                      />
-                      <span>{t("controllerPanel.termHeadlessPairBtn")}</span>
-                    </button>
-                  </div>
-                </div>
-              ) : null}
-            </div>
+              <button
+                type="button"
+                className="plc-term__ghost-btn"
+                onClick={() => void handleDisconnect()}
+              >
+                {t("controllerPanel.rcDisconnect", {
+                  defaultValue: "Disconnect",
+                })}
+              </button>
+            </>
           ) : null}
-
-          {canAdmin ? (
-            <button
-              type="button"
-              className="plc-term__icon-btn"
-              onClick={() => void handleResetSession()}
-              aria-label={t("controllerPanel.termResetSession")}
-              title={t("controllerPanel.termResetSession")}
-            >
-              <RefreshOutline color="currentColor" height="15px" width="15px" />
-            </button>
-          ) : null}
-
-          <button
-            type="button"
-            className="plc-term__icon-btn"
-            onClick={handleClear}
-            aria-label={t("controllerPanel.termClear")}
-            title={`${t("controllerPanel.termClear")} (Ctrl+L)`}
-          >
-            <TrashOutline color="currentColor" height="15px" width="15px" />
-          </button>
 
           <button
             type="button"
@@ -990,26 +810,219 @@ export default function PlcTerminal({
             )}
           </button>
         </div>
+      </header>
+
+      <div className="plc-term__stage">
+        {/* Real xterm canvas — ONLY visible once connected to the actual Pi */}
+        <div
+          ref={containerRef}
+          className={`plc-term__canvas${isTerminalVisible ? " is-visible" : ""}`}
+          onClick={() => {
+            if (isTerminalVisible) xtermRef.current?.focus();
+          }}
+        />
+
+        {!isTerminalVisible ? (
+          <div className="plc-term__state-wrap">
+            {stage === "connecting" ? (
+              <div className="plc-term__state-card">
+                <span className="plc-term__pulse-dot" aria-hidden />
+                <h3 className="plc-term__state-title">
+                  {t("controllerPanel.rcWaitingTitle", {
+                    host: piTargetName,
+                    defaultValue: `Waiting for response from ${piTargetName}…`,
+                  })}
+                </h3>
+                <p className="plc-term__state-body">
+                  {t("controllerPanel.rcWaitingBody", {
+                    defaultValue:
+                      "Establishing an encrypted remote shell session with your device.",
+                  })}
+                </p>
+              </div>
+            ) : stage === "disconnected" ? (
+              <div className="plc-term__state-card">
+                <span className="plc-term__state-glyph" aria-hidden>
+                  <TerminalOutline color="currentColor" height="20px" width="20px" />
+                </span>
+                <h3 className="plc-term__state-title">
+                  {t("controllerPanel.rcDisconnectedTitle", {
+                    host: piDisplayName,
+                    defaultValue: "Remote shell disconnected",
+                  })}
+                </h3>
+                <p className="plc-term__state-body">
+                  {exitCode != null
+                    ? t("controllerPanel.rcExitedCode", {
+                        code: exitCode,
+                        defaultValue: `Shell exited with status ${exitCode}.`,
+                      })
+                    : t("controllerPanel.rcDisconnectedBody", {
+                        defaultValue:
+                          "Your session with the device has been closed.",
+                      })}
+                </p>
+                {canAdmin ? (
+                  <div className="plc-term__state-actions">
+                    <button
+                      type="button"
+                      className="plc-term__primary-btn"
+                      onClick={() => void handleNewSession()}
+                    >
+                      {t("controllerPanel.rcReconnect", {
+                        defaultValue: "New remote shell",
+                      })}
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            ) : stage === "offline" ? (
+              <div className="plc-term__state-card">
+                <span className="plc-term__state-glyph is-muted" aria-hidden>
+                  <TerminalOutline color="currentColor" height="20px" width="20px" />
+                </span>
+                <h3 className="plc-term__state-title">
+                  {t("controllerPanel.rcOfflineTitle", {
+                    host: piTargetName,
+                    defaultValue: `${piTargetName} is offline`,
+                  })}
+                </h3>
+                <p className="plc-term__state-body">
+                  {t("controllerPanel.rcOfflineBody", {
+                    host: piTargetName,
+                    defaultValue: `Make sure ${piTargetName} is powered on and bioversee-agent is running. The Pi's real hostname and shell appear automatically once online.`,
+                  })}
+                </p>
+                {canAdmin ? (
+                  <div className="plc-term__state-actions">
+                    <button
+                      type="button"
+                      className="plc-term__primary-btn"
+                      onClick={handleRetryConnect}
+                    >
+                      {t("controllerPanel.rcRetry", {
+                        defaultValue: "Try again",
+                      })}
+                    </button>
+                    <button
+                      type="button"
+                      className="plc-term__secondary-btn"
+                      disabled={pairBusy}
+                      onClick={() => void mintAndCopyCommand("signin")}
+                    >
+                      {copiedMode === "signin" ? (
+                        <CheckmarkOutline
+                          color="currentColor"
+                          height="14px"
+                          width="14px"
+                        />
+                      ) : (
+                        <CopyOutline
+                          color="currentColor"
+                          height="14px"
+                          width="14px"
+                        />
+                      )}
+                      <span>
+                        {copiedMode === "signin"
+                          ? t("piSetup.copied")
+                          : t("controllerPanel.rcCopyAuthKey", {
+                              defaultValue: "Copy link command",
+                            })}
+                      </span>
+                    </button>
+                  </div>
+                ) : null}
+                {authKey ? (
+                  <pre className="plc-term__snippet">{signinSnippet}</pre>
+                ) : null}
+              </div>
+            ) : (
+              /* unlinked — Raspberry Pi Connect style onboarding */
+              <div className="plc-term__state-card">
+                <span className="plc-term__state-glyph" aria-hidden>
+                  <TerminalOutline color="currentColor" height="20px" width="20px" />
+                </span>
+                <h3 className="plc-term__state-title">
+                  {t("controllerPanel.rcLinkTitle", {
+                    device: device.name,
+                    defaultValue: `Connect a Raspberry Pi to ${device.name}`,
+                  })}
+                </h3>
+                <p className="plc-term__state-body">
+                  {t("controllerPanel.rcLinkBody", {
+                    device: device.name,
+                    defaultValue: `Sign in with the Bioversee app on your Pi, or link it from terminal using an auth key — its real hostname and login shell connect automatically.`,
+                  })}
+                </p>
+
+                {canAdmin ? (
+                  <>
+                    <div className="plc-term__state-actions">
+                      <button
+                        type="button"
+                        className="plc-term__primary-btn"
+                        disabled={pairBusy}
+                        onClick={() =>
+                          void mintAndCopyCommand(
+                            showInstallCmd ? "install" : "signin",
+                          )
+                        }
+                      >
+                        {copiedMode ? (
+                          <CheckmarkOutline
+                            color="currentColor"
+                            height="14px"
+                            width="14px"
+                          />
+                        ) : (
+                          <CopyOutline
+                            color="currentColor"
+                            height="14px"
+                            width="14px"
+                          />
+                        )}
+                        <span>
+                          {copiedMode
+                            ? t("piSetup.copied")
+                            : showInstallCmd
+                              ? t("piSetup.headlessMintBtn")
+                              : t("controllerPanel.rcCopyAuthKey", {
+                                  defaultValue: "Copy link command",
+                                })}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="plc-term__text-btn"
+                        onClick={() => setShowInstallCmd((v) => !v)}
+                      >
+                        {showInstallCmd
+                          ? t("controllerPanel.rcAlreadyInstalled", {
+                              defaultValue: "Bioversee already installed on Pi",
+                            })
+                          : t("controllerPanel.rcNeedInstall", {
+                              defaultValue: "Need to install Bioversee first?",
+                            })}
+                      </button>
+                    </div>
+
+                    {authKey ? (
+                      <pre className="plc-term__snippet">
+                        {showInstallCmd ? installSnippet : signinSnippet}
+                      </pre>
+                    ) : null}
+                  </>
+                ) : (
+                  <p className="plc-term__state-readonly">
+                    {t("controllerPanel.termReadOnly")}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        ) : null}
       </div>
-
-      {connectionState === "offline" && !isPaired ? (
-        <div className="plc-term__notice">
-          {t("controllerPanel.termUnpairedHint", { device: device.name })}
-        </div>
-      ) : connectionState === "offline" &&
-        !termState?.heartbeat_at &&
-        !piInfo.agent_version &&
-        !liveSnap?.agentVersion ? (
-        <div className="plc-term__notice">
-          {t("controllerPanel.termNeedsUpdateHint", { label: host, age: "—" })}
-        </div>
-      ) : null}
-
-      <div
-        ref={containerRef}
-        className="plc-term__canvas"
-        onClick={() => xtermRef.current?.focus()}
-      />
 
       {sendError ? <div className="plc-term__error">{sendError}</div> : null}
     </div>

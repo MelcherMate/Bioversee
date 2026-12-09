@@ -1,7 +1,14 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { AddOutline } from "react-ionicons";
-import { createMyPlant, type Plant } from "../../lib/plants";
+import { AddOutline, CreateOutline, TrashOutline } from "react-ionicons";
+import {
+  createMyPlant,
+  deleteMyPlant,
+  renameMyPlant,
+  type Plant,
+} from "../../lib/plants";
+import "../../components/DeviceContextMenu/DeviceContextMenu.css";
 
 type PlantSidebarProps = {
   plants: Plant[];
@@ -9,8 +16,22 @@ type PlantSidebarProps = {
   loading: boolean;
   onSelect: (id: string) => void;
   onRefresh: () => Promise<unknown>;
-  onCreated: (plantId: string) => void;
+  onCreated?: (plantId: string) => void;
 };
+
+type MenuState = {
+  plant: Plant;
+  x: number;
+  y: number;
+};
+
+function readCssVar(name: string, fallback: string): string {
+  if (typeof document === "undefined") return fallback;
+  return (
+    getComputedStyle(document.documentElement).getPropertyValue(name).trim() ||
+    fallback
+  );
+}
 
 export default function PlantSidebar({
   plants,
@@ -23,6 +44,99 @@ export default function PlantSidebar({
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [menu, setMenu] = useState<MenuState | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const renameRef = useRef<HTMLInputElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const ownedCount = plants.filter((p) => p.role === "owner").length;
+
+  useEffect(() => {
+    if (!renamingId) return;
+    const input = renameRef.current;
+    input?.focus();
+    input?.select();
+  }, [renamingId]);
+
+  useEffect(() => {
+    if (!menu) return;
+    const onPointer = (event: MouseEvent) => {
+      if (
+        menuRef.current &&
+        event.target instanceof Node &&
+        !menuRef.current.contains(event.target)
+      ) {
+        setMenu(null);
+      }
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenu(null);
+    };
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menu]);
+
+  const startRename = (plant: Plant) => {
+    if (plant.role !== "owner") return;
+    setMenu(null);
+    onSelect(plant.id);
+    setRenamingId(plant.id);
+    setRenameDraft(plant.name);
+    setError(null);
+  };
+
+  const commitRename = async (plant: Plant) => {
+    const name = renameDraft.trim();
+    setRenamingId(null);
+    if (!name || name === plant.name) {
+      setRenameDraft(plant.name);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await renameMyPlant(plant.id, name);
+      await onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setRenameDraft(plant.name);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onDelete = async (plant: Plant) => {
+    setMenu(null);
+    if (plant.role !== "owner") return;
+    if (ownedCount <= 1) {
+      setError(t("controlPanel.cannotDeleteOnlyPlant"));
+      return;
+    }
+    const ok = window.confirm(
+      t("controlPanel.deleteConfirm", { name: plant.name })
+    );
+    if (!ok) return;
+    const next =
+      activePlantId === plant.id
+        ? plants.find((p) => p.id !== plant.id) ?? null
+        : null;
+    setBusy(true);
+    setError(null);
+    try {
+      await deleteMyPlant(plant.id);
+      if (next) onSelect(next.id);
+      await onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const onAdd = async () => {
     if (busy) return;
@@ -32,13 +146,18 @@ export default function PlantSidebar({
       const id = await createMyPlant(t("controlPanel.defaultPlantName"));
       await onRefresh();
       onSelect(id);
-      onCreated(id);
+      setRenamingId(id);
+      setRenameDraft(t("controlPanel.defaultPlantName"));
+      onCreated?.(id);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
   };
+
+  const iconColor = readCssVar("--bv-text", "#1d1d1f");
+  const dangerColor = readCssVar("--bv-danger", "#b42318");
 
   return (
     <div className="cp-plants" role="navigation" aria-label={t("controlPanel.plants")}>
@@ -68,22 +187,88 @@ export default function PlantSidebar({
         ) : (
           plants.map((plant) => {
             const active = plant.id === activePlantId;
+            const renaming = renamingId === plant.id;
             return (
               <li key={plant.id}>
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={active}
-                  className={`cp-plants__item ${active ? "is-active" : ""}`}
-                  onClick={() => onSelect(plant.id)}
-                >
-                  <span className="cp-plants__item-name">{plant.name}</span>
-                </button>
+                {renaming ? (
+                  <input
+                    ref={renameRef}
+                    className="cp-plants__item cp-plants__item-input is-active"
+                    value={renameDraft}
+                    maxLength={80}
+                    disabled={busy}
+                    aria-label={t("controlPanel.renamePlant")}
+                    onChange={(e) => setRenameDraft(e.target.value)}
+                    onBlur={() => void commitRename(plant)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") e.currentTarget.blur();
+                      if (e.key === "Escape") {
+                        setRenameDraft(plant.name);
+                        setRenamingId(null);
+                      }
+                    }}
+                    onClick={(e) => e.stopPropagation()}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={active}
+                    className={`cp-plants__item ${active ? "is-active" : ""}`}
+                    onClick={() => onSelect(plant.id)}
+                    onContextMenu={(e) => {
+                      if (plant.role !== "owner") return;
+                      e.preventDefault();
+                      onSelect(plant.id);
+                      setMenu({ plant, x: e.clientX, y: e.clientY });
+                    }}
+                  >
+                    <span className="cp-plants__item-name">{plant.name}</span>
+                  </button>
+                )}
               </li>
             );
           })
         )}
       </ul>
+
+      {menu
+        ? createPortal(
+            <div
+              ref={menuRef}
+              className="device-ctx"
+              style={{
+                left: Math.min(menu.x, window.innerWidth - 212),
+                top: Math.min(menu.y, window.innerHeight - 140),
+              }}
+              role="menu"
+              aria-label={t("controlPanel.plantMenu", { name: menu.plant.name })}
+            >
+              <p className="device-ctx__name">{menu.plant.name}</p>
+              <button
+                type="button"
+                className="device-ctx__item"
+                role="menuitem"
+                onClick={() => startRename(menu.plant)}
+              >
+                <CreateOutline color={iconColor} height="16px" width="16px" />
+                <span>{t("controlPanel.rename")}</span>
+              </button>
+              {ownedCount > 1 ? (
+                <button
+                  type="button"
+                  className="device-ctx__item device-ctx__item--danger"
+                  role="menuitem"
+                  onClick={() => void onDelete(menu.plant)}
+                >
+                  <TrashOutline color={dangerColor} height="16px" width="16px" />
+                  <span>{t("controlPanel.deletePlant")}</span>
+                </button>
+              ) : null}
+            </div>,
+            document.body
+          )
+        : null}
     </div>
   );
 }

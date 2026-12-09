@@ -24,7 +24,9 @@ export type PlcLiveSnapshot = {
   liveAuthReady: boolean;
   rttMs: number | null;
   lastStateAt: number | null;
+  user: string | null;
   hostname: string | null;
+  model: string | null;
   lanIp: string | null;
   platform: string | null;
   agentVersion: string | null;
@@ -45,6 +47,7 @@ export type PtyReadyEvent = {
   session_id: string | null;
   user: string;
   hostname: string;
+  model?: string | null;
   lan_ip: string | null;
   platform: string;
   os_info: string;
@@ -139,7 +142,9 @@ function initialSnapshot(deviceId: string): PlcLiveSnapshot {
     liveAuthReady: false,
     rttMs: null,
     lastStateAt: null,
+    user: null,
     hostname: null,
+    model: null,
     lanIp: null,
     platform: null,
     agentVersion: null,
@@ -268,10 +273,18 @@ function syncPlcPresence(hub: PlcHub) {
     plcPresent: found,
     ...(meta
       ? {
+          user:
+            typeof meta.user === "string" && meta.user
+              ? meta.user
+              : hub.snapshot.user,
           hostname:
             typeof meta.hostname === "string" && meta.hostname
               ? meta.hostname
               : hub.snapshot.hostname,
+          model:
+            typeof meta.model === "string" && meta.model
+              ? meta.model
+              : hub.snapshot.model,
           lanIp:
             typeof meta.lan_ip === "string" && meta.lan_ip
               ? meta.lan_ip
@@ -389,10 +402,18 @@ function getOrCreateHub(deviceId: string): PlcHub {
       hub.snapshot = {
         ...hub.snapshot,
         lastStateAt: Date.now(),
+        user:
+          typeof p.user === "string" && p.user
+            ? p.user
+            : hub.snapshot.user,
         hostname:
           typeof p.hostname === "string" && p.hostname
             ? p.hostname
             : hub.snapshot.hostname,
+        model:
+          typeof p.model === "string" && p.model
+            ? p.model
+            : hub.snapshot.model,
         lanIp:
           typeof p.lan_ip === "string" && p.lan_ip
             ? p.lan_ip
@@ -495,7 +516,9 @@ function getOrCreateHub(deviceId: string): PlcHub {
         ...hub.snapshot,
         lastStateAt: Date.now(),
         ptyActive: Boolean(ev.pty_active),
+        user: ev.user || hub.snapshot.user,
         hostname: ev.hostname || hub.snapshot.hostname,
+        model: ev.model || hub.snapshot.model,
         lanIp: ev.lan_ip || hub.snapshot.lanIp,
       };
       notifyHub(hub);

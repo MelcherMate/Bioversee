@@ -1,8 +1,7 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { usePlantContext } from "../../lib/PlantContext";
-import { renameMyPlant } from "../../lib/plants";
 import type { AppUser } from "../../lib/user";
 import BlueprintView from "./blueprint/BlueprintView";
 import { BLUEPRINT_VIEW, isBlueprintSearch, VIEW_PARAM } from "./blueprintRoute";
@@ -44,8 +43,11 @@ export default function ControlPanel({ user }: ControlPanelProps) {
   );
 
   const [editing, setEditing] = useState(false);
-  const [titleFocusKey, setTitleFocusKey] = useState(0);
   const [focusDeviceId, setFocusDeviceId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (tab !== "blueprint" && editing) setEditing(false);
+  }, [tab, editing]);
 
   const onOpenBlueprint = useCallback(
     (deviceId?: string) => {
@@ -59,18 +61,6 @@ export default function ControlPanel({ user }: ControlPanelProps) {
     setFocusDeviceId(null);
   }, []);
 
-  const editTitle = () => {
-    if (tab !== "overview") setTab("overview");
-    setEditing(true);
-    setTitleFocusKey((key) => key + 1);
-  };
-
-  const onRename = async (name: string) => {
-    if (!activePlant) return;
-    await renameMyPlant(activePlant.id, name);
-    await refreshPlants();
-  };
-
   return (
     <div className={`cp ${tab === "blueprint" ? "cp--blueprint" : ""}`}>
       <div className="cp__layout">
@@ -80,7 +70,6 @@ export default function ControlPanel({ user }: ControlPanelProps) {
           loading={loading}
           onSelect={setActivePlantId}
           onRefresh={refreshPlants}
-          onCreated={editTitle}
         />
 
         <section
@@ -94,10 +83,12 @@ export default function ControlPanel({ user }: ControlPanelProps) {
                 : t("controlPanel.controlPanel")}
             </h1>
             <div className="cp-main__tools">
-              <EditModeToggle
-                active={editing}
-                onToggle={() => setEditing((on) => !on)}
-              />
+              {tab === "blueprint" ? (
+                <EditModeToggle
+                  active={editing}
+                  onToggle={() => setEditing((on) => !on)}
+                />
+              ) : null}
               <LineViewToggle
                 active={tab === "blueprint"}
                 onToggle={() =>
@@ -118,9 +109,6 @@ export default function ControlPanel({ user }: ControlPanelProps) {
               <Overview
                 plant={activePlant}
                 user={user}
-                editing={editing}
-                titleFocusKey={titleFocusKey}
-                onRename={onRename}
                 onOpenBlueprint={onOpenBlueprint}
               />
             </div>

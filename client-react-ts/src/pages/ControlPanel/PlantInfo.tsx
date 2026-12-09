@@ -1,4 +1,3 @@
-import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AlertCircleOutline,
@@ -17,15 +16,6 @@ import {
   type ProcessAlert,
 } from "./dashboardMetrics";
 
-export type PlantPeople = {
-  memberId: string | null;
-  userId: string;
-  displayName: string;
-  avatarUrl: string | null;
-  roles: string[];
-  isManager: boolean;
-};
-
 type PlantInfoProps = {
   plant: Plant;
   devices: AccessibleDevice[];
@@ -33,86 +23,9 @@ type PlantInfoProps = {
   connections: PlantConnection[];
   alerts: ProcessAlert[];
   peopleCount: number;
-  editing: boolean;
-  titleFocusKey: number;
-  onRename: (name: string) => Promise<void>;
   onOpenShare: () => void;
   onOpenBlueprint: (deviceId?: string) => void;
 };
-
-function PlantTitle({
-  plant,
-  editing,
-  focusKey,
-  onRename,
-}: {
-  plant: Plant;
-  editing: boolean;
-  focusKey: number;
-  onRename: (name: string) => Promise<void>;
-}) {
-  const { t } = useTranslation();
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const [draft, setDraft] = useState(plant.name);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setDraft(plant.name);
-    setError(null);
-  }, [plant.id, plant.name]);
-
-  useEffect(() => {
-    if (!editing || focusKey === 0) return;
-    const input = inputRef.current;
-    input?.focus();
-    input?.select();
-  }, [editing, focusKey]);
-
-  const commit = async () => {
-    const name = draft.trim();
-    if (!name) {
-      setDraft(plant.name);
-      return;
-    }
-    if (name === plant.name || saving) return;
-    setSaving(true);
-    setError(null);
-    try {
-      await onRename(name);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      setDraft(plant.name);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  if (!editing) return <h2 className="cp-cmd__name">{plant.name}</h2>;
-
-  return (
-    <>
-      <input
-        ref={inputRef}
-        className="cp-cmd__name cp-info__name-input"
-        value={draft}
-        maxLength={80}
-        disabled={saving}
-        aria-label={t("controlPanel.renamePlant")}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => void commit()}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") e.currentTarget.blur();
-          if (e.key === "Escape") {
-            setDraft(plant.name);
-            requestAnimationFrame(() => inputRef.current?.blur());
-          }
-        }}
-      />
-      {error && <p className="cp-info__error">{error}</p>}
-    </>
-  );
-}
 
 function formatLiters(liters: number): string {
   if (liters >= 1000) return `${(liters / 1000).toFixed(2)} m³`;
@@ -127,9 +40,6 @@ export default function PlantInfo({
   connections,
   alerts,
   peopleCount,
-  editing,
-  titleFocusKey,
-  onRename,
   onOpenShare,
   onOpenBlueprint,
 }: PlantInfoProps) {
@@ -158,18 +68,13 @@ export default function PlantInfo({
 
   return (
     <section
-      className={`cp-cmd ${editing ? "is-editing" : ""}`}
+      className="cp-cmd"
       aria-label={t("controlPanel.plantInfo")}
     >
       <div className="cp-cmd__top">
         <div className="cp-cmd__title-block">
           <p className="cp-info__eyebrow">{t("controlPanel.productionLine")}</p>
-          <PlantTitle
-            plant={plant}
-            editing={editing && plant.role === "owner"}
-            focusKey={titleFocusKey}
-            onRename={onRename}
-          />
+          <h2 className="cp-cmd__name">{plant.name}</h2>
         </div>
 
         <div className="cp-cmd__actions">

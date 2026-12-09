@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import socket
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -32,6 +31,8 @@ from bioversee_pi.config import (
     detect_lan_ip,
     detect_service_user,
     load_local_config,
+    read_hardware_model,
+    read_system_hostname,
 )
 from bioversee_pi.devices import DevicesError, close_ingest_client, pi_ingest
 from bioversee_pi.version import display_version
@@ -133,8 +134,10 @@ async def _sync_controller_metadata(settings: AppSettings, cfg: LocalConfig) -> 
     if not cfg.api_key:
         return
     runtime = probe_unit_runtime(cfg.active_agent_unit)
-    live_host = socket.gethostname()
+    live_host = read_system_hostname()
     lan_ip = detect_lan_ip()
+    svc_user = detect_service_user()
+    hw_model = read_hardware_model()
     patch = {
         "controller": {
             **cfg.controller.model_dump(exclude_none=True),
@@ -142,7 +145,7 @@ async def _sync_controller_metadata(settings: AppSettings, cfg: LocalConfig) -> 
             **({"lan_ip": lan_ip} if lan_ip else {}),
             "service": {
                 "unit": runtime["unit"],
-                "user": detect_service_user(),
+                "user": svc_user,
                 "runtime_state": runtime["runtime_state"],
                 "runtime_enabled": runtime["runtime_enabled"],
             },
@@ -151,6 +154,8 @@ async def _sync_controller_metadata(settings: AppSettings, cfg: LocalConfig) -> 
             "wiring": [w.model_dump(exclude_none=True) for w in cfg.wiring if w.confirmed],
             "agent_version": display_version(),
             "hostname": live_host,
+            "user": svc_user,
+            **({"model": hw_model} if hw_model else {}),
             **({"lan_ip": lan_ip} if lan_ip else {}),
         },
     }
@@ -294,7 +299,9 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
             "seq": seq_counter,
             "plc_ts": int(time.time() * 1000),
             "iso_ts": _utc_iso(),
-            "hostname": socket.gethostname(),
+            "user": detect_service_user(),
+            "hostname": read_system_hostname(),
+            "model": read_hardware_model(),
             "lan_ip": detect_lan_ip(),
             "platform": cfg.controller.platform,
             "agent_version": display_version(),
@@ -514,7 +521,9 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
     def presence_meta() -> dict[str, Any]:
         return {
             "role": "plc",
-            "hostname": socket.gethostname(),
+            "user": detect_service_user(),
+            "hostname": read_system_hostname(),
+            "model": read_hardware_model(),
             "lan_ip": detect_lan_ip(),
             "platform": cfg.controller.platform,
             "agent_version": display_version(),
@@ -580,7 +589,7 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
                 meta_digest = json.dumps(
                     {
                         "controller": cfg.controller.model_dump(exclude_none=True),
-                        "live_host": socket.gethostname(),
+                        "live_host": read_system_hostname(),
                         "wiring": [
                             w.model_dump(exclude_none=True)
                             for w in cfg.wiring

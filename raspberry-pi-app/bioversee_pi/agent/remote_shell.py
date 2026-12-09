@@ -10,9 +10,9 @@ import logging
 import os
 import platform
 import pty
+import pwd
 import secrets
 import signal
-import socket
 import struct
 import subprocess
 import termios
@@ -21,7 +21,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
-from bioversee_pi.config import detect_lan_ip, detect_service_user
+from bioversee_pi.config import (
+    detect_lan_ip,
+    detect_service_user,
+    read_hardware_model,
+    read_system_hostname,
+)
 
 log = logging.getLogger("bioversee.remote_shell")
 
@@ -84,12 +89,43 @@ def _set_winsize(fd: int, rows: int, cols: int) -> None:
     fcntl.ioctl(fd, termios.TIOCSWINSZ, winsize)
 
 
-def _pty_child_preexec(slave_fd: int) -> None:
+def _resolve_shell_account() -> tuple[str, str, str, int | None, int | None]:
+    """Return (username, home_dir, shell_bin, uid, gid) for the real Linux user on this Pi."""
+    user = _resolve_shell_user()
+    try:
+        pw = pwd.getpwnam(user)
+        shell_bin = pw.pw_shell if pw.pw_shell and Path(pw.pw_shell).is_file() else ""
+        home = pw.pw_dir if pw.pw_dir and Path(pw.pw_dir).is_dir() else str(Path.home())
+        return pw.pw_name, home, shell_bin, pw.pw_uid, pw.pw_gid
+    except KeyError:
+        return user, str(Path.home()), "", None, None
+
+
+def _pty_child_preexec(
+    slave_fd: int,
+    target_user: str,
+    target_uid: int | None,
+    target_gid: int | None,
+) -> None:
     os.setsid()
     try:
         fcntl.ioctl(slave_fd, termios.TIOCSCTTY, 0)
     except OSError:
         pass
+    # If the daemon runs as root, drop the PTY session to the Pi's real Linux user (like rpi-connectd).
+    if (
+        target_uid is not None
+        and target_gid is not None
+        and target_uid != 0
+        and hasattr(os, "geteuid")
+        and os.geteuid() == 0
+    ):
+        try:
+            os.initgroups(target_user, target_gid)
+        except OSError:
+            pass
+        os.setgid(target_gid)
+        os.setuid(target_uid)
 
 
 class LivePtySession:
@@ -97,15 +133,15 @@ class LivePtySession:
 
     def __init__(self, emit_fn: PtyEmitFn, initial_cwd: Path | None = None) -> None:
         self._emit = emit_fn
-        default_dir = Path("/opt/bioversee-pi")
-        start_dir = initial_cwd or (default_dir if default_dir.is_dir() else Path.home())
+        user, home_dir, _shell, _uid, _gid = _resolve_shell_account()
+        self.user = user
+        self.home_dir = home_dir
+        start_dir = initial_cwd or Path(home_dir)
         try:
-            self.cwd = str(start_dir.resolve())
+            self.cwd = str(start_dir.resolve()) if start_dir.is_dir() else home_dir
         except OSError:
-            self.cwd = str(Path.home())
-        self.home_dir = str(Path.home())
-        self.user = _resolve_shell_user()
-        self.hostname = socket.gethostname()
+            self.cwd = home_dir
+        self.hostname = read_system_hostname()
         self.os_info = f"{platform.system()} {platform.release()} {platform.machine()}".strip()
 
         self.session_id: str | None = None
@@ -132,13 +168,14 @@ class LivePtySession:
         )
 
     def meta_payload(self, platform_id: str = "raspberry_pi") -> dict[str, Any]:
-        self.hostname = socket.gethostname()
-        self.user = _resolve_shell_user()
+        self.hostname = read_system_hostname()
+        self.user, self.home_dir, _, _, _ = _resolve_shell_account()
         return {
             "pty_active": self.is_alive,
             "session_id": self.session_id,
             "user": self.user,
             "hostname": self.hostname,
+            "model": read_hardware_model(),
             "lan_ip": detect_lan_ip(),
             "platform": platform_id,
             "os_info": self.os_info,
@@ -205,7 +242,12 @@ class LivePtySession:
         flags = fcntl.fcntl(master_fd, fcntl.F_GETFL)
         fcntl.fcntl(master_fd, fcntl.F_SETFL, flags | os.O_NONBLOCK)
 
+        user, home_dir, acct_shell, uid, gid = _resolve_shell_account()
+        self.user = user
+        self.home_dir = home_dir
+
         shell_candidates = [
+            acct_shell,
             os.environ.get("SHELL") or "",
             "/bin/bash",
             "/usr/bin/bash",
@@ -215,7 +257,8 @@ class LivePtySession:
         shell_bin = next(
             (s for s in shell_candidates if s and Path(s).is_file()), "/bin/sh"
         )
-        shell_args = [shell_bin, "-i"]
+        # Spawn a login shell (like rpi-connectd) so ~/.profile and ~/.bashrc set the Pi's authentic PS1
+        shell_args = [shell_bin, "-l"] if shell_bin.endswith(("bash", "zsh")) else [shell_bin, "-i"]
 
         env = os.environ.copy()
         env.update(
@@ -224,14 +267,16 @@ class LivePtySession:
                 "COLORTERM": "truecolor",
                 "COLUMNS": str(self.cols),
                 "LINES": str(self.rows),
-                "HOME": self.home_dir,
-                "USER": self.user,
-                "LOGNAME": self.user,
+                "HOME": home_dir,
+                "USER": user,
+                "LOGNAME": user,
+                "SHELL": shell_bin,
                 "PYTHONUNBUFFERED": "1",
             }
         )
 
-        spawn_cwd = self.cwd if Path(self.cwd).is_dir() else self.home_dir
+        spawn_cwd = home_dir if Path(home_dir).is_dir() else self.cwd
+        self.cwd = spawn_cwd
         try:
             proc = subprocess.Popen(
                 shell_args,
@@ -240,7 +285,7 @@ class LivePtySession:
                 stderr=slave_fd,
                 cwd=spawn_cwd,
                 env=env,
-                preexec_fn=lambda: _pty_child_preexec(slave_fd),
+                preexec_fn=lambda: _pty_child_preexec(slave_fd, user, uid, gid),
                 close_fds=True,
             )
         except Exception:
@@ -475,15 +520,15 @@ class RemoteShellManager:
     """Fallback one-shot remote shell command runner (used if WebSocket tickets are unavailable)."""
 
     def __init__(self, initial_cwd: Path | None = None) -> None:
-        default_dir = Path("/opt/bioversee-pi")
-        start_dir = initial_cwd or (default_dir if default_dir.is_dir() else Path.home())
+        user, home_dir, _shell, _uid, _gid = _resolve_shell_account()
+        self.user = user
+        self.home_dir = home_dir
+        start_dir = initial_cwd or Path(home_dir)
         try:
-            self.cwd = str(start_dir.resolve())
+            self.cwd = str(start_dir.resolve()) if start_dir.is_dir() else home_dir
         except OSError:
-            self.cwd = str(Path.home())
-        self.home_dir = str(Path.home())
-        self.user = _resolve_shell_user()
-        self.hostname = socket.gethostname()
+            self.cwd = home_dir
+        self.hostname = read_system_hostname()
         self.os_info = f"{platform.system()} {platform.release()} {platform.machine()}".strip()
 
         self.last_seq: int | None = None
@@ -547,8 +592,8 @@ class RemoteShellManager:
         return 0 < delta <= MAX_SESSION_LEASE_SECONDS
 
     def state_payload(self, platform_id: str = "raspberry_pi") -> dict[str, Any]:
-        self.hostname = socket.gethostname()
-        self.user = _resolve_shell_user()
+        self.hostname = read_system_hostname()
+        self.user, self.home_dir, _, _, _ = _resolve_shell_account()
         return {
             "online": True,
             "user": self.user,

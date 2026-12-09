@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import socket
 from typing import Any
 
 import httpx
@@ -11,6 +10,9 @@ from bioversee_pi.config import (
     ControllerProfile,
     WiringEntry,
     detect_lan_ip,
+    detect_service_user,
+    read_hardware_model,
+    read_system_hostname,
 )
 from bioversee_pi.version import display_version
 
@@ -175,7 +177,7 @@ async def mint_device_key(
     device_id: str,
     label: str | None = None,
 ) -> dict[str, Any]:
-    resolved_label = (label or "").strip() or socket.gethostname() or "Raspberry Pi"
+    resolved_label = (label or "").strip() or read_system_hostname() or "Raspberry Pi"
     headers = await _authed_headers(settings)
     url = f"{settings.supabase_url.rstrip('/')}{settings.mint_path}"
     async with httpx.AsyncClient(timeout=30.0) as client:
@@ -215,13 +217,17 @@ async def update_device_pi_wiring(
 ) -> dict[str, Any]:
     headers = await _authed_headers(settings)
     base = settings.supabase_url.rstrip("/")
-    live_host = socket.gethostname()
+    live_host = read_system_hostname()
     lan_ip = detect_lan_ip()
+    svc_user = detect_service_user()
+    hw_model = read_hardware_model()
     patch: dict[str, Any] = {
         "pi": {
             "wiring": [w.model_dump(exclude_none=True) for w in wiring if w.confirmed],
             "agent_version": display_version(),
             "hostname": live_host,
+            "user": svc_user,
+            **({"model": hw_model} if hw_model else {}),
             **({"lan_ip": lan_ip} if lan_ip else {}),
         }
     }

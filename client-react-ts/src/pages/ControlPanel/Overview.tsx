@@ -41,9 +41,6 @@ type DashboardSection = "process" | "controllers";
 type OverviewProps = {
   plant: Plant | null;
   user: AppUser;
-  editing: boolean;
-  titleFocusKey: number;
-  onRename: (name: string) => Promise<void>;
   onOpenBlueprint: (deviceId?: string) => void;
 };
 
@@ -52,9 +49,6 @@ const POLL_MS = 5000;
 export default function Overview({
   plant,
   user,
-  editing,
-  titleFocusKey,
-  onRename,
   onOpenBlueprint,
 }: OverviewProps) {
   const { t } = useTranslation();
@@ -208,9 +202,6 @@ export default function Overview({
         connections={connections}
         alerts={alerts}
         peopleCount={peopleCount}
-        editing={editing}
-        titleFocusKey={titleFocusKey}
-        onRename={onRename}
         onOpenShare={() => setShareOpen(true)}
         onOpenBlueprint={onOpenBlueprint}
       />
@@ -348,7 +339,6 @@ export default function Overview({
                   setControllerTab(tab);
                   setControllerDevice(dev);
                 }}
-                onInspect={onOpenBlueprint}
               />
             )}
           </div>
@@ -380,7 +370,8 @@ export default function Overview({
       <ControllerSpecModal
         device={controllerDevice}
         open={Boolean(controllerDevice)}
-        initialTab={controllerTab}
+        mode={controllerTab}
+        plantDevices={processDevices}
         onClose={() => setControllerDevice(null)}
         onSaved={async () => {
           notifyDevicesChanged();

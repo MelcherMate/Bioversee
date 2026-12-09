@@ -177,10 +177,39 @@ def _read_device_model() -> str:
     ):
         if path.exists():
             try:
-                return path.read_text(errors="ignore").strip().lower()
+                return path.read_text(errors="ignore").replace("\x00", "").strip().lower()
             except OSError:
                 pass
     return ""
+
+
+def read_hardware_model() -> str | None:
+    """Return human-readable hardware model string from the Pi / RevPi device tree."""
+    for path in (
+        Path("/proc/device-tree/model"),
+        Path("/sys/firmware/devicetree/base/model"),
+    ):
+        if path.exists():
+            try:
+                raw = path.read_text(errors="ignore").replace("\x00", "").strip()
+                if raw:
+                    return raw
+            except OSError:
+                pass
+    return None
+
+
+def read_system_hostname() -> str:
+    """Prefer /etc/hostname (matches what login shells print) over socket.gethostname()."""
+    etc_host = Path("/etc/hostname")
+    if etc_host.is_file():
+        try:
+            raw = etc_host.read_text(encoding="utf-8", errors="ignore").strip()
+            if raw:
+                return raw.splitlines()[0].strip()
+        except OSError:
+            pass
+    return socket.gethostname()
 
 
 def is_revpi() -> bool:
@@ -203,7 +232,7 @@ def detect_controller_platform() -> str:
 
 def default_controller_profile() -> ControllerProfile:
     platform = detect_controller_platform()
-    host = socket.gethostname()
+    host = read_system_hostname()
     if platform.startswith("revpi"):
         modules = ["revpi_mio"] if platform == "revpi_compact" else ["revpi_dio", "revpi_aio"]
         return ControllerProfile(
@@ -267,7 +296,7 @@ def load_local_config() -> LocalConfig:
         else default_controller_profile()
     )
     if not controller.host:
-        controller.host = socket.gethostname()
+        controller.host = read_system_hostname()
 
     return LocalConfig(
         device_id=data.get("device_id"),

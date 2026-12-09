@@ -26,6 +26,8 @@ from bioversee_pi.config import (
     detect_service_user,
     is_revpi,
     load_local_config,
+    read_hardware_model,
+    read_system_hostname,
     save_local_config,
 )
 from bioversee_pi.devices import (
@@ -303,8 +305,10 @@ async def select_device(
         raise DevicesError("Mint did not return api_key — run device_credentials_pi.sql")
 
     cfg = load_local_config()
-    live_host = socket.gethostname()
+    live_host = read_system_hostname()
     lan_ip = detect_lan_ip()
+    svc_user = detect_service_user()
+    hw_model = read_hardware_model()
     cfg.device_id = device_id
     cfg.device_name = device_name
     cfg.device_type = device_type
@@ -328,10 +332,12 @@ async def select_device(
                         **cfg.controller.model_dump(exclude_none=True),
                         **({"host": live_host} if live_host else {}),
                         **({"lan_ip": lan_ip} if lan_ip else {}),
-                        "service": {"user": detect_service_user()},
+                        "service": {"user": svc_user},
                     },
                     "pi": {
                         "hostname": live_host,
+                        "user": svc_user,
+                        **({"model": hw_model} if hw_model else {}),
                         "agent_version": display_version(),
                         **({"lan_ip": lan_ip} if lan_ip else {}),
                     },

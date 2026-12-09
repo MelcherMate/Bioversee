@@ -164,6 +164,13 @@
   color: var(--bv-text-tertiary);
 }
 
+.ctrl-modal__hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--bv-text-secondary);
+}
+
 .ctrl-modal__chips {
   display: flex;
   flex-wrap: wrap;

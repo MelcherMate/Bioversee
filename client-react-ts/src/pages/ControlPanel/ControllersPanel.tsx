@@ -11,6 +11,7 @@ import type { AccessibleDevice, DeviceCardSnapshot } from "../../lib/devices";
 import {
   CONTROLLER_PLATFORM_BY_ID,
   REVPI_MODULE_OPTIONS,
+  nextAvailablePlcUnitId,
   parseControllerConfig,
   parsePiHostInfo,
   parsePiWiring,
@@ -32,7 +33,6 @@ type ControllersPanelProps = {
   snapshots: DeviceCardSnapshot[];
   credentials: DeviceCredentialSummary[];
   onConfigure: (device: AccessibleDevice, initialTab?: ControllerModalTab) => void;
-  onInspect: (deviceId: string) => void;
 };
 
 const MODULE_LABEL_MAP = Object.fromEntries(
@@ -63,7 +63,6 @@ export default function ControllersPanel({
   snapshots,
   credentials,
   onConfigure,
-  onInspect,
 }: ControllersPanelProps) {
   const { t } = useTranslation();
   const [filter, setFilter] = useState<ControllerFilter>("all");
@@ -103,6 +102,10 @@ export default function ControllersPanel({
   }, [credentials]);
 
   const rows = useMemo(() => {
+    const claimedIds = devices
+      .map((d) => parseControllerConfig(d.config).unit_id)
+      .filter((id): id is string => Boolean(id));
+
     return devices.map((device) => {
       const cfg = parseControllerConfig(device.config);
       const platform = CONTROLLER_PLATFORM_BY_ID[cfg.platform];
@@ -147,6 +150,11 @@ export default function ControllersPanel({
       const lanIp =
         live?.lanIp || termState?.lan_ip || piHost.lan_ip || cfg.lan_ip || null;
       const rttMs = live?.online ? live.rttMs : null;
+      const plcIdAssigned = Boolean(cfg.unit_id);
+      const plcId = plcIdAssigned
+        ? (cfg.unit_id as string)
+        : nextAvailablePlcUnitId(claimedIds);
+      if (!plcIdAssigned) claimedIds.push(plcId);
 
       return {
         device,
@@ -159,6 +167,8 @@ export default function ControllersPanel({
         host,
         lanIp,
         rttMs,
+        plcId,
+        plcIdAssigned,
       };
     });
   }, [devices, credsByDevice, snapById, liveByDevice]);
@@ -194,7 +204,6 @@ export default function ControllersPanel({
         label: t("controllerPanel.filterUnbound", { count: counts.unbound }),
       });
     }
-    // Only offer filtering when it actually narrows the list
     if (chips.length < 2 && counts.unbound === 0) return [];
     return [
       { key: "all" as const, label: t("controllerPanel.filterAll", { count: rows.length }) },
@@ -247,7 +256,7 @@ export default function ControllersPanel({
       ) : (
         <div className="cp-ctrl__grid">
           {filtered.map((row) => {
-            const tag = parsePlantTag(row.device.config);
+            const processTag = parsePlantTag(row.device.config);
             const isRevPi = row.platform.family !== "rpi";
             const sensorCount = row.wiring.filter((w) => w.role === "sensor").length;
             const actuatorCount = row.wiring.filter((w) => w.role === "actuator").length;
@@ -260,6 +269,11 @@ export default function ControllersPanel({
                 : svc.runtime_state || "configured"
               : t("controllerPanel.svcNone");
             const needsSetup = row.heartbeat === "unbound" && !isRevPi;
+            const processLabel =
+              processTag?.full ||
+              processTag?.service ||
+              row.device.name ||
+              t("controllerPanel.processUnit");
 
             return (
               <article
@@ -276,13 +290,24 @@ export default function ControllersPanel({
 
                   <div className="cp-card__titles">
                     <div className="cp-card__name-row">
-                      {tag ? <span className="cp-card__tag">{tag.full}</span> : null}
+                      <span
+                        className={`cp-card__tag cp-ctrl-card__plc-id${
+                          row.plcIdAssigned ? "" : " is-suggested"
+                        }`}
+                        title={
+                          row.plcIdAssigned
+                            ? t("controllerPanel.plcIdLabel")
+                            : t("controllerPanel.plcIdSuggested")
+                        }
+                      >
+                        {row.plcId}
+                      </span>
                       <span className="cp-card__name">
-                        {tag?.service || row.device.name}
+                        {row.platform.shortLabel}
                       </span>
                     </div>
                     <span className="cp-card__type">
-                      {row.platform.shortLabel}
+                      {t("controllerPanel.forProcess", { unit: processLabel })}
                       {row.host ? (
                         <>
                           {" · "}
@@ -350,12 +375,7 @@ export default function ControllersPanel({
                         : `${sensorCount} · ${actuatorCount}`}
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    className="cp-card__metric cp-ctrl-card__metric-btn"
-                    onClick={() => onConfigure(row.device, "service")}
-                    title={svc?.unit ?? ".service"}
-                  >
+                  <div className="cp-card__metric">
                     <span className="cp-card__metric-label">
                       {t("controllerPanel.metricService")}
                     </span>
@@ -363,46 +383,47 @@ export default function ControllersPanel({
                       className={`cp-ctrl-card__metric-value${
                         svcPending ? " is-warn" : !svc ? " is-muted" : ""
                       }`}
+                      title={svc?.unit ?? ".service"}
                     >
                       {svcLabel}
                     </span>
-                  </button>
+                  </div>
                 </div>
 
-                <div className="cp-card__foot">
+                <div className="cp-card__foot cp-ctrl-card__foot">
                   {needsSetup ? (
-                    <Link className="cp-card__inspect cp-ctrl-card__primary" to="/pi-setup">
+                    <Link className="cp-ctrl-card__action cp-ctrl-card__action--accent" to="/pi-setup">
                       <span>{t("controllerPanel.setupPi")}</span>
                       <ArrowForwardOutline color="currentColor" height="14px" width="14px" />
                     </Link>
                   ) : (
-                    <button
-                      type="button"
-                      className="cp-card__inspect"
-                      onClick={() => onConfigure(row.device, "hardware")}
-                    >
-                      <SettingsOutline color="currentColor" height="14px" width="14px" />
-                      <span>{t("controllerPanel.configureBtn")}</span>
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        className="cp-ctrl-card__action"
+                        onClick={() => onConfigure(row.device, "hardware")}
+                      >
+                        <HardwareChipOutline color="currentColor" height="14px" width="14px" />
+                        <span>{t("controllerPanel.btnHardware")}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="cp-ctrl-card__action"
+                        onClick={() => onConfigure(row.device, "service")}
+                      >
+                        <SettingsOutline color="currentColor" height="14px" width="14px" />
+                        <span>{t("controllerPanel.btnService")}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="cp-ctrl-card__action"
+                        onClick={() => onConfigure(row.device, "terminal")}
+                      >
+                        <TerminalOutline color="currentColor" height="14px" width="14px" />
+                        <span>{t("controllerPanel.btnShell")}</span>
+                      </button>
+                    </>
                   )}
-                  <button
-                    type="button"
-                    className="cp-card__gear"
-                    aria-label={t("controllerPanel.tabTerminal")}
-                    title={t("controllerPanel.tabTerminal")}
-                    onClick={() => onConfigure(row.device, "terminal")}
-                  >
-                    <TerminalOutline color="currentColor" height="15px" width="15px" />
-                  </button>
-                  <button
-                    type="button"
-                    className="cp-card__gear"
-                    aria-label={t("controllerPanel.openBlueprint")}
-                    title={t("controllerPanel.openBlueprint")}
-                    onClick={() => onInspect(row.device.id)}
-                  >
-                    <ArrowForwardOutline color="currentColor" height="15px" width="15px" />
-                  </button>
                 </div>
               </article>
             );

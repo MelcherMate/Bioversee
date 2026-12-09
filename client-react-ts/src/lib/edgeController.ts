@@ -62,6 +62,8 @@ export type EdgeControllerConfig = {
   platform: ControllerPlatform;
   modules: RevPiModuleId[];
   protocol: ControllerProtocol;
+  /** Distinct PLC / edge controller tag (e.g. PLC-101). Not the process unit tag. */
+  unit_id?: string;
   host?: string;
   lan_ip?: string;
   poll_ms?: number;
@@ -408,6 +410,39 @@ export function parsePiWiring(config: Record<string, unknown> | undefined): PiWi
   return result;
 }
 
+const PLC_UNIT_ID_RE = /^PLC-(\d+)$/i;
+
+export function normalizePlcUnitId(raw: string | undefined | null): string {
+  if (!raw) return "";
+  return raw
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, "-")
+    .replace(/[^A-Z0-9/_-]/g, "")
+    .slice(0, 24);
+}
+
+/** Next free PLC-### tag across controllers in the plant (starts at PLC-101). */
+export function nextAvailablePlcUnitId(
+  existingUnitIds: Array<string | undefined | null>,
+  keepId?: string | null
+): string {
+  const keep = normalizePlcUnitId(keepId);
+  if (keep && PLC_UNIT_ID_RE.test(keep)) return keep;
+  const used = new Set<number>();
+  for (const raw of existingUnitIds) {
+    const id = normalizePlcUnitId(raw);
+    if (keep && id === keep) continue;
+    const match = PLC_UNIT_ID_RE.exec(id);
+    if (!match) continue;
+    const n = Number.parseInt(match[1] ?? "", 10);
+    if (Number.isFinite(n) && n > 0) used.add(n);
+  }
+  let candidate = 101;
+  while (used.has(candidate)) candidate += 1;
+  return `PLC-${String(candidate).padStart(3, "0")}`;
+}
+
 export function defaultControllerConfig(
   platform: ControllerPlatform = "raspberry_pi"
 ): EdgeControllerConfig {
@@ -441,6 +476,9 @@ export function parseControllerConfig(
   const protocol: ControllerProtocol = isProtocol(raw.protocol)
     ? raw.protocol
     : base.protocol;
+  const unit_id = normalizePlcUnitId(
+    typeof raw.unit_id === "string" ? raw.unit_id : ""
+  );
   const host = typeof raw.host === "string" ? raw.host.trim() : undefined;
   const lan_ip = typeof raw.lan_ip === "string" ? raw.lan_ip.trim() : undefined;
   const poll_ms =
@@ -453,6 +491,7 @@ export function parseControllerConfig(
     platform,
     modules: modules.length > 0 ? modules : base.modules,
     protocol,
+    ...(unit_id ? { unit_id } : {}),
     ...(host ? { host } : {}),
     ...(lan_ip ? { lan_ip } : {}),
     poll_ms,
@@ -551,21 +590,37 @@ export function parseTerminalRequest(
 }
 
 export function parsePiHostInfo(config: Record<string, unknown> | undefined): {
+  user: string | null;
   hostname: string | null;
+  model: string | null;
   lan_ip: string | null;
   agent_version: string | null;
 } {
   if (!config || typeof config !== "object") {
-    return { hostname: null, lan_ip: null, agent_version: null };
+    return {
+      user: null,
+      hostname: null,
+      model: null,
+      lan_ip: null,
+      agent_version: null,
+    };
   }
   const pi =
     config.pi && typeof config.pi === "object" && !Array.isArray(config.pi)
       ? (config.pi as Record<string, unknown>)
       : null;
   return {
+    user:
+      pi && typeof pi.user === "string" && pi.user.trim()
+        ? pi.user.trim()
+        : null,
     hostname:
       pi && typeof pi.hostname === "string" && pi.hostname.trim()
         ? pi.hostname.trim()
+        : null,
+    model:
+      pi && typeof pi.model === "string" && pi.model.trim()
+        ? pi.model.trim()
         : null,
     lan_ip:
       pi && typeof pi.lan_ip === "string" && pi.lan_ip.trim()
@@ -578,50 +633,103 @@ export function parsePiHostInfo(config: Record<string, unknown> | undefined): {
   };
 }
 
+/** Drop fabricated / generic labels that are not a real Linux hostname. */
+function cleanReportedHostname(
+  value: string | null | undefined
+): string | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const lower = trimmed.toLowerCase();
+  if (
+    lower === "raspberry pi" ||
+    lower === "headless plc" ||
+    lower === "controller" ||
+    lower === "localhost" ||
+    lower.endsWith(" plc")
+  ) {
+    return null;
+  }
+  return trimmed;
+}
+
 /**
- * Resolve the display identity for a remote shell prompt.
- * Never assumes the hostname is `plc` — uses live terminal state, then
- * paired Pi telemetry, then controller config, then a generic label.
+ * Resolve the actual identity reported by the linked Raspberry Pi / PLC.
+ * Never fabricates placeholder strings like `pi@controller` when no device has reported yet.
  */
 export function resolveControllerShellIdentity(
   config: Record<string, unknown> | undefined,
-  termState: TerminalState | null = null
+  termState: TerminalState | null = null,
+  opts?: {
+    liveUser?: string | null;
+    liveHost?: string | null;
+    liveModel?: string | null;
+    liveLanIp?: string | null;
+    liveAgentVersion?: string | null;
+    liveOnline?: boolean;
+    credentialLabels?: (string | null | undefined)[];
+  }
 ): {
-  user: string;
-  host: string;
+  user: string | null;
+  host: string | null;
+  model: string | null;
   lanIp: string | null;
   agentVersion: string | null;
   paired: boolean;
 } {
   const ctrl = parseControllerConfig(config);
   const pi = parsePiHostInfo(config);
-  const serviceUser =
-    ctrl.service && typeof ctrl.service.user === "string"
-      ? ctrl.service.user.trim()
-      : "";
-  const user =
-    (termState?.user || "").trim() || serviceUser || "pi";
+  const credHost =
+    (opts?.credentialLabels ?? [])
+      .map((l) => cleanReportedHostname(l))
+      .find((h): h is string => Boolean(h)) ?? null;
+  const hasCredentials = (opts?.credentialLabels?.length ?? 0) > 0;
+
   const host =
-    (termState?.hostname || "").trim() ||
-    pi.hostname ||
-    (ctrl.host || "").trim() ||
-    termState?.lan_ip ||
-    pi.lan_ip ||
-    ctrl.lan_ip ||
-    "controller";
-  const lanIp = termState?.lan_ip || pi.lan_ip || ctrl.lan_ip || null;
+    cleanReportedHostname(opts?.liveHost) ||
+    cleanReportedHostname(termState?.hostname) ||
+    cleanReportedHostname(pi.hostname) ||
+    cleanReportedHostname(ctrl.host) ||
+    credHost ||
+    cleanReportedHostname(opts?.liveLanIp) ||
+    cleanReportedHostname(termState?.lan_ip) ||
+    cleanReportedHostname(pi.lan_ip) ||
+    cleanReportedHostname(ctrl.lan_ip) ||
+    null;
+
   const paired = Boolean(
-    pi.hostname ||
+    opts?.liveOnline ||
+      hasCredentials ||
+      cleanReportedHostname(pi.hostname) ||
       pi.agent_version ||
-      ctrl.host ||
-      termState?.hostname ||
+      cleanReportedHostname(ctrl.host) ||
+      cleanReportedHostname(termState?.hostname) ||
       termState?.heartbeat_at
   );
+
+  const serviceUser =
+    paired && ctrl.service && typeof ctrl.service.user === "string"
+      ? ctrl.service.user.trim()
+      : "";
+
+  const user =
+    (opts?.liveUser || "").trim() ||
+    (termState?.user || "").trim() ||
+    pi.user ||
+    serviceUser ||
+    null;
+
+  const model = opts?.liveModel || pi.model || null;
+  const lanIp =
+    opts?.liveLanIp || termState?.lan_ip || pi.lan_ip || ctrl.lan_ip || null;
+  const agentVersion = opts?.liveAgentVersion || pi.agent_version || null;
+
   return {
     user,
     host,
+    model,
     lanIp,
-    agentVersion: pi.agent_version,
+    agentVersion,
     paired,
   };
 }

@@ -7,7 +7,6 @@ import asyncio
 import os
 import pwd
 import shutil
-import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -27,7 +26,10 @@ from bioversee_pi.config import (
     detect_lan_ip,
     detect_service_user,
     load_local_config,
+    read_hardware_model,
+    read_system_hostname,
 )
+from bioversee_pi.agent.realtime_bridge import _open_websocket, _ws_url_from_supabase
 from bioversee_pi.devices import DevicesError, close_ingest_client, pi_ingest
 from bioversee_pi.version import display_version
 
@@ -167,7 +169,7 @@ async def _pair_async(args: argparse.Namespace) -> int:
         if args.host:
             profile.host = args.host.strip()
         elif not profile.host:
-            profile.host = socket.gethostname()
+            profile.host = read_system_hostname()
         if args.poll_ms:
             profile.poll_ms = max(250, int(args.poll_ms))
 
@@ -198,8 +200,9 @@ async def _pair_async(args: argparse.Namespace) -> int:
             except OSError:
                 pass
 
-        live_host = profile.host or socket.gethostname()
+        live_host = profile.host or read_system_hostname()
         lan_ip = detect_lan_ip()
+        hw_model = read_hardware_model()
         await pi_ingest(
             settings,
             api_key,
@@ -210,10 +213,13 @@ async def _pair_async(args: argparse.Namespace) -> int:
                         **profile.model_dump(exclude_none=True),
                         "host": live_host,
                         **({"lan_ip": lan_ip} if lan_ip else {}),
+                        "service": {"user": svc_user},
                     },
                     "pi": {
                         "agent_version": display_version(),
                         "hostname": live_host,
+                        "user": svc_user,
+                        **({"model": hw_model} if hw_model else {}),
                         **({"lan_ip": lan_ip} if lan_ip else {}),
                     },
                 },
@@ -234,12 +240,65 @@ async def _pair_async(args: argparse.Namespace) -> int:
         await close_ingest_client()
 
 
+async def _status_or_doctor(doctor: bool = False) -> int:
+    bootstrap_env_from_system()
+    cfg = load_local_config()
+    settings = AppSettings()
+    supabase_url = (cfg.supabase_url or settings.supabase_url or DEFAULT_SUPABASE_URL).strip()
+    anon_key = (cfg.supabase_anon_key or settings.supabase_anon_key or DEFAULT_SUPABASE_ANON_KEY).strip()
+    settings.supabase_url = supabase_url
+    settings.supabase_anon_key = anon_key
+
+    host = read_system_hostname()
+    user = detect_service_user()
+    model = read_hardware_model() or cfg.controller.platform
+    paired = bool(cfg.api_key and cfg.device_id)
+
+    print(f"Host          : {user}@{host} ({model})")
+    print(f"Paired        : {'yes' if paired else 'no'}")
+    if paired:
+        print(f"Linked device : {cfg.device_name or 'Device'} [{cfg.device_id}]")
+    print(f"Remote shell  : {'allowed (PTY live over WebSocket)' if paired else 'waiting for pairing'}")
+
+    if not doctor:
+        return 0 if paired else 1
+
+    print("\n--- Bioversee Connect Diagnostics ---")
+    try:
+        if paired and cfg.api_key:
+            hs = await pi_ingest(settings, cfg.api_key, {"action": "handshake"})
+            has_sec = bool(hs.get("live_secret"))
+            print(f"✓ Cloud API (pi-ingest)       : reachable (live ticket secret: {'ready' if has_sec else 'missing plc_live_realtime.sql'})")
+        else:
+            print("• Cloud API (pi-ingest)       : skipped (not paired yet — run `bioversee-pair --key bvpi_...`)")
+    except Exception as exc:  # noqa: BLE001
+        print(f"✗ Cloud API (pi-ingest)       : FAILED ({exc})")
+    finally:
+        await close_ingest_client()
+
+    try:
+        ws_url = _ws_url_from_supabase(supabase_url, anon_key)
+        ws = await _open_websocket(ws_url)
+        await ws.close()
+        print("✓ Realtime WebSocket server   : reachable")
+    except Exception as exc:  # noqa: BLE001
+        print(f"✗ Realtime WebSocket server   : FAILED ({exc})")
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> None:
+    raw_args = list(sys.argv[1:] if argv is None else argv)
+    if raw_args and raw_args[0] in ("status", "doctor"):
+        raise SystemExit(asyncio.run(_status_or_doctor(doctor=(raw_args[0] == "doctor"))))
+    if raw_args and raw_args[0] == "signin":
+        raw_args = raw_args[1:]
+
     parser = argparse.ArgumentParser(
         prog="bioversee-pair",
-        description="Pair a headless PLC, KUNBUS RevPi, or Raspberry Pi with a Bioversee cloud device.",
+        description="Link a Raspberry Pi or KUNBUS RevPi PLC with Bioversee Remote Shell & Live I/O (like rpi-connect).",
     )
-    parser.add_argument("--key", required=True, help="Device API key minted from Bioversee (bvpi_...)")
+    parser.add_argument("--key", "--auth-key", dest="key", required=True, help="Device auth key minted from Bioversee (bvpi_...)")
     parser.add_argument("--device-id", default=None, help="Optional fallback device UUID")
     parser.add_argument("--name", default=None, help="Optional display name override")
     parser.add_argument("--host", default=None, help="Optional hostname label override")

@@ -1,4 +1,4 @@
-/* Bioversee-native terminal — calm chrome, theme-adaptive paper/charcoal canvas */
+/* Bioversee Remote Shell — modeled on Raspberry Pi Connect inside Bioversee's design language */
 .plc-term {
   display: flex;
   flex-direction: column;
@@ -18,10 +18,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
   min-height: 42px;
   padding: 6px 10px 6px 14px;
-  background: color-mix(in srgb, var(--bv-fill) 55%, var(--bv-card));
+  background: color-mix(in srgb, var(--bv-fill) 52%, var(--bv-card));
   border-bottom: 1px solid var(--bv-line);
   flex-shrink: 0;
 }
@@ -53,45 +53,12 @@
   background: #f59e0b;
 }
 
-.plc-term__host-btn {
-  appearance: none;
-  border: none;
-  padding: 3px 6px;
-  margin-left: -6px;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--bv-text);
+.plc-term__host-title {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 12.5px;
   font-weight: 650;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background 0.15s var(--bv-ease);
-}
-
-.plc-term__host-btn:hover:not(:disabled) {
-  background: var(--bv-fill);
-}
-
-.plc-term__host-btn:disabled {
-  cursor: default;
-}
-
-.plc-term__host-form {
-  display: inline-flex;
-  align-items: center;
-}
-
-.plc-term__host-input {
-  width: 170px;
-  padding: 3px 8px;
-  border-radius: 7px;
-  border: 1px solid var(--bv-accent-border);
-  background: var(--bv-input-bg);
   color: var(--bv-text);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 12px;
-  outline: none;
+  white-space: nowrap;
 }
 
 .plc-term__meta {
@@ -106,7 +73,7 @@
 .plc-term__tools {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   flex-shrink: 0;
 }
 
@@ -126,121 +93,59 @@
     color 0.15s var(--bv-ease);
 }
 
-.plc-term__icon-btn:hover:not(:disabled),
-.plc-term__icon-btn.is-active {
+.plc-term__icon-btn:hover:not(:disabled) {
   background: var(--bv-accent-soft);
   color: var(--bv-accent-hover);
 }
 
-.plc-term__icon-btn:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.plc-term__pair-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+.plc-term__ghost-btn {
   height: 28px;
   padding: 0 10px;
-  margin-right: 2px;
-  border: 1px solid var(--bv-accent-border);
+  border: 1px solid var(--bv-line);
   border-radius: 8px;
-  background: var(--bv-accent-soft);
-  color: var(--bv-accent-hover);
+  background: var(--bv-card);
+  color: var(--bv-text-secondary);
   font: inherit;
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
   cursor: pointer;
   transition:
     background 0.15s var(--bv-ease),
-    color 0.15s var(--bv-ease);
+    color 0.15s var(--bv-ease),
+    border-color 0.15s var(--bv-ease);
 }
 
-.plc-term__pair-pill:hover:not(:disabled) {
-  background: var(--bv-accent);
-  border-color: var(--bv-accent);
-  color: #fff;
-}
-
-.plc-term__pair-pill.is-copied {
-  background: var(--bv-accent);
-  border-color: var(--bv-accent);
-  color: #fff;
-}
-
-.plc-term__menu-wrap {
-  position: relative;
-}
-
-.plc-term__menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 30;
-  min-width: 196px;
-  padding: 5px;
-  border-radius: 12px;
-  background: var(--bv-card);
-  border: 1px solid var(--bv-line);
-  box-shadow: var(--bv-shadow-float);
-}
-
-.plc-term__menu-section {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.plc-term__menu-divider {
-  height: 1px;
-  margin: 4px 6px;
-  background: var(--bv-line);
-}
-
-.plc-term__menu-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 7px 10px;
-  border: none;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--bv-text);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 550;
-  text-align: left;
-  cursor: pointer;
-  transition:
-    background 0.14s var(--bv-ease),
-    color 0.14s var(--bv-ease);
-}
-
-.plc-term__menu-item:hover:not(:disabled) {
-  background: var(--bv-accent-soft);
-  color: var(--bv-accent-hover);
-}
-
-.plc-term__notice {
-  padding: 8px 14px;
+.plc-term__ghost-btn:hover {
   background: var(--bv-fill);
-  border-bottom: 1px solid var(--bv-line);
-  color: var(--bv-text-secondary);
-  font-size: 12px;
-  line-height: 1.4;
+  color: var(--bv-text);
+}
+
+.plc-term__stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 340px;
+  overflow: hidden;
 }
 
 .plc-term__canvas {
-  flex: 1;
-  min-height: 300px;
-  width: 100%;
+  position: absolute;
+  inset: 0;
   padding: 10px 12px;
   box-sizing: border-box;
   background: var(--bv-surface-elevated);
   overflow: hidden;
   cursor: text;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.16s var(--bv-ease);
+}
+
+.plc-term__canvas.is-visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
 }
 
 .plc-term__canvas .xterm {
@@ -249,6 +154,176 @@
 
 .plc-term__canvas .xterm-viewport {
   background-color: transparent !important;
+}
+
+/* Centered Raspberry-Pi-Connect style handshake / link / offline cards */
+.plc-term__state-wrap {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  flex: 1;
+  width: 100%;
+  padding: 28px 20px;
+}
+
+.plc-term__state-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  max-width: 440px;
+  gap: 8px;
+}
+
+.plc-term__state-glyph {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  margin-bottom: 4px;
+  border-radius: 12px;
+  background: var(--bv-accent-soft);
+  border: 1px solid var(--bv-accent-border);
+  color: var(--bv-accent-hover);
+}
+
+.plc-term__state-glyph.is-muted {
+  background: var(--bv-fill);
+  border-color: var(--bv-line);
+  color: var(--bv-text-secondary);
+}
+
+.plc-term__pulse-dot {
+  width: 11px;
+  height: 11px;
+  margin-bottom: 6px;
+  border-radius: 50%;
+  background: var(--bv-accent);
+  box-shadow: 0 0 0 5px var(--bv-accent-muted);
+  animation: plc-term-pulse 1.25s var(--bv-ease) infinite;
+}
+
+@keyframes plc-term-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(0.84);
+    opacity: 0.65;
+  }
+}
+
+.plc-term__state-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--bv-text);
+}
+
+.plc-term__state-body {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--bv-text-secondary);
+}
+
+.plc-term__state-readonly {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  color: var(--bv-text-tertiary);
+}
+
+.plc-term__state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.plc-term__primary-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 15px;
+  border: none;
+  border-radius: 10px;
+  background: var(--bv-cta);
+  color: var(--bv-cta-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background 0.16s var(--bv-ease);
+}
+
+.plc-term__primary-btn:hover:not(:disabled) {
+  background: var(--bv-cta-hover);
+}
+
+.plc-term__primary-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.plc-term__secondary-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 13px;
+  border: 1px solid var(--bv-line);
+  border-radius: 10px;
+  background: var(--bv-card);
+  color: var(--bv-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.16s var(--bv-ease);
+}
+
+.plc-term__secondary-btn:hover:not(:disabled) {
+  background: var(--bv-fill);
+}
+
+.plc-term__text-btn {
+  appearance: none;
+  border: none;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--bv-text-secondary);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.plc-term__text-btn:hover {
+  color: var(--bv-accent-hover);
+}
+
+.plc-term__snippet {
+  width: 100%;
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bv-card);
+  border: 1px solid var(--bv-line);
+  color: var(--bv-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.45;
+  text-align: left;
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 
 .plc-term__error {

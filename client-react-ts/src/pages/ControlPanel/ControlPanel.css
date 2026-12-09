@@ -191,6 +191,14 @@
   box-shadow: inset 0 0 0 1px var(--bv-accent-border);
 }
 
+.cp-plants__item-input {
+  box-sizing: border-box;
+  outline: none;
+  border: 1px solid var(--bv-accent-border);
+  background: var(--bv-card);
+  cursor: text;
+}
+
 .cp-plants__item-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1886,30 +1894,53 @@
   color: #b45309;
 }
 
-.cp-ctrl-card__metric-btn {
-  margin: -4px -6px;
-  padding: 4px 6px;
-  border: none;
-  border-radius: 8px;
-  background: transparent;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: background 0.14s ease;
+.cp-ctrl-card__plc-id.is-suggested {
+  opacity: 0.72;
+  border-style: dashed;
 }
 
-.cp-ctrl-card__metric-btn:hover {
+.cp-ctrl-card__foot {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 6px;
+}
+
+.cp-ctrl-card__action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  border: 1px solid var(--bv-line);
+  border-radius: 9px;
+  padding: 7px 8px;
   background: var(--bv-fill);
+  color: var(--bv-text);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  text-decoration: none;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
 }
 
-.cp-ctrl-card__primary {
+.cp-ctrl-card__action span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cp-ctrl-card__action:hover {
   border-color: var(--bv-accent-border);
   background: var(--bv-accent-soft);
   color: var(--bv-accent-hover);
-  text-decoration: none;
 }
 
-.cp-ctrl-card .cp-card__foot .cp-card__gear:hover {
-  color: var(--bv-accent-hover);
+.cp-ctrl-card__action--accent {
+  grid-column: 1 / -1;
   border-color: var(--bv-accent-border);
+  background: var(--bv-accent-soft);
+  color: var(--bv-accent-hover);
 }

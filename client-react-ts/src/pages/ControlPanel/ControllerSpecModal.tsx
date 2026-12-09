@@ -6,7 +6,6 @@ import {
   DownloadOutline,
   PlayOutline,
   SendOutline,
-  TerminalOutline,
 } from "react-ionicons";
 import {
   canAdminDevice,
@@ -23,6 +22,8 @@ import {
   defaultControllerConfig,
   defaultControllerService,
   formatWireSource,
+  nextAvailablePlcUnitId,
+  normalizePlcUnitId,
   normalizeServiceUnitName,
   parseControllerConfig,
   parsePiWiring,
@@ -45,7 +46,9 @@ export type ControllerModalTab = "hardware" | "service" | "terminal";
 type ControllerSpecModalProps = {
   device: AccessibleDevice | null;
   open: boolean;
-  initialTab?: ControllerModalTab;
+  /** Which dedicated popup to show — no in-modal tab switching. */
+  mode?: ControllerModalTab;
+  plantDevices?: AccessibleDevice[];
   onClose: () => void;
   onSaved: () => void | Promise<void>;
 };
@@ -53,12 +56,12 @@ type ControllerSpecModalProps = {
 export default function ControllerSpecModal({
   device,
   open,
-  initialTab = "hardware",
+  mode = "hardware",
+  plantDevices = [],
   onClose,
   onSaved,
 }: ControllerSpecModalProps) {
   const { t } = useTranslation();
-  const [tab, setTab] = useState<ControllerModalTab>(initialTab);
   const [expanded, setExpanded] = useState(false);
   const [draft, setDraft] = useState<EdgeControllerConfig>(() =>
     defaultControllerConfig()
@@ -74,21 +77,30 @@ export default function ControllerSpecModal({
 
   useEffect(() => {
     if (!open || !device) return;
-    setTab(initialTab);
     const parsed = parseControllerConfig(device.config);
-    setDraft(parsed);
+    if (mode === "hardware" && !parsed.unit_id) {
+      const siblingIds = plantDevices
+        .filter((d) => d.id !== device.id)
+        .map((d) => parseControllerConfig(d.config).unit_id);
+      setDraft({
+        ...parsed,
+        unit_id: nextAvailablePlcUnitId(siblingIds),
+      });
+    } else {
+      setDraft(parsed);
+    }
     setPollText(String(parsed.poll_ms ?? 5000));
-    const tag = parsePlantTag(device.config);
-    const defLabel = tag?.full || device.name || "Default";
+    const processTagOnOpen = parsePlantTag(device.config);
+    const defLabel = processTagOnOpen?.full || device.name || "Default";
     const initialSvc = parsed.service ?? defaultControllerService(defLabel);
     setSvcDraft(initialSvc);
     setCustomUnitEdited(false);
     setError(null);
     setDeployMessage(null);
-    if (initialTab !== "terminal") {
+    if (mode !== "terminal") {
       setExpanded(false);
     }
-  }, [open, device, initialTab]);
+  }, [open, device, mode, plantDevices]);
 
   useEffect(() => {
     if (!open) return;
@@ -107,9 +119,18 @@ export default function ControllerSpecModal({
   if (!open || !device) return null;
 
   const canEdit = canAdminDevice(device.role);
-  const tag = parsePlantTag(device.config);
+  const processTag = parsePlantTag(device.config);
   const platformMeta = CONTROLLER_PLATFORM_BY_ID[draft.platform];
   const isRevPiOrPlc = platformMeta.family !== "rpi";
+  const plcId = normalizePlcUnitId(draft.unit_id) || "PLC";
+  const processLabel =
+    processTag?.full || processTag?.service || device.name || t("controllerPanel.processUnit");
+  const modalTitle =
+    mode === "service"
+      ? t("controllerPanel.modalTitleService")
+      : mode === "terminal"
+        ? t("controllerPanel.modalTitleShell")
+        : t("controllerPanel.modalTitleHardware");
 
   const onSelectPlatform = (nextPlatform: ControllerPlatform) => {
     const def = defaultControllerConfig(nextPlatform);
@@ -164,8 +185,10 @@ export default function ControllerSpecModal({
           }
         : {}),
     };
+    const unitId = normalizePlcUnitId(draft.unit_id);
     return {
       ...draft,
+      ...(unitId ? { unit_id: unitId } : { unit_id: undefined }),
       poll_ms:
         Number.isFinite(parsedPoll) && parsedPoll >= 250 ? parsedPoll : 5000,
       service: nextService,
@@ -257,16 +280,16 @@ export default function ControllerSpecModal({
       />
       <div
         className={`ctrl-modal__dialog${
-          tab === "terminal" && expanded ? " is-expanded" : ""
+          mode === "terminal" && expanded ? " is-expanded" : ""
         }`}
         role="dialog"
         aria-modal="true"
-        aria-label={t("controllerPanel.modalTitle")}
+        aria-label={modalTitle}
       >
         <form
           className="ctrl-modal__form"
           onSubmit={(e) => {
-            if (tab === "terminal") {
+            if (mode === "terminal") {
               e.preventDefault();
               return;
             }
@@ -275,46 +298,12 @@ export default function ControllerSpecModal({
         >
           <div className="ctrl-modal__head">
             <div className="ctrl-modal__head-left">
-              <span className="ctrl-modal__tag">{tag?.full || device.name}</span>
+              <span className="ctrl-modal__tag">{plcId}</span>
               <div>
                 <p className="ctrl-modal__eyebrow">
-                  {t("controllerPanel.eyebrow")}
+                  {t("controllerPanel.forProcess", { unit: processLabel })}
                 </p>
-                <h2 className="ctrl-modal__title">
-                  {t("controllerPanel.modalTitle")}
-                </h2>
-              </div>
-              <div className="ctrl-modal__tabs" role="tablist">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === "hardware"}
-                  className={`ctrl-modal__tab${tab === "hardware" ? " is-active" : ""}`}
-                  onClick={() => setTab("hardware")}
-                >
-                  {t("controllerPanel.tabHardware")}
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === "service"}
-                  className={`ctrl-modal__tab${tab === "service" ? " is-active" : ""}`}
-                  onClick={() => setTab("service")}
-                >
-                  {t("controllerPanel.tabService")}
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === "terminal"}
-                  className={`ctrl-modal__tab ctrl-modal__tab--icon${
-                    tab === "terminal" ? " is-active" : ""
-                  }`}
-                  onClick={() => setTab("terminal")}
-                >
-                  <TerminalOutline color="currentColor" height="13px" width="13px" />
-                  <span>{t("controllerPanel.tabTerminal")}</span>
-                </button>
+                <h2 className="ctrl-modal__title">{modalTitle}</h2>
               </div>
             </div>
             <button
@@ -327,16 +316,39 @@ export default function ControllerSpecModal({
             </button>
           </div>
 
-          {tab === "terminal" ? (
+          {mode === "terminal" ? (
             <PlcTerminal
               device={device}
               canAdmin={canEdit}
               expanded={expanded}
               onToggleExpand={() => setExpanded((prev) => !prev)}
             />
-          ) : tab === "hardware" ? (
+          ) : mode === "hardware" ? (
             <div className="ctrl-modal__body">
               <div className="ctrl-modal__col">
+                <section className="ctrl-modal__card">
+                  <label className="ctrl-modal__field">
+                    <span className="ctrl-modal__label">
+                      {t("controllerPanel.plcIdLabel")}
+                    </span>
+                    <input
+                      className="ctrl-modal__input ctrl-modal__input--mono"
+                      value={draft.unit_id ?? ""}
+                      placeholder="PLC-101"
+                      disabled={!canEdit || busy}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          unit_id: e.target.value.toUpperCase(),
+                        }))
+                      }
+                    />
+                  </label>
+                  <p className="ctrl-modal__hint">
+                    {t("controllerPanel.plcIdHint", { unit: processLabel })}
+                  </p>
+                </section>
+
                 <section className="ctrl-modal__card">
                   <p className="ctrl-modal__label">
                     {t("controllerPanel.platformLabel")}
@@ -676,7 +688,7 @@ export default function ControllerSpecModal({
             </div>
           )}
 
-          {tab !== "terminal" ? (
+          {mode !== "terminal" ? (
             <div className="ctrl-modal__foot">
               <div className="ctrl-modal__foot-meta">
                 {error ? <p className="ctrl-modal__error">{error}</p> : null}
