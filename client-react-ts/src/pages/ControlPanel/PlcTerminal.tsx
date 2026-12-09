@@ -8,6 +8,7 @@ import {
 import { useTranslation } from "react-i18next";
 import {
   CheckmarkOutline,
+  ChevronDownOutline,
   ContractOutline,
   CopyOutline,
   ExpandOutline,
@@ -184,11 +185,13 @@ export default function PlcTerminal({
     null,
   );
   const [showInstallCmd, setShowInstallCmd] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const xtermRef = useRef<Terminal | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
   const stageRef = useRef<RemoteShellStage>("connecting");
+  const moreWrapRef = useRef<HTMLDivElement | null>(null);
 
   const fallbackLineRef = useRef<string>("");
   const fallbackRunningIdRef = useRef<string | null>(null);
@@ -730,6 +733,102 @@ export default function PlcTerminal({
     [canAdmin, pairBusy, authKey, device.id, t],
   );
 
+  const quickMacros = useMemo(
+    () => [
+      {
+        id: "status",
+        primary: true,
+        label: t("controllerPanel.termQuickStatus"),
+        cmd: "systemctl status bioversee-agent.service --no-pager -l",
+      },
+      {
+        id: "logs",
+        primary: true,
+        label: t("controllerPanel.termQuickLogs"),
+        cmd:
+          stage === "connected_pty"
+            ? "journalctl -u bioversee-agent.service -n 40 -f"
+            : "journalctl -u bioversee-agent.service -n 35 --no-pager",
+      },
+      {
+        id: "sys",
+        primary: true,
+        label: t("controllerPanel.termQuickSys"),
+        cmd: "uname -a && uptime && (vcgencmd measure_temp 2>/dev/null || awk '{printf \"CPU %.1f°C\\n\", $1/1000}' /sys/class/thermal/thermal_zone0/temp 2>/dev/null || true)",
+      },
+      {
+        id: "io",
+        primary: false,
+        label: t("controllerPanel.termQuickIo"),
+        cmd:
+          platformMeta.family === "revpi"
+            ? "piTest -d 2>/dev/null || ls -la /dev/piControl* /dev/i2c* /dev/gpiochip* 2>/dev/null"
+            : "i2cdetect -y 1 2>/dev/null || ls -la /dev/i2c* /dev/gpiochip* /sys/bus/w1/devices 2>/dev/null",
+      },
+      {
+        id: "net",
+        primary: false,
+        label: t("controllerPanel.termQuickNet"),
+        cmd: "ip -br -c addr 2>/dev/null || hostname -I",
+      },
+      {
+        id: "disk",
+        primary: false,
+        label: t("controllerPanel.termQuickDisk"),
+        cmd: "free -h && echo '---' && df -h /",
+      },
+    ],
+    [t, platformMeta.family, stage],
+  );
+
+  const primaryMacros = useMemo(
+    () => quickMacros.filter((m) => m.primary),
+    [quickMacros],
+  );
+  const moreMacros = useMemo(
+    () => quickMacros.filter((m) => !m.primary),
+    [quickMacros],
+  );
+
+  const sendMacro = useCallback(
+    (cmd: string) => {
+      if (!canAdmin || !isTerminalVisible) return;
+      setMoreOpen(false);
+      const term = xtermRef.current;
+      term?.focus();
+      if (stageRef.current === "connected_pty") {
+        void sendPtyInput(device.id, `${cmd}\r`);
+        return;
+      }
+      if (term) term.write(`${cmd}\r\n`);
+      fallbackLineRef.current = "";
+      void dispatchLegacyRef.current(cmd);
+    },
+    [canAdmin, isTerminalVisible, device.id],
+  );
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (!moreWrapRef.current?.contains(event.target as Node)) {
+        setMoreOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMoreOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [moreOpen]);
+
+  useEffect(() => {
+    if (!isTerminalVisible) setMoreOpen(false);
+  }, [isTerminalVisible]);
+
   const signinSnippet = authKey
     ? `sudo /opt/bioversee-pi/.venv/bin/bioversee-pair signin --auth-key ${authKey}`
     : "";
@@ -821,6 +920,48 @@ export default function PlcTerminal({
           </button>
         </div>
       </header>
+
+      {isTerminalVisible && canAdmin ? (
+        <div className="plc-term__macros" role="toolbar" aria-label={t("controllerPanel.termQuickBar")}>
+          {primaryMacros.map((macro) => (
+            <button
+              key={macro.id}
+              type="button"
+              className="plc-term__macro-chip"
+              onClick={() => sendMacro(macro.cmd)}
+            >
+              {macro.label}
+            </button>
+          ))}
+          <div className="plc-term__more-wrap" ref={moreWrapRef}>
+            <button
+              type="button"
+              className={`plc-term__macro-chip plc-term__macro-chip--more${moreOpen ? " is-open" : ""}`}
+              aria-expanded={moreOpen}
+              aria-haspopup="menu"
+              onClick={() => setMoreOpen((open) => !open)}
+            >
+              <span>{t("controllerPanel.termQuickMore")}</span>
+              <ChevronDownOutline color="currentColor" height="12px" width="12px" />
+            </button>
+            {moreOpen ? (
+              <div className="plc-term__more-menu" role="menu">
+                {moreMacros.map((macro) => (
+                  <button
+                    key={macro.id}
+                    type="button"
+                    role="menuitem"
+                    className="plc-term__more-item"
+                    onClick={() => sendMacro(macro.cmd)}
+                  >
+                    {macro.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
 
       <div className="plc-term__stage">
         {/* Real xterm canvas — ONLY visible once connected to the actual Pi */}

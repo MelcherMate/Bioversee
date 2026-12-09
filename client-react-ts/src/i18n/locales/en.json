@@ -945,6 +945,8 @@
     "termDownload": "Export .log",
     "termExpand": "Expand",
     "termCollapse": "Dock",
+    "termQuickBar": "Quick commands",
+    "termQuickMore": "More",
     "termQuickStatus": "Agent status",
     "termQuickLogs": "Agent logs",
     "termQuickSys": "System & temp",

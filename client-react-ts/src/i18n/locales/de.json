@@ -945,6 +945,8 @@
     "termDownload": ".log speichern",
     "termExpand": "Vergrößern",
     "termCollapse": "Andocken",
+    "termQuickBar": "Schnellbefehle",
+    "termQuickMore": "Mehr",
     "termQuickStatus": "Agent-Status",
     "termQuickLogs": "Agent-Logs",
     "termQuickSys": "System & Temp.",

@@ -2301,8 +2301,15 @@ class WizardApp:
 
         add_row = ctk.CTkFrame(sensors, fg_color="transparent")
         add_row.pack(fill="x", pady=(6, 8))
-        self.manual_menu = ctk.CTkOptionMenu(add_row, values=["—"], width=300)
-        self.manual_menu.pack(side="left", padx=(0, 8))
+        ctk.CTkLabel(
+            add_row,
+            text=self._tr("wiring_add_sub"),
+            text_color=_MUTED,
+            font=ctk.CTkFont(size=12),
+            wraplength=520,
+            justify="left",
+            anchor="w",
+        ).pack(side="left", fill="x", expand=True, padx=(0, 10))
         self.add_manual_btn = ctk.CTkButton(
             add_row,
             text=self._tr("add_sensor"),
@@ -2311,9 +2318,9 @@ class WizardApp:
             fg_color=_ACCENT,
             hover_color=_ACCENT_HOVER,
             font=ctk.CTkFont(size=12, weight="bold"),
-            command=self._manual_add,
+            command=self._open_sensor_catalog_picker,
         )
-        self.add_manual_btn.pack(side="left")
+        self.add_manual_btn.pack(side="right")
 
         self.confirmed_box = ctk.CTkScrollableFrame(
             sensors, fg_color=_SUBCARD, corner_radius=12, height=150
@@ -2856,10 +2863,9 @@ class WizardApp:
         data = services.gpio_header()
         self.pins = data.get("pins") or []
         self.catalog = data.get("catalog") or []
-        labels = [f"{c['label']}" for c in self.catalog] or ["—"]
-        self._catalog_by_label = {c["label"]: c["id"] for c in self.catalog}
-        self.manual_menu.configure(values=labels)
-        self.manual_menu.set(labels[0])
+        self._catalog_by_label = {
+            str(c.get("label") or ""): str(c.get("id") or "") for c in self.catalog
+        }
         self._build_header_board()
         self._show("wiring")
         self._refresh_wiring_view()
@@ -3175,31 +3181,186 @@ class WizardApp:
         except Exception as exc:  # noqa: BLE001
             self._set_banner(str(exc))
 
-    def _manual_add(self) -> None:
-        label = self.manual_menu.get()
-        peripheral_id = self._catalog_by_label.get(label)
-        if not peripheral_id:
-            return
-        item = next((c for c in self.catalog if c.get("id") == peripheral_id), None)
-        if not item:
-            return
-        self._open_manual_wiring_popup(item)
-
-    def _pin_menu_values(self) -> list[str]:
-        values = [self._tr("manual_pick_pin")]
-        for pin in self.pins:
-            values.append(f"{pin['physical']} · {pin['label']}")
-        return values
-
-    def _parse_pin_choice(self, choice: str) -> int | None:
-        if not choice or choice == self._tr("manual_pick_pin") or "·" not in choice:
-            return None
+    def _prepare_modal(
+        self,
+        win: Any,
+        *,
+        parent: Any | None = None,
+        width: int = 480,
+        height: int = 520,
+        grab: bool = True,
+    ) -> None:
+        """Lift a Toplevel reliably on Pi displays without breaking nested pickers."""
+        host = parent or self.root
+        win.configure(fg_color=_BG)
+        win.transient(host)
+        _center_window(win, width, height, parent=host)
+        win.lift()
         try:
-            return int(choice.split("·", 1)[0].strip())
-        except ValueError:
-            return None
+            win.attributes("-topmost", True)
+            win.after(250, lambda: win.attributes("-topmost", False) if _alive(win) else None)
+        except Exception:  # noqa: BLE001
+            pass
+        win.after(10, win.focus_force)
+        if grab:
+            # Delay grab so the window is mapped first (Common CTk/Pi race).
+            win.after(80, lambda: win.grab_set() if _alive(win) else None)
+        win.bind("<Escape>", lambda _e: win.destroy())
 
-    def _default_pin_for_lead(self, item: dict[str, Any], lead: dict[str, Any]) -> str | None:
+    def _category_label(self, category: str) -> str:
+        key = f"catalog_cat_{category}"
+        translated = self._tr(key)
+        return translated if translated != key else category.replace("_", " ").title()
+
+    def _open_list_picker(
+        self,
+        *,
+        title: str,
+        subtitle: str | None,
+        options: list[tuple[str, Any]],
+        on_pick: Callable[[Any], None],
+        parent: Any | None = None,
+        width: int = 440,
+        height: int = 520,
+        sections: list[tuple[str, list[tuple[str, Any]]]] | None = None,
+    ) -> None:
+        """Button-based chooser — CTkOptionMenu is unreliable with modals on Pi."""
+        ctk = self.ctk
+        host = parent or self.root
+        win = ctk.CTkToplevel(host)
+        win.title(title)
+        win.minsize(min(360, width), min(280, height))
+        self._prepare_modal(win, parent=host, width=width, height=height, grab=True)
+
+        header = ctk.CTkFrame(win, fg_color="transparent")
+        header.pack(fill="x", padx=18, pady=(16, 8))
+        ctk.CTkLabel(
+            header,
+            text=title,
+            font=ctk.CTkFont(size=17, weight="bold"),
+            text_color=_TEXT,
+            anchor="w",
+        ).pack(fill="x")
+        if subtitle:
+            ctk.CTkLabel(
+                header,
+                text=subtitle,
+                text_color=_MUTED,
+                wraplength=width - 48,
+                justify="left",
+                anchor="w",
+            ).pack(fill="x", pady=(4, 0))
+
+        body = ctk.CTkScrollableFrame(win, fg_color="transparent")
+        body.pack(fill="both", expand=True, padx=14, pady=(0, 8))
+
+        def pick(value: Any) -> None:
+            if _alive(win):
+                try:
+                    win.grab_release()
+                except Exception:  # noqa: BLE001
+                    pass
+                win.destroy()
+            on_pick(value)
+
+        groups = sections
+        if groups is None:
+            groups = [("", options)]
+
+        for section_title, rows in groups:
+            if section_title:
+                ctk.CTkLabel(
+                    body,
+                    text=section_title,
+                    font=ctk.CTkFont(size=12, weight="bold"),
+                    text_color=_MUTED,
+                    anchor="w",
+                ).pack(fill="x", padx=4, pady=(10, 4))
+            if not rows:
+                continue
+            for label, value in rows:
+                ctk.CTkButton(
+                    body,
+                    text=label,
+                    height=36,
+                    anchor="w",
+                    fg_color=_CARD,
+                    hover_color=_ACCENT_SOFT,
+                    text_color=_TEXT,
+                    border_width=1,
+                    border_color=_LINE,
+                    font=ctk.CTkFont(size=13),
+                    command=lambda v=value: pick(v),
+                ).pack(fill="x", pady=3, padx=2)
+
+        footer = ctk.CTkFrame(win, fg_color="transparent")
+        footer.pack(fill="x", padx=18, pady=(4, 16))
+        ctk.CTkButton(
+            footer,
+            text=self._tr("cancel"),
+            height=34,
+            fg_color="transparent",
+            border_width=1,
+            border_color=_LINE,
+            text_color=_MUTED,
+            command=win.destroy,
+        ).pack(side="left")
+
+    def _open_sensor_catalog_picker(self) -> None:
+        if not self.catalog:
+            try:
+                data = services.gpio_header()
+                self.catalog = data.get("catalog") or []
+                self.pins = data.get("pins") or self.pins
+            except Exception as exc:  # noqa: BLE001
+                self._set_banner(str(exc))
+                return
+        if not self.catalog:
+            self._set_banner(self._tr("catalog_empty"))
+            return
+
+        order = ("water_quality", "hydraulic", "general", "actuator")
+        by_cat: dict[str, list[tuple[str, dict[str, Any]]]] = {}
+        for item in self.catalog:
+            cat = str(item.get("category") or "general")
+            role = str(item.get("role") or "sensor")
+            label = str(item.get("label") or item.get("id") or "sensor")
+            hint = "sensor" if role == "sensor" else "actuator"
+            by_cat.setdefault(cat, []).append((f"{label}  ·  {hint}", item))
+
+        sections: list[tuple[str, list[tuple[str, Any]]]] = []
+        seen: set[str] = set()
+        for cat in order:
+            rows = by_cat.get(cat) or []
+            if rows:
+                sections.append((self._category_label(cat), rows))
+                seen.add(cat)
+        for cat, rows in by_cat.items():
+            if cat not in seen and rows:
+                sections.append((self._category_label(cat), rows))
+
+        self._open_list_picker(
+            title=self._tr("choose_sensor_title"),
+            subtitle=self._tr("choose_sensor_sub"),
+            options=[],
+            sections=sections,
+            on_pick=lambda item: self._open_manual_wiring_popup(item),
+            width=480,
+            height=560,
+        )
+
+    def _pin_choice_label(self, physical: int | None) -> str:
+        if physical is None:
+            return self._tr("manual_pick_pin")
+        pin = self._pin_meta.get(physical) or next(
+            (p for p in self.pins if int(p.get("physical") or -1) == physical),
+            None,
+        )
+        if not pin:
+            return f"Pin {physical}"
+        return f"{physical} · {pin.get('label')}"
+
+    def _default_pin_for_lead(self, item: dict[str, Any], lead: dict[str, Any]) -> int | None:
         from bioversee_pi.gpio.header import BCM_TO_PHYSICAL, HEADER_PINS
 
         by_phys = {p.physical: p for p in HEADER_PINS}
@@ -3230,10 +3391,7 @@ class WizardApp:
                             break
             if pick is None:
                 pick = 6
-        if pick is None:
-            return None
-        pin = by_phys.get(pick)
-        return f"{pin.physical} · {pin.label}" if pin else None
+        return pick
 
     def _open_manual_wiring_popup(self, item: dict[str, Any]) -> None:
         ctk = self.ctk
@@ -3246,17 +3404,23 @@ class WizardApp:
                 self._set_banner(str(exc))
             return
 
+        if not self.pins:
+            try:
+                data = services.gpio_header()
+                self.pins = data.get("pins") or []
+                self._build_header_board()
+            except Exception as exc:  # noqa: BLE001
+                self._set_banner(str(exc))
+                return
+
         win = ctk.CTkToplevel(self.root)
         win.title(self._tr("manual_wiring_title"))
-        win.minsize(440, 420)
-        win.configure(fg_color=_BG)
-        win.transient(self.root)
-        win.grab_set()
-        _center_window(win, 480, 520, parent=self.root)
-        win.bind("<Escape>", lambda _e: win.destroy())
+        win.minsize(460, 440)
+        # No grab here — nested pin pickers need to receive clicks.
+        self._prepare_modal(win, width=500, height=560, grab=False)
 
         body = ctk.CTkScrollableFrame(win, fg_color="transparent")
-        body.pack(fill="both", expand=True, padx=20, pady=16)
+        body.pack(fill="both", expand=True, padx=18, pady=(16, 8))
 
         ctk.CTkLabel(
             body,
@@ -3268,13 +3432,51 @@ class WizardApp:
             body,
             text=self._tr("manual_wiring_sub"),
             text_color=_MUTED,
-            wraplength=420,
+            wraplength=440,
             justify="left",
         ).pack(anchor="w", pady=(4, 14))
 
-        pin_values = self._pin_menu_values()
-        menus: dict[str, Any] = {}
+        selections: dict[str, int | None] = {}
+        pin_buttons: dict[str, Any] = {}
+        err = ctk.CTkLabel(body, text="", text_color=_DANGER, wraplength=420, justify="left")
+
+        def refresh_btn(lead_id: str) -> None:
+            btn = pin_buttons.get(lead_id)
+            if not btn or not _alive(btn):
+                return
+            pin = selections.get(lead_id)
+            btn.configure(
+                text=self._pin_choice_label(pin),
+                text_color=_TEXT if pin is not None else _MUTED,
+            )
+
+        def apply_pin(lead_id: str, physical: int | None) -> None:
+            selections[lead_id] = physical
+            refresh_btn(lead_id)
+            if _alive(err):
+                err.configure(text="")
+
+        def open_pin_picker(lead_id: str, lead: dict[str, Any]) -> None:
+            options: list[tuple[str, Any]] = [
+                (self._tr("manual_clear_pin"), None)
+            ]
+            for pin in self.pins:
+                physical = int(pin["physical"])
+                options.append((f"{physical} · {pin['label']}", physical))
+
+            self._open_list_picker(
+                title=self._tr("manual_pin"),
+                subtitle=str(lead.get("label") or lead_id),
+                options=options,
+                on_pick=lambda physical, lid=lead_id: apply_pin(lid, physical),
+                parent=win,
+                width=420,
+                height=520,
+            )
+
         for lead in wires:
+            lead_id = str(lead["id"])
+            selections[lead_id] = self._default_pin_for_lead(item, lead)
             card = ctk.CTkFrame(
                 body, fg_color=_CARD, corner_radius=10, border_width=1, border_color=_LINE
             )
@@ -3289,33 +3491,43 @@ class WizardApp:
             ).pack(fill="x", padx=12, pady=(10, 2))
             ctk.CTkLabel(
                 card,
-                text=f"{self._tr('manual_pin')}",
+                text=self._tr("manual_pin"),
                 text_color=_MUTED,
                 font=ctk.CTkFont(size=11),
                 anchor="w",
             ).pack(fill="x", padx=12)
-            menu = ctk.CTkOptionMenu(card, values=pin_values, width=280)
-            suggested = self._default_pin_for_lead(item, lead)
-            menu.set(suggested if suggested in pin_values else pin_values[0])
-            menu.pack(anchor="w", padx=12, pady=(4, 12))
-            menus[str(lead["id"])] = (menu, lead)
+            btn = ctk.CTkButton(
+                card,
+                text=self._pin_choice_label(selections[lead_id]),
+                height=34,
+                anchor="w",
+                fg_color=_SUBCARD,
+                hover_color=_ACCENT_SOFT,
+                text_color=_TEXT if selections[lead_id] is not None else _MUTED,
+                border_width=1,
+                border_color=_LINE,
+                font=ctk.CTkFont(size=12),
+                command=lambda lid=lead_id, ld=lead: open_pin_picker(lid, ld),
+            )
+            btn.pack(fill="x", padx=12, pady=(4, 12))
+            pin_buttons[lead_id] = btn
 
-        err = ctk.CTkLabel(body, text="", text_color=_DANGER, wraplength=400, justify="left")
         err.pack(anchor="w", pady=(8, 0))
 
-        actions = ctk.CTkFrame(body, fg_color="transparent")
-        actions.pack(fill="x", pady=(16, 0))
+        actions = ctk.CTkFrame(win, fg_color="transparent")
+        actions.pack(fill="x", padx=18, pady=(4, 16))
 
         def save() -> None:
             pin_map: dict[str, int] = {}
-            for lead_id, (menu, lead) in menus.items():
-                pin = self._parse_pin_choice(menu.get())
+            for lead in wires:
+                lead_id = str(lead["id"])
+                pin = selections.get(lead_id)
                 if pin is None:
                     if lead.get("required", True):
                         err.configure(text=self._tr("manual_need_pins"))
                         return
                     continue
-                pin_map[lead_id] = pin
+                pin_map[lead_id] = int(pin)
             try:
                 services.gpio_manual(str(item["id"]), pin_map=pin_map)
             except Exception as exc:  # noqa: BLE001

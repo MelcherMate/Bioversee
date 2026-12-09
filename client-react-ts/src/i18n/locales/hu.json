@@ -945,6 +945,8 @@
     "termDownload": ".log mentése",
     "termExpand": "Nagyítás",
     "termCollapse": "Dokkolás",
+    "termQuickBar": "Gyorsparancsok",
+    "termQuickMore": "Több",
     "termQuickStatus": "Agent állapot",
     "termQuickLogs": "Agent napló",
     "termQuickSys": "Rendszer és hőfok",
