@@ -676,33 +676,35 @@ export default function ControllerSpecModal({
             </div>
           )}
 
-          <div className="ctrl-modal__foot">
-            <div className="ctrl-modal__foot-meta">
-              {error ? <p className="ctrl-modal__error">{error}</p> : null}
-              {deployMessage ? (
-                <p className="ctrl-modal__ok">{deployMessage}</p>
-              ) : null}
-            </div>
-            <div className="ctrl-modal__foot-actions">
-              <button
-                type="button"
-                className="ctrl-modal__cancel"
-                disabled={busy}
-                onClick={onClose}
-              >
-                {t("common.close")}
-              </button>
-              {canEdit && tab !== "terminal" ? (
+          {tab !== "terminal" ? (
+            <div className="ctrl-modal__foot">
+              <div className="ctrl-modal__foot-meta">
+                {error ? <p className="ctrl-modal__error">{error}</p> : null}
+                {deployMessage ? (
+                  <p className="ctrl-modal__ok">{deployMessage}</p>
+                ) : null}
+              </div>
+              <div className="ctrl-modal__foot-actions">
                 <button
-                  type="submit"
-                  className="ctrl-modal__primary"
+                  type="button"
+                  className="ctrl-modal__cancel"
                   disabled={busy}
+                  onClick={onClose}
                 >
-                  {busy ? t("deviceSettings.saving") : t("common.save")}
+                  {t("common.close")}
                 </button>
-              ) : null}
+                {canEdit ? (
+                  <button
+                    type="submit"
+                    className="ctrl-modal__primary"
+                    disabled={busy}
+                  >
+                    {busy ? t("deviceSettings.saving") : t("common.save")}
+                  </button>
+                ) : null}
+              </div>
             </div>
-          </div>
+          ) : null}
         </form>
       </div>
     </div>,

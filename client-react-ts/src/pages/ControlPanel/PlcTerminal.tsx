@@ -7,17 +7,18 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  CheckmarkOutline,
   ContractOutline,
-  CopyOutline,
   DownloadOutline,
   ExpandOutline,
+  FlashOutline,
   KeyOutline,
   RefreshOutline,
   StopCircleOutline,
   TrashOutline,
 } from "react-ionicons";
 import { FitAddon } from "@xterm/addon-fit";
-import { Terminal } from "@xterm/xterm";
+import { Terminal, type ITheme } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import type { AccessibleDevice } from "../../lib/devices";
 import {
@@ -75,6 +76,80 @@ function publicSetupUrl(): string {
   return `${origin}/downloads/bioversee-pi-setup.sh`;
 }
 
+function parseRgbTriplet(cssColor: string): [number, number, number] | null {
+  if (typeof document === "undefined" || !cssColor) return null;
+  const probe = document.createElement("span");
+  probe.style.color = cssColor;
+  document.body.appendChild(probe);
+  const resolved = getComputedStyle(probe).color;
+  probe.remove();
+  const m = resolved.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+  if (!m) return null;
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+}
+
+function resolveBioverseeXtermTheme(): ITheme {
+  const root = document.documentElement;
+  const isDark = root.dataset.theme === "dark";
+  const styles = getComputedStyle(root);
+  const rawAccent =
+    styles.getPropertyValue("--bv-accent").trim() || "#0d9488";
+  const rgb = parseRgbTriplet(rawAccent) ?? [13, 148, 136];
+  const accentCss = `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`;
+
+  if (isDark) {
+    // Matches :root[data-theme="dark"] soft charcoal stack in index.css
+    return {
+      background: "#1a1a1d",
+      foreground: "#e4e4e8",
+      cursor: accentCss,
+      cursorAccent: "#1a1a1d",
+      selectionBackground: `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.28)`,
+      black: "#2c2c30",
+      red: "#f87171",
+      green: "#34d399",
+      yellow: "#fbbf24",
+      blue: "#60a5fa",
+      magenta: "#c084fc",
+      cyan: accentCss,
+      white: "#e4e4e8",
+      brightBlack: "#787880",
+      brightRed: "#fca5a5",
+      brightGreen: "#6ee7b7",
+      brightYellow: "#fde68a",
+      brightBlue: "#93c5fd",
+      brightMagenta: "#d8b4fe",
+      brightCyan: accentCss,
+      brightWhite: "#ffffff",
+    };
+  }
+
+  // Matches light :root warm elevated surface & crisp ink in index.css
+  return {
+    background: "#fbfbfd",
+    foreground: "#1d1d1f",
+    cursor: accentCss,
+    cursorAccent: "#fbfbfd",
+    selectionBackground: `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.18)`,
+    black: "#1d1d1f",
+    red: "#b42318",
+    green: "#027a48",
+    yellow: "#b45309",
+    blue: "#1d4ed8",
+    magenta: "#7e22ce",
+    cyan: accentCss,
+    white: "#6e6e73",
+    brightBlack: "#86868b",
+    brightRed: "#dc2626",
+    brightGreen: "#059669",
+    brightYellow: "#d97706",
+    brightBlue: "#2563eb",
+    brightMagenta: "#9333ea",
+    brightCyan: accentCss,
+    brightWhite: "#1d1d1f",
+  };
+}
+
 export default function PlcTerminal({
   device,
   canAdmin,
@@ -92,28 +167,21 @@ export default function PlcTerminal({
   >(device.config);
   const [shellMode, setShellMode] = useState<ShellMode>("connecting");
   const [ptyMeta, setPtyMeta] = useState<PtyReadyEvent | null>(null);
-  const [ptyDims, setPtyDims] = useState<{ cols: number; rows: number }>({
-    cols: 100,
-    rows: 28,
-  });
   const [sendError, setSendError] = useState<string | null>(null);
   const [editingHost, setEditingHost] = useState(false);
   const [hostDraft, setHostDraft] = useState("");
   const [hostBusy, setHostBusy] = useState(false);
-
-  // Headless PLC / SSH pairing drawer state
-  const [pairOpen, setPairOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [pairBusy, setPairBusy] = useState(false);
-  const [mintedKey, setMintedKey] = useState<string | null>(null);
-  const [copiedCmd, setCopiedCmd] = useState<"install" | "pair" | null>(null);
+  const [pairCopied, setPairCopied] = useState(false);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const menuWrapRef = useRef<HTMLDivElement | null>(null);
   const xtermRef = useRef<Terminal | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
   const shellModeRef = useRef<ShellMode>("connecting");
   shellModeRef.current = shellMode;
 
-  // Fallback line-discipline buffer (only active when live PTY ticket isn't available yet)
   const fallbackLineRef = useRef<string>("");
   const fallbackRunningIdRef = useRef<string | null>(null);
   const fallbackPrintedSeqRef = useRef<number>(
@@ -139,10 +207,8 @@ export default function PlcTerminal({
   const piInfo = useMemo(() => parsePiHostInfo(activeConfig), [activeConfig]);
 
   const user = ptyMeta?.user || baseIdentity.user;
-  const host =
-    ptyMeta?.hostname || liveSnap?.hostname || baseIdentity.host;
-  const lanIp =
-    ptyMeta?.lan_ip || liveSnap?.lanIp || baseIdentity.lanIp;
+  const host = ptyMeta?.hostname || liveSnap?.hostname || baseIdentity.host;
+  const lanIp = ptyMeta?.lan_ip || liveSnap?.lanIp || baseIdentity.lanIp;
   const rawCwd = ptyMeta?.cwd || termState?.cwd || "/opt/bioversee-pi";
   const homeDir = ptyMeta?.home_dir || termState?.home_dir || "";
   const shortCwd = formatPromptCwd(rawCwd, homeDir);
@@ -165,6 +231,21 @@ export default function PlcTerminal({
     termState?.heartbeat_at,
     isPaired,
   ]);
+
+  // Close quick-actions popover on outside click
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (
+        menuWrapRef.current &&
+        !menuWrapRef.current.contains(e.target as Node)
+      ) {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, [menuOpen]);
 
   const writeFallbackPrompt = useCallback(
     (term: Terminal, cwdOverride?: string) => {
@@ -215,7 +296,7 @@ export default function PlcTerminal({
         const msg = err instanceof Error ? err.message : String(err);
         setSendError(msg);
         if (term) {
-          term.writeln(`\r\n\x1b[31m[Error: ${msg}]\x1b[0m`);
+          term.writeln(`\r\n\x1b[31m${msg}\x1b[0m`);
           writeFallbackPrompt(term);
         }
       }
@@ -228,42 +309,21 @@ export default function PlcTerminal({
   const writeFallbackPromptRef = useRef(writeFallbackPrompt);
   writeFallbackPromptRef.current = writeFallbackPrompt;
 
-  // Mount authentic @xterm/xterm terminal emulator + FitAddon
+  // Mount @xterm/xterm synced with Bioversee Light / Dark theme & user accent
   useEffect(() => {
     const hostEl = containerRef.current;
     if (!hostEl) return;
 
     const term = new Terminal({
       cursorBlink: true,
-      cursorStyle: "block",
+      cursorStyle: "bar",
+      cursorWidth: 2,
       scrollback: 5000,
       fontSize: 12.5,
-      lineHeight: 1.38,
+      lineHeight: 1.42,
       fontFamily:
         'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace',
-      theme: {
-        background: "#0b1117",
-        foreground: "#e2e8f0",
-        cursor: "#2dd4bf",
-        cursorAccent: "#0b1117",
-        selectionBackground: "rgba(45, 212, 191, 0.28)",
-        black: "#1e293b",
-        red: "#f87171",
-        green: "#4ade80",
-        yellow: "#facc15",
-        blue: "#60a5fa",
-        magenta: "#c084fc",
-        cyan: "#2dd4bf",
-        white: "#e2e8f0",
-        brightBlack: "#64748b",
-        brightRed: "#fca5a5",
-        brightGreen: "#86efac",
-        brightYellow: "#fde047",
-        brightBlue: "#93c5fd",
-        brightMagenta: "#d8b4fe",
-        brightCyan: "#5eead4",
-        brightWhite: "#f8fafc",
-      },
+      theme: resolveBioverseeXtermTheme(),
     });
 
     const fitAddon = new FitAddon();
@@ -272,21 +332,15 @@ export default function PlcTerminal({
 
     try {
       fitAddon.fit();
-      setPtyDims({ cols: term.cols, rows: term.rows });
     } catch {
-      // ignore initial layout pass before modal animation settles
+      // ignore initial layout pass
     }
 
     xtermRef.current = term;
     fitAddonRef.current = fitAddon;
 
-    term.writeln(
-      `\x1b[2m# Bioversee Live Edge PTY — ${device.name} (${platformMeta.label})\x1b[0m`,
-    );
     if (!canAdmin) {
-      term.writeln(
-        `\x1b[33m${t("controllerPanel.termReadOnly")}\x1b[0m`,
-      );
+      term.writeln(`\x1b[2m${t("controllerPanel.termReadOnly")}\x1b[0m`);
     }
 
     const dataDispose = term.onData((data) => {
@@ -296,7 +350,6 @@ export default function PlcTerminal({
         return;
       }
 
-      // Fallback local line editing if live PTY hasn't attached yet
       for (const ch of data) {
         if (ch === "\r") {
           term.write("\r\n");
@@ -304,7 +357,6 @@ export default function PlcTerminal({
           fallbackLineRef.current = "";
           void dispatchFallbackRef.current(cmdToRun);
         } else if (ch === "\x03") {
-          // Ctrl+C
           term.write("^C");
           fallbackLineRef.current = "";
           if (fallbackRunningIdRef.current) {
@@ -338,15 +390,23 @@ export default function PlcTerminal({
     const resizeObserver = new ResizeObserver(() => {
       try {
         fitAddon.fit();
-        setPtyDims({ cols: term.cols, rows: term.rows });
         if (shellModeRef.current === "pty" && canAdmin) {
           void sendPtyResize(device.id, term.cols, term.rows);
         }
       } catch {
-        // ignore transient zero-size during unmount
+        // ignore transient zero-size
       }
     });
     resizeObserver.observe(hostEl);
+
+    // Keep xterm palette synced if user toggles light/dark or accent color
+    const themeObserver = new MutationObserver(() => {
+      term.options.theme = resolveBioverseeXtermTheme();
+    });
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme", "style"],
+    });
 
     window.setTimeout(() => {
       try {
@@ -358,17 +418,17 @@ export default function PlcTerminal({
     }, 60);
 
     return () => {
+      themeObserver.disconnect();
       resizeObserver.disconnect();
       dataDispose.dispose();
       term.dispose();
       xtermRef.current = null;
       fitAddonRef.current = null;
     };
-    // Re-create xterm only when switching target device
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [device.id, canAdmin]);
 
-  // Refit whenever expanded state toggles
+  // Refit smoothly after expand/collapse transition
   useEffect(() => {
     const id = window.setTimeout(() => {
       const fit = fitAddonRef.current;
@@ -376,7 +436,6 @@ export default function PlcTerminal({
       if (!fit || !term) return;
       try {
         fit.fit();
-        setPtyDims({ cols: term.cols, rows: term.rows });
         if (shellModeRef.current === "pty" && canAdmin) {
           void sendPtyResize(device.id, term.cols, term.rows);
         }
@@ -384,11 +443,11 @@ export default function PlcTerminal({
       } catch {
         // ignore
       }
-    }, 220);
+    }, 210);
     return () => window.clearTimeout(id);
   }, [expanded, device.id, canAdmin]);
 
-  // Subscribe to live WebSocket PTY events and attach/open persistent PTY session
+  // Live WebSocket PTY subscription
   useEffect(() => {
     const unsub = subscribePlcPty(device.id, {
       onReady: (ev) => {
@@ -412,21 +471,18 @@ export default function PlcTerminal({
         xtermRef.current?.write(ev.data);
       },
       onExit: (ev) => {
-        const term = xtermRef.current;
-        if (term) {
-          term.writeln(
-            `\r\n\x1b[33m[Shell session exited (code ${ev.exit_code}) — press Enter or Reset Shell to reopen]\x1b[0m`,
-          );
-        }
+        xtermRef.current?.writeln(
+          `\r\n\x1b[2m[Session exited (${ev.exit_code})]\x1b[0m`,
+        );
       },
       onAuthError: (reason) => {
-        setSendError(`Live PTY auth error: ${reason}`);
+        setSendError(`Auth error: ${reason}`);
       },
     });
     return unsub;
   }, [device.id]);
 
-  // Attempt PTY open as soon as WebSocket channel subscribes or PLC comes online
+  // Attach PTY as soon as WebSocket connects
   useEffect(() => {
     if (!canAdmin || !liveSnap?.channelSubscribed) return;
     if (shellMode === "pty") return;
@@ -439,22 +495,16 @@ export default function PlcTerminal({
       const sent = await sendPtyOpen(device.id, { cols, rows });
       if (cancelled) return;
       if (!sent && shellModeRef.current === "connecting") {
-        // SQL migration get_device_live_ticket not applied yet — enable line-runner fallback immediately
         setShellMode("fallback");
-        if (term) {
-          writeFallbackPromptRef.current(term);
-        }
+        if (term) writeFallbackPromptRef.current(term);
       }
     };
 
     void tryAttach();
     const retry = window.setInterval(() => {
-      if (shellModeRef.current !== "pty") {
-        void tryAttach();
-      }
+      if (shellModeRef.current !== "pty") void tryAttach();
     }, 3500);
 
-    // If PLC hasn't responded to PTY open within 2.5s (e.g. older v2.2 agent), allow fallback prompt
     const fallbackTimer = window.setTimeout(() => {
       if (!cancelled && shellModeRef.current === "connecting") {
         setShellMode("fallback");
@@ -471,7 +521,7 @@ export default function PlcTerminal({
     };
   }, [canAdmin, device.id, liveSnap?.channelSubscribed, liveSnap?.online, shellMode]);
 
-  // Authenticated Realtime + light fallback sync for devices.config (legacy agents & host metadata)
+  // Fallback sync for legacy non-PTY agents
   const applyConfigSnapshot = useCallback(
     (cfg: Record<string, unknown> | undefined) => {
       if (!cfg) return;
@@ -548,9 +598,7 @@ export default function PlcTerminal({
         },
         (payload) => {
           const nextRow = payload.new as { config?: Record<string, unknown> };
-          if (nextRow?.config) {
-            applyConfigSnapshot(nextRow.config);
-          }
+          if (nextRow?.config) applyConfigSnapshot(nextRow.config);
         },
       );
 
@@ -558,15 +606,11 @@ export default function PlcTerminal({
       if (data.session?.access_token) {
         await supabase.realtime.setAuth(data.session.access_token);
       }
-      if (!cancelled) {
-        channel.subscribe();
-      }
+      if (!cancelled) channel.subscribe();
     });
 
     const pollTimer = window.setInterval(() => {
-      if (shellModeRef.current !== "pty") {
-        void fetchLatest();
-      }
+      if (shellModeRef.current !== "pty") void fetchLatest();
     }, 1500);
 
     return () => {
@@ -594,15 +638,14 @@ export default function PlcTerminal({
   const sendMacro = useCallback(
     (cmd: string) => {
       if (!canAdmin) return;
+      setMenuOpen(false);
       const term = xtermRef.current;
       term?.focus();
       if (shellModeRef.current === "pty") {
         void sendPtyInput(device.id, `${cmd}\r`);
         return;
       }
-      if (term) {
-        term.write(`${cmd}\r\n`);
-      }
+      if (term) term.write(`${cmd}\r\n`);
       fallbackLineRef.current = "";
       void dispatchFallbackCommand(cmd);
     },
@@ -611,6 +654,7 @@ export default function PlcTerminal({
 
   const handleInterrupt = useCallback(() => {
     if (!canAdmin) return;
+    setMenuOpen(false);
     xtermRef.current?.focus();
     if (shellModeRef.current === "pty") {
       void sendPtySignal(device.id, "SIGINT");
@@ -654,10 +698,11 @@ export default function PlcTerminal({
   }, [canAdmin, device.id]);
 
   const downloadTranscript = useCallback(() => {
+    setMenuOpen(false);
     const term = xtermRef.current;
     const lines: string[] = [
-      `# Bioversee Live Edge PTY Transcript — ${device.name} (${host})`,
-      `# Exported: ${new Date().toISOString()}`,
+      `# Bioversee Shell — ${device.name} (${host})`,
+      `# ${new Date().toISOString()}`,
       "",
     ];
     if (term) {
@@ -673,12 +718,12 @@ export default function PlcTerminal({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${device.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-pty.log`;
+    a.download = `${device.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-terminal.log`;
     a.click();
     URL.revokeObjectURL(url);
   }, [device.name, host]);
 
-  const generatePairCommands = useCallback(async () => {
+  const copyHeadlessPairCommand = useCallback(async () => {
     if (!canAdmin || pairBusy) return;
     setPairBusy(true);
     setSendError(null);
@@ -687,24 +732,21 @@ export default function PlcTerminal({
         device.id,
         ctrlCfg.host || `${device.name} PLC`,
       );
-      setMintedKey(res.api_key);
-      setPairOpen(true);
+      const cmd = `curl -fsSL ${publicSetupUrl()} | sudo bash -s -- --pair ${res.api_key}`;
+      try {
+        await navigator.clipboard.writeText(cmd);
+        setPairCopied(true);
+        window.setTimeout(() => setPairCopied(false), 2400);
+      } catch {
+        window.prompt(t("piSetup.copyFallback"), cmd);
+      }
+      setMenuOpen(false);
     } catch (err) {
       setSendError(err instanceof Error ? err.message : String(err));
     } finally {
       setPairBusy(false);
     }
-  }, [canAdmin, pairBusy, device.id, device.name, ctrlCfg.host]);
-
-  const copyText = async (text: string, which: "install" | "pair") => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedCmd(which);
-      window.setTimeout(() => setCopiedCmd(null), 2400);
-    } catch {
-      window.prompt(t("piSetup.copyFallback"), text);
-    }
-  };
+  }, [canAdmin, pairBusy, device.id, device.name, ctrlCfg.host, t]);
 
   const quickMacros = useMemo(
     () => [
@@ -742,48 +784,18 @@ export default function PlcTerminal({
     [t, platformMeta.family, shellMode],
   );
 
-  const installAndPairCmd = mintedKey
-    ? `curl -fsSL ${publicSetupUrl()} | sudo bash -s -- --pair ${mintedKey}`
-    : "";
-  const pairOnlyCmd = mintedKey
-    ? `sudo /opt/bioversee-pi/.venv/bin/bioversee-pair --key ${mintedKey}`
-    : "";
-
   return (
     <div className="plc-term">
-      <div className="plc-term__chrome">
-        <div className="plc-term__status-group">
+      <div className="plc-term__bar">
+        <div className="plc-term__identity">
           <span
-            className={`plc-term__pill${
-              connectionState === "online"
-                ? " is-online"
-                : connectionState === "waking"
-                  ? " is-waking"
-                  : ""
-            }`}
-          >
-            <span className="plc-term__dot" aria-hidden />
-            <span>
-              {connectionState === "online"
-                ? `${t("controllerPanel.termConnected")} · ${user}@${host}`
-                : connectionState === "waking"
-                  ? t("controllerPanel.termWaking", { host })
-                  : t("controllerPanel.termOffline")}
-            </span>
-          </span>
-
-          {shellMode === "pty" ? (
-            <span className="plc-term__meta-chip plc-term__meta-chip--live">
-              LIVE PTY · {ptyDims.cols}×{ptyDims.rows}
-              {liveSnap?.rttMs != null ? ` · ${liveSnap.rttMs} ms` : ""}
-            </span>
-          ) : liveSnap?.rttMs != null ? (
-            <span className="plc-term__meta-chip">{liveSnap.rttMs} ms</span>
-          ) : null}
+            className={`plc-term__dot is-${connectionState}`}
+            aria-hidden
+          />
 
           {editingHost && canAdmin ? (
             <form
-              className="plc-term__host-edit"
+              className="plc-term__host-form"
               onSubmit={(e) => {
                 e.preventDefault();
                 void saveHostLabel();
@@ -796,23 +808,17 @@ export default function PlcTerminal({
                 disabled={hostBusy}
                 placeholder={t("controllerPanel.termHostPlaceholder")}
                 onChange={(e) => setHostDraft(e.target.value)}
+                onBlur={() => setEditingHost(false)}
                 onKeyDown={(e) => {
                   if (e.key === "Escape") setEditingHost(false);
                 }}
               />
-              <button
-                type="submit"
-                className="plc-term__tool-btn"
-                disabled={hostBusy}
-              >
-                {t("controllerPanel.termHostSave")}
-              </button>
             </form>
           ) : (
             <button
               type="button"
-              className="plc-term__meta-chip plc-term__meta-chip--btn"
-              title={t("controllerPanel.termHostChipTip")}
+              className="plc-term__host-btn"
+              title={canAdmin ? t("controllerPanel.termHostChipTip") : undefined}
               disabled={!canAdmin}
               onClick={() => {
                 if (!canAdmin) return;
@@ -829,215 +835,183 @@ export default function PlcTerminal({
               }}
             >
               {user}@{host}
-              {lanIp && lanIp !== host ? ` · ${lanIp}` : ""}
             </button>
           )}
 
-          <span className="plc-term__meta-chip">
-            {platformMeta.shortLabel}
-            {ptyMeta?.os_info || termState?.os_info
-              ? ` · ${ptyMeta?.os_info || termState?.os_info}`
-              : ""}
-          </span>
-          <span className="plc-term__meta-chip" title={rawCwd}>
-            cwd: {shortCwd}
+          <span className="plc-term__meta">
+            {connectionState === "online"
+              ? liveSnap?.rttMs != null
+                ? `${liveSnap.rttMs} ms · ${shortCwd}`
+                : shortCwd
+              : connectionState === "waking"
+                ? t("controllerPanel.termWaking", { host })
+                : t("controllerPanel.termOffline")}
           </span>
         </div>
 
-        <div className="plc-term__actions">
-          {canAdmin ? (
+        <div className="plc-term__tools">
+          {connectionState === "offline" && canAdmin ? (
             <button
               type="button"
-              className="plc-term__tool-btn plc-term__tool-btn--pair"
+              className={`plc-term__pair-pill${pairCopied ? " is-copied" : ""}`}
               disabled={pairBusy}
-              onClick={() => {
-                if (mintedKey) setPairOpen((v) => !v);
-                else void generatePairCommands();
-              }}
+              onClick={() => void copyHeadlessPairCommand()}
               title={t("controllerPanel.termHeadlessPairTip")}
             >
-              <KeyOutline color="currentColor" height="13px" width="13px" />
+              {pairCopied ? (
+                <CheckmarkOutline color="currentColor" height="13px" width="13px" />
+              ) : (
+                <KeyOutline color="currentColor" height="13px" width="13px" />
+              )}
               <span>
-                {pairBusy
-                  ? "…"
+                {pairCopied
+                  ? t("piSetup.copied")
                   : t("controllerPanel.termHeadlessPairBtn")}
               </span>
             </button>
           ) : null}
 
-          <button
-            type="button"
-            className="plc-term__tool-btn plc-term__tool-btn--stop"
-            disabled={!canAdmin}
-            onClick={handleInterrupt}
-            title="SIGINT (Ctrl+C)"
-          >
-            <StopCircleOutline color="currentColor" height="13px" width="13px" />
-            <span>{t("controllerPanel.termInterrupt")}</span>
-          </button>
+          {canAdmin ? (
+            <div className="plc-term__menu-wrap" ref={menuWrapRef}>
+              <button
+                type="button"
+                className={`plc-term__icon-btn${menuOpen ? " is-active" : ""}`}
+                onClick={() => setMenuOpen((v) => !v)}
+                aria-label="Quick commands"
+                title="Quick commands"
+              >
+                <FlashOutline color="currentColor" height="15px" width="15px" />
+              </button>
+
+              {menuOpen ? (
+                <div className="plc-term__menu" role="menu">
+                  <div className="plc-term__menu-section">
+                    {quickMacros.map((macro) => (
+                      <button
+                        key={macro.label}
+                        type="button"
+                        role="menuitem"
+                        className="plc-term__menu-item"
+                        onClick={() => sendMacro(macro.cmd)}
+                      >
+                        <span>{macro.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="plc-term__menu-divider" />
+                  <div className="plc-term__menu-section">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="plc-term__menu-item"
+                      onClick={handleInterrupt}
+                    >
+                      <StopCircleOutline
+                        color="currentColor"
+                        height="14px"
+                        width="14px"
+                      />
+                      <span>{t("controllerPanel.termInterrupt")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="plc-term__menu-item"
+                      onClick={downloadTranscript}
+                    >
+                      <DownloadOutline
+                        color="currentColor"
+                        height="14px"
+                        width="14px"
+                      />
+                      <span>{t("controllerPanel.termDownload")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="plc-term__menu-item"
+                      disabled={pairBusy}
+                      onClick={() => void copyHeadlessPairCommand()}
+                    >
+                      <KeyOutline
+                        color="currentColor"
+                        height="14px"
+                        width="14px"
+                      />
+                      <span>{t("controllerPanel.termHeadlessPairBtn")}</span>
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
 
           {canAdmin ? (
             <button
               type="button"
-              className="plc-term__tool-btn"
+              className="plc-term__icon-btn"
               onClick={() => void handleResetSession()}
+              aria-label={t("controllerPanel.termResetSession")}
               title={t("controllerPanel.termResetSession")}
             >
-              <RefreshOutline color="currentColor" height="13px" width="13px" />
-              <span>{t("controllerPanel.termResetSession")}</span>
+              <RefreshOutline color="currentColor" height="15px" width="15px" />
             </button>
           ) : null}
 
           <button
             type="button"
-            className="plc-term__tool-btn"
+            className="plc-term__icon-btn"
             onClick={handleClear}
-            title="Clear (Ctrl+L)"
+            aria-label={t("controllerPanel.termClear")}
+            title={`${t("controllerPanel.termClear")} (Ctrl+L)`}
           >
-            <TrashOutline color="currentColor" height="13px" width="13px" />
-            <span>{t("controllerPanel.termClear")}</span>
+            <TrashOutline color="currentColor" height="15px" width="15px" />
           </button>
+
           <button
             type="button"
-            className="plc-term__tool-btn"
-            onClick={downloadTranscript}
-          >
-            <DownloadOutline color="currentColor" height="13px" width="13px" />
-            <span>{t("controllerPanel.termDownload")}</span>
-          </button>
-          <button
-            type="button"
-            className="plc-term__tool-btn"
+            className="plc-term__icon-btn"
             onClick={onToggleExpand}
+            aria-label={
+              expanded
+                ? t("controllerPanel.termCollapse")
+                : t("controllerPanel.termExpand")
+            }
+            title={
+              expanded
+                ? t("controllerPanel.termCollapse")
+                : t("controllerPanel.termExpand")
+            }
           >
             {expanded ? (
-              <ContractOutline color="currentColor" height="13px" width="13px" />
+              <ContractOutline color="currentColor" height="15px" width="15px" />
             ) : (
-              <ExpandOutline color="currentColor" height="13px" width="13px" />
+              <ExpandOutline color="currentColor" height="15px" width="15px" />
             )}
-            <span>
-              {expanded
-                ? t("controllerPanel.termCollapse")
-                : t("controllerPanel.termExpand")}
-            </span>
           </button>
         </div>
       </div>
 
-      {canAdmin ? (
-        <div className="plc-term__macros">
-          {quickMacros.map((macro) => (
-            <button
-              key={macro.label}
-              type="button"
-              className="plc-term__macro-btn"
-              onClick={() => sendMacro(macro.cmd)}
-              title={macro.cmd}
-            >
-              {macro.label}
-            </button>
-          ))}
+      {connectionState === "offline" && !isPaired ? (
+        <div className="plc-term__notice">
+          {t("controllerPanel.termUnpairedHint", { device: device.name })}
         </div>
-      ) : null}
-
-      {pairOpen && mintedKey ? (
-        <div className="plc-term__pair-drawer">
-          <div className="plc-term__pair-head">
-            <strong>{t("controllerPanel.termPairDrawerTitle", { device: device.name })}</strong>
-            <div className="plc-term__pair-head-actions">
-              <button
-                type="button"
-                className="plc-term__tool-btn"
-                disabled={pairBusy}
-                onClick={() => void generatePairCommands()}
-              >
-                {t("controllerPanel.termPairMintNew")}
-              </button>
-              <button
-                type="button"
-                className="plc-term__tool-btn"
-                onClick={() => setPairOpen(false)}
-              >
-                {t("common.close")}
-              </button>
-            </div>
-          </div>
-
-          <div className="plc-term__pair-grid">
-            <div className="plc-term__pair-box">
-              <div className="plc-term__pair-label">
-                <span>{t("controllerPanel.termPairInstallLabel")}</span>
-                <button
-                  type="button"
-                  className="plc-term__copy-btn"
-                  onClick={() => void copyText(installAndPairCmd, "install")}
-                >
-                  <CopyOutline color="currentColor" height="12px" width="12px" />
-                  <span>
-                    {copiedCmd === "install"
-                      ? t("common.copied", { defaultValue: "Copied" })
-                      : t("common.copy", { defaultValue: "Copy" })}
-                  </span>
-                </button>
-              </div>
-              <pre className="plc-term__pair-code">{installAndPairCmd}</pre>
-            </div>
-
-            <div className="plc-term__pair-box">
-              <div className="plc-term__pair-label">
-                <span>{t("controllerPanel.termPairExistingLabel")}</span>
-                <button
-                  type="button"
-                  className="plc-term__copy-btn"
-                  onClick={() => void copyText(pairOnlyCmd, "pair")}
-                >
-                  <CopyOutline color="currentColor" height="12px" width="12px" />
-                  <span>
-                    {copiedCmd === "pair"
-                      ? t("common.copied", { defaultValue: "Copied" })
-                      : t("common.copy", { defaultValue: "Copy" })}
-                  </span>
-                </button>
-              </div>
-              <pre className="plc-term__pair-code">{pairOnlyCmd}</pre>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-      {connectionState === "offline" && !pairOpen ? (
-        <div className="plc-term__offline-strip">
-          <span>
-            {!isPaired
-              ? t("controllerPanel.termUnpairedHint", { device: device.name })
-              : !termState?.heartbeat_at && !piInfo.agent_version && !liveSnap?.agentVersion
-                ? t("controllerPanel.termNeedsUpdateHint", {
-                    label: host,
-                    age: "—",
-                  })
-                : t("controllerPanel.termOfflineHint", { host })}
-          </span>
-          {canAdmin ? (
-            <button
-              type="button"
-              className="plc-term__tool-btn plc-term__tool-btn--pair"
-              disabled={pairBusy}
-              onClick={() => void generatePairCommands()}
-            >
-              <KeyOutline color="currentColor" height="13px" width="13px" />
-              <span>{t("controllerPanel.termHeadlessPairBtn")}</span>
-            </button>
-          ) : null}
+      ) : connectionState === "offline" &&
+        !termState?.heartbeat_at &&
+        !piInfo.agent_version &&
+        !liveSnap?.agentVersion ? (
+        <div className="plc-term__notice">
+          {t("controllerPanel.termNeedsUpdateHint", { label: host, age: "—" })}
         </div>
       ) : null}
 
       <div
         ref={containerRef}
-        className="plc-term__xterm-host"
+        className="plc-term__canvas"
         onClick={() => xtermRef.current?.focus()}
       />
 
-      {sendError ? <div className="plc-term__error-strip">{sendError}</div> : null}
+      {sendError ? <div className="plc-term__error">{sendError}</div> : null}
     </div>
   );
 }
