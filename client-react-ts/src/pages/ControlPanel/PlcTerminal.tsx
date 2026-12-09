@@ -361,26 +361,32 @@ export default function PlcTerminal({
   const writeLegacyPromptRef = useRef(writeLegacyPrompt);
   writeLegacyPromptRef.current = writeLegacyPrompt;
 
+  const deviceIdRef = useRef(device.id);
+  deviceIdRef.current = device.id;
+  const canAdminRef = useRef(canAdmin);
+  canAdminRef.current = canAdmin;
+
   const flushPtyInput = useCallback(() => {
     ptyInputFlushRef.current = null;
     const chunk = ptyInputBufRef.current;
     ptyInputBufRef.current = "";
     if (!chunk) return;
-    void sendPtyInput(device.id, chunk);
-  }, [device.id]);
+    void sendPtyInput(deviceIdRef.current, chunk);
+  }, []);
 
-  const queuePtyInput = useCallback(
-    (data: string) => {
-      if (!data) return;
-      ptyInputBufRef.current += data;
-      if (ptyInputFlushRef.current != null) return;
-      // Batch keystrokes in the same frame — cuts HMAC/WS overhead and lag.
-      ptyInputFlushRef.current = window.setTimeout(() => flushPtyInput(), 0);
-    },
-    [flushPtyInput],
-  );
+  const queuePtyInput = useCallback((data: string) => {
+    if (!data) return;
+    ptyInputBufRef.current += data;
+    if (ptyInputFlushRef.current != null) return;
+    // Batch keystrokes in the same frame — cuts HMAC/WS overhead and lag.
+    ptyInputFlushRef.current = window.setTimeout(() => flushPtyInput(), 0);
+  }, [flushPtyInput]);
 
-  // Mount @xterm/xterm container (kept ready in DOM so incoming pty_ready writes immediately)
+  const queuePtyInputRef = useRef(queuePtyInput);
+  queuePtyInputRef.current = queuePtyInput;
+
+  // Mount @xterm/xterm once per device — do not remount on callback identity changes
+  // (remount races can leave stacked onData handlers → cclleeaarr echo).
   useEffect(() => {
     const hostEl = containerRef.current;
     if (!hostEl) return;
@@ -396,6 +402,8 @@ export default function PlcTerminal({
       fontFamily:
         'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace',
       theme: resolveBioverseeXtermTheme(),
+      // Remote PTY echoes; never paint keystrokes locally in live mode.
+      disableStdin: false,
     });
 
     const fitAddon = new FitAddon();
@@ -406,9 +414,10 @@ export default function PlcTerminal({
     fitAddonRef.current = fitAddon;
 
     const dataDispose = term.onData((data) => {
-      if (!canAdmin) return;
+      if (!canAdminRef.current) return;
       if (stageRef.current === "connected_pty") {
-        queuePtyInput(data);
+        // Send only — shell/PTY provides echo. Local write here causes cclleeaarr.
+        queuePtyInputRef.current(data);
         return;
       }
       if (stageRef.current !== "connected_legacy") return;
@@ -423,14 +432,14 @@ export default function PlcTerminal({
           term.write("^C");
           fallbackLineRef.current = "";
           if (fallbackRunningIdRef.current) {
-            void sendTerminalRequest(device.id, {
+            void sendTerminalRequest(deviceIdRef.current, {
               session_until: new Date(Date.now() + 180_000).toISOString(),
               seq: seqRef.current,
               cmd_id: fallbackRunningIdRef.current,
               cmd: "",
               interrupt_id: fallbackRunningIdRef.current,
               requested_at: new Date().toISOString(),
-            }).then(() => nudgePlcDbWake(device.id));
+            }).then(() => nudgePlcDbWake(deviceIdRef.current));
           } else {
             writeLegacyPromptRef.current(term);
           }
@@ -454,8 +463,8 @@ export default function PlcTerminal({
       if (hostEl.clientWidth < 40 || hostEl.clientHeight < 40) return;
       try {
         fitAddon.fit();
-        if (stageRef.current === "connected_pty" && canAdmin) {
-          void sendPtyResize(device.id, term.cols, term.rows);
+        if (stageRef.current === "connected_pty" && canAdminRef.current) {
+          void sendPtyResize(deviceIdRef.current, term.cols, term.rows);
         }
       } catch {
         // ignore transient layout pass
@@ -481,11 +490,11 @@ export default function PlcTerminal({
       }
       ptyInputBufRef.current = "";
       term.dispose();
-      xtermRef.current = null;
-      fitAddonRef.current = null;
+      if (xtermRef.current === term) xtermRef.current = null;
+      if (fitAddonRef.current === fitAddon) fitAddonRef.current = null;
       hostEl.replaceChildren();
     };
-  }, [device.id, canAdmin, queuePtyInput]);
+  }, [device.id]);
 
   // Fit & focus xterm whenever session becomes visible or modal expands
   useEffect(() => {
@@ -566,6 +575,14 @@ export default function PlcTerminal({
         setUserEndedSession(false);
         const sessionId = ev.session_id ?? null;
         const seq = Number(ev.seq) || 0;
+        // Ignore output from a different PTY session (second agent / stale tab).
+        if (
+          ptySessionIdRef.current &&
+          sessionId &&
+          sessionId !== ptySessionIdRef.current
+        ) {
+          return;
+        }
         if (
           sessionId &&
           sessionId === ptySessionIdRef.current &&
@@ -575,12 +592,14 @@ export default function PlcTerminal({
           // Drop frames already covered by pty_ready scrollback (or duplicates).
           return;
         }
-        if (sessionId) ptySessionIdRef.current = sessionId;
+        if (sessionId && !ptySessionIdRef.current) {
+          ptySessionIdRef.current = sessionId;
+        }
         if (seq > ptyLastSeqRef.current) ptyLastSeqRef.current = seq;
         if (ev.cwd) {
           setPtyMeta((prev) => (prev ? { ...prev, cwd: ev.cwd! } : prev));
         }
-        xtermRef.current?.write(ev.data);
+        if (ev.data) xtermRef.current?.write(ev.data);
       },
       onExit: (ev) => {
         setPtyAttached(false);
@@ -809,10 +828,33 @@ export default function PlcTerminal({
   const quickMacros = useMemo(
     () => [
       {
-        id: "status",
+        id: "health",
         primary: true,
-        label: t("controllerPanel.termQuickStatus"),
-        cmd: "systemctl status bioversee-agent.service --no-pager -l",
+        label: t("controllerPanel.termQuickHealth"),
+        cmd: [
+          "echo '=== Bioversee health ==='",
+          "echo -n 'Version: '; cat /opt/bioversee-pi/VERSION 2>/dev/null || echo unknown",
+          "echo -n 'Agent: '; systemctl is-active bioversee-agent.service 2>/dev/null || echo missing",
+          "systemctl --no-pager -l status bioversee-agent.service 2>/dev/null | head -n 12",
+          "echo '--- network ---'",
+          "hostname -I 2>/dev/null; ip -br addr 2>/dev/null || true",
+          "echo '--- host ---'",
+          "uptime; free -h | head -n 2; df -h / | tail -n 1",
+          "(vcgencmd measure_temp 2>/dev/null || awk '{printf \"temp=%.1f°C\\n\", $1/1000}' /sys/class/thermal/thermal_zone0/temp 2>/dev/null || true)",
+        ].join(" && "),
+      },
+      {
+        id: "services",
+        primary: true,
+        label: t("controllerPanel.termQuickServices"),
+        cmd: [
+          "echo '=== Bioversee units ==='",
+          "systemctl list-units 'bioversee*' --all --no-pager 2>/dev/null || true",
+          "echo '--- unit files ---'",
+          "ls -la /etc/systemd/system/bioversee* /opt/bioversee-pi/packaging/*.service 2>/dev/null || true",
+          "echo '--- bioversee-agent.service ---'",
+          "systemctl cat bioversee-agent.service --no-pager 2>/dev/null | head -n 50",
+        ].join(" && "),
       },
       {
         id: "logs",
@@ -820,12 +862,52 @@ export default function PlcTerminal({
         label: t("controllerPanel.termQuickLogs"),
         cmd:
           stage === "connected_pty"
-            ? "journalctl -u bioversee-agent.service -n 40 -f"
-            : "journalctl -u bioversee-agent.service -n 35 --no-pager",
+            ? "journalctl -u bioversee-agent.service -n 50 -f"
+            : "journalctl -u bioversee-agent.service -n 40 --no-pager",
+      },
+      {
+        id: "ip",
+        primary: true,
+        label: t("controllerPanel.termQuickIp"),
+        cmd: [
+          "echo '=== Pi addresses ==='",
+          "hostname -I 2>/dev/null || true",
+          "ip -br -c addr 2>/dev/null || ip addr",
+          "echo '--- routes ---'",
+          "ip route 2>/dev/null || route -n",
+        ].join(" && "),
+      },
+      {
+        id: "ping",
+        primary: true,
+        label: t("controllerPanel.termQuickPing"),
+        cmd: [
+          "GW=$(ip route 2>/dev/null | awk '/default/ {print $3; exit}')",
+          "echo \"Gateway: ${GW:-none}\"",
+          "if [ -n \"$GW\" ]; then ping -c 3 -W 2 \"$GW\"; else echo 'No default gateway'; fi",
+          "echo '--- internet ---'",
+          "ping -c 2 -W 2 1.1.1.1 || ping -c 2 -W 2 8.8.8.8",
+        ].join("; "),
+      },
+      {
+        id: "restart",
+        primary: false,
+        label: t("controllerPanel.termQuickRestart"),
+        cmd: "sudo systemctl restart bioversee-agent.service && sleep 1 && systemctl --no-pager -l status bioversee-agent.service | head -n 18",
+      },
+      {
+        id: "version",
+        primary: false,
+        label: t("controllerPanel.termQuickVersion"),
+        cmd: [
+          "echo -n 'Installed: '; cat /opt/bioversee-pi/VERSION 2>/dev/null || echo unknown",
+          "ls -la /opt/bioversee-pi/VERSION /opt/bioversee-pi/.venv/bin/bioversee-* 2>/dev/null | head -n 20",
+          "/opt/bioversee-pi/.venv/bin/bioversee-update check 2>/dev/null || true",
+        ].join(" && "),
       },
       {
         id: "sys",
-        primary: true,
+        primary: false,
         label: t("controllerPanel.termQuickSys"),
         cmd: "uname -a && uptime && (vcgencmd measure_temp 2>/dev/null || awk '{printf \"CPU %.1f°C\\n\", $1/1000}' /sys/class/thermal/thermal_zone0/temp 2>/dev/null || true)",
       },
@@ -839,16 +921,16 @@ export default function PlcTerminal({
             : "i2cdetect -y 1 2>/dev/null || ls -la /dev/i2c* /dev/gpiochip* /sys/bus/w1/devices 2>/dev/null",
       },
       {
-        id: "net",
-        primary: false,
-        label: t("controllerPanel.termQuickNet"),
-        cmd: "ip -br -c addr 2>/dev/null || hostname -I",
-      },
-      {
         id: "disk",
         primary: false,
         label: t("controllerPanel.termQuickDisk"),
         cmd: "free -h && echo '---' && df -h /",
+      },
+      {
+        id: "clear",
+        primary: false,
+        label: t("controllerPanel.termQuickClear"),
+        cmd: "clear",
       },
     ],
     [t, platformMeta.family, stage],
@@ -911,137 +993,147 @@ export default function PlcTerminal({
 
   return (
     <div className="plc-term">
-      <header className="plc-term__bar">
-        <div className="plc-term__identity">
-          <span
-            className={`plc-term__dot${
-              isTerminalVisible
-                ? " is-online"
+      <header className="plc-term__header">
+        <div className="plc-term__bar">
+          <div className="plc-term__identity">
+            <span
+              className={`plc-term__dot${
+                isTerminalVisible
+                  ? " is-online"
+                  : stage === "connecting"
+                    ? " is-waking"
+                    : ""
+              }`}
+              aria-hidden
+            />
+            <span className="plc-term__host-title">{piDisplayName}</span>
+            <span className="plc-term__meta">
+              {isTerminalVisible
+                ? [
+                    identity.model || platformMeta.shortLabel,
+                    liveSnap?.rttMs != null ? `${liveSnap.rttMs} ms` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")
                 : stage === "connecting"
-                  ? " is-waking"
-                  : ""
-            }`}
-            aria-hidden
-          />
-          <span className="plc-term__host-title">{piDisplayName}</span>
-          <span className="plc-term__meta">
-            {isTerminalVisible
-              ? [
-                  identity.model || platformMeta.shortLabel,
-                  liveSnap?.rttMs != null ? `${liveSnap.rttMs} ms` : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")
-              : stage === "connecting"
-                ? t("controllerPanel.termWaking", { host: piTargetName })
-                : stage === "disconnected"
-                  ? t("controllerPanel.rcSessionEnded", {
-                      defaultValue: "Session ended",
-                    })
-                  : stage === "unlinked"
-                    ? t("controllerPanel.rcNotLinked", {
-                        defaultValue: "Not linked",
+                  ? t("controllerPanel.termWaking", { host: piTargetName })
+                  : stage === "disconnected"
+                    ? t("controllerPanel.rcSessionEnded", {
+                        defaultValue: "Session ended",
                       })
-                    : t("controllerPanel.termOffline")}
-          </span>
-        </div>
+                    : stage === "unlinked"
+                      ? t("controllerPanel.rcNotLinked", {
+                          defaultValue: "Not linked",
+                        })
+                      : t("controllerPanel.termOffline")}
+            </span>
+          </div>
 
-        <div className="plc-term__tools">
-          {isTerminalVisible && canAdmin ? (
-            <div
-              className="plc-term__macros"
-              role="toolbar"
-              aria-label={t("controllerPanel.termQuickBar")}
-            >
-              {primaryMacros.map((macro) => (
-                <button
-                  key={macro.id}
-                  type="button"
-                  className="plc-term__macro-chip"
-                  onClick={() => sendMacro(macro.cmd)}
-                >
-                  {macro.label}
-                </button>
-              ))}
-              <div className="plc-term__more-wrap" ref={moreWrapRef}>
+          <div className="plc-term__tools">
+            {isTerminalVisible && canAdmin ? (
+              <>
                 <button
                   type="button"
-                  className={`plc-term__macro-chip plc-term__macro-chip--more${moreOpen ? " is-open" : ""}`}
-                  aria-expanded={moreOpen}
-                  aria-haspopup="menu"
-                  onClick={() => setMoreOpen((open) => !open)}
+                  className="plc-term__icon-btn"
+                  onClick={() => void handleNewSession()}
+                  title={t("controllerPanel.termResetSession")}
+                  aria-label={t("controllerPanel.termResetSession")}
                 >
-                  <span>{t("controllerPanel.termQuickMore")}</span>
-                  <ChevronDownOutline
+                  <RefreshOutline
                     color="currentColor"
-                    height="12px"
-                    width="12px"
+                    height="15px"
+                    width="15px"
                   />
                 </button>
-                {moreOpen ? (
-                  <div className="plc-term__more-menu" role="menu">
-                    {moreMacros.map((macro) => (
-                      <button
-                        key={macro.id}
-                        type="button"
-                        role="menuitem"
-                        className="plc-term__more-item"
-                        onClick={() => sendMacro(macro.cmd)}
-                      >
-                        {macro.label}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            </div>
-          ) : null}
+                <button
+                  type="button"
+                  className="plc-term__ghost-btn"
+                  onClick={() => void handleDisconnect()}
+                >
+                  {t("controllerPanel.rcDisconnect", {
+                    defaultValue: "Disconnect",
+                  })}
+                </button>
+              </>
+            ) : null}
 
-          {isTerminalVisible && canAdmin ? (
-            <>
-              <button
-                type="button"
-                className="plc-term__icon-btn"
-                onClick={() => void handleNewSession()}
-                title={t("controllerPanel.termResetSession")}
-                aria-label={t("controllerPanel.termResetSession")}
-              >
-                <RefreshOutline color="currentColor" height="15px" width="15px" />
-              </button>
-              <button
-                type="button"
-                className="plc-term__ghost-btn"
-                onClick={() => void handleDisconnect()}
-              >
-                {t("controllerPanel.rcDisconnect", {
-                  defaultValue: "Disconnect",
-                })}
-              </button>
-            </>
-          ) : null}
-
-          <button
-            type="button"
-            className="plc-term__icon-btn"
-            onClick={onToggleExpand}
-            aria-label={
-              expanded
-                ? t("controllerPanel.termCollapse")
-                : t("controllerPanel.termExpand")
-            }
-            title={
-              expanded
-                ? t("controllerPanel.termCollapse")
-                : t("controllerPanel.termExpand")
-            }
-          >
-            {expanded ? (
-              <ContractOutline color="currentColor" height="15px" width="15px" />
-            ) : (
-              <ExpandOutline color="currentColor" height="15px" width="15px" />
-            )}
-          </button>
+            <button
+              type="button"
+              className="plc-term__icon-btn"
+              onClick={onToggleExpand}
+              aria-label={
+                expanded
+                  ? t("controllerPanel.termCollapse")
+                  : t("controllerPanel.termExpand")
+              }
+              title={
+                expanded
+                  ? t("controllerPanel.termCollapse")
+                  : t("controllerPanel.termExpand")
+              }
+            >
+              {expanded ? (
+                <ContractOutline
+                  color="currentColor"
+                  height="15px"
+                  width="15px"
+                />
+              ) : (
+                <ExpandOutline color="currentColor" height="15px" width="15px" />
+              )}
+            </button>
+          </div>
         </div>
+
+        {isTerminalVisible && canAdmin ? (
+          <div
+            className="plc-term__macros"
+            role="toolbar"
+            aria-label={t("controllerPanel.termQuickBar")}
+          >
+            {primaryMacros.map((macro) => (
+              <button
+                key={macro.id}
+                type="button"
+                className="plc-term__macro-chip"
+                onClick={() => sendMacro(macro.cmd)}
+              >
+                {macro.label}
+              </button>
+            ))}
+            <div className="plc-term__more-wrap" ref={moreWrapRef}>
+              <button
+                type="button"
+                className={`plc-term__macro-chip plc-term__macro-chip--more${moreOpen ? " is-open" : ""}`}
+                aria-expanded={moreOpen}
+                aria-haspopup="menu"
+                onClick={() => setMoreOpen((open) => !open)}
+              >
+                <span>{t("controllerPanel.termQuickMore")}</span>
+                <ChevronDownOutline
+                  color="currentColor"
+                  height="12px"
+                  width="12px"
+                />
+              </button>
+              {moreOpen ? (
+                <div className="plc-term__more-menu" role="menu">
+                  {moreMacros.map((macro) => (
+                    <button
+                      key={macro.id}
+                      type="button"
+                      role="menuitem"
+                      className="plc-term__more-item"
+                      onClick={() => sendMacro(macro.cmd)}
+                    >
+                      {macro.label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
       </header>
 
       <div className="plc-term__stage">

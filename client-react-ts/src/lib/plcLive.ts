@@ -96,12 +96,14 @@ type PlcHub = {
   channel: RealtimeChannel;
   snapshot: PlcLiveSnapshot;
   listeners: Set<LiveListener>;
-  ptyListeners: Set<PtyListener>;
+  /** At most one interactive terminal writer — duplicate listeners double-echo keystrokes. */
+  ptyListener: PtyListener | null;
   ticket: LiveTicket | null;
   ticketPromise: Promise<LiveTicket | null> | null;
   ticketUnsupportedUntil: number;
   seq: number;
   lastPtyOutKey: string | null;
+  lastPtyOutAt: number;
   pingTimer: number | null;
   teardownTimer: number | null;
   destroy: () => void;
@@ -317,7 +319,6 @@ function getOrCreateHub(deviceId: string): PlcHub {
   }
 
   const listeners = new Set<LiveListener>();
-  const ptyListeners = new Set<PtyListener>();
   const channel = supabase.channel(`plc-live:${id}`, {
     config: {
       broadcast: { ack: false, self: false },
@@ -330,12 +331,13 @@ function getOrCreateHub(deviceId: string): PlcHub {
     channel,
     snapshot: initialSnapshot(id),
     listeners,
-    ptyListeners,
+    ptyListener: null,
     ticket: null,
     ticketPromise: null,
     ticketUnsupportedUntil: 0,
     seq: 0,
     lastPtyOutKey: null,
+    lastPtyOutAt: 0,
     pingTimer: null,
     teardownTimer: null,
     destroy: () => {
@@ -524,23 +526,29 @@ function getOrCreateHub(deviceId: string): PlcHub {
         lanIp: ev.lan_ip || hub.snapshot.lanIp,
       };
       notifyHub(hub);
-      for (const l of hub.ptyListeners) l.onReady?.(ev);
+      hub.ptyListener?.onReady?.(ev);
     })
     .on("broadcast", { event: "pty_output" }, ({ payload }) => {
       if (!payload || typeof payload !== "object") return;
       const ev = payload as PtyOutputEvent;
+      // Drop Realtime/WS redeliveries of the same session frame.
       const key =
-        ev.session_id && ev.seq != null ? `${ev.session_id}:${ev.seq}` : null;
+        ev.session_id != null && ev.seq != null
+          ? `${ev.session_id}:${ev.seq}`
+          : null;
       if (key && hub.lastPtyOutKey === key) return;
-      if (key) hub.lastPtyOutKey = key;
-      for (const l of hub.ptyListeners) l.onOutput?.(ev);
+      if (key) {
+        hub.lastPtyOutKey = key;
+        hub.lastPtyOutAt = Date.now();
+      }
+      hub.ptyListener?.onOutput?.(ev);
     })
     .on("broadcast", { event: "pty_exit" }, ({ payload }) => {
       if (!payload || typeof payload !== "object") return;
       const ev = payload as PtyExitEvent;
       hub.snapshot = { ...hub.snapshot, ptyActive: false };
       notifyHub(hub);
-      for (const l of hub.ptyListeners) l.onExit?.(ev);
+      hub.ptyListener?.onExit?.(ev);
     })
     .on("broadcast", { event: "auth_error" }, ({ payload }) => {
       if (!payload || typeof payload !== "object") return;
@@ -548,7 +556,7 @@ function getOrCreateHub(deviceId: string): PlcHub {
       if (reason === "ticket_expired" || reason === "bad_ticket_sig" || reason === "replayed_seq") {
         hub.ticket = null;
       }
-      for (const l of hub.ptyListeners) l.onAuthError?.(reason);
+      hub.ptyListener?.onAuthError?.(reason);
     });
 
   const sendPing = () => {
@@ -596,12 +604,12 @@ function getOrCreateHub(deviceId: string): PlcHub {
 }
 
 function scheduleMaybeDestroy(hub: PlcHub) {
-  if (hub.listeners.size > 0 || hub.ptyListeners.size > 0) return;
+  if (hub.listeners.size > 0 || hub.ptyListener) return;
   if (hub.teardownTimer != null) window.clearTimeout(hub.teardownTimer);
   // Grace window keeps the WebSocket open across StrictMode double-mounts & tab switches.
   hub.teardownTimer = window.setTimeout(() => {
     hub.teardownTimer = null;
-    if (hub.listeners.size === 0 && hub.ptyListeners.size === 0) {
+    if (hub.listeners.size === 0 && !hub.ptyListener) {
       hub.destroy();
     }
   }, 1800);
@@ -723,9 +731,12 @@ export function subscribePlcPty(
 ): () => void {
   if (!deviceId) return () => undefined;
   const hub = getOrCreateHub(deviceId);
-  hub.ptyListeners.add(listener);
+  // Replace any previous terminal writer (StrictMode / HMR must not stack listeners).
+  hub.ptyListener = listener;
   return () => {
-    hub.ptyListeners.delete(listener);
+    if (hub.ptyListener === listener) {
+      hub.ptyListener = null;
+    }
     scheduleMaybeDestroy(hub);
   };
 }

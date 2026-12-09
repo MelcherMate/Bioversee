@@ -14,6 +14,14 @@
   font-family: var(--bv-font);
 }
 
+.plc-term__header {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  background: color-mix(in srgb, var(--bv-fill) 52%, var(--bv-card));
+  border-bottom: 1px solid var(--bv-line);
+}
+
 .plc-term__bar {
   display: flex;
   align-items: center;
@@ -21,10 +29,7 @@
   gap: 10px;
   min-height: 42px;
   padding: 6px 10px 6px 14px;
-  background: color-mix(in srgb, var(--bv-fill) 52%, var(--bv-card));
-  border-bottom: 1px solid var(--bv-line);
   flex-shrink: 0;
-  flex-wrap: wrap;
 }
 
 .plc-term__identity {
@@ -124,11 +129,11 @@
 .plc-term__macros {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   flex-wrap: wrap;
-  flex: 1 1 auto;
-  justify-content: flex-end;
-  min-width: 0;
+  width: 100%;
+  padding: 0 10px 8px 14px;
+  box-sizing: border-box;
 }
 
 .plc-term__macro-chip {
@@ -172,8 +177,8 @@
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
-  z-index: 30;
-  min-width: 180px;
+  z-index: 40;
+  min-width: 200px;
   padding: 5px;
   border-radius: 12px;
   background: var(--bv-card);
