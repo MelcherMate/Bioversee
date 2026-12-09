@@ -618,7 +618,16 @@ export default function PlcTerminal({
         if (ev.cwd) {
           setPtyMeta((prev) => (prev ? { ...prev, cwd: ev.cwd! } : prev));
         }
-        if (ev.data) xtermRef.current?.write(ev.data);
+        if (ev.data) {
+          const term = xtermRef.current;
+          if (!term) return;
+          // Follow new output only when the user is already at the bottom.
+          const followed =
+            term.buffer.active.viewportY >= term.buffer.active.baseY;
+          term.write(ev.data, () => {
+            if (followed) term.scrollToBottom();
+          });
+        }
       },
       onExit: (ev) => {
         setPtyAttached(false);
@@ -1175,14 +1184,15 @@ export default function PlcTerminal({
       </header>
 
       <div className="plc-term__stage">
-        {/* Real xterm canvas — ONLY visible once connected to the actual Pi */}
+        {/* Outer frame keeps visual padding; inner host is what FitAddon measures. */}
         <div
-          ref={containerRef}
           className={`plc-term__canvas${isTerminalVisible ? " is-visible" : ""}`}
           onClick={() => {
             if (isTerminalVisible) xtermRef.current?.focus();
           }}
-        />
+        >
+          <div ref={containerRef} className="plc-term__xterm-host" />
+        </div>
 
         {!isTerminalVisible ? (
           <div className="plc-term__state-wrap">
