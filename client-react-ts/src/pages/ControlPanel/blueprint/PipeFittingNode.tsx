@@ -336,7 +336,7 @@ function fittingWaterSegments(
           fittingHandleOd(config, step.from),
           fittingHandleOd(config, step.to)
         ),
-        linecap: "round",
+        linecap: "butt",
       });
     }
   }
@@ -694,6 +694,11 @@ function FittingDrawing({
     airDutyMedia,
     config.kind === "air_compressor"
   );
+  // Drop shadow on the metal only. A CSS shadow on the whole drawing also
+  // shadowed the water stubs and laid a dark band over the plant pipe's
+  // water where it meets the fitting.
+  const shadowId = `bp-fit-shadow-${useId().replace(/:/g, "")}`;
+  const metalShadow = `url(#${shadowId})`;
 
   return (
     <svg
@@ -703,10 +708,21 @@ function FittingDrawing({
       viewBox={`0 0 ${size} ${size}`}
       aria-hidden="true"
     >
+      <defs>
+        <filter id={shadowId} x="-30%" y="-30%" width="160%" height="160%">
+          <feDropShadow
+            dx="0"
+            dy={2 / FITTING_SCALE}
+            stdDeviation={2 / FITTING_SCALE}
+            floodColor="#0f172a"
+            floodOpacity="0.14"
+          />
+        </filter>
+      </defs>
       <g transform={`rotate(${config.rotation} ${cx} ${cy})`}>
         <g transform={flipTransform}>
           {config.kind === "cross" && od != null ? (
-            <>
+            <g filter={metalShadow}>
               <CoaxialRun d={`M 0 ${cy} H ${size}`} od={od} />
               <CoaxialRun d={`M ${cx} 0 V ${size}`} od={od} />
               <rect
@@ -724,13 +740,17 @@ function FittingDrawing({
               <PortCollar x={size - 3} y={cy} od={od} orient="h" />
               <PortCollar x={cx} y={3} od={od} orient="v" />
               <PortCollar x={cx} y={size - 3} od={od} orient="v" />
-            </>
+            </g>
           ) : null}
 
-          {fork ? <ForkBody config={config} mode={mode} /> : null}
+          {fork ? (
+            <g filter={metalShadow}>
+              <ForkBody config={config} mode={mode} />
+            </g>
+          ) : null}
 
           {config.kind === "reducer" ? (
-            <>
+            <g filter={metalShadow}>
               {(() => {
                 const eccentric = config.reducerType === "eccentric";
                 const topY1 = cy - wide / 2;
@@ -760,13 +780,13 @@ function FittingDrawing({
                   </>
                 );
               })()}
-            </>
+            </g>
           ) : null}
 
           {/* Equipment renders its forged body over the stub water corridor. */}
           {equipment ? (
             <>
-              <g transform={`translate(${cx} ${cy})`}>
+              <g transform={`translate(${cx} ${cy})`} filter={metalShadow}>
                 {config.kind === "valve" ? (
                   <ControlValveGlyph open={config.open !== false} pipeOd={equipOd} />
                 ) : null}
@@ -910,6 +930,7 @@ function FittingDrawing({
                   transform={`translate(${cx} ${cy})`}
                   stroke={PIPE_METAL.stroke}
                   strokeWidth={2}
+                  filter={metalShadow}
                 >
                   <path
                     d="M-50 -16C-35 -16 -34 -33 0 -33S35 -16 50 -16V16C35 16 34 33 0 33S-35 16 -50 16Z"
@@ -944,6 +965,7 @@ function FittingDrawing({
                   transform={`translate(${cx} ${cy})`}
                   stroke={PIPE_METAL.stroke}
                   strokeWidth={2}
+                  filter={metalShadow}
                 >
                   <path
                     d="M-71 -18C-66 -18 -65 -44 -50 -47L-36 -47C-25 -47 -19 -38 -19 -24L-19 28C-19 41 -27 46 -41 46C-58 46 -68 34 -71 18Z"
@@ -958,6 +980,7 @@ function FittingDrawing({
                   transform={`translate(${cx} ${cy})`}
                   stroke={PIPE_METAL.stroke}
                   strokeWidth={2}
+                  filter={metalShadow}
                 >
                   <rect
                     x={12}
@@ -974,6 +997,7 @@ function FittingDrawing({
                   transform={`translate(${cx} ${cy})`}
                   stroke={PIPE_METAL.stroke}
                   strokeWidth={2}
+                  filter={metalShadow}
                 >
                   <rect
                     x={-22}

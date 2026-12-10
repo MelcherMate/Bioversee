@@ -40,7 +40,8 @@ const C = {
   on: "#22a05b",
   off: "#c94f38",
   idle: "#858b97",
-  water: "#2563eb",
+  /** Process water — matches plant pipe and vessel outlet water. */
+  water: "#279ED5",
   air: "#94a3b8",
   /** Match vessel jacket warm / cold liquid. */
   hot: "#e11d48",

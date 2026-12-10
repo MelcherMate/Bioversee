@@ -32,6 +32,18 @@ const WATER_LEVEL_KEY = "water_level";
 export const DEFAULT_PLANT_PIPE_SPEED =
   DRAIN_PIPE_WATER_SPEED * PLANT_DRAWING_SCALE;
 
+/**
+ * Water front / trailing-edge speed in plant pipes. One pace everywhere —
+ * the same as a vessel's own outlet and inlet columns — so water does not
+ * visibly slow down or speed up where a plant pipe meets a nozzle, valve or
+ * sink. Hydraulics still set how many liters per second flow.
+ */
+function visualPipeSpeed(preferred?: number): number {
+  return preferred != null && preferred > DEFAULT_PLANT_PIPE_SPEED
+    ? preferred
+    : DEFAULT_PLANT_PIPE_SPEED;
+}
+
 /** A drain whose outlet never opens is let go after this long (seconds). */
 const SOURCE_START_GRACE = 2;
 /** How long a finished drain waits for a receiver's level to load (seconds). */
@@ -651,6 +663,27 @@ function releaseSource(job: InternalJob) {
 }
 
 /** Water that just left the source: split it between the routes as they flow. */
+/**
+ * A metered source dose keeps its pipes full until the receivers have no more
+ * left to take than they will take while the trailing edge runs the route.
+ * Then the line empties in order and the last liter lands as the tail
+ * reaches the inlet — no short slug racing through empty pipes.
+ */
+function doseLineCanEmpty(job: InternalJob): boolean {
+  if (job.targetDoseLiters == null) return true;
+  const litersPerSourceUnit = unitsToLiters(1, job.sourceCapacityL);
+  const speed = job.pipeSpeed > 0 ? job.pipeSpeed : DEFAULT_PLANT_PIPE_SPEED;
+  let drainWhileTailRuns = 0;
+  for (const profile of job.profiles) {
+    if (profile.sink.kind !== "reactor" || profile.sink.rate < 0.01) continue;
+    drainWhileTailRuns +=
+      profile.steady * litersPerSourceUnit * (profile.length / speed);
+  }
+  let undelivered = 0;
+  for (const v of job.inTransit.values()) undelivered += v;
+  return undelivered <= drainWhileTailRuns + 1e-6;
+}
+
 function pourIntoPipes(job: InternalJob, liters: number) {
   if (liters <= 0 || job.profiles.length === 0) return;
   // A full receiver takes nothing while another route is open.
@@ -769,9 +802,6 @@ function refreshFlow(job: InternalJob) {
     }
   }
   job.flow = applySinkBlocks(base, blocked);
-  if (job.flow.pipeSpeedPxPerS && job.flow.pipeSpeedPxPerS > 0) {
-    job.pipeSpeed = job.flow.pipeSpeedPxPerS;
-  }
   job.profiles = sinkFlowProfiles(job.flow);
 }
 
@@ -811,15 +841,29 @@ function tick(job: InternalJob, now: number) {
         releaseSource(job);
       } else if (job.targetDoseLiters != null) {
         const remaining = Math.max(0, job.targetDoseLiters - job.volumeOut);
-        if (remaining <= 1e-6 || job.flow.totalRate <= 0.005) {
+        if (job.flow.totalRate <= 0.005) {
           releaseSource(job);
+        } else if (remaining <= 1e-6) {
+          // Whole dose metered out: keep the line full until the receiver
+          // has so little left to take that it empties as the tail arrives.
+          if (doseLineCanEmpty(job)) releaseSource(job);
         } else {
           job.outletPrimed = true;
           job.outletSeenBusy = true;
-          const liveRate = liveDrainRateForFront(job.flow, job.front, profiles);
+          // Meter at the rate the receivers take it: the line then holds
+          // exactly the water that is still on its way.
+          const open = profiles.filter((p) => p.sink.rate >= 0.01);
+          const steady = (open.length > 0 ? open : profiles).reduce(
+            (sum, p) => sum + p.steady,
+            0
+          );
+          const doseRate =
+            steady > 0.01
+              ? steady
+              : liveDrainRateForFront(job.flow, job.front, profiles);
           const stepLiters = Math.min(
             remaining,
-            unitsToLiters(liveRate * dt, job.sourceCapacityL)
+            unitsToLiters(doseRate * dt, job.sourceCapacityL)
           );
           if (stepLiters > 0) {
             pourIntoPipes(job, stepLiters);
@@ -829,7 +873,10 @@ function tick(job: InternalJob, now: number) {
                 litersToUnits(job.volumeOut, job.sourceCapacityL)
             );
           }
-          if (job.volumeOut >= job.targetDoseLiters - 1e-6) {
+          if (
+            job.volumeOut >= job.targetDoseLiters - 1e-6 &&
+            doseLineCanEmpty(job)
+          ) {
             releaseSource(job);
           }
         }
@@ -903,8 +950,19 @@ function tick(job: InternalJob, now: number) {
     const held =
       profileHeldVolume(profile, tail, job.front, job.pipeSpeed) *
       litersPerSourceUnit;
-    const outflow =
-      held > 1e-9 ? Math.min((pending / held) * nominal, nominal * 4) : nominal;
+    // Once the source lets go, the water still in the line pours in evenly
+    // until the trailing edge reaches this inlet — no catch-up jump at the end.
+    const tailSecondsLeft = Math.max(
+      0,
+      (profile.length - tail) / (job.pipeSpeed > 0 ? job.pipeSpeed : DEFAULT_PLANT_PIPE_SPEED)
+    );
+    const outflow = job.released
+      ? pending / Math.max(dt, tailSecondsLeft)
+      : job.targetDoseLiters != null
+        ? nominal
+        : held > 1e-9
+          ? Math.min((pending / held) * nominal, nominal * 4)
+          : nominal;
     const give = drained || held <= 1e-9 ? pending : Math.min(pending, outflow * dt);
 
     if (sink.kind === "sprinkle" || sink.kind === "drain") {
@@ -1018,12 +1076,7 @@ export function startPlantDrainTransfer(
     if (shared && level.capacityL > 0) shared.capacityL = level.capacityL;
   }
 
-  const pipeSpeed =
-    flow.pipeSpeedPxPerS != null && flow.pipeSpeedPxPerS > 0
-      ? flow.pipeSpeedPxPerS
-      : input.pipeSpeed != null && input.pipeSpeed > 0
-        ? input.pipeSpeed
-        : DEFAULT_PLANT_PIPE_SPEED;
+  const pipeSpeed = visualPipeSpeed(input.pipeSpeed);
   const profiles = sinkFlowProfiles(flow);
   const job: InternalJob = {
     id: nextJobId++,
@@ -1110,10 +1163,7 @@ export function startWaterSourceSupply(input: {
     if (shared && level.capacityL > 0) shared.capacityL = level.capacityL;
   }
 
-  const pipeSpeed =
-    flow.pipeSpeedPxPerS != null && flow.pipeSpeedPxPerS > 0
-      ? flow.pipeSpeedPxPerS
-      : DEFAULT_PLANT_PIPE_SPEED;
+  const pipeSpeed = visualPipeSpeed();
   const profiles = sinkFlowProfiles(flow);
   const job: InternalJob = {
     id: nextJobId++,
@@ -1221,10 +1271,7 @@ export function startPlantSourceDoseTransfer(input: {
     if (shared && level.capacityL > 0) shared.capacityL = level.capacityL;
   }
 
-  const pipeSpeed =
-    flow.pipeSpeedPxPerS != null && flow.pipeSpeedPxPerS > 0
-      ? flow.pipeSpeedPxPerS
-      : DEFAULT_PLANT_PIPE_SPEED;
+  const pipeSpeed = visualPipeSpeed();
   const profiles = sinkFlowProfiles(flow);
   const sourceCapacityL = 1000;
   const doseUnits = clampUnits(

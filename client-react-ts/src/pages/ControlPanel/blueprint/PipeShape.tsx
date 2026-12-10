@@ -90,6 +90,8 @@ type PipeShapeProps = {
 
 const PIPE_WATER_OUTLET = APPLE_DEPTH_COLORS.blue;
 const PIPE_WATER_INLET = APPLE_DEPTH_COLORS.cyan;
+/** Drawing px over which outlet blue turns inlet cyan before a fill nozzle. */
+const INLET_BLEND_LENGTH = 70;
 
 function towards(from: XYPosition, to: XYPosition): XYPosition {
   const length = Math.hypot(to.x - from.x, to.y - from.y) || 1;
@@ -418,7 +420,10 @@ export default function PipeShape({
         ? AIR_FLOW_WIDTH * scale
         : family === "thermal"
           ? THERMAL_FLOW_WIDTH * scale
-          : nominalWater + (maxWater - nominalWater) * Math.max(0, rateFill - 1);
+          : media === "water"
+            ? // Same water/OD ratio as the vessel's own nozzles, whatever the rate.
+              nominalWater
+            : nominalWater + (maxWater - nominalWater) * Math.max(0, rateFill - 1);
 
   const bodyLen = liquidSwept.length;
   const stubLen = reducer
@@ -462,8 +467,6 @@ export default function PipeShape({
   const gradId = `${filterId}-inlet`;
   const dosePlasticId = `${filterId}-plastic`;
   const flowClipId = `${filterId}-wclip`;
-  const gradFrom = flowAlongSource ? first : last;
-  const gradTo = flowAlongSource ? last : first;
   const mediaPaint = PIPE_MEDIA_PAINT[media].liquid;
   const colorStops = flow?.colorStops;
   const colorSweep = flow?.colorSweep;
@@ -475,8 +478,26 @@ export default function PipeShape({
       sweepFront < 0.999
   );
   const profileActive = Boolean(colorStops && colorStops.length >= 2);
+  // Outlet blue turns inlet cyan only on the last straight stretch before
+  // the reactor's fill nozzle (a gradient over the whole route smeared
+  // across bends and read as a different liquid).
+  const inletPt = flowAlongSource ? last : first;
+  const inletPrev = flowAlongSource ? beforeLast : (points[1] ?? last);
+  const inletRun = Math.hypot(inletPt.x - inletPrev.x, inletPt.y - inletPrev.y);
+  const blendLen = Math.min(INLET_BLEND_LENGTH * scale, inletRun * 0.9);
+  const blendFrom =
+    reducer && flowAlongSource
+      ? reducer.wide
+      : along(inletPt, towards(inletPt, inletPrev), blendLen);
+  const blendTo = reducer && flowAlongSource ? tipStubEnd : inletPt;
+  const blendStart01 =
+    waterSwept.length > 0
+      ? Math.max(0, 1 - (blendLen + tipOverlap) / waterSwept.length)
+      : 1;
+  const blendA = Math.max(flowTail, blendStart01);
+  const blendSpan = blendToInlet ? Math.max(0, flowHead - blendA) : 0;
   const waterPaint = blendToInlet
-    ? `url(#${gradId})`
+    ? PIPE_WATER_OUTLET
     : profileActive
       ? colorStops![0]!.color
       : sweepActive
@@ -584,13 +605,12 @@ export default function PipeShape({
           <linearGradient
             id={gradId}
             gradientUnits="userSpaceOnUse"
-            x1={gradFrom.x}
-            y1={gradFrom.y}
-            x2={gradTo.x}
-            y2={gradTo.y}
+            x1={blendFrom.x}
+            y1={blendFrom.y}
+            x2={blendTo.x}
+            y2={blendTo.y}
           >
             <stop offset="0%" stopColor={PIPE_WATER_OUTLET} />
-            <stop offset="45%" stopColor={PIPE_WATER_OUTLET} />
             <stop offset="100%" stopColor={PIPE_WATER_INLET} />
           </linearGradient>
         ) : null}
@@ -801,6 +821,20 @@ export default function PipeShape({
                 strokeDasharray={`${flowSpan} 2`}
                 strokeDashoffset={-flowTail}
               />
+              {blendSpan > 0.002 ? (
+                <path
+                  className="bp-pipe__water bp-pipe__water--inlet-blend"
+                  d={waterSwept.d}
+                  pathLength={1}
+                  fill="none"
+                  stroke={`url(#${gradId})`}
+                  strokeWidth={uniformWater}
+                  strokeLinecap={flowLinecap}
+                  strokeLinejoin="round"
+                  strokeDasharray={`${blendSpan} 2`}
+                  strokeDashoffset={-blendA}
+                />
+              ) : null}
               {sweepSpan > 0.01 ? (
                 <path
                   className="bp-pipe__water bp-pipe__water--thermal-front"
@@ -842,7 +876,7 @@ export default function PipeShape({
               fill="none"
               stroke={waterPaint}
               strokeWidth={sourceWater}
-              strokeLinecap="round"
+              strokeLinecap={flowLinecap}
               strokeLinejoin="round"
               strokeDasharray={`${bodySpan} 2`}
               strokeDashoffset={-bodyTail}
@@ -856,7 +890,7 @@ export default function PipeShape({
                 sourceWater / 2,
                 targetWater / 2
               )}
-              fill={waterPaint}
+              fill={blendToInlet ? `url(#${gradId})` : waterPaint}
             />
           ) : null}
           {stubSpan > 0.01 ? (
@@ -864,9 +898,9 @@ export default function PipeShape({
               d={stubPath}
               pathLength={1}
               fill="none"
-              stroke={blendToInlet ? PIPE_WATER_INLET : waterPaint}
+              stroke={blendToInlet ? `url(#${gradId})` : waterPaint}
               strokeWidth={targetWater}
-              strokeLinecap="round"
+              strokeLinecap={flowLinecap}
               strokeLinejoin="round"
               strokeDasharray={`${stubSpan} 2`}
               strokeDashoffset={-stubTail}

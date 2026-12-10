@@ -9,7 +9,6 @@
 .bp-fitting__svg {
   display: block;
   overflow: visible;
-  filter: drop-shadow(0 2px 4px rgba(15, 23, 42, 0.14));
 }
 
 .bp-fitting.is-selected .bp-fitting__svg {

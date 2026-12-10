@@ -1200,7 +1200,9 @@ export function profileAdvanceTail(
   for (let guard = 0; guard < 32 && left > 1e-6 && at < reach; guard++) {
     const section = profile.sections.find((s) => at < s.end);
     const limit = Math.min(reach, section ? section.end : reach);
-    const velocity = speed * profileTailFactor(profile, at, front);
+    // Water leaves the line at the speed it arrived — the same pace as the
+    // vessel's own outlet and inlet pipes — instead of creeping out.
+    const velocity = speed;
     if (!(velocity > 0)) break;
     const needed = (limit - at) / velocity;
     if (needed >= left) {

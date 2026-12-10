@@ -103,8 +103,10 @@ export const DOSE_FULL_SHUTOFF_MS =
 
 export const PIPE_MEDIA_PAINT = {
   water: {
-    liquid: "#2563eb",
-    liquidDeep: "#1d4ed8",
+    // Same blue as the vessel's outlet water (APPLE_DEPTH_COLORS.blue), so a
+    // drain reads as one liquid from the tank through every plant pipe.
+    liquid: "#279ED5",
+    liquidDeep: "#1F84B4",
     /** Brushed stainless barrel. */
     barrel: null as string | null,
     wall: null as string | null,
