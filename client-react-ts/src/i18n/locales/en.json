@@ -1009,6 +1009,8 @@
     },
     "offlineToastTitle": "{{name}} went offline",
     "offlineToastBody": "The controller bridge dropped. Check power, network, or Remote Shell once it’s back.",
+    "onlineToastTitle": "{{name}} is back online",
+    "onlineToastBody": "The controller bridge is connected again. Remote Shell and Live I/O are available.",
     "onlineCount": "{{online}}/{{total}} online",
     "metricProtocol": "Protocol",
     "metricIo": "I/O",

@@ -1009,6 +1009,8 @@
     },
     "offlineToastTitle": "{{name}} offline lett",
     "offlineToastBody": "A vezérlő híd megszakadt. Ellenőrizze a tápellátást, a hálózatot, vagy a Remote Shellt, ha visszajött.",
+    "onlineToastTitle": "{{name}} újra online",
+    "onlineToastBody": "A vezérlő híd újra kapcsolódott. Remote Shell és Live I/O elérhető.",
     "onlineCount": "{{online}}/{{total}} online",
     "metricProtocol": "Protokoll",
     "metricIo": "I/O",

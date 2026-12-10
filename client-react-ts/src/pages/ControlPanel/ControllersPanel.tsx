@@ -20,7 +20,7 @@ import {
   type ControllerProtocol,
   type DeviceCredentialSummary,
 } from "../../lib/edgeController";
-import { notifyControllerOffline } from "../../lib/notifications";
+import { notifyControllerStatus } from "../../lib/notifications";
 import { emitNotificationsChanged } from "../../lib/notificationsSync";
 import { subscribePlcLive, type PlcLiveSnapshot } from "../../lib/plcLive";
 import { parsePlantTag } from "../../lib/plantTags";
@@ -74,7 +74,7 @@ export default function ControllersPanel({
     Record<string, PlcLiveSnapshot>
   >({});
   const prevHeartbeatRef = useRef<Record<string, HeartbeatState>>({});
-  const offlineNotifyBusyRef = useRef<Set<string>>(new Set());
+  const statusNotifyBusyRef = useRef<Set<string>>(new Set());
 
   const deviceIdsKey = useMemo(
     () => devices.map((d) => d.id).join(","),
@@ -243,23 +243,39 @@ export default function ControllersPanel({
       const next = row.heartbeat;
       prevHeartbeatRef.current[id] = next;
 
-      if (prev !== "online") continue;
-      if (next !== "offline" && next !== "stale") continue;
-      if (offlineNotifyBusyRef.current.has(id)) continue;
-      offlineNotifyBusyRef.current.add(id);
+      const wentOffline =
+        prev === "online" && (next === "offline" || next === "stale");
+      const cameOnline =
+        (prev === "offline" || prev === "stale") && next === "online";
+      if (!wentOffline && !cameOnline) continue;
+
+      const status = wentOffline ? "offline" : "online";
+      const busyKey = `${id}:${status}`;
+      if (statusNotifyBusyRef.current.has(busyKey)) continue;
+      statusNotifyBusyRef.current.add(busyKey);
 
       const label =
         row.cfg.unit_id ||
         row.host ||
         row.device.name ||
         t("controllerPanel.processUnit");
-      const title = t("controllerPanel.offlineToastTitle", { name: label });
-      const detail = t("controllerPanel.offlineToastBody");
+      const title = t(
+        wentOffline
+          ? "controllerPanel.offlineToastTitle"
+          : "controllerPanel.onlineToastTitle",
+        { name: label },
+      );
+      const detail = t(
+        wentOffline
+          ? "controllerPanel.offlineToastBody"
+          : "controllerPanel.onlineToastBody",
+      );
 
-      push("warning", title, detail);
+      push(wentOffline ? "warning" : "success", title, detail);
 
-      void notifyControllerOffline({
+      void notifyControllerStatus({
         deviceId: id,
+        status,
         title,
         body: detail,
       })
@@ -271,7 +287,7 @@ export default function ControllersPanel({
         })
         .finally(() => {
           window.setTimeout(() => {
-            offlineNotifyBusyRef.current.delete(id);
+            statusNotifyBusyRef.current.delete(busyKey);
           }, 60_000);
         });
     }

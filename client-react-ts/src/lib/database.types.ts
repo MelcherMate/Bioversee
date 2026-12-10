@@ -700,6 +700,15 @@ export type Database = {
         Args: { p_notification_id: string };
         Returns: undefined;
       };
+      notify_controller_status: {
+        Args: {
+          p_device_id: string;
+          p_status: string;
+          p_title: string;
+          p_body?: string | null;
+        };
+        Returns: string;
+      };
       notify_controller_offline: {
         Args: {
           p_device_id: string;

@@ -1009,6 +1009,8 @@
     },
     "offlineToastTitle": "{{name}} ist offline",
     "offlineToastBody": "Die Controller-Bridge ist getrennt. Strom, Netzwerk oder Remote Shell prüfen, sobald er wieder da ist.",
+    "onlineToastTitle": "{{name}} ist wieder online",
+    "onlineToastBody": "Die Controller-Bridge ist wieder verbunden. Remote Shell und Live-I/O sind verfügbar.",
     "onlineCount": "{{online}}/{{total}} online",
     "metricProtocol": "Protokoll",
     "metricIo": "I/O",
