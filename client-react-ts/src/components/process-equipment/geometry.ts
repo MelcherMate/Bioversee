@@ -28,12 +28,12 @@ export const WATER_SOURCE_STUB_LEN = EQUIPMENT_HALF - WATER_SOURCE_STUB_X;
 
 /** Geometry of the water sink's 90° gooseneck drain spout & open air-break drop (centered coords). */
 export const WATER_SINK_FLANGE_X = -76;
-export const WATER_SINK_BEND_START_X = -8;
-export const WATER_SINK_BEND_R = 24;
+export const WATER_SINK_BEND_START_X = -6;
+export const WATER_SINK_BEND_R = 22;
 export const WATER_SINK_SPOUT_X = WATER_SINK_BEND_START_X + WATER_SINK_BEND_R;
-export const WATER_SINK_SPOUT_TIP_Y = 28;
-export const WATER_SINK_GRATE_Y = 48;
-export const WATER_SINK_POOL_REACH_Y = 78;
+export const WATER_SINK_SPOUT_TIP_Y = 25;
+export const WATER_SINK_GRATE_Y = 46;
+export const WATER_SINK_POOL_REACH_Y = 74;
 
 /** Path length (authoring px) from (-120, 0) around the 90° drain elbow to the spout tip. */
 export const WATER_SINK_ELBOW_LEN =
