@@ -983,6 +983,7 @@
     "termQuickLogs": "Agent logs",
     "termQuickIp": "Show IP",
     "termQuickPing": "Ping net",
+    "termQuickUpdate": "Update Bioversee",
     "termQuickRestart": "Restart agent",
     "termQuickVersion": "Version / update",
     "termQuickSys": "System & temp",

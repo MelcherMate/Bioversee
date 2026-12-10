@@ -921,6 +921,34 @@ export default function PlcTerminal({
         ].join("; "),
       },
       {
+        // Check GitHub first; only a newer version starts the update. The Pi
+        // runs it in its own systemd unit (bioversee-privileged update-start)
+        // because the final bridge restart ends this shell session.
+        id: "update",
+        primary: true,
+        label: t("controllerPanel.termQuickUpdate"),
+        cmd: [
+          shHeader("Update Bioversee"),
+          "B=/opt/bioversee-pi",
+          `printf '%s' ${SH_COLOR.dim}"Installed: "${SH_COLOR.reset}; printf '%s\\n' ${SH_COLOR.ok}"v$(cat $B/VERSION 2>/dev/null || echo unknown)"${SH_COLOR.reset}`,
+          "CHK=$($B/.venv/bin/bioversee-update check --json 2>/dev/null)",
+          [
+            `if printf '%s' "$CHK" | grep -q '"update_available": true'; then`,
+            `NEW=$(printf '%s' "$CHK" | sed -n 's/.*"remote": "\\([^"]*\\)".*/\\1/p' | head -n 1);`,
+            `printf '%s\\n' ${SH_COLOR.warn}"Updating to v$NEW. The bridge restarts at the end, so this shell drops for a few seconds. Reconnect, then run Health check."${SH_COLOR.reset};`,
+            `if U=$(sudo -n $B/bin/bioversee-privileged update-start 2>/dev/null); then`,
+            stage === "connected_pty"
+              ? `journalctl -u "$U" -f -n 50 --output=cat;`
+              : `printf '%s\\n' ${SH_COLOR.dim}"Started $U. Progress: journalctl -u $U"${SH_COLOR.reset};`,
+            // Pis whose helper predates update-start update in place (no progress output).
+            `else printf '%s\\n' ${SH_COLOR.dim}"Older helper: updating in place without progress output…"${SH_COLOR.reset}; sudo -n $B/bin/bioversee-privileged apply-update; fi;`,
+            `elif printf '%s' "$CHK" | grep -q '"ok": true'; then`,
+            `printf '%s\\n' ${SH_COLOR.ok}"Already on the latest version."${SH_COLOR.reset};`,
+            `else printf '%s\\n' ${SH_COLOR.bad}"Could not check GitHub for updates:"${SH_COLOR.reset}; printf '%s\\n' "$CHK" | tail -n 5; fi`,
+          ].join(" "),
+        ].join("; "),
+      },
+      {
         id: "restart",
         primary: false,
         label: t("controllerPanel.termQuickRestart"),

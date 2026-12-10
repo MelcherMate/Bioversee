@@ -57,6 +57,15 @@ bioversee-update check
 sudo bioversee-update apply
 ```
 
+From the website: open the controller's **Remote Shell** and press **Update Bioversee**.
+It checks GitHub and, only if a newer version exists, runs the update in its own
+systemd unit, so it finishes even though the bridge restart ends the shell session:
+
+```bash
+sudo /opt/bioversee-pi/bin/bioversee-privileged update-start   # prints the unit name
+journalctl -u bioversee-update-<timestamp>.service -f           # follow progress
+```
+
 Bump `VERSION` when shipping; Pis detect updates from GitHub.
 
 ## Develop on a Mac / PC

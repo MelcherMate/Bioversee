@@ -12,6 +12,8 @@
 #   bioversee-privileged disable-now <unit>
 #   bioversee-privileged write-unit <unit-name>   # reads unit body from stdin
 #   bioversee-privileged remove-unit <unit-name>
+#   bioversee-privileged apply-update             # update in place, prints JSON
+#   bioversee-privileged update-start             # update in its own unit, prints the unit name
 
 set -euo pipefail
 
@@ -96,8 +98,35 @@ case "${cmd}" in
     fi
     exec "${PREFIX}/.venv/bin/bioversee-update" apply --json
     ;;
+  update-start)
+    # Run packaging/update.sh in its own transient unit. The update restarts
+    # bioversee-agent at the end, which kills everything in the agent's cgroup
+    # (including a Remote Shell that started the update); a separate unit
+    # finishes regardless, and its output stays in the journal.
+    PREFIX="/opt/bioversee-pi"
+    SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+    if [[ -f "${SCRIPT_DIR}/packaging/update.sh" ]]; then
+      PREFIX="$SCRIPT_DIR"
+    fi
+    if [[ ! -f "${PREFIX}/packaging/update.sh" ]]; then
+      echo "Updater script missing: ${PREFIX}/packaging/update.sh" >&2
+      exit 1
+    fi
+    # One update at a time: report the running one instead of starting another.
+    running="$(systemctl list-units --type=service --state=active,activating \
+      --no-legend --plain 'bioversee-update-*' 2>/dev/null | awk 'NR == 1 { print $1 }')"
+    if [[ -n "${running}" ]]; then
+      echo "${running}"
+      exit 0
+    fi
+    unit="bioversee-update-$(date +%Y%m%d%H%M%S).service"
+    systemd-run --unit="${unit}" --collect --quiet \
+      --description="Bioversee update" \
+      /bin/bash "${PREFIX}/packaging/update.sh"
+    echo "${unit}"
+    ;;
   *)
-    echo "Usage: bioversee-privileged <restart-agents|daemon-reload|start|stop|enable|disable|enable-now|disable-now|write-unit|remove-unit|apply-update> [unit]" >&2
+    echo "Usage: bioversee-privileged <restart-agents|daemon-reload|start|stop|enable|disable|enable-now|disable-now|write-unit|remove-unit|apply-update|update-start> [unit]" >&2
     exit 1
     ;;
 esac
