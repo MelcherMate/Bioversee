@@ -185,7 +185,7 @@ export const REVPI_MODULE_OPTIONS: {
   { id: "revpi_di", label: "RevPi DI", spec: "16 DI (24V)" },
   { id: "revpi_do", label: "RevPi DO", spec: "16 DO (24V)" },
   { id: "revpi_aio", label: "RevPi AIO", spec: "4 AI (4-20mA) / 2 AO / 2 RTD" },
-  { id: "revpi_mio", label: "RevPi MIO", spec: "8 DIO / 8 AI / 4 AO" },
+  { id: "revpi_mio", label: "RevPi MIO", spec: "4 DIO / 8 AI / 8 AO" },
   { id: "revpi_gate_modbus", label: "RevPi Gate Modbus", spec: "RS-485 RTU / TCP" },
   { id: "modbus_io", label: "Modbus Remote I/O", spec: "Ethernet / RS-485" },
 ];

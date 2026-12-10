@@ -375,6 +375,18 @@
     "nameAcidSource": "Dosing pump",
     "nameBaseSource": "Dosing pump",
     "nameMembraneCell": "Membrane cell",
+    "controlSection": "Control",
+    "namePlc": "PLC",
+    "plcRaspberryPi": "Raspberry Pi",
+    "plcRaspberryPiHint": "PLC on a Raspberry Pi with a relay board; wires to every valve, pump and sensor",
+    "plcRevPi": "Revolution Pi",
+    "plcRevPiHint": "Revolution Pi base module with DIO and AIO expansion modules on a DIN rail",
+    "plcIndustrial": "Industrial PLC",
+    "plcIndustrialHint": "Industrial PLC CPU with signal modules (Modbus / OPC UA)",
+    "plcPlatform": "Controller platform",
+    "plcShortPi": "Pi",
+    "plcShortRevPi": "RevPi",
+    "plcShortIndustrial": "PLC",
     "stateOpen": "Open",
     "stateClosed": "Closed",
     "stateOn": "On",
@@ -547,7 +559,8 @@
     "layerAll": "All layers",
     "layerWater": "Water",
     "layerAir": "Air system",
-    "layerThermal": "Thermal jacket"
+    "layerThermal": "Thermal jacket",
+    "layerControl": "Control system"
   },
   "tagging": {
     "eyebrow": "P&ID Annotation",

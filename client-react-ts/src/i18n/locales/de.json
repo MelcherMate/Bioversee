@@ -375,6 +375,18 @@
     "nameAcidSource": "Dosierpumpe",
     "nameBaseSource": "Dosierpumpe",
     "nameMembraneCell": "Membranzelle",
+    "controlSection": "Steuerung",
+    "namePlc": "SPS",
+    "plcRaspberryPi": "Raspberry Pi",
+    "plcRaspberryPiHint": "SPS auf einem Raspberry Pi mit Relaisplatine; verdrahtet jedes Ventil, jede Pumpe und jeden Sensor",
+    "plcRevPi": "Revolution Pi",
+    "plcRevPiHint": "Revolution-Pi-Basismodul mit DIO- und AIO-Erweiterungsmodulen auf der Hutschiene",
+    "plcIndustrial": "Industrie-SPS",
+    "plcIndustrialHint": "Industrie-SPS-CPU mit Signalmodulen (Modbus / OPC UA)",
+    "plcPlatform": "Steuerungsplattform",
+    "plcShortPi": "Pi",
+    "plcShortRevPi": "RevPi",
+    "plcShortIndustrial": "SPS",
     "stateOpen": "Offen",
     "stateClosed": "Geschlossen",
     "stateOn": "Ein",
@@ -547,7 +559,8 @@
     "layerAll": "Alle Ebenen",
     "layerWater": "Wasser",
     "layerAir": "Luftsystem",
-    "layerThermal": "Temperiermantel"
+    "layerThermal": "Temperiermantel",
+    "layerControl": "Steuerungssystem"
   },
   "tagging": {
     "eyebrow": "R&I-Beschriftung",

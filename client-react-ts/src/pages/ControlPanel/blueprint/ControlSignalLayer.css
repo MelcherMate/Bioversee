@@ -1,0 +1,50 @@
+/* Control system layer: PLC signal cables, drawn under the units like pipes. */
+
+.bp-signals {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: -1;
+  overflow: visible;
+  pointer-events: none;
+  --bp-signal: color-mix(in srgb, var(--bv-text, #1f2937) 58%, #7c8594);
+}
+
+.bp-signals__line {
+  fill: none;
+  stroke: var(--bp-signal);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 3.5;
+  stroke-linejoin: round;
+  stroke-linecap: butt;
+}
+
+.bp-signals__dot {
+  fill: var(--bp-signal);
+  stroke: none;
+}
+
+.bp-signals__jb-body {
+  fill: #e5e9ef;
+  stroke: #474c57;
+  stroke-width: 1.3;
+}
+
+.bp-signals__jb-lid {
+  fill: none;
+  stroke: #9fa5b2;
+  stroke-width: 1;
+}
+
+.bp-signals__gland {
+  fill: #474c57;
+  stroke: none;
+}
+
+.bp-signals__jb-label {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
+  font-size: 6.4px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  fill: #474c57;
+}

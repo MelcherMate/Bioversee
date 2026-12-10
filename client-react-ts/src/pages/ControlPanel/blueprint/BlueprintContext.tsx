@@ -5,6 +5,7 @@ import type {
 } from "../../../components/Canvas/BioreactorCard";
 import type { PushToast } from "../../../components/bioreactor/useBioreactorController";
 import type { BioreactorPiping } from "../../../lib/bioreactorGeometry";
+import type { ControllerPlatform } from "../../../lib/edgeController";
 import type { PipeNetworkRoles } from "../../../lib/pipeNetwork";
 import type { ReactorUtilityAvailability } from "../../../lib/reactorUtilitySupply";
 import type {
@@ -18,7 +19,7 @@ import type { CanvasLayerVisibility } from "./canvasLayers";
 export type CanvasDisplayOptions = {
   /** Show AutoCAD Plant 3D-style P&ID tag plates & service lines (e.g. BR-101, FCV-101). */
   showTags: boolean;
-  /** Which plant systems are drawn: process water, air, thermal jacket. */
+  /** Which plant systems are drawn: process water, air, thermal jacket, control system. */
   layers: CanvasLayerVisibility;
 };
 
@@ -51,6 +52,8 @@ export type BlueprintContextValue = {
   alignPipe: (edgeId: string) => void;
   /** Open the AutoCAD Plant 3D-style Assign Tag dialog for a unit. */
   openAssignTag: (deviceId: string) => void;
+  /** Switch a PLC's controller platform (redraws its cabinet; undoable). */
+  setPlcPlatform: (deviceId: string, platform: ControllerPlatform) => void;
   /** Flow direction through every pipe and fitting, inferred from the reactor nozzles. */
   pipeNetwork: PipeNetworkRoles | null;
   /** Utility sources reachable to each bioreactor (jacket / air / dose). */

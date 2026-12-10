@@ -131,7 +131,7 @@ import {
   type BlueprintContextValue,
   type CanvasDisplayOptions,
 } from "./BlueprintContext";
-import CanvasToolbar, { CANVAS_GRID_GAP } from "./CanvasToolbar";
+import CanvasToolbar, { CANVAS_GRID_GAP, ViewCanvasToolbar } from "./CanvasToolbar";
 import {
   ALL_LAYERS_VISIBLE,
   hiddenLayerClasses,
@@ -166,6 +166,18 @@ import ReactorNode, {
 } from "./ReactorNode";
 import { useEditHistory } from "./useEditHistory";
 import { usePlantFlowVisual } from "./usePlantFlowVisual";
+import ControlSignalLayer from "./ControlSignalLayer";
+import PlcNode from "./PlcNode";
+import {
+  isPlcDevice,
+  isPlcLibraryPlatform,
+  newPlcConfig,
+} from "../../../lib/plcControl";
+import {
+  defaultControllerConfig,
+  parseControllerConfig,
+  type ControllerPlatform,
+} from "../../../lib/edgeController";
 import "./Blueprint.css";
 
 function PlantFlowOverlay() {
@@ -218,6 +230,9 @@ function parseLibraryPayload(raw: string): DeviceLibraryPayload | null {
       (parsed.bore === "wide" || parsed.bore === "thin")
     ) {
       return { type: "pipe_fitting", kind: parsed.kind, bore: parsed.bore };
+    }
+    if (parsed.type === "plc" && isPlcLibraryPlatform(parsed.platform)) {
+      return { type: "plc", platform: parsed.platform };
     }
     return null;
   } catch {
@@ -366,6 +381,7 @@ const nodeTypes = {
   reactor: ReactorNode,
   membraneReactor: MembraneReactorNode,
   fitting: PipeFittingNode,
+  plc: PlcNode,
 };
 const edgeTypes = { pipe: PipeEdge };
 
@@ -424,13 +440,15 @@ function toNode(
   device: AccessibleDevice,
   position: { x: number; y: number }
 ): Node<BlueprintNodeData> {
-  const type = isInlineFittingDevice(device)
-    ? "fitting"
-    : device.type === "bioreactor"
-      ? "reactor"
-      : device.type === "membrane_bioreactor"
-        ? "membraneReactor"
-        : "device";
+  const type = isPlcDevice(device)
+    ? "plc"
+    : isInlineFittingDevice(device)
+      ? "fitting"
+      : device.type === "bioreactor"
+        ? "reactor"
+        : device.type === "membrane_bioreactor"
+          ? "membraneReactor"
+          : "device";
   return {
     id: device.id,
     type,
@@ -538,6 +556,7 @@ function BlueprintInner({
             water: layers.water !== false,
             air: layers.air !== false,
             thermal: layers.thermal !== false,
+            control: layers.control !== false,
           },
         };
       }
@@ -602,6 +621,47 @@ function BlueprintInner({
       notifyDeviceUpdated(id);
     },
     [resolveDeviceId, setNodes]
+  );
+
+  const setPlcPlatform = useCallback(
+    (deviceId: string, platform: ControllerPlatform) => {
+      const device = nodesRef.current.find((n) => n.id === deviceId)?.data
+        .device;
+      if (!device) return;
+      const before = device.config ?? {};
+      const current = parseControllerConfig(before);
+      if (current.platform === platform) return;
+      const beforePatch = { controller: current };
+      // Platform defaults (modules, protocol); keep the unit's own settings.
+      const patch = {
+        controller: { ...current, ...defaultControllerConfig(platform) },
+      };
+      const after = { ...before, ...patch };
+      historyRecordRef.current({
+        label: device.name,
+        undo: () => applyConfigDirect(deviceId, before, beforePatch),
+        redo: () => applyConfigDirect(deviceId, after, patch),
+      });
+      applyConfigDirect(deviceId, after, patch).catch((err: unknown) => {
+        const revert = (nds: Node<BlueprintNodeData>[]) =>
+          nds.map((n) =>
+            n.id === deviceId
+              ? {
+                  ...n,
+                  data: { ...n.data, device: { ...n.data.device, config: before } },
+                }
+              : n
+          );
+        nodesRef.current = revert(nodesRef.current);
+        setNodes((nds) => revert(nds));
+        push(
+          "error",
+          t("controlPanel.pipingSaveFailed"),
+          err instanceof Error ? err.message : String(err)
+        );
+      });
+    },
+    [applyConfigDirect, push, setNodes, t]
   );
 
   const recreatePipeDirect = useCallback(
@@ -884,8 +944,76 @@ function BlueprintInner({
     event.dataTransfer.dropEffect = "copy";
   }, []);
 
+  const placePlcAt = useCallback(
+    (platform: ControllerPlatform, flowX: number, flowY: number) => {
+      if (droppingFitting.current) return;
+      droppingFitting.current = true;
+      const dropSpan = fittingDrawSize({ kind: "plc" }) * REACTOR_SCALE;
+      const x = flowX - dropSpan / 2;
+      const y = flowY - dropSpan / 2;
+      const configPatch = newPlcConfig(
+        platform,
+        nodesRef.current.map((n) => n.data.device)
+      );
+      const name = t("piping.namePlc");
+      // Show the new signal cables right away.
+      if (!displayOptions.layers.control) {
+        onDisplayOptionsChange({
+          ...displayOptions,
+          layers: { ...displayOptions.layers, control: true },
+        });
+      }
+      void (async () => {
+        try {
+          const deviceId = await createMyDevice({
+            type: "pipe_fitting",
+            name,
+            plantId,
+          });
+          await updateMyDeviceConfig(deviceId, configPatch);
+          await upsertPlantLayout({ plantId, deviceId, x, y });
+          notifyDevicesChanged();
+          historyRecordRef.current({
+            label: name,
+            undo: async () => {
+              const curId = resolveDeviceId(deviceId);
+              setSelectedId((c) => (c === curId ? null : c));
+              setSelectedIds((ids) => ids.filter((id) => id !== curId));
+              await deleteMyDevice(curId);
+              notifyDevicesChanged();
+            },
+            redo: async () => {
+              const newId = await createMyDevice({
+                type: "pipe_fitting",
+                name,
+                plantId,
+              });
+              idAliasRef.current.set(deviceId, newId);
+              await updateMyDeviceConfig(newId, configPatch);
+              await upsertPlantLayout({ plantId, deviceId: newId, x, y });
+              notifyDevicesChanged();
+            },
+          });
+        } catch (err) {
+          push(
+            "error",
+            t("piping.placeFailed"),
+            err instanceof Error ? err.message : String(err)
+          );
+        } finally {
+          droppingFitting.current = false;
+        }
+      })();
+    },
+    [displayOptions, onDisplayOptionsChange, plantId, push, resolveDeviceId, t]
+  );
+
   const placePayloadAt = useCallback(
     (payload: DeviceLibraryPayload, flowX: number, flowY: number) => {
+      if (payload.type === "plc") {
+        placePlcAt(payload.platform, flowX, flowY);
+        return;
+      }
       if (payload.type === "pipe_fitting") {
         if (payload.kind === "reducer") {
           const dropSpan =
@@ -965,7 +1093,7 @@ function BlueprintInner({
         y: flowY - DROP_NODE_H / 2,
       });
     },
-    [plantId, push, resolveDeviceId, t]
+    [placePlcAt, plantId, push, resolveDeviceId, t]
   );
 
   const onLibraryDrop = useCallback(
@@ -1738,7 +1866,9 @@ function BlueprintInner({
   // Units on a hidden layer are hidden; React Flow also hides their pipes.
   const flowNodes = useMemo(() => {
     const { layers } = displayOptions;
-    if (layers.water && layers.air && layers.thermal) return nodes;
+    if (layers.water && layers.air && layers.thermal && layers.control) {
+      return nodes;
+    }
     return nodes.map((node) => {
       const device = node.data.device;
       if (!isInlineFittingDevice(device)) return node;
@@ -2144,6 +2274,7 @@ function BlueprintInner({
       alignNode,
       alignPipe,
       openAssignTag,
+      setPlcPlatform,
       pipeNetwork,
       reactorUtilities,
       reactorJacketModes,
@@ -2178,6 +2309,7 @@ function BlueprintInner({
       alignNode,
       alignPipe,
       openAssignTag,
+      setPlcPlatform,
       pipeNetwork,
       reactorUtilities,
       reactorJacketModes,
@@ -2327,6 +2459,7 @@ function BlueprintInner({
               }
             />
             <PlantFlowOverlay />
+            <ControlSignalLayer />
           </ReactFlow>
 
           {editing ? (
@@ -2354,7 +2487,12 @@ function BlueprintInner({
               displayOptions={displayOptions}
               onDisplayOptionsChange={onDisplayOptionsChange}
             />
-          ) : null}
+          ) : (
+            <ViewCanvasToolbar
+              displayOptions={displayOptions}
+              onDisplayOptionsChange={onDisplayOptionsChange}
+            />
+          )}
 
           {nodes.length === 0 ? (
             <div className="bp-empty">

@@ -51,7 +51,12 @@ export type PipeFittingKind =
   | "acid_source"
   /** @deprecated Prefer `dose_utility` (dual tank + metering head). */
   | "base_source"
-  | "membrane_cell";
+  | "membrane_cell"
+  /**
+   * Plant PLC / edge controller. Stored with inline equipment so it needs no
+   * new device type; it has no pipe ports, only signal wiring.
+   */
+  | "plc";
 
 export type ProcessEquipmentKind =
   | "valve"
@@ -248,6 +253,10 @@ export function isDoseUtilityKind(kind: PipeFittingKind): boolean {
   );
 }
 
+export function isPlcKind(kind: PipeFittingKind): kind is "plc" {
+  return kind === "plc";
+}
+
 export function isUtilitySourceKind(
   kind: PipeFittingKind
 ): kind is
@@ -290,7 +299,8 @@ export function isPipeFittingKind(value: unknown): value is PipeFittingKind {
     value === "dose_utility" ||
     value === "acid_source" ||
     value === "base_source" ||
-    value === "membrane_cell"
+    value === "membrane_cell" ||
+    value === "plc"
   );
 }
 
@@ -544,6 +554,8 @@ export function fittingPortIds(config: PipeFittingConfig): string[] {
       return ["inlet"];
     case "membrane_cell":
       return ["inlet", "outlet", "retentate"];
+    case "plc":
+      return [];
   }
 }
 
@@ -586,7 +598,9 @@ export function nextFittingRotation(
 export const FITTING_DRAW_SIZE = 160;
 
 export function fittingDrawSize(config: { kind: PipeFittingKind }): number {
-  return isEquipmentKind(config.kind) ? EQUIPMENT_DRAW_SIZE : FITTING_DRAW_SIZE;
+  return isEquipmentKind(config.kind) || isPlcKind(config.kind)
+    ? EQUIPMENT_DRAW_SIZE
+    : FITTING_DRAW_SIZE;
 }
 
 /**
@@ -732,6 +746,8 @@ export function fittingPortSeats(config: PipeFittingConfig): FittingPortPoint[] 
         { id: "retentate", x: cx, y: 0 },
       ];
     }
+    case "plc":
+      return [];
   }
 }
 
@@ -828,5 +844,7 @@ export function fittingDisplayNameKey(config: PipeFittingConfig): string {
       return "piping.nameDoseUtility";
     case "membrane_cell":
       return "piping.nameMembraneCell";
+    case "plc":
+      return "piping.namePlc";
   }
 }
