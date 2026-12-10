@@ -8,7 +8,6 @@ const LAYER_NAME: Record<CanvasLayer, string> = {
   water: "controlPanel.layerWater",
   air: "controlPanel.layerAir",
   thermal: "controlPanel.layerThermal",
-  control: "controlPanel.layerControl",
 };
 
 export const CANVAS_GRID_GAP = 18;
@@ -142,150 +141,6 @@ function VisibilityEyeIcon() {
   );
 }
 
-/** Visibility menu for tag plates and plant layers (toolbar button + popover). */
-export function LayersMenu({
-  displayOptions,
-  onDisplayOptionsChange,
-}: {
-  displayOptions: CanvasDisplayOptions;
-  onDisplayOptionsChange: (next: CanvasDisplayOptions) => void;
-}) {
-  const { t } = useTranslation();
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuWrapRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onPointerDown = (event: MouseEvent) => {
-      if (
-        menuWrapRef.current &&
-        event.target instanceof Node &&
-        !menuWrapRef.current.contains(event.target)
-      ) {
-        setMenuOpen(false);
-      }
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMenuOpen(false);
-    };
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [menuOpen]);
-
-  const visibleLayers = CANVAS_LAYERS.filter(
-    (layer) => displayOptions.layers[layer]
-  ).length;
-  const allLayersOn = visibleLayers === CANVAS_LAYERS.length;
-  const anyHidden = !displayOptions.showTags || !allLayersOn;
-  const setLayer = (layer: CanvasLayer, on: boolean) =>
-    onDisplayOptionsChange({
-      ...displayOptions,
-      layers: { ...displayOptions.layers, [layer]: on },
-    });
-  const setAllLayers = (on: boolean) =>
-    onDisplayOptionsChange({
-      ...displayOptions,
-      layers: { water: on, air: on, thermal: on, control: on },
-    });
-
-  return (
-    <div className="bp-canvas-toolbar__menu-wrap" ref={menuWrapRef}>
-      <button
-        type="button"
-        className={[
-          "bp-canvas-toolbar__btn",
-          "bp-canvas-toolbar__btn--labeled",
-          menuOpen || anyHidden ? "is-active" : "",
-        ]
-          .filter(Boolean)
-          .join(" ")}
-        aria-expanded={menuOpen}
-        aria-haspopup="dialog"
-        aria-label={t("controlPanel.labelsMenu")}
-        title={t("controlPanel.labelsMenu")}
-        onClick={() => setMenuOpen((open) => !open)}
-      >
-        <span className="bp-canvas-toolbar__icon" aria-hidden="true">
-          <VisibilityEyeIcon />
-        </span>
-        <span className="bp-canvas-toolbar__text">
-          {t("controlPanel.labelsShort")}
-        </span>
-        {anyHidden ? (
-          <span className="bp-canvas-toolbar__dot" aria-hidden="true" />
-        ) : null}
-      </button>
-
-      {menuOpen ? (
-        <div
-          className="bp-labels-popover"
-          role="dialog"
-          aria-label={t("controlPanel.labelsMenu")}
-        >
-          <p className="bp-labels-popover__title">
-            {t("controlPanel.labelsMenuTitle")}
-          </p>
-
-          <label className="bp-labels-popover__row">
-            <span className="bp-labels-popover__name">
-              {t("controlPanel.toggleShowTags")}
-            </span>
-            <input
-              type="checkbox"
-              className="bp-labels-popover__switch"
-              checked={displayOptions.showTags}
-              onChange={(e) =>
-                onDisplayOptionsChange({
-                  ...displayOptions,
-                  showTags: e.target.checked,
-                })
-              }
-            />
-          </label>
-
-          <p className="bp-labels-popover__section">
-            {t("controlPanel.layersTitle")}
-          </p>
-
-          <label className="bp-labels-popover__row">
-            <span className="bp-labels-popover__name">
-              {t("controlPanel.layerAll")}
-            </span>
-            <input
-              type="checkbox"
-              className="bp-labels-popover__switch"
-              checked={allLayersOn}
-              ref={(el) => {
-                // Mixed state when only some layers are on.
-                if (el) el.indeterminate = visibleLayers > 0 && !allLayersOn;
-              }}
-              onChange={() => setAllLayers(!allLayersOn)}
-            />
-          </label>
-
-          {CANVAS_LAYERS.map((layer) => (
-            <label key={layer} className="bp-labels-popover__row">
-              <span className="bp-labels-popover__name">
-                {t(LAYER_NAME[layer])}
-              </span>
-              <input
-                type="checkbox"
-                className="bp-labels-popover__switch"
-                checked={displayOptions.layers[layer]}
-                onChange={(e) => setLayer(layer, e.target.checked)}
-              />
-            </label>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 /**
  * Compact top-center canvas chrome:
  * 1. Back (Undo) & Forward (Redo)
@@ -313,6 +168,30 @@ export default function CanvasToolbar({
   onDisplayOptionsChange,
 }: CanvasToolbarProps) {
   const { t } = useTranslation();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuWrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (
+        menuWrapRef.current &&
+        event.target instanceof Node &&
+        !menuWrapRef.current.contains(event.target)
+      ) {
+        setMenuOpen(false);
+      }
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
 
   const alignLabel =
     alignMode === "selection"
@@ -329,6 +208,22 @@ export default function CanvasToolbar({
   const redoTitle = redoLabel
     ? `${t("controlPanel.redoAction", { action: redoLabel })} (Ctrl+Y)`
     : `${t("controlPanel.redo")} (Ctrl+Y)`;
+
+  const visibleLayers = CANVAS_LAYERS.filter(
+    (layer) => displayOptions.layers[layer]
+  ).length;
+  const allLayersOn = visibleLayers === CANVAS_LAYERS.length;
+  const anyHidden = !displayOptions.showTags || !allLayersOn;
+  const setLayer = (layer: CanvasLayer, on: boolean) =>
+    onDisplayOptionsChange({
+      ...displayOptions,
+      layers: { ...displayOptions.layers, [layer]: on },
+    });
+  const setAllLayers = (on: boolean) =>
+    onDisplayOptionsChange({
+      ...displayOptions,
+      layers: { water: on, air: on, thermal: on },
+    });
 
   return (
     <div
@@ -425,35 +320,96 @@ export default function CanvasToolbar({
 
         <span className="bp-canvas-toolbar__sep" aria-hidden="true" />
 
-        <LayersMenu
-          displayOptions={displayOptions}
-          onDisplayOptionsChange={onDisplayOptionsChange}
-        />
-      </div>
-    </div>
-  );
-}
+        <div className="bp-canvas-toolbar__menu-wrap" ref={menuWrapRef}>
+          <button
+            type="button"
+            className={[
+              "bp-canvas-toolbar__btn",
+              "bp-canvas-toolbar__btn--labeled",
+              menuOpen || anyHidden ? "is-active" : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
+            aria-expanded={menuOpen}
+            aria-haspopup="dialog"
+            aria-label={t("controlPanel.labelsMenu")}
+            title={t("controlPanel.labelsMenu")}
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            <span className="bp-canvas-toolbar__icon" aria-hidden="true">
+              <VisibilityEyeIcon />
+            </span>
+            <span className="bp-canvas-toolbar__text">
+              {t("controlPanel.labelsShort")}
+            </span>
+            {anyHidden ? (
+              <span className="bp-canvas-toolbar__dot" aria-hidden="true" />
+            ) : null}
+          </button>
 
-/** View-mode canvas chrome: the Layers menu only. */
-export function ViewCanvasToolbar({
-  displayOptions,
-  onDisplayOptionsChange,
-}: {
-  displayOptions: CanvasDisplayOptions;
-  onDisplayOptionsChange: (next: CanvasDisplayOptions) => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div
-      className="bp-canvas-toolbar"
-      role="toolbar"
-      aria-label={t("controlPanel.canvasToolbar")}
-    >
-      <div className="bp-canvas-toolbar__group">
-        <LayersMenu
-          displayOptions={displayOptions}
-          onDisplayOptionsChange={onDisplayOptionsChange}
-        />
+          {menuOpen ? (
+            <div
+              className="bp-labels-popover"
+              role="dialog"
+              aria-label={t("controlPanel.labelsMenu")}
+            >
+              <p className="bp-labels-popover__title">
+                {t("controlPanel.labelsMenuTitle")}
+              </p>
+
+              <label className="bp-labels-popover__row">
+                <span className="bp-labels-popover__name">
+                  {t("controlPanel.toggleShowTags")}
+                </span>
+                <input
+                  type="checkbox"
+                  className="bp-labels-popover__switch"
+                  checked={displayOptions.showTags}
+                  onChange={(e) =>
+                    onDisplayOptionsChange({
+                      ...displayOptions,
+                      showTags: e.target.checked,
+                    })
+                  }
+                />
+              </label>
+
+              <p className="bp-labels-popover__section">
+                {t("controlPanel.layersTitle")}
+              </p>
+
+              <label className="bp-labels-popover__row">
+                <span className="bp-labels-popover__name">
+                  {t("controlPanel.layerAll")}
+                </span>
+                <input
+                  type="checkbox"
+                  className="bp-labels-popover__switch"
+                  checked={allLayersOn}
+                  ref={(el) => {
+                    // Mixed state when only some layers are on.
+                    if (el) el.indeterminate = visibleLayers > 0 && !allLayersOn;
+                  }}
+                  onChange={() => setAllLayers(!allLayersOn)}
+                />
+              </label>
+
+              {CANVAS_LAYERS.map((layer) => (
+                <label key={layer} className="bp-labels-popover__row">
+                  <span className="bp-labels-popover__name">
+                    {t(LAYER_NAME[layer])}
+                  </span>
+                  <input
+                    type="checkbox"
+                    className="bp-labels-popover__switch"
+                    checked={displayOptions.layers[layer]}
+                    onChange={(e) => setLayer(layer, e.target.checked)}
+                  />
+                </label>
+              ))}
+            </div>
+          ) : null}
+        </div>
       </div>
     </div>
   );

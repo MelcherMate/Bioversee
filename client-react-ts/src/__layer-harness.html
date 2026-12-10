@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Blueprint harness</title>
+    <script>
+      // Temporary visual harness: in-memory Supabase REST mock (no real backend calls).
+      (function () {
+        const params = new URLSearchParams(location.search);
+        const scene = params.get("scene") || "full";
+        const now = "2026-01-01T00:00:00.000Z";
+        const U = "u1";
+        const P = "p1";
+        const dev = (id, type, name, config) => ({
+          id, owner_id: U, type, name, plant_id: P, config, created_at: now, updated_at: now,
+        });
+        let devices = [
+          dev("ws", "pipe_fitting", "Water source", { kind: "water_source", tag: "WS-101" }),
+          dev("v1", "pipe_fitting", "Feed valve", { kind: "valve", tag: "FCV-101" }),
+          dev("br", "bioreactor", "Bioreactor", { volume_m3: 1, tag: "BR-101" }),
+          dev("v2", "pipe_fitting", "Drain valve", { kind: "valve", tag: "FCV-102" }),
+          dev("dr", "pipe_fitting", "Drain", { kind: "water_sink", tag: "DR-101" }),
+          dev("k1", "pipe_fitting", "Compressor", { kind: "air_compressor", tag: "K-101" }),
+          dev("tcu", "pipe_fitting", "Jacket pump", { kind: "jacket_utility", tag: "TCU-101" }),
+          dev("br2", "bioreactor", "Bioreactor 2", { volume_m3: 1, tag: "BR-102" }),
+          dev("tcu2", "pipe_fitting", "Jacket pump 2", { kind: "jacket_utility", flip: true, tag: "TCU-102" }),
+          dev("dp", "pipe_fitting", "Dosing pump", { kind: "dose_utility", tag: "DP-101" }),
+          dev("plc", "pipe_fitting", "PLC", {
+            kind: "plc",
+            rotation: 0,
+            controller: {
+              platform: params.get("platform") || "revpi_connect",
+              modules: (params.get("modules") || "revpi_dio,revpi_aio").split(","),
+              protocol: "picontrol",
+              poll_ms: 2500,
+            },
+            tag: { type: "PLC", number: "101", full: "PLC-101" },
+          }),
+        ];
+        const pos = JSON.parse(params.get("pos") || "null") || {
+          ws: [0, 0], v1: [260, 0], br: [560, -200], v2: [1000, 200], dr: [1260, 200],
+          k1: [200, 300], tcu: [200, 560], br2: [1700, -200], tcu2: [2200, 560],
+          dp: [1150, -330], plc: [620, 760],
+        };
+        let connections = [
+          ["c1", "ws", "outlet", "v1", "inlet"],
+          ["c2", "v1", "outlet", "br", "inlet"],
+          ["c3", "br", "outlet", "v2", "inlet"],
+          ["c4", "v2", "outlet", "dr", "inlet"],
+          ["c5", "k1", "outlet", "br", "air"],
+          ["c6", "tcu", "outlet", "br", "jacket_in"],
+          ["c7", "br", "jacket_out", "tcu", "inlet"],
+          ["c8", "tcu2", "outlet", "br2", "jacket_in"],
+          ["c9", "br2", "jacket_out", "tcu2", "inlet"],
+          ["c10", "dp", "outlet", "br", "dose"],
+        ];
+        if (params.get("unwired") === "1") connections = connections.filter((c) => c[1] !== "tcu" && c[3] !== "tcu" && c[1] !== "tcu2" && c[3] !== "tcu2");
+        if (scene === "plc") {
+          const drop = new Set(["br2", "tcu2"]);
+          devices = devices.filter((d) => !drop.has(d.id));
+          connections = connections.filter((c) => !drop.has(c[1]) && !drop.has(c[3]));
+        }
+        if (params.get("noplc") === "1") devices = devices.filter((d) => d.id !== "plc");
+        if (params.get("ctl") === "1") {
+          const br = devices.find((d) => d.id === "br");
+          br.config = { ...br.config, controller: { platform: "raspberry_pi", modules: ["gpio_40pin"], protocol: "pi_ingest", unit_id: "PLC-101" } };
+        }
+        if (scene === "mbr") {
+          const eqAll = { thermal_jacket: true, aerator: true, dosing: true, outflow: true, permeate_pump: true, sensor_tmp: true };
+          devices = [
+            dev("hf", "membrane_bioreactor", "MBR hollow fiber", { architecture: "submerged_hollow_fiber", equipment: { ...eqAll }, tag: "MBR-101" }),
+            dev("fs", "membrane_bioreactor", "MBR flat sheet", { architecture: "submerged_flat_sheet", equipment: { ...eqAll }, piping: { inlet: "left", outlet: "right" }, tag: "MBR-102" }),
+            dev("sl", "membrane_bioreactor", "Slurry", { architecture: "slurry_photoreactor", equipment: { thermal_jacket: true }, piping: { inlet: "straight", outlet: "straight" }, tag: "PMR-103" }),
+            dev("br", "bioreactor", "Bioreactor", { volume_m3: 1, tag: "BR-101" }),
+            dev("mv", "pipe_fitting", "Feed valve", { kind: "valve", tag: "FCV-201" }),
+            dev("md", "pipe_fitting", "Drain", { kind: "water_sink", tag: "DR-201" }),
+            dev("mp", "pipe_fitting", "Permeate sink", { kind: "water_sink", tag: "DR-202" }),
+          ];
+          Object.assign(pos, { hf: [0, 0], fs: [560, 0], sl: [1120, 0], br: [1680, -40], mv: [-260, -120], md: [-40, 520], mp: [520, -60] });
+          connections = [
+            ["m1", "mv", "outlet", "hf", "inlet"],
+            ["m2", "hf", "outlet", "md", "inlet"],
+            ["m3", "hf", "permeate", "mp", "inlet"],
+          ];
+        }
+        if (scene === "hx") {
+          const keep = new Set(["br", "tcu", "br2", "tcu2"]);
+          devices = devices.filter((d) => keep.has(d.id));
+          connections = connections.filter((c) => keep.has(c[1]) && keep.has(c[3]));
+        }
+        const tables = {
+          devices,
+          device_members: devices.map((d) => ({ device_id: d.id, user_id: U, role: "owner" })),
+          plant_node_layouts: devices.map((d) => ({
+            plant_id: P, device_id: d.id, x: pos[d.id][0], y: pos[d.id][1], updated_at: now,
+          })),
+          plant_connections: connections.map(([id, s, sh, t, th]) => ({
+            id, plant_id: P, source_device_id: s, target_device_id: t,
+            source_handle: sh, target_handle: th, created_at: now,
+          })),
+          actuator_switches: [
+            { device_id: "br", name: "switchJacketPump", state: true, created_at: now },
+            { device_id: "br2", name: "switchJacketPump", state: true, created_at: now },
+          ],
+          actuator_sliders: [
+            { device_id: "br", name: "water_level", state: 70, created_at: now },
+            { device_id: "br", name: "temperature_setpoint", state: 45, created_at: now },
+            { device_id: "br2", name: "water_level", state: 70, created_at: now },
+            { device_id: "br2", name: "temperature_setpoint", state: 20, created_at: now },
+          ],
+          sensors: [
+            { device_id: "br", name: "temperature", value: 30, created_at: now },
+            { device_id: "br2", name: "temperature", value: 30, created_at: now },
+          ],
+        };
+        window.__db = { tables, requests: [] };
+
+        const realFetch = window.fetch.bind(window);
+        const json = (body, status = 200) =>
+          new Response(body === undefined ? "" : JSON.stringify(body), {
+            status,
+            headers: { "Content-Type": "application/json" },
+          });
+        const parseFilters = (search) => {
+          const filters = [];
+          let limit = null;
+          for (const [key, raw] of new URLSearchParams(search)) {
+            if (key === "select" || key === "order" || key === "offset" || key === "on_conflict" || key === "columns") continue;
+            if (key === "limit") { limit = Number(raw); continue; }
+            const m = /^(eq|neq|in|is|gt|gte|lt|lte)\.(.*)$/.exec(raw);
+            if (!m) continue;
+            const op = m[1];
+            let val = m[2];
+            if (op === "in") {
+              val = val.replace(/^\(|\)$/g, "").split(",").map((v) => v.replace(/^"|"$/g, ""));
+            }
+            filters.push({ key, op, val });
+          }
+          return { filters, limit };
+        };
+        const match = (row, f) => {
+          const v = row[f.key];
+          switch (f.op) {
+            case "eq": return String(v) === f.val;
+            case "neq": return String(v) !== f.val;
+            case "in": return f.val.includes(String(v));
+            case "is": return f.val === "null" ? v == null : String(v) === f.val;
+            default: return true;
+          }
+        };
+        window.fetch = async (input, init = {}) => {
+          const url = new URL(typeof input === "string" ? input : input.url, location.href);
+          const isRest = url.pathname.includes("/rest/v1/");
+          const isOther = url.pathname.includes("/auth/v1/") || url.pathname.includes("/functions/v1/") || url.pathname.includes("/storage/v1/");
+          if (!isRest && !isOther) return realFetch(input, init);
+          const method = (init.method || (typeof input !== "string" && input.method) || "GET").toUpperCase();
+          const headers = new Headers(init.headers || (typeof input !== "string" ? input.headers : undefined));
+          const accept = headers.get("Accept") || "";
+          const prefer = headers.get("Prefer") || "";
+          window.__db.requests.push(method + " " + url.pathname + url.search);
+          if (isOther) return json({});
+          const rest = url.pathname.split("/rest/v1/")[1];
+          if (rest.startsWith("rpc/")) {
+            const fn = rest.slice(4);
+            let args = {};
+            try { args = init.body ? JSON.parse(init.body) : {}; } catch { args = {}; }
+            window.__db.rpcs = window.__db.rpcs || [];
+            window.__db.rpcs.push({ fn, args });
+            if (fn === "create_my_device") {
+              const id = "new-" + Math.random().toString(36).slice(2, 8);
+              tables.devices.push({ id, owner_id: U, type: args.p_type, name: args.p_name, plant_id: args.p_plant_id, config: {}, created_at: now, updated_at: now });
+              tables.device_members.push({ device_id: id, user_id: U, role: "owner" });
+              return json(id);
+            }
+            if (fn === "update_my_device_config") {
+              const d = tables.devices.find((x) => x.id === args.p_device_id);
+              if (d) d.config = { ...(d.config || {}), ...(args.p_config || {}) };
+              return json(d ? d.config : null);
+            }
+            if (fn === "delete_my_device") {
+              const i = tables.devices.findIndex((x) => x.id === args.p_device_id);
+              if (i >= 0) tables.devices.splice(i, 1);
+              tables.plant_node_layouts = tables.plant_node_layouts.filter((l) => l.device_id !== args.p_device_id);
+              return json(null);
+            }
+            return json(accept.includes("vnd.pgrst.object") ? null : []);
+          }
+          const table = rest.split("/")[0];
+          const rows = tables[table] || (tables[table] = []);
+          const { filters, limit } = parseFilters(url.search);
+          if (method === "GET" || method === "HEAD") {
+            let out = rows.filter((r) => filters.every((f) => match(r, f)));
+            if (table === "devices") out = out.slice().sort((a, b) => a.name.localeCompare(b.name));
+            if (limit != null) out = out.slice(0, limit);
+            if (accept.includes("vnd.pgrst.object")) return out.length ? json(out[0]) : json({ message: "no rows" }, 406);
+            return json(out);
+          }
+          let body = [];
+          try { body = init.body ? JSON.parse(init.body) : []; } catch { body = []; }
+          const list = Array.isArray(body) ? body : [body];
+          if (method === "POST") {
+            const created = list.map((r, i) => ({ id: "mock-" + Date.now() + "-" + i, created_at: new Date().toISOString(), ...r }));
+            const isUpsert = prefer.includes("resolution=merge-duplicates");
+            for (const row of created) {
+              if (isUpsert && table === "plant_node_layouts") {
+                const idx = rows.findIndex((r) => r.plant_id === row.plant_id && r.device_id === row.device_id);
+                if (idx >= 0) { rows[idx] = { ...rows[idx], ...row }; continue; }
+              }
+              // Newest first so "latest state" reads see it.
+              rows.unshift(row);
+            }
+            if (accept.includes("vnd.pgrst.object")) return json(created[0], 201);
+            if (prefer.includes("return=representation")) return json(created, 201);
+            return new Response("", { status: 201 });
+          }
+          if (method === "PATCH") {
+            const patch = list[0] || {};
+            const hit = rows.filter((r) => filters.every((f) => match(r, f)));
+            hit.forEach((r) => Object.assign(r, patch));
+            if (accept.includes("vnd.pgrst.object")) return json(hit[0] || null);
+            if (prefer.includes("return=representation")) return json(hit);
+            return new Response(null, { status: 204 });
+          }
+          if (method === "DELETE") {
+            for (let i = rows.length - 1; i >= 0; i--) {
+              if (filters.every((f) => match(rows[i], f))) rows.splice(i, 1);
+            }
+            return new Response(null, { status: 204 });
+          }
+          return json([]);
+        };
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./__layerHarness.tsx"></script>
+  </body>
+</html>

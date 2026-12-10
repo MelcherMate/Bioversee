@@ -20,7 +20,6 @@ import {
   type MembraneArchitecture,
 } from "../../../lib/membraneReactorConfig";
 import { DEVICE_TYPE_META } from "../../../lib/deviceIcons";
-import type { ControllerPlatform } from "../../../lib/edgeController";
 import {
   PIPE_FITTING_TILES,
   PROCESS_EQUIPMENT_TILES,
@@ -28,9 +27,7 @@ import {
   type PipeFittingCatalogItem,
   type PipeFittingTileKind,
 } from "../../../lib/pipeFittings";
-import { PLC_LIBRARY_PLATFORMS } from "../../../lib/plcControl";
 import MembraneLibraryPreview from "../../../components/membrane-bioreactor/MembraneLibraryPreview";
-import { PlcLibraryPreview } from "../../../components/process-equipment/PlcGlyph";
 import PipeFittingSkeleton from "../../../components/PipeFittingSkeleton";
 import BioreactorLibraryPreview from "../../../components/VesselShapeSkeleton/BioreactorLibraryPreview";
 import "./DeviceLibrary.css";
@@ -40,10 +37,9 @@ export const DEVICE_LIBRARY_MIME = "application/x-bioversee-device";
 export type DeviceLibraryPayload =
   | { type: "bioreactor"; vesselShape: VesselShapeId }
   | { type: "membrane_bioreactor"; architecture: MembraneArchitecture }
-  | { type: "pipe_fitting"; kind: PipeFittingTileKind; bore: PipeBore }
-  | { type: "plc"; platform: ControllerPlatform };
+  | { type: "pipe_fitting"; kind: PipeFittingTileKind; bore: PipeBore };
 
-type LibraryCategory = "reactors" | "equipment" | "piping" | "control";
+type LibraryCategory = "reactors" | "equipment" | "piping";
 type DockMode = "bottom" | "left" | "right" | "free";
 type SnapPreview = "left" | "right" | "bottom" | null;
 
@@ -317,17 +313,6 @@ function DeviceLibrary({ open, onPlacePayload }: DeviceLibraryProps) {
     event.currentTarget.classList.add("is-dragging");
   };
 
-  const onPlcDragStart = (
-    event: DragEvent<HTMLButtonElement>,
-    platform: ControllerPlatform
-  ) => {
-    const payload: DeviceLibraryPayload = { type: "plc", platform };
-    event.dataTransfer.setData(DEVICE_LIBRARY_MIME, JSON.stringify(payload));
-    event.dataTransfer.setData("text/plain", `plc:${platform}`);
-    event.dataTransfer.effectAllowed = "copy";
-    event.currentTarget.classList.add("is-dragging");
-  };
-
   const onTileDragEnd = (event: DragEvent<HTMLButtonElement>) => {
     event.currentTarget.classList.remove("is-dragging");
   };
@@ -363,34 +348,6 @@ function DeviceLibrary({ open, onPlacePayload }: DeviceLibraryProps) {
             />
           </span>
           <span className="bp-library__tile-name">{t(tile.labelKey)}</span>
-        </button>
-      ))}
-    </div>
-  );
-
-  const renderPlcTiles = () => (
-    <div className="bp-library__tiles" role="list">
-      {PLC_LIBRARY_PLATFORMS.map((item, index) => (
-        <button
-          key={item.platform}
-          type="button"
-          role="listitem"
-          className="bp-library__tile"
-          style={{ "--bp-tile-i": index } as CSSProperties}
-          draggable={interactive}
-          tabIndex={interactive ? 0 : -1}
-          onDragStart={(event) => onPlcDragStart(event, item.platform)}
-          onDragEnd={onTileDragEnd}
-          onClick={() =>
-            onPlacePayload?.({ type: "plc", platform: item.platform })
-          }
-          aria-label={t(item.labelKey)}
-          title={t(item.hintKey)}
-        >
-          <span className="bp-library__tile-figure">
-            <PlcLibraryPreview platform={item.platform} height={64} />
-          </span>
-          <span className="bp-library__tile-name">{t(item.labelKey)}</span>
         </button>
       ))}
     </div>
@@ -547,16 +504,6 @@ function DeviceLibrary({ open, onPlacePayload }: DeviceLibraryProps) {
                   >
                     {t("piping.section")}
                   </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={category === "control"}
-                    className={`bp-library__tab ${category === "control" ? "is-active" : ""}`}
-                    tabIndex={interactive ? 0 : -1}
-                    onClick={() => setCategory("control")}
-                  >
-                    {t("piping.controlSection")}
-                  </button>
                 </div>
               </div>
 
@@ -646,8 +593,6 @@ function DeviceLibrary({ open, onPlacePayload }: DeviceLibraryProps) {
                   </div>
                 ) : category === "equipment" ? (
                   renderFittingTiles(PROCESS_EQUIPMENT_TILES)
-                ) : category === "control" ? (
-                  renderPlcTiles()
                 ) : (
                   renderFittingTiles(PIPE_FITTING_TILES)
                 )}

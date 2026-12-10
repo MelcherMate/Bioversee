@@ -220,7 +220,6 @@
   "deviceSettings": {
     "eyebrow": "Einstellungen",
     "aria": "Geräteeinstellungen",
-    "deviceName": "Gerätename",
     "renameHint": "Nur Eigentümer und Admins können dieses Gerät umbenennen.",
     "saving": "Speichern…",
     "saved": "Gespeichert",
@@ -281,8 +280,6 @@
   },
   "deviceMenu": {
     "settings": "Geräteeinstellungen",
-    "rename": "Umbenennen",
-    "share": "Teilen",
     "delete": "Gerät löschen",
     "leave": "Gerät verlassen",
     "options": "Optionen für {{name}}"
@@ -375,18 +372,6 @@
     "nameAcidSource": "Dosierpumpe",
     "nameBaseSource": "Dosierpumpe",
     "nameMembraneCell": "Membranzelle",
-    "controlSection": "Steuerung",
-    "namePlc": "SPS",
-    "plcRaspberryPi": "Raspberry Pi",
-    "plcRaspberryPiHint": "SPS auf einem Raspberry Pi mit Relaisplatine; verdrahtet jedes Ventil, jede Pumpe und jeden Sensor",
-    "plcRevPi": "Revolution Pi",
-    "plcRevPiHint": "Revolution-Pi-Basismodul mit DIO- und AIO-Erweiterungsmodulen auf der Hutschiene",
-    "plcIndustrial": "Industrie-SPS",
-    "plcIndustrialHint": "Industrie-SPS-CPU mit Signalmodulen (Modbus / OPC UA)",
-    "plcPlatform": "Steuerungsplattform",
-    "plcShortPi": "Pi",
-    "plcShortRevPi": "RevPi",
-    "plcShortIndustrial": "SPS",
     "stateOpen": "Offen",
     "stateClosed": "Geschlossen",
     "stateOn": "Ein",
@@ -559,8 +544,7 @@
     "layerAll": "Alle Ebenen",
     "layerWater": "Wasser",
     "layerAir": "Luftsystem",
-    "layerThermal": "Temperiermantel",
-    "layerControl": "Steuerungssystem"
+    "layerThermal": "Temperiermantel"
   },
   "tagging": {
     "eyebrow": "R&I-Beschriftung",

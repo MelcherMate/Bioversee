@@ -52,7 +52,6 @@ import AppSettingsPanel from "../AppSettingsPanel";
 import DeviceContextMenu from "../DeviceContextMenu";
 import DeviceSettingsPanel from "../DeviceSettingsPanel";
 import NotificationsPanel from "../NotificationsPanel";
-import SharePanel from "../SharePanel";
 import "./Navbar.css";
 
 type NavbarProps = {
@@ -74,7 +73,6 @@ const Navbar = ({ user }: NavbarProps) => {
   const [showAccount, setShowAccount] = useState(false);
   const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
   const [deleteOwnedDevices, setDeleteOwnedDevices] = useState(false);
-  const [shareDevice, setShareDevice] = useState<AccessibleDevice | null>(null);
   const [showAddDevice, setShowAddDevice] = useState(false);
   const [addDeviceDefaultType, setAddDeviceDefaultType] =
     useState<DeviceType>("bioreactor");
@@ -157,7 +155,6 @@ const Navbar = ({ user }: NavbarProps) => {
       setShowAccount(false);
       setShowNotifications(false);
       setShowAppSettings(false);
-      setShareDevice(null);
       setContextMenu(null);
       setShowAddDevice(true);
     };
@@ -194,7 +191,6 @@ const Navbar = ({ user }: NavbarProps) => {
   }, [user.id]);
 
   useEffect(() => {
-    setShareDevice(null);
     setShowAccount(false);
     setConfirmDeleteAccount(false);
     setShowAddDevice(false);
@@ -208,7 +204,6 @@ const Navbar = ({ user }: NavbarProps) => {
   const closeOverlays = () => {
     setShowAccount(false);
     setConfirmDeleteAccount(false);
-    setShareDevice(null);
     setShowAddDevice(false);
     setShowNotifications(false);
     setShowAppSettings(false);
@@ -279,7 +274,6 @@ const Navbar = ({ user }: NavbarProps) => {
 
   const openDeviceSettings = (device: AccessibleDevice, x: number, y: number) => {
     closeOverlays();
-    setShareDevice(null);
     setShowNotifications(false);
     setShowAccount(false);
     setShowAddDevice(false);
@@ -511,18 +505,6 @@ const Navbar = ({ user }: NavbarProps) => {
             />
           </div>
 
-          <div className="topbar__settings-anchor">
-            <SharePanel
-              user={user}
-              open={Boolean(shareDevice)}
-              plantId={shareDevice?.plant_id ?? null}
-              onClose={() => setShareDevice(null)}
-              onChanged={async () => {
-                await refreshDevices();
-                await plantCtx?.refreshPlants();
-              }}
-            />
-          </div>
         </div>
 
         {contextMenu && (
@@ -533,12 +515,6 @@ const Navbar = ({ user }: NavbarProps) => {
             onClose={() => setContextMenu(null)}
             onSettings={(device) => {
               openDeviceSettings(device, contextMenu?.x ?? 0, contextMenu?.y ?? 0);
-            }}
-            onShare={(device) => {
-              setSettingsDevice(null);
-              setSettingsAnchor(null);
-              setShowAppSettings(false);
-              setShareDevice(device);
             }}
             onDelete={(device) => {
               void onDeleteDevice(device);
@@ -561,7 +537,6 @@ const Navbar = ({ user }: NavbarProps) => {
                 setShowAccount(false);
                 setShowAddDevice(false);
                 setShowNotifications(false);
-                setShareDevice(null);
                 setSettingsDevice(null);
                 setSettingsAnchor(null);
                 setShowAppSettings((open) => !open);
@@ -620,7 +595,6 @@ const Navbar = ({ user }: NavbarProps) => {
               onClick={() => {
                 setShowAccount(false);
                 setShowAddDevice(false);
-                setShareDevice(null);
                 setSettingsDevice(null);
                 setShowAppSettings(false);
                 setShowNotifications((open) => !open);
@@ -652,7 +626,6 @@ const Navbar = ({ user }: NavbarProps) => {
               className="topbar__avatar-btn"
               aria-label={t("nav.accountMenu")}
               onClick={() => {
-                setShareDevice(null);
                 setSettingsDevice(null);
                 setShowAppSettings(false);
                 setShowAddDevice(false);

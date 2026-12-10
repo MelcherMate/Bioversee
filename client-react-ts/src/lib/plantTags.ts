@@ -178,8 +178,6 @@ export function defaultTagTypeForDevice(device: InlineDeviceLike): string {
         return "SP";
       case "membrane_cell":
         return "MC";
-      case "plc":
-        return "PLC";
     }
   }
   switch (device.type) {
@@ -216,8 +214,6 @@ export function tagTypePresetsForDevice(device: InlineDeviceLike): string[] {
         return ["SP", "MAN"];
       case "membrane_cell":
         return ["MC", "MF", "UF", "PMR"];
-      case "plc":
-        return ["PLC", "RIO", "CP"];
     }
   }
   if (device.type === "bioreactor") {

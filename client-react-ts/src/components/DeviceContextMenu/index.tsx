@@ -1,12 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  CreateOutline,
-  ExitOutline,
-  SettingsOutline,
-  ShareSocialOutline,
-  TrashOutline,
-} from "react-ionicons";
+import { ExitOutline, SettingsOutline, TrashOutline } from "react-ionicons";
 import {
   canAdminDevice,
   type AccessibleDevice,
@@ -20,11 +14,8 @@ type DeviceContextMenuProps = {
   y: number;
   onClose: () => void;
   onSettings: (device: AccessibleDevice) => void;
-  onShare: (device: AccessibleDevice) => void;
   onDelete: (device: AccessibleDevice) => void;
   onLeave: (device: AccessibleDevice) => void;
-  /** Optional quick rename (e.g. Blueprint edit mode). */
-  onRename?: (device: AccessibleDevice) => void;
   /** Optional AutoCAD Plant 3D-style P&ID tag assignment. */
   onAssignTag?: (device: AccessibleDevice) => void;
   /** Optional Aspen Plus-style upstream pipe alignment. */
@@ -45,10 +36,8 @@ function DeviceContextMenu({
   y,
   onClose,
   onSettings,
-  onShare,
   onDelete,
   onLeave,
-  onRename,
   onAssignTag,
   onAlignUpstream,
 }: DeviceContextMenuProps) {
@@ -194,44 +183,6 @@ function DeviceContextMenu({
         />
         {t("deviceMenu.settings")}
       </button>
-      {canAdmin && onRename ? (
-        <button
-          type="button"
-          className="device-ctx__item"
-          role="menuitem"
-          onClick={() => {
-            onRename(device);
-            onClose();
-          }}
-        >
-          <CreateOutline
-            color={iconColor}
-            height="16px"
-            width="16px"
-            title=""
-          />
-          {t("deviceMenu.rename")}
-        </button>
-      ) : null}
-      {canAdmin ? (
-        <button
-          type="button"
-          className="device-ctx__item"
-          role="menuitem"
-          onClick={() => {
-            onShare(device);
-            onClose();
-          }}
-        >
-          <ShareSocialOutline
-            color={iconColor}
-            height="16px"
-            width="16px"
-            title=""
-          />
-          {t("deviceMenu.share")}
-        </button>
-      ) : null}
       {device.isOwner ? (
         <button
           type="button"

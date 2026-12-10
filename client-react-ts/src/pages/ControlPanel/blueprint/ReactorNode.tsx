@@ -1,8 +1,6 @@
 import {
   useEffect,
   useMemo,
-  useRef,
-  useState,
   type ReactNode,
   type SyntheticEvent,
 } from "react";
@@ -168,60 +166,6 @@ function DockPortal({ target, children }: { target: HTMLElement; children: React
   );
 }
 
-/** Edit mode: the caption is the rename field. Enter or blur saves, Escape cancels. */
-function NameField({ id, name }: { id: string; name: string }) {
-  const { t } = useTranslation();
-  const { renameDevice, nameFocus } = useBlueprint();
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [draft, setDraft] = useState(name);
-
-  useEffect(() => {
-    setDraft(name);
-  }, [name]);
-
-  useEffect(() => {
-    if (nameFocus?.id !== id) return;
-    const input = inputRef.current;
-    input?.focus();
-    input?.select();
-  }, [nameFocus, id]);
-
-  const commit = () => {
-    const next = draft.trim();
-    if (!next || next === name) {
-      setDraft(name);
-      return;
-    }
-    renameDevice(id, next);
-  };
-
-  return (
-    <label
-      className="bp-reactor__name is-editable nodrag nopan"
-      data-value={draft}
-    >
-      <input
-        ref={inputRef}
-        className="bp-reactor__name-input"
-        value={draft}
-        size={1}
-        maxLength={80}
-        spellCheck={false}
-        aria-label={t("deviceSettings.deviceName")}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") event.currentTarget.blur();
-          if (event.key === "Escape") {
-            setDraft(name);
-            requestAnimationFrame(() => inputRef.current?.blur());
-          }
-        }}
-      />
-    </label>
-  );
-}
-
 export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData>>) {
   const { t } = useTranslation();
   const {
@@ -234,7 +178,6 @@ export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData
     chartsDock,
     displayOptions,
     setPiping,
-    nameFocus,
     alignNode,
     openAssignTag,
     reactorUtilities,
@@ -308,8 +251,6 @@ export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData
   const docked = dockedId === id;
   const canAdmin = canAdminDevice(data.device.role);
   const showPiping = editing && isPrimary && canAdmin;
-  // Names are not drawn on the canvas; the field only appears to rename.
-  const showName = nameFocus?.id === id;
   const charts = controller ? hasBioreactorCharts(controller.equipment) : false;
   // One pipe per open end on THIS node. sourceHandle/targetHandle name the
   // remote end's seat too — only count when this node owns that seat.
@@ -456,13 +397,6 @@ export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData
         ) : null
       ) : null}
 
-      {showName ? (
-        editing && canAdmin ? (
-          <NameField id={id} name={data.device.name} />
-        ) : (
-          <span className="bp-reactor__name">{data.device.name}</span>
-        )
-      ) : null}
       {displayOptions.showTags && tag?.service ? (
         <span className="bp-reactor__service">{tag.service}</span>
       ) : null}

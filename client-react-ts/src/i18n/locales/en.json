@@ -220,7 +220,6 @@
   "deviceSettings": {
     "eyebrow": "Settings",
     "aria": "Device settings",
-    "deviceName": "Device name",
     "renameHint": "Only owners and admins can rename this device.",
     "saving": "Saving…",
     "saved": "Saved",
@@ -281,8 +280,6 @@
   },
   "deviceMenu": {
     "settings": "Device settings",
-    "rename": "Rename",
-    "share": "Share",
     "delete": "Delete device",
     "leave": "Leave device",
     "options": "{{name}} options"
@@ -375,18 +372,6 @@
     "nameAcidSource": "Dosing pump",
     "nameBaseSource": "Dosing pump",
     "nameMembraneCell": "Membrane cell",
-    "controlSection": "Control",
-    "namePlc": "PLC",
-    "plcRaspberryPi": "Raspberry Pi",
-    "plcRaspberryPiHint": "PLC on a Raspberry Pi with a relay board; wires to every valve, pump and sensor",
-    "plcRevPi": "Revolution Pi",
-    "plcRevPiHint": "Revolution Pi base module with DIO and AIO expansion modules on a DIN rail",
-    "plcIndustrial": "Industrial PLC",
-    "plcIndustrialHint": "Industrial PLC CPU with signal modules (Modbus / OPC UA)",
-    "plcPlatform": "Controller platform",
-    "plcShortPi": "Pi",
-    "plcShortRevPi": "RevPi",
-    "plcShortIndustrial": "PLC",
     "stateOpen": "Open",
     "stateClosed": "Closed",
     "stateOn": "On",
@@ -559,8 +544,7 @@
     "layerAll": "All layers",
     "layerWater": "Water",
     "layerAir": "Air system",
-    "layerThermal": "Thermal jacket",
-    "layerControl": "Control system"
+    "layerThermal": "Thermal jacket"
   },
   "tagging": {
     "eyebrow": "P&ID Annotation",

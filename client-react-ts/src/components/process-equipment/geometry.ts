@@ -18,11 +18,6 @@ export const PUMP_DISCHARGE_DX = -42;
  */
 export const HEAT_EXCHANGER_INLET_DX = -68;
 export const HEAT_EXCHANGER_OUTLET_DX = 62;
-/**
- * PLC cabinet mounting plate, relative to center. Signal cables leave
- * through its top and bottom edges.
- */
-export const PLC_PLATE = { left: -112, right: 112, top: -84, bottom: 84 } as const;
 /** X offset of the dose skid ferrule tip relative to center (before flip/rotation). */
 export const DOSE_OUTLET_DX = 65;
 

@@ -5,7 +5,6 @@ import type {
 } from "../../../components/Canvas/BioreactorCard";
 import type { PushToast } from "../../../components/bioreactor/useBioreactorController";
 import type { BioreactorPiping } from "../../../lib/bioreactorGeometry";
-import type { ControllerPlatform } from "../../../lib/edgeController";
 import type { PipeNetworkRoles } from "../../../lib/pipeNetwork";
 import type { ReactorUtilityAvailability } from "../../../lib/reactorUtilitySupply";
 import type {
@@ -19,7 +18,7 @@ import type { CanvasLayerVisibility } from "./canvasLayers";
 export type CanvasDisplayOptions = {
   /** Show AutoCAD Plant 3D-style P&ID tag plates & service lines (e.g. BR-101, FCV-101). */
   showTags: boolean;
-  /** Which plant systems are drawn: process water, air, thermal jacket, control system. */
+  /** Which plant systems are drawn: process water, air, thermal jacket. */
   layers: CanvasLayerVisibility;
 };
 
@@ -39,10 +38,6 @@ export type BlueprintContextValue = {
   displayOptions: CanvasDisplayOptions;
   /** Applies immediately, then saves to the device config (reverts on failure). */
   setPiping: (deviceId: string, piping: BioreactorPiping) => void;
-  /** Applies immediately, then saves the unit name (reverts on failure). */
-  renameDevice: (deviceId: string, name: string) => void;
-  /** Bumped to focus a unit's name field on the canvas (Rename in the context menu). */
-  nameFocus: { id: string; key: number } | null;
   /** Connection pipe picked in edit mode; shows its remove button. */
   selectedPipeId: string | null;
   removePipe: (edgeId: string) => void;
@@ -52,8 +47,6 @@ export type BlueprintContextValue = {
   alignPipe: (edgeId: string) => void;
   /** Open the AutoCAD Plant 3D-style Assign Tag dialog for a unit. */
   openAssignTag: (deviceId: string) => void;
-  /** Switch a PLC's controller platform (redraws its cabinet; undoable). */
-  setPlcPlatform: (deviceId: string, platform: ControllerPlatform) => void;
   /** Flow direction through every pipe and fitting, inferred from the reactor nozzles. */
   pipeNetwork: PipeNetworkRoles | null;
   /** Utility sources reachable to each bioreactor (jacket / air / dose). */

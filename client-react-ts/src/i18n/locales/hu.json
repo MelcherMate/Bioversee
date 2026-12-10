@@ -220,7 +220,6 @@
   "deviceSettings": {
     "eyebrow": "Beállítások",
     "aria": "Eszközbeállítások",
-    "deviceName": "Eszköz neve",
     "renameHint": "Csak tulajdonosok és adminok nevezhetik át ezt az eszközt.",
     "saving": "Mentés…",
     "saved": "Mentve",
@@ -281,8 +280,6 @@
   },
   "deviceMenu": {
     "settings": "Eszközbeállítások",
-    "rename": "Átnevezés",
-    "share": "Megosztás",
     "delete": "Eszköz törlése",
     "leave": "Eszköz elhagyása",
     "options": "{{name}} beállításai"
@@ -375,18 +372,6 @@
     "nameAcidSource": "Adagolószivattyú",
     "nameBaseSource": "Adagolószivattyú",
     "nameMembraneCell": "Membráncella",
-    "controlSection": "Vezérlés",
-    "namePlc": "PLC",
-    "plcRaspberryPi": "Raspberry Pi",
-    "plcRaspberryPiHint": "PLC Raspberry Pi-on relékártyával; minden szelephez, szivattyúhoz és érzékelőhöz bekötve",
-    "plcRevPi": "Revolution Pi",
-    "plcRevPiHint": "Revolution Pi alapmodul DIO és AIO bővítőmodulokkal kalapsínen",
-    "plcIndustrial": "Ipari PLC",
-    "plcIndustrialHint": "Ipari PLC CPU jelmodulokkal (Modbus / OPC UA)",
-    "plcPlatform": "Vezérlő platform",
-    "plcShortPi": "Pi",
-    "plcShortRevPi": "RevPi",
-    "plcShortIndustrial": "PLC",
     "stateOpen": "Nyitva",
     "stateClosed": "Zárva",
     "stateOn": "Be",
@@ -559,8 +544,7 @@
     "layerAll": "Minden réteg",
     "layerWater": "Víz",
     "layerAir": "Levegőrendszer",
-    "layerThermal": "Hőköpeny",
-    "layerControl": "Vezérlőrendszer"
+    "layerThermal": "Hőköpeny"
   },
   "tagging": {
     "eyebrow": "P&ID jelölés",
