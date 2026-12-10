@@ -91,6 +91,21 @@ export async function deleteNotification(
   if (error) throw error;
 }
 
+/** Persist a controller offline event to the user's notification inbox (server-debounced). */
+export async function notifyControllerOffline(input: {
+  deviceId: string;
+  title: string;
+  body?: string;
+}): Promise<string | null> {
+  const { data, error } = await supabase.rpc("notify_controller_offline", {
+    p_device_id: input.deviceId,
+    p_title: input.title,
+    p_body: input.body ?? null,
+  });
+  if (error) throw error;
+  return (data as string | null) ?? null;
+}
+
 export function isPendingInviteNotification(
   notification: AppNotification
 ): boolean {

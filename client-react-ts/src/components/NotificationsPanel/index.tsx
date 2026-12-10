@@ -229,9 +229,7 @@ function NotificationsPanel({
               <li
                 key={notification.id}
                 className={`notif-panel__item ${
-                  !notification.read_at && pendingInvite
-                    ? "notif-panel__item--unread"
-                    : ""
+                  !notification.read_at ? "notif-panel__item--unread" : ""
                 }`}
               >
                 <div className="notif-panel__item-top">

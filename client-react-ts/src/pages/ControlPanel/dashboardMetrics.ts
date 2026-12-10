@@ -13,7 +13,9 @@ import { formatReducerCallout } from "../../lib/pipeStandards";
 import type { PlantConnection } from "../../lib/plantGraph";
 import { parsePlantTag } from "../../lib/plantTags";
 
-const ONLINE_MS = 2 * 60 * 1000;
+/** Fallback when live presence isn't synced yet — keep short so cards don't linger Online. */
+export const ONLINE_MS = 45 * 1000;
+export const STALE_MS = 3 * 60 * 1000;
 
 export type ProcessAlert = {
   id: string;

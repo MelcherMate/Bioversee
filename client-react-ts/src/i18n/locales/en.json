@@ -1007,6 +1007,8 @@
       "offline": "Offline",
       "unbound": "Unbound"
     },
+    "offlineToastTitle": "{{name}} went offline",
+    "offlineToastBody": "The controller bridge dropped. Check power, network, or Remote Shell once it’s back.",
     "onlineCount": "{{online}}/{{total}} online",
     "metricProtocol": "Protocol",
     "metricIo": "I/O",

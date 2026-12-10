@@ -14,7 +14,8 @@ from urllib.parse import quote
 
 log = logging.getLogger("bioversee.realtime")
 
-HEARTBEAT_INTERVAL_S = 22.0
+# Keep short so Controllers Online flips promptly after power/network loss.
+HEARTBEAT_INTERVAL_S = 10.0
 MAX_CLOCK_SKEW_MS = 180_000
 MAX_TRACKED_SESSIONS = 128
 
@@ -40,8 +41,8 @@ async def _open_websocket(url: str) -> Any:
             url,
             open_timeout=10.0,
             close_timeout=3.0,
-            ping_interval=20.0,
-            ping_timeout=20.0,
+            ping_interval=8.0,
+            ping_timeout=8.0,
             max_size=1_048_576,
         )
     except ImportError:
@@ -51,8 +52,8 @@ async def _open_websocket(url: str) -> Any:
             url,
             open_timeout=10.0,
             close_timeout=3.0,
-            ping_interval=20.0,
-            ping_timeout=20.0,
+            ping_interval=8.0,
+            ping_timeout=8.0,
             max_size=1_048_576,
         )
 

@@ -19,6 +19,8 @@ export type PlcIoAck = {
 export type PlcLiveSnapshot = {
   deviceId: string;
   channelSubscribed: boolean;
+  /** True after the first Realtime presence sync for this hub. */
+  presenceSynced: boolean;
   plcPresent: boolean;
   online: boolean;
   liveAuthReady: boolean;
@@ -136,10 +138,14 @@ async function hmacSha256Hex(key: CryptoKey, message: string): Promise<string> {
   return bytesToHex(sig);
 }
 
+/** Keep "online" briefly after the last plc_state/pong so short blips don't flap. */
+const STATE_FRESH_MS = 8_000;
+
 function initialSnapshot(deviceId: string): PlcLiveSnapshot {
   return {
     deviceId,
     channelSubscribed: false,
+    presenceSynced: false,
     plcPresent: false,
     online: false,
     liveAuthReady: false,
@@ -228,7 +234,8 @@ async function ensureTicket(hub: PlcHub): Promise<LiveTicket | null> {
 function notifyHub(hub: PlcHub) {
   const now = Date.now();
   const stateFresh =
-    hub.snapshot.lastStateAt != null && now - hub.snapshot.lastStateAt < 14_000;
+    hub.snapshot.lastStateAt != null &&
+    now - hub.snapshot.lastStateAt < STATE_FRESH_MS;
 
   // Expire stale pending commands > 2.5s
   let pendingChanged = false;
@@ -273,6 +280,7 @@ function syncPlcPresence(hub: PlcHub) {
 
   hub.snapshot = {
     ...hub.snapshot,
+    presenceSynced: true,
     plcPresent: found,
     ...(meta
       ? {
@@ -560,6 +568,14 @@ function getOrCreateHub(deviceId: string): PlcHub {
     });
 
   const sendPing = () => {
+    // Expire stateFresh after power loss even if presence already left.
+    if (
+      hub.snapshot.online &&
+      !hub.snapshot.plcPresent &&
+      hub.snapshot.lastStateAt != null
+    ) {
+      notifyHub(hub);
+    }
     if (!hub.snapshot.channelSubscribed) return;
     void channel.send({
       type: "broadcast",
@@ -592,13 +608,18 @@ function getOrCreateHub(deviceId: string): PlcHub {
         status === "CHANNEL_ERROR" ||
         status === "TIMED_OUT"
       ) {
-        hub.snapshot = { ...hub.snapshot, channelSubscribed: false };
+        hub.snapshot = {
+          ...hub.snapshot,
+          channelSubscribed: false,
+          presenceSynced: false,
+          plcPresent: false,
+        };
         notifyHub(hub);
       }
     });
   });
 
-  hub.pingTimer = window.setInterval(sendPing, 6000);
+  hub.pingTimer = window.setInterval(sendPing, 3000);
   hubs.set(id, hub);
   return hub;
 }

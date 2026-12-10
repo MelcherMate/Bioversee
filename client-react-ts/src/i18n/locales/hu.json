@@ -1007,6 +1007,8 @@
       "offline": "Offline",
       "unbound": "Nincs kötve"
     },
+    "offlineToastTitle": "{{name}} offline lett",
+    "offlineToastBody": "A vezérlő híd megszakadt. Ellenőrizze a tápellátást, a hálózatot, vagy a Remote Shellt, ha visszajött.",
     "onlineCount": "{{online}}/{{total}} online",
     "metricProtocol": "Protokoll",
     "metricIo": "I/O",

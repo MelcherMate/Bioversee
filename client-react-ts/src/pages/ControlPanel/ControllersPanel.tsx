@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import {
@@ -7,6 +7,7 @@ import {
   SettingsOutline,
   TerminalOutline,
 } from "react-ionicons";
+import { ToastStack, useToasts } from "../../components/Toast";
 import type { AccessibleDevice, DeviceCardSnapshot } from "../../lib/devices";
 import {
   CONTROLLER_PLATFORM_BY_ID,
@@ -19,9 +20,11 @@ import {
   type ControllerProtocol,
   type DeviceCredentialSummary,
 } from "../../lib/edgeController";
+import { notifyControllerOffline } from "../../lib/notifications";
+import { emitNotificationsChanged } from "../../lib/notificationsSync";
 import { subscribePlcLive, type PlcLiveSnapshot } from "../../lib/plcLive";
 import { parsePlantTag } from "../../lib/plantTags";
-import { snapshotLatestMs } from "./dashboardMetrics";
+import { ONLINE_MS, STALE_MS, snapshotLatestMs } from "./dashboardMetrics";
 
 import type { ControllerModalTab } from "./ControllerSpecModal";
 
@@ -65,10 +68,13 @@ export default function ControllersPanel({
   onConfigure,
 }: ControllersPanelProps) {
   const { t } = useTranslation();
+  const { toasts, push, dismiss } = useToasts();
   const [filter, setFilter] = useState<ControllerFilter>("all");
   const [liveByDevice, setLiveByDevice] = useState<
     Record<string, PlcLiveSnapshot>
   >({});
+  const prevHeartbeatRef = useRef<Record<string, HeartbeatState>>({});
+  const offlineNotifyBusyRef = useRef<Set<string>>(new Set());
 
   const deviceIdsKey = useMemo(
     () => devices.map((d) => d.id).join(","),
@@ -114,6 +120,11 @@ export default function ControllersPanel({
       const termState = parseTerminalState(device.config);
       const piHost = parsePiHostInfo(device.config);
       const live = liveByDevice[device.id];
+      const bound =
+        creds.length > 0 ||
+        wiring.length > 0 ||
+        Boolean(cfg.host) ||
+        Boolean(piHost.hostname);
       const credTimes = creds
         .map((c) => (c.last_used_at ? Date.parse(c.last_used_at) : NaN))
         .filter((n) => Number.isFinite(n));
@@ -129,14 +140,21 @@ export default function ControllersPanel({
           : null;
 
       let heartbeat: HeartbeatState = "unbound";
-      if (live?.online) {
+      // Live presence is authoritative once synced — don't keep Online from stale DB ages.
+      if (live?.channelSubscribed && live.presenceSynced) {
+        if (live.online) {
+          heartbeat = "online";
+        } else if (bound) {
+          heartbeat = "offline";
+        }
+      } else if (live?.online) {
         heartbeat = "online";
       } else if (latestMs != null) {
         const ageMs = Date.now() - latestMs;
-        if (ageMs < 2 * 60 * 1000) heartbeat = "online";
-        else if (ageMs < 15 * 60 * 1000) heartbeat = "stale";
+        if (ageMs < ONLINE_MS) heartbeat = "online";
+        else if (ageMs < STALE_MS) heartbeat = "stale";
         else heartbeat = "offline";
-      } else if (creds.length > 0 || wiring.length > 0 || cfg.host || piHost.hostname) {
+      } else if (bound) {
         heartbeat = "offline";
       }
 
@@ -218,8 +236,50 @@ export default function ControllersPanel({
     return rows;
   }, [rows, filter]);
 
+  useEffect(() => {
+    for (const row of rows) {
+      const id = row.device.id;
+      const prev = prevHeartbeatRef.current[id];
+      const next = row.heartbeat;
+      prevHeartbeatRef.current[id] = next;
+
+      if (prev !== "online") continue;
+      if (next !== "offline" && next !== "stale") continue;
+      if (offlineNotifyBusyRef.current.has(id)) continue;
+      offlineNotifyBusyRef.current.add(id);
+
+      const label =
+        row.cfg.unit_id ||
+        row.host ||
+        row.device.name ||
+        t("controllerPanel.processUnit");
+      const title = t("controllerPanel.offlineToastTitle", { name: label });
+      const detail = t("controllerPanel.offlineToastBody");
+
+      push("warning", title, detail);
+
+      void notifyControllerOffline({
+        deviceId: id,
+        title,
+        body: detail,
+      })
+        .then(() => {
+          emitNotificationsChanged();
+        })
+        .catch(() => {
+          /* inbox write is best-effort; toast already shown */
+        })
+        .finally(() => {
+          window.setTimeout(() => {
+            offlineNotifyBusyRef.current.delete(id);
+          }, 60_000);
+        });
+    }
+  }, [rows, push, t]);
+
   return (
     <section className="cp-panel cp-ctrl">
+      <ToastStack toasts={toasts} onDismiss={dismiss} />
       <div className="cp-panel__head">
         <div className="cp-panel__title-group">
           <h3 className="cp-panel__title">{t("controllerPanel.sectionTitle")}</h3>
