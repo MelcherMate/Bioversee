@@ -12,7 +12,6 @@ import {
 } from "../../lib/accountSessions";
 import { LANGUAGE_OPTIONS, type AppLanguage } from "../../lib/appearance";
 import { useAppearance } from "../../lib/AppearanceProvider";
-import { APP_HOME_PATH } from "../../lib/sharing";
 import type { AppUser } from "../../lib/user";
 import { LogoMark, Wordmark } from "../BrandLogo";
 import AccountMenu from "../AccountMenu";
@@ -120,11 +119,6 @@ function MarketingHeader({ user = null }: MarketingHeaderProps) {
           <Wordmark height={20} className="mkt-header__wordmark" title={t("common.brand")} />
           <LogoMark size={30} className="mkt-header__logo-mark" title={t("common.brand")} />
         </Link>
-        {user && (
-          <Link to={APP_HOME_PATH} className="mkt-header__back">
-            {t("landing.backToControls")}
-          </Link>
-        )}
       </div>
 
       <div className="mkt-header__actions">
