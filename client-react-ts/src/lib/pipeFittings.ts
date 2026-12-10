@@ -8,6 +8,8 @@ import {
   HEAT_EXCHANGER_INLET_DX,
   HEAT_EXCHANGER_OUTLET_DX,
   PUMP_DISCHARGE_DX,
+  WATER_SINK_INLET_DX,
+  WATER_SOURCE_OUTLET_DX,
 } from "../components/process-equipment/geometry";
 import {
   AIR_PIPE_OD,
@@ -707,7 +709,7 @@ export function fittingPortSeats(config: PipeFittingConfig): FittingPortPoint[] 
     }
     case "water_source": {
       const flipX = (x: number) => (config.flip ? size - x : x);
-      return [{ id: "outlet", x: flipX(size), y: cy }];
+      return [{ id: "outlet", x: flipX(cx + WATER_SOURCE_OUTLET_DX), y: cy }];
     }
     case "air_compressor":
       return [{ id: "outlet", x: size, y: cy }];
@@ -720,7 +722,7 @@ export function fittingPortSeats(config: PipeFittingConfig): FittingPortPoint[] 
     }
     case "water_sink": {
       const flipX = (x: number) => (config.flip ? size - x : x);
-      return [{ id: "inlet", x: flipX(0), y: cy }];
+      return [{ id: "inlet", x: flipX(cx + WATER_SINK_INLET_DX), y: cy }];
     }
     case "membrane_cell": {
       const flipX = (x: number) => (config.flip ? size - x : x);

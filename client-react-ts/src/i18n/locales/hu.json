@@ -342,7 +342,7 @@
     "waterSource": "Vízforrás",
     "waterSourceHint": "Nyomás alatti tápvíztartály elzárószeleppel és átfolyásjelzővel",
     "waterSink": "Vízelvezető",
-    "waterSinkHint": "Légmegszakításos lefolyótölcsér és rácsos elvezető akna",
+    "waterSinkHint": "Légmegszakításos kúpos lefolyótölcsér és elvezető akna",
     "airCompressor": "Kompresszor",
     "airCompressorHint": "Kéthengeres kompresszor-egység a sparger légvezetékéhez",
     "jacketUtility": "Hőcserélő",
@@ -543,16 +543,11 @@
     "labelsMenu": "Vászon rétegek és címkék",
     "labelsMenuTitle": "Látható a vásznon",
     "toggleShowTags": "P&ID pozíciószámok (Tag)",
-    "toggleShowTagsHint": "pl. BR-101, FCV-101, P-101A",
     "layersTitle": "Rétegek",
     "layerAll": "Minden réteg",
-    "layerAllHint": "{{count}} / {{total}} látható",
     "layerWater": "Víz",
-    "layerWaterHint": "Folyamatcsövek és eszközök, reaktor töltés és ürítés",
     "layerAir": "Levegőrendszer",
-    "layerAirHint": "Kompresszor, levegőcsövek, reaktor porlasztó",
-    "layerThermal": "Hőköpeny",
-    "layerThermalHint": "Hőcserélők, köpenycsövek, reaktor köpeny"
+    "layerThermal": "Hőköpeny"
   },
   "tagging": {
     "eyebrow": "P&ID jelölés",

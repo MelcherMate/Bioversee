@@ -21,32 +21,40 @@ export const HEAT_EXCHANGER_OUTLET_DX = 62;
 /** X offset of the dose skid ferrule tip relative to center (before flip/rotation). */
 export const DOSE_OUTLET_DX = 65;
 
-/** X offset where the water source's exposed coaxial outlet stub starts (centered coords). */
+/**
+ * X offset (centered coords) of the water source's outer bolted flange face —
+ * plant pipe joins directly into the bolted flange (no mid-air stick-out stub).
+ */
+export const WATER_SOURCE_OUTLET_DX = 78;
+/** Internal manifold-to-flange water throat (centered coords: 58 → 78). */
 export const WATER_SOURCE_STUB_X = 58;
-/** Exposed water-source outlet stub length in authoring px (58 → +120). */
-export const WATER_SOURCE_STUB_LEN = EQUIPMENT_HALF - WATER_SOURCE_STUB_X;
+export const WATER_SOURCE_STUB_LEN =
+  WATER_SOURCE_OUTLET_DX - WATER_SOURCE_STUB_X;
 
-/** Geometry of the water sink's 90° gooseneck drain spout & open air-break drop (centered coords). */
-export const WATER_SINK_FLANGE_X = -76;
-export const WATER_SINK_BEND_START_X = -6;
+/**
+ * Geometry of the water sink's bolted inlet flange, 90° gooseneck drain spout,
+ * open air-break drop, and conical tundish funnel mouth (centered coords).
+ */
+export const WATER_SINK_FLANGE_X = -64;
+export const WATER_SINK_INLET_DX = WATER_SINK_FLANGE_X;
+export const WATER_SINK_BEND_START_X = -16;
 export const WATER_SINK_BEND_R = 22;
 export const WATER_SINK_SPOUT_X = WATER_SINK_BEND_START_X + WATER_SINK_BEND_R;
-export const WATER_SINK_SPOUT_TIP_Y = 25;
-export const WATER_SINK_GRATE_Y = 46;
-export const WATER_SINK_POOL_REACH_Y = 74;
+export const WATER_SINK_SPOUT_TIP_Y = 22;
+export const WATER_SINK_FUNNEL_Y = 37;
+export const WATER_SINK_POOL_REACH_Y = 43;
 
-/** Path length (authoring px) from (-120, 0) around the 90° drain elbow to the spout tip. */
+/** Path length (authoring px) from inlet flange throat around the 90° elbow to the spout tip. */
 export const WATER_SINK_ELBOW_LEN =
-  EQUIPMENT_HALF +
-  WATER_SINK_BEND_START_X +
-  (Math.PI / 2) * WATER_SINK_BEND_R +
-  (WATER_SINK_SPOUT_TIP_Y - WATER_SINK_BEND_R);
+  WATER_SINK_BEND_START_X -
+  (WATER_SINK_FLANGE_X + 10) +
+  (Math.PI / 2) * WATER_SINK_BEND_R;
 
-/** Path length (authoring px) of the open air-break jet from spout tip into the sump pool. */
+/** Path length (authoring px) of the open air-break jet from spout tip into the conical funnel mouth. */
 export const WATER_SINK_JET_LEN =
-  WATER_SINK_POOL_REACH_Y - WATER_SINK_SPOUT_TIP_Y;
+  WATER_SINK_POOL_REACH_Y - (WATER_SINK_SPOUT_TIP_Y - 1);
 
-/** Total water-sink passage length (authoring px) from inlet port into sump pool. */
+/** Total water-sink passage length (authoring px) from inlet flange into the funnel mouth. */
 export const WATER_SINK_PASSAGE_LEN =
   WATER_SINK_ELBOW_LEN + WATER_SINK_JET_LEN;
 

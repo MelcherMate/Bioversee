@@ -4,16 +4,10 @@ import { useTranslation } from "react-i18next";
 import type { CanvasDisplayOptions } from "./BlueprintContext";
 import { CANVAS_LAYERS, type CanvasLayer } from "./canvasLayers";
 
-const LAYER_TEXT: Record<CanvasLayer, { name: string; hint: string }> = {
-  water: {
-    name: "controlPanel.layerWater",
-    hint: "controlPanel.layerWaterHint",
-  },
-  air: { name: "controlPanel.layerAir", hint: "controlPanel.layerAirHint" },
-  thermal: {
-    name: "controlPanel.layerThermal",
-    hint: "controlPanel.layerThermalHint",
-  },
+const LAYER_NAME: Record<CanvasLayer, string> = {
+  water: "controlPanel.layerWater",
+  air: "controlPanel.layerAir",
+  thermal: "controlPanel.layerThermal",
 };
 
 export const CANVAS_GRID_GAP = 18;
@@ -364,13 +358,8 @@ export default function CanvasToolbar({
               </p>
 
               <label className="bp-labels-popover__row">
-                <span className="bp-labels-popover__copy">
-                  <span className="bp-labels-popover__name">
-                    {t("controlPanel.toggleShowTags")}
-                  </span>
-                  <span className="bp-labels-popover__hint">
-                    {t("controlPanel.toggleShowTagsHint")}
-                  </span>
+                <span className="bp-labels-popover__name">
+                  {t("controlPanel.toggleShowTags")}
                 </span>
                 <input
                   type="checkbox"
@@ -390,16 +379,8 @@ export default function CanvasToolbar({
               </p>
 
               <label className="bp-labels-popover__row">
-                <span className="bp-labels-popover__copy">
-                  <span className="bp-labels-popover__name">
-                    {t("controlPanel.layerAll")}
-                  </span>
-                  <span className="bp-labels-popover__hint">
-                    {t("controlPanel.layerAllHint", {
-                      count: visibleLayers,
-                      total: CANVAS_LAYERS.length,
-                    })}
-                  </span>
+                <span className="bp-labels-popover__name">
+                  {t("controlPanel.layerAll")}
                 </span>
                 <input
                   type="checkbox"
@@ -414,21 +395,9 @@ export default function CanvasToolbar({
               </label>
 
               {CANVAS_LAYERS.map((layer) => (
-                <label
-                  key={layer}
-                  className="bp-labels-popover__row bp-labels-popover__row--layer"
-                >
-                  <span
-                    className={`bp-labels-popover__swatch is-${layer}`}
-                    aria-hidden="true"
-                  />
-                  <span className="bp-labels-popover__copy">
-                    <span className="bp-labels-popover__name">
-                      {t(LAYER_TEXT[layer].name)}
-                    </span>
-                    <span className="bp-labels-popover__hint">
-                      {t(LAYER_TEXT[layer].hint)}
-                    </span>
+                <label key={layer} className="bp-labels-popover__row">
+                  <span className="bp-labels-popover__name">
+                    {t(LAYER_NAME[layer])}
                   </span>
                   <input
                     type="checkbox"

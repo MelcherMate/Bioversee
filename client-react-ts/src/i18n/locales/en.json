@@ -342,7 +342,7 @@
     "waterSource": "Water source",
     "waterSourceHint": "Pressurized feed-water supply tank with isolation valve & flow sight",
     "waterSink": "Water sink",
-    "waterSinkHint": "Air-break drain tundish & grated effluent sump for line discharge",
+    "waterSinkHint": "Air-break conical drain tundish & effluent sump for line discharge",
     "airCompressor": "Air compressor",
     "airCompressorHint": "Twin-cylinder compressor skid for sparger air piping",
     "jacketUtility": "Heat exchanger",
@@ -543,16 +543,11 @@
     "labelsMenu": "Canvas layers & tags",
     "labelsMenuTitle": "Visible on canvas",
     "toggleShowTags": "Assigned P&ID tags",
-    "toggleShowTagsHint": "e.g. BR-101, FCV-101, P-101A",
     "layersTitle": "Layers",
     "layerAll": "All layers",
-    "layerAllHint": "{{count}} of {{total}} shown",
     "layerWater": "Water",
-    "layerWaterHint": "Process pipes & equipment, reactor fill & drain",
     "layerAir": "Air system",
-    "layerAirHint": "Compressor, air pipes, reactor sparger",
-    "layerThermal": "Thermal jacket",
-    "layerThermalHint": "Heat exchangers, jacket pipes, reactor jacket"
+    "layerThermal": "Thermal jacket"
   },
   "tagging": {
     "eyebrow": "P&ID Annotation",

@@ -342,7 +342,7 @@
     "waterSource": "Wasserquelle",
     "waterSourceHint": "Druckbeaufschlagter Speisewasserbehälter mit Absperrventil und Schauglas",
     "waterSink": "Wasserablauf",
-    "waterSinkHint": "Ablauftrichter mit freiem Auslauf und vergittertem Ablaufsumpf",
+    "waterSinkHint": "Konischer Ablauftrichter mit freiem Auslauf und Ablaufsumpf",
     "airCompressor": "Luftkompressor",
     "airCompressorHint": "Zweizylinder-Kompressor-Skid für Sparger-Luftleitungen",
     "jacketUtility": "Wärmetauscher",
@@ -543,16 +543,11 @@
     "labelsMenu": "Canvas-Ebenen & Tags",
     "labelsMenuTitle": "Auf dem Canvas sichtbar",
     "toggleShowTags": "Zugewiesene R&I-Tags",
-    "toggleShowTagsHint": "z. B. BR-101, FCV-101, P-101A",
     "layersTitle": "Ebenen",
     "layerAll": "Alle Ebenen",
-    "layerAllHint": "{{count}} von {{total}} sichtbar",
     "layerWater": "Wasser",
-    "layerWaterHint": "Prozessrohre & -geräte, Reaktor-Zu- & Ablauf",
     "layerAir": "Luftsystem",
-    "layerAirHint": "Kompressor, Luftleitungen, Reaktor-Sparger",
-    "layerThermal": "Temperiermantel",
-    "layerThermalHint": "Wärmetauscher, Mantelleitungen, Reaktormantel"
+    "layerThermal": "Temperiermantel"
   },
   "tagging": {
     "eyebrow": "R&I-Beschriftung",

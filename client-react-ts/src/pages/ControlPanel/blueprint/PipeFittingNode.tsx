@@ -44,10 +44,12 @@ import {
   WATER_SINK_BEND_R,
   WATER_SINK_BEND_START_X,
   WATER_SINK_ELBOW_LEN,
+  WATER_SINK_FLANGE_X,
   WATER_SINK_JET_LEN,
   WATER_SINK_POOL_REACH_Y,
   WATER_SINK_SPOUT_TIP_Y,
   WATER_SINK_SPOUT_X,
+  WATER_SOURCE_OUTLET_DX,
   WATER_SOURCE_STUB_X,
 } from "../../../components/process-equipment/geometry";
 import {
@@ -215,7 +217,7 @@ function sinkPassageRuns(
   return [
     {
       key: "sink:elbow",
-      d: `M 0 ${cy} H ${cx + WATER_SINK_BEND_START_X} A ${WATER_SINK_BEND_R} ${WATER_SINK_BEND_R} 0 0 1 ${cx + WATER_SINK_SPOUT_X} ${cy + WATER_SINK_BEND_R} V ${cy + WATER_SINK_SPOUT_TIP_Y}`,
+      d: `M ${cx + WATER_SINK_FLANGE_X + 10} ${cy} H ${cx + WATER_SINK_BEND_START_X} A ${WATER_SINK_BEND_R} ${WATER_SINK_BEND_R} 0 0 1 ${cx + WATER_SINK_SPOUT_X} ${cy + WATER_SINK_BEND_R}`,
       length: WATER_SINK_ELBOW_LEN,
       waterOd: inletOd,
     },
@@ -223,7 +225,7 @@ function sinkPassageRuns(
       key: "sink:jet",
       d: `M ${cx + WATER_SINK_SPOUT_X} ${cy + WATER_SINK_SPOUT_TIP_Y - 1} V ${cy + WATER_SINK_POOL_REACH_Y}`,
       length: WATER_SINK_JET_LEN,
-      waterOd: Math.max(10, inletOd * 0.66),
+      waterOd: Math.max(11, inletOd * 0.66),
     },
   ];
 }
@@ -288,7 +290,7 @@ function corridorPath(
 
   if (config.kind === "water_source") {
     if (from === "column" && to === "outlet") {
-      return `M ${cx + WATER_SOURCE_STUB_X} ${cy} H ${size}`;
+      return `M ${cx + WATER_SOURCE_STUB_X} ${cy} H ${cx + WATER_SOURCE_OUTLET_DX}`;
     }
   }
 
@@ -711,7 +713,7 @@ function FittingDrawing({
       ? waterSegs.find((seg) => seg.key === "sink:jet")
       : undefined;
   const sinkFlowing = Boolean(
-    sinkJetSeg && sinkJetSeg.head01 > 0.42 && sinkJetSeg.tail01 < 0.92
+    sinkJetSeg && sinkJetSeg.head01 >= 0.72 && sinkJetSeg.tail01 < 0.84
   );
 
   const waterElements = waterSegs.map((seg) => (
@@ -1102,6 +1104,10 @@ export default function PipeFittingNode({
   );
   const size = fittingDrawSize(config);
   const seats = useMemo(() => fittingPortSeats(config), [config]);
+  const seatsKey = useMemo(
+    () => seats.map((s) => `${s.id}:${s.x},${s.y}`).join("|"),
+    [seats]
+  );
   const mode = isForkKind(config.kind)
     ? (pipeNetwork?.forkModes.get(id) ?? null)
     : null;
@@ -1118,7 +1124,15 @@ export default function PipeFittingNode({
 
   useEffect(() => {
     updateNodeInternals(id);
-  }, [id, size, config.rotation, config.flip, branchCount, updateNodeInternals]);
+  }, [
+    id,
+    size,
+    seatsKey,
+    config.rotation,
+    config.flip,
+    branchCount,
+    updateNodeInternals,
+  ]);
 
   const dispatchPatch = (patch: Partial<PipeFittingConfig>) => {
     window.dispatchEvent(
