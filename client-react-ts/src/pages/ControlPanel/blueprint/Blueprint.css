@@ -832,3 +832,75 @@ button.bp-tag-plate:hover {
 .bp-labels-popover__switch:checked::after {
   transform: translateX(14px);
 }
+
+/* Some layers on, some off: knob parked in the middle. */
+.bp-labels-popover__switch:indeterminate {
+  background: color-mix(in srgb, var(--bv-accent, #0d9488) 55%, transparent);
+}
+
+.bp-labels-popover__switch:indeterminate::after {
+  transform: translateX(7px);
+}
+
+.bp-labels-popover__section {
+  margin: 8px 4px 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--bv-line, rgba(15, 23, 42, 0.08));
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--bv-text-tertiary);
+}
+
+.bp-labels-popover__row--layer {
+  justify-content: flex-start;
+}
+
+.bp-labels-popover__row--layer .bp-labels-popover__copy {
+  flex: 1;
+}
+
+/* Media color of each layer, as drawn in its pipes. */
+.bp-labels-popover__swatch {
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  border: 1px solid rgba(15, 23, 42, 0.18);
+}
+
+.bp-labels-popover__swatch.is-water {
+  background: #279ed5;
+}
+
+.bp-labels-popover__swatch.is-air {
+  background: #e2e8f0;
+}
+
+.bp-labels-popover__swatch.is-thermal {
+  background: linear-gradient(90deg, #e11d48 50%, #41e0e0 50%);
+}
+
+/*
+ * Hidden layers: reactor parts that belong to a plant system disappear with
+ * it. Units and pipes on the layer are hidden by the canvas itself.
+ */
+.cp-line__canvas.is-layer-hidden-water .bp-reactor .br-fill-inlet,
+.cp-line__canvas.is-layer-hidden-water .bp-reactor .br-outflow,
+.cp-line__canvas.is-layer-hidden-water .bp-reactor .br-fill-stream,
+.cp-line__canvas.is-layer-hidden-air .bp-reactor .aerator-supply,
+.cp-line__canvas.is-layer-hidden-thermal .bp-reactor .thermal-jacket {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* Their open-end rings go too, so a hidden system cannot be wired by accident. */
+.cp-line__canvas.is-layer-hidden-water .bp-reactor .react-flow__handle[data-handleid="inlet"],
+.cp-line__canvas.is-layer-hidden-water .bp-reactor .react-flow__handle[data-handleid="outlet"],
+.cp-line__canvas.is-layer-hidden-air .bp-reactor .react-flow__handle[data-handleid="air"],
+.cp-line__canvas.is-layer-hidden-thermal .bp-reactor .react-flow__handle[data-handleid="jacket_in"],
+.cp-line__canvas.is-layer-hidden-thermal .bp-reactor .react-flow__handle[data-handleid="jacket_out"] {
+  visibility: hidden;
+  pointer-events: none !important;
+}

@@ -132,6 +132,11 @@ import {
   type CanvasDisplayOptions,
 } from "./BlueprintContext";
 import CanvasToolbar, { CANVAS_GRID_GAP } from "./CanvasToolbar";
+import {
+  ALL_LAYERS_VISIBLE,
+  hiddenLayerClasses,
+  layerForFittingKind,
+} from "./canvasLayers";
 import DeviceLibrary, {
   DEVICE_LIBRARY_MIME,
   type DeviceLibraryPayload,
@@ -165,6 +170,9 @@ import "./Blueprint.css";
 
 function PlantFlowOverlay() {
   const snap = usePlantFlowVisual();
+  const { displayOptions } = useBlueprint();
+  // Open-end spray is process water; it goes with the water layer.
+  if (!displayOptions.layers.water) return null;
   return (
     <ViewportPortal>
       <PipeSprinkle snap={snap} />
@@ -340,10 +348,7 @@ function DeviceFlowNode({ id, data }: NodeProps<Node<DeviceNodeData>>) {
   const { selectedIds, displayOptions } = useBlueprint();
   const selected = selectedIds.includes(id);
   const tag = parsePlantTag(data.device.config);
-  const parts: string[] = [];
-  if (displayOptions.showTags && tag) parts.push(tag.full);
-  if (displayOptions.showNames) parts.push(data.device.name);
-  const label = parts.join(" · ");
+  const label = displayOptions.showTags && tag ? tag.full : "";
   return (
     <div className={`cp-flow-node ${selected ? "is-selected" : ""}`}>
       <div className="cp-flow-node__btn" title={data.device.name}>
@@ -526,16 +531,20 @@ function BlueprintInner({
       const raw = localStorage.getItem("bv.canvas.displayOptions");
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<CanvasDisplayOptions>;
+        const layers = parsed.layers ?? ALL_LAYERS_VISIBLE;
         return {
           showTags: parsed.showTags !== false,
-          showNames: parsed.showNames !== false,
-          showStatus: parsed.showStatus !== false,
+          layers: {
+            water: layers.water !== false,
+            air: layers.air !== false,
+            thermal: layers.thermal !== false,
+          },
         };
       }
     } catch {
       /* ignore */
     }
-    return { showTags: true, showNames: true, showStatus: true };
+    return { showTags: true, layers: { ...ALL_LAYERS_VISIBLE } };
   });
   const onDisplayOptionsChange = useCallback((next: CanvasDisplayOptions) => {
     setDisplayOptions(next);
@@ -1726,6 +1735,21 @@ function BlueprintInner({
   }, []);
 
   // Flow direction through pipes and forks, for arrows and fork chevrons.
+  // Units on a hidden layer are hidden; React Flow also hides their pipes.
+  const flowNodes = useMemo(() => {
+    const { layers } = displayOptions;
+    if (layers.water && layers.air && layers.thermal) return nodes;
+    return nodes.map((node) => {
+      const device = node.data.device;
+      if (!isInlineFittingDevice(device)) return node;
+      const layer = layerForFittingKind(
+        parsePipeFittingConfig(device.config, device).kind
+      );
+      const hidden = layer != null && !layers[layer];
+      return hidden === Boolean(node.hidden) ? node : { ...node, hidden };
+    });
+  }, [nodes, displayOptions]);
+
   const pipeNetwork = useMemo(
     () => inferPipeNetwork(toNetworkDevices(nodes), toNetworkEdges(edges)),
     [nodes, edges]
@@ -2234,12 +2258,16 @@ function BlueprintInner({
       <div className="cp-line">
         {error && <p className="cp-line__error">{error}</p>}
         <div
-          className={["cp-line__canvas", editing ? "is-editing" : ""]
+          className={[
+            "cp-line__canvas",
+            editing ? "is-editing" : "",
+            ...hiddenLayerClasses(displayOptions.layers),
+          ]
             .filter(Boolean)
             .join(" ")}
         >
           <ReactFlow
-            nodes={nodes}
+            nodes={flowNodes}
             edges={edges}
             onNodesChange={handleNodesChange}
             onEdgesChange={onEdgesChange}

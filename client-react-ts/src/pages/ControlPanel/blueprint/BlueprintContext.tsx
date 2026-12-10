@@ -13,14 +13,13 @@ import type {
 } from "../../../lib/thermalLoopColor";
 import type { ThermalLoopLayout } from "../../../lib/thermalLoopTopology";
 import type { AppUser } from "../../../lib/user";
+import type { CanvasLayerVisibility } from "./canvasLayers";
 
 export type CanvasDisplayOptions = {
   /** Show AutoCAD Plant 3D-style P&ID tag plates & service lines (e.g. BR-101, FCV-101). */
   showTags: boolean;
-  /** Show unit names / device types (e.g. Bioreactor, Control valve). */
-  showNames: boolean;
-  /** Show Open / Closed / On / Off status badges above valves, sources, and pumps. */
-  showStatus: boolean;
+  /** Which plant systems are drawn: process water, air, thermal jacket. */
+  layers: CanvasLayerVisibility;
 };
 
 export type BlueprintContextValue = {

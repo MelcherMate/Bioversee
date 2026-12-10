@@ -2,6 +2,19 @@ import { useEffect, useRef, useState } from "react";
 import { GridOutline } from "react-ionicons";
 import { useTranslation } from "react-i18next";
 import type { CanvasDisplayOptions } from "./BlueprintContext";
+import { CANVAS_LAYERS, type CanvasLayer } from "./canvasLayers";
+
+const LAYER_TEXT: Record<CanvasLayer, { name: string; hint: string }> = {
+  water: {
+    name: "controlPanel.layerWater",
+    hint: "controlPanel.layerWaterHint",
+  },
+  air: { name: "controlPanel.layerAir", hint: "controlPanel.layerAirHint" },
+  thermal: {
+    name: "controlPanel.layerThermal",
+    hint: "controlPanel.layerThermalHint",
+  },
+};
 
 export const CANVAS_GRID_GAP = 18;
 
@@ -202,10 +215,21 @@ export default function CanvasToolbar({
     ? `${t("controlPanel.redoAction", { action: redoLabel })} (Ctrl+Y)`
     : `${t("controlPanel.redo")} (Ctrl+Y)`;
 
-  const anyHidden =
-    !displayOptions.showTags ||
-    !displayOptions.showNames ||
-    !displayOptions.showStatus;
+  const visibleLayers = CANVAS_LAYERS.filter(
+    (layer) => displayOptions.layers[layer]
+  ).length;
+  const allLayersOn = visibleLayers === CANVAS_LAYERS.length;
+  const anyHidden = !displayOptions.showTags || !allLayersOn;
+  const setLayer = (layer: CanvasLayer, on: boolean) =>
+    onDisplayOptionsChange({
+      ...displayOptions,
+      layers: { ...displayOptions.layers, [layer]: on },
+    });
+  const setAllLayers = (on: boolean) =>
+    onDisplayOptionsChange({
+      ...displayOptions,
+      layers: { water: on, air: on, thermal: on },
+    });
 
   return (
     <div
@@ -361,49 +385,59 @@ export default function CanvasToolbar({
                 />
               </label>
 
-              <label className="bp-labels-popover__row">
-                <span className="bp-labels-popover__copy">
-                  <span className="bp-labels-popover__name">
-                    {t("controlPanel.toggleShowNames")}
-                  </span>
-                  <span className="bp-labels-popover__hint">
-                    {t("controlPanel.toggleShowNamesHint")}
-                  </span>
-                </span>
-                <input
-                  type="checkbox"
-                  className="bp-labels-popover__switch"
-                  checked={displayOptions.showNames}
-                  onChange={(e) =>
-                    onDisplayOptionsChange({
-                      ...displayOptions,
-                      showNames: e.target.checked,
-                    })
-                  }
-                />
-              </label>
+              <p className="bp-labels-popover__section">
+                {t("controlPanel.layersTitle")}
+              </p>
 
               <label className="bp-labels-popover__row">
                 <span className="bp-labels-popover__copy">
                   <span className="bp-labels-popover__name">
-                    {t("controlPanel.toggleShowStatus")}
+                    {t("controlPanel.layerAll")}
                   </span>
                   <span className="bp-labels-popover__hint">
-                    {t("controlPanel.toggleShowStatusHint")}
+                    {t("controlPanel.layerAllHint", {
+                      count: visibleLayers,
+                      total: CANVAS_LAYERS.length,
+                    })}
                   </span>
                 </span>
                 <input
                   type="checkbox"
                   className="bp-labels-popover__switch"
-                  checked={displayOptions.showStatus}
-                  onChange={(e) =>
-                    onDisplayOptionsChange({
-                      ...displayOptions,
-                      showStatus: e.target.checked,
-                    })
-                  }
+                  checked={allLayersOn}
+                  ref={(el) => {
+                    // Mixed state when only some layers are on.
+                    if (el) el.indeterminate = visibleLayers > 0 && !allLayersOn;
+                  }}
+                  onChange={() => setAllLayers(!allLayersOn)}
                 />
               </label>
+
+              {CANVAS_LAYERS.map((layer) => (
+                <label
+                  key={layer}
+                  className="bp-labels-popover__row bp-labels-popover__row--layer"
+                >
+                  <span
+                    className={`bp-labels-popover__swatch is-${layer}`}
+                    aria-hidden="true"
+                  />
+                  <span className="bp-labels-popover__copy">
+                    <span className="bp-labels-popover__name">
+                      {t(LAYER_TEXT[layer].name)}
+                    </span>
+                    <span className="bp-labels-popover__hint">
+                      {t(LAYER_TEXT[layer].hint)}
+                    </span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    className="bp-labels-popover__switch"
+                    checked={displayOptions.layers[layer]}
+                    onChange={(e) => setLayer(layer, e.target.checked)}
+                  />
+                </label>
+              ))}
             </div>
           ) : null}
         </div>

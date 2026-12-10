@@ -5,6 +5,8 @@ import {
 import {
   DOSE_OUTLET_DX,
   EQUIPMENT_DRAW_SIZE,
+  HEAT_EXCHANGER_INLET_DX,
+  HEAT_EXCHANGER_OUTLET_DX,
   PUMP_DISCHARGE_DX,
 } from "../components/process-equipment/geometry";
 import {
@@ -408,6 +410,8 @@ export function parsePipeFittingConfig(
   const canFlip =
     isForkKind(kind) ||
     kind === "pump" ||
+    kind === "water_source" ||
+    kind === "water_sink" ||
     isJacketUtilityKind(kind) ||
     kind === "membrane_cell";
   const flip = canFlip && (legacyMerge || raw?.flip === true);
@@ -475,6 +479,8 @@ export function pipeFittingConfigPatch(
   const canFlip =
     isForkKind(config.kind) ||
     config.kind === "pump" ||
+    config.kind === "water_source" ||
+    config.kind === "water_sink" ||
     isJacketUtilityKind(config.kind) ||
     config.kind === "membrane_cell";
   const openKinds =
@@ -683,12 +689,13 @@ export function fittingPortSeats(config: PipeFittingConfig): FittingPortPoint[] 
     case "jacket_utility":
     case "hot_water_source":
     case "cold_water_source": {
-      // Flip swaps return/supply sides so the loop can be wired without
-      // crossing (glyph mirrors with the same flip flag).
+      // Ports sit on the heat exchanger's flange faces. Flip swaps
+      // return/supply sides so the loop can be wired without crossing (glyph
+      // mirrors with the same flip flag).
       const flipX = (x: number) => (config.flip ? size - x : x);
       return [
-        { id: "inlet", x: flipX(0), y: cy },
-        { id: "outlet", x: flipX(size), y: cy },
+        { id: "inlet", x: flipX(cx + HEAT_EXCHANGER_INLET_DX), y: cy },
+        { id: "outlet", x: flipX(cx + HEAT_EXCHANGER_OUTLET_DX), y: cy },
       ];
     }
     case "pump": {
@@ -698,7 +705,10 @@ export function fittingPortSeats(config: PipeFittingConfig): FittingPortPoint[] 
         { id: "outlet", x: flipX(cx + PUMP_DISCHARGE_DX), y: 0 },
       ];
     }
-    case "water_source":
+    case "water_source": {
+      const flipX = (x: number) => (config.flip ? size - x : x);
+      return [{ id: "outlet", x: flipX(size), y: cy }];
+    }
     case "air_compressor":
       return [{ id: "outlet", x: size, y: cy }];
     case "dose_utility":
@@ -708,8 +718,10 @@ export function fittingPortSeats(config: PipeFittingConfig): FittingPortPoint[] 
       const flipX = (x: number) => (config.flip ? size - x : x);
       return [{ id: "outlet", x: flipX(cx + DOSE_OUTLET_DX), y: cy }];
     }
-    case "water_sink":
-      return [{ id: "inlet", x: 0, y: cy }];
+    case "water_sink": {
+      const flipX = (x: number) => (config.flip ? size - x : x);
+      return [{ id: "inlet", x: flipX(0), y: cy }];
+    }
     case "membrane_cell": {
       const flipX = (x: number) => (config.flip ? size - x : x);
       return [

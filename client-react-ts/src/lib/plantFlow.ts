@@ -3,6 +3,10 @@ import {
   OUTFLOW_PIPE_OD,
 } from "../components/Canvas/bioreactorLayout";
 import {
+  WATER_SINK_PASSAGE_LEN,
+  WATER_SOURCE_STUB_LEN,
+} from "../components/process-equipment/geometry";
+import {
   VESSEL_FILL_DRAIN_RATE,
   VESSEL_MAX_FILL_UNITS,
 } from "../components/pressure-vessel/constants";
@@ -572,7 +576,7 @@ function capacityFromPort(
       if (config.kind === "water_sink") {
         const cap = link.capacity;
         const sinkOd = fittingHandleOd(config, next.handleId || "inlet");
-        const stubLen = 100 * FITTING_CANVAS_SCALE;
+        const stubLen = WATER_SINK_PASSAGE_LEN * FITTING_CANVAS_SCALE;
         const sinkSteps: FlowStep[] = [
           ...steps,
           {
@@ -818,7 +822,7 @@ export function resolveDrainFlow(
     ? (() => {
         const srcCfg = parsePipeFittingConfig(source.config, source);
         const od = fittingHandleOd(srcCfg, "outlet");
-        const stubLen = 100 * FITTING_CANVAS_SCALE;
+        const stubLen = WATER_SOURCE_STUB_LEN * FITTING_CANVAS_SCALE;
         return [
           {
             kind: "fitting" as const,

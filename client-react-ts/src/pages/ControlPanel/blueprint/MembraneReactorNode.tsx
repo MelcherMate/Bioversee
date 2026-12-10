@@ -207,7 +207,8 @@ export default function MembraneReactorNode({
   const docked = dockedId === id;
   const canAdmin = canAdminDevice(data.device.role);
   const showPiping = editing && isPrimary && canAdmin;
-  const showName = displayOptions.showNames || nameFocus?.id === id;
+  // Names are not drawn on the canvas; the field only appears to rename.
+  const showName = nameFocus?.id === id;
   const charts = controller ? hasMembraneReactorCharts(config.equipment) : false;
 
   const links = useNodeConnections();

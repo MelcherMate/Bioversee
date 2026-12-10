@@ -308,7 +308,8 @@ export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData
   const docked = dockedId === id;
   const canAdmin = canAdminDevice(data.device.role);
   const showPiping = editing && isPrimary && canAdmin;
-  const showName = displayOptions.showNames || nameFocus?.id === id;
+  // Names are not drawn on the canvas; the field only appears to rename.
+  const showName = nameFocus?.id === id;
   const charts = controller ? hasBioreactorCharts(controller.equipment) : false;
   // One pipe per open end on THIS node. sourceHandle/targetHandle name the
   // remote end's seat too — only count when this node owns that seat.

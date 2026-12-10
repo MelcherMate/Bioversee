@@ -11,8 +11,44 @@ export const EQUIPMENT_DRAW_SIZE = 240;
 export const EQUIPMENT_HALF = EQUIPMENT_DRAW_SIZE / 2;
 /** X offset of the pump's top discharge nozzle relative to center (before flip/rotation). */
 export const PUMP_DISCHARGE_DX = -42;
+/**
+ * Heat exchanger return inlet / supply outlet: the outer faces of its bolted
+ * flanges, relative to center (before flip/rotation). Plant jacket pipes join
+ * here directly — the unit has no pipe stubs of its own.
+ */
+export const HEAT_EXCHANGER_INLET_DX = -68;
+export const HEAT_EXCHANGER_OUTLET_DX = 62;
 /** X offset of the dose skid ferrule tip relative to center (before flip/rotation). */
 export const DOSE_OUTLET_DX = 65;
+
+/** X offset where the water source's exposed coaxial outlet stub starts (centered coords). */
+export const WATER_SOURCE_STUB_X = 58;
+/** Exposed water-source outlet stub length in authoring px (58 → +120). */
+export const WATER_SOURCE_STUB_LEN = EQUIPMENT_HALF - WATER_SOURCE_STUB_X;
+
+/** Geometry of the water sink's 90° gooseneck drain spout & open air-break drop (centered coords). */
+export const WATER_SINK_FLANGE_X = -76;
+export const WATER_SINK_BEND_START_X = -8;
+export const WATER_SINK_BEND_R = 24;
+export const WATER_SINK_SPOUT_X = WATER_SINK_BEND_START_X + WATER_SINK_BEND_R;
+export const WATER_SINK_SPOUT_TIP_Y = 28;
+export const WATER_SINK_GRATE_Y = 48;
+export const WATER_SINK_POOL_REACH_Y = 78;
+
+/** Path length (authoring px) from (-120, 0) around the 90° drain elbow to the spout tip. */
+export const WATER_SINK_ELBOW_LEN =
+  EQUIPMENT_HALF +
+  WATER_SINK_BEND_START_X +
+  (Math.PI / 2) * WATER_SINK_BEND_R +
+  (WATER_SINK_SPOUT_TIP_Y - WATER_SINK_BEND_R);
+
+/** Path length (authoring px) of the open air-break jet from spout tip into the sump pool. */
+export const WATER_SINK_JET_LEN =
+  WATER_SINK_POOL_REACH_Y - WATER_SINK_SPOUT_TIP_Y;
+
+/** Total water-sink passage length (authoring px) from inlet port into sump pool. */
+export const WATER_SINK_PASSAGE_LEN =
+  WATER_SINK_ELBOW_LEN + WATER_SINK_JET_LEN;
 
 export const VALVE_VIEWBOX: ViewBox = { x: -120, y: -120, w: 240, h: 240 };
 export const VALVE_PORTS = {

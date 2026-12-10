@@ -217,6 +217,7 @@ import PipeShape from "./PipeShape";
 import { routePipe, type PipeRoute } from "./pipeRoute";
 import { PORT_PIPE_OD, REACTOR_SCALE, isPipePort } from "./ReactorNode";
 import { usePlantFlowVisual } from "./usePlantFlowVisual";
+import { layerForMediaFamily } from "./canvasLayers";
 
 /** Edit-mode cue: arrow above the longest run, pointing source → target. */
 function PipeFlowArrow({
@@ -423,6 +424,7 @@ export default function PipeEdge({
     doseUtilityModes,
     reactorAirModes,
     airCompressorModes,
+    displayOptions,
   } = useBlueprint();
   const sourceNode = useInternalNode(source);
   const targetNode = useInternalNode(target);
@@ -608,6 +610,10 @@ export default function PipeEdge({
     !editing && flow && edgeRate > 0.01 && edgeLitersPerSec > 0.02
   );
 
+  // Pipes on a hidden layer (water / air / thermal) are not drawn at all.
+  const layer = layerForMediaFamily(fam);
+  const layerHidden = layer != null && !displayOptions.layers[layer];
+
   const onRemove = (event: MouseEvent) => {
     event.stopPropagation();
     removePipe(id);
@@ -617,6 +623,8 @@ export default function PipeEdge({
     event.stopPropagation();
     alignPipe(id);
   };
+
+  if (layerHidden) return null;
 
   return (
     <>

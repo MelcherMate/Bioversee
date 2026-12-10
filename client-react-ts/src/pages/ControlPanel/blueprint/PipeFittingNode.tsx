@@ -30,14 +30,26 @@ import {
   JacketUtilityGlyph,
   type JacketUtilityMode,
   MembraneCellGlyph,
+  WaterSinkForegroundCover,
   WaterSinkGlyph,
+  WaterSourceFlangeCover,
   WaterSourceGlyph,
 } from "../../../components/process-equipment/ProcessEquipment";
 import {
   isDoseUtilityKind,
   isJacketUtilityKind,
 } from "../../../lib/pipeFittings";
-import { PUMP_DISCHARGE_DX } from "../../../components/process-equipment/geometry";
+import {
+  PUMP_DISCHARGE_DX,
+  WATER_SINK_BEND_R,
+  WATER_SINK_BEND_START_X,
+  WATER_SINK_ELBOW_LEN,
+  WATER_SINK_JET_LEN,
+  WATER_SINK_POOL_REACH_Y,
+  WATER_SINK_SPOUT_TIP_Y,
+  WATER_SINK_SPOUT_X,
+  WATER_SOURCE_STUB_X,
+} from "../../../components/process-equipment/geometry";
 import {
   canAdminDevice,
   canOperateDevice,
@@ -73,7 +85,6 @@ import {
   THERMAL_FLOW_DASH_COLOR,
   THERMAL_FLOW_DASH_WIDTH,
   THERMAL_FLOW_GAP,
-  THERMAL_FLOW_WIDTH,
   THERMAL_PIPE_OD,
   thermalFlowDashDelayMs,
 } from "../../../lib/pipeMedia";
@@ -82,7 +93,6 @@ import { formatReducerCallout } from "../../../lib/pipeStandards";
 import { parsePlantTag } from "../../../lib/plantTags";
 import {
   thermalFieldColorAt,
-  thermalFieldColorStops,
   type ThermalLoopField,
 } from "../../../lib/thermalLoopColor";
 import { useBlueprint } from "./BlueprintContext";
@@ -192,6 +202,32 @@ function forkPassageRuns(
   return null;
 }
 
+function sinkPassageRuns(
+  config: PipeFittingConfig,
+  from: string,
+  to: string
+): ForkRun[] | null {
+  if (config.kind !== "water_sink" || to !== "sump") return null;
+  const size = fittingDrawSize(config);
+  const cx = size / 2;
+  const cy = size / 2;
+  const inletOd = fittingHandleOd(config, from || "inlet");
+  return [
+    {
+      key: "sink:elbow",
+      d: `M 0 ${cy} H ${cx + WATER_SINK_BEND_START_X} A ${WATER_SINK_BEND_R} ${WATER_SINK_BEND_R} 0 0 1 ${cx + WATER_SINK_SPOUT_X} ${cy + WATER_SINK_BEND_R} V ${cy + WATER_SINK_SPOUT_TIP_Y}`,
+      length: WATER_SINK_ELBOW_LEN,
+      waterOd: inletOd,
+    },
+    {
+      key: "sink:jet",
+      d: `M ${cx + WATER_SINK_SPOUT_X} ${cy + WATER_SINK_SPOUT_TIP_Y - 1} V ${cy + WATER_SINK_POOL_REACH_Y}`,
+      length: WATER_SINK_JET_LEN,
+      waterOd: Math.max(10, inletOd * 0.66),
+    },
+  ];
+}
+
 function corridorPath(
   config: PipeFittingConfig,
   from: string,
@@ -250,7 +286,13 @@ function corridorPath(
     }
   }
 
-  if (config.kind === "water_source" || isUtilitySourceKind(config.kind)) {
+  if (config.kind === "water_source") {
+    if (from === "column" && to === "outlet") {
+      return `M ${cx + WATER_SOURCE_STUB_X} ${cy} H ${size}`;
+    }
+  }
+
+  if (isUtilitySourceKind(config.kind)) {
     if (from === "column" && to === "outlet") {
       return `M ${cx + 20} ${cy} H ${size}`;
     }
@@ -258,7 +300,7 @@ function corridorPath(
 
   if (config.kind === "water_sink") {
     if (to === "sump") {
-      return `M 0 ${cy} H ${cx - 20}`;
+      return `M 0 ${cy} H ${cx + WATER_SINK_BEND_START_X}`;
     }
   }
 
@@ -305,7 +347,9 @@ function fittingWaterSegments(
       const tail = plantFlow.fittingTail[passage] ?? 0;
       if (head - tail < 0.01) continue;
 
-      const runs = forkPassageRuns(config, step.from, step.to);
+      const runs =
+        forkPassageRuns(config, step.from, step.to) ??
+        sinkPassageRuns(config, step.from, step.to);
       if (runs) {
         const total = runs.reduce((sum, run) => sum + run.length, 0) || 1;
         let start = 0;
@@ -616,7 +660,6 @@ function FittingDrawing({
   mode,
   waterSegs,
   jacketMode = "idle",
-  jacketReturnConnected = false,
   jacketField = null,
   jacketUtilSpan = null,
   doseMode = "idle",
@@ -626,7 +669,6 @@ function FittingDrawing({
   mode: ForkMode | null;
   waterSegs: FittingWaterSeg[];
   jacketMode?: JacketUtilityMode;
-  jacketReturnConnected?: boolean;
   jacketField?: ThermalLoopField | null;
   jacketUtilSpan?: {
     outlet: { start01: number; end01: number };
@@ -649,14 +691,28 @@ function FittingDrawing({
   const wide = fittingHandleOd(config, "wide");
   const thin = fittingHandleOd(config, "thin");
 
-  // Legacy merger forks mirror top↔bottom; pumps / jacket skids mirror left↔right.
+  // Legacy merger forks mirror top↔bottom; pumps / sources / sinks / jacket skids mirror left↔right.
   const flipTransform =
     fork && config.flip
       ? `matrix(1 0 0 -1 0 ${2 * cy})`
-      : (config.kind === "pump" || isJacketUtilityKind(config.kind)) &&
+      : (config.kind === "pump" ||
+            config.kind === "water_source" ||
+            config.kind === "water_sink" ||
+            isJacketUtilityKind(config.kind)) &&
           config.flip
         ? `matrix(-1 0 0 1 ${2 * cx} 0)`
         : undefined;
+
+  const sourceFlowing =
+    config.kind === "water_source" &&
+    waterSegs.some((seg) => seg.head01 - seg.tail01 > 0.01);
+  const sinkJetSeg =
+    config.kind === "water_sink"
+      ? waterSegs.find((seg) => seg.key === "sink:jet")
+      : undefined;
+  const sinkFlowing = Boolean(
+    sinkJetSeg && sinkJetSeg.head01 > 0.42 && sinkJetSeg.tail01 < 0.92
+  );
 
   const waterElements = waterSegs.map((seg) => (
     <FittingWaterStroke
@@ -669,12 +725,6 @@ function FittingDrawing({
     />
   ));
 
-  const jacketDutyMedia =
-    jacketMode === "warm"
-      ? ("thermal_hot" as const)
-      : jacketMode === "cold"
-        ? ("thermal_cold" as const)
-        : null;
   const doseDutyMedia =
     doseMode === "acid"
       ? ("dose_acid" as const)
@@ -682,11 +732,6 @@ function FittingDrawing({
         ? ("dose_base" as const)
         : null;
   const airDutyMedia = airActive ? ("air" as const) : null;
-  const jacketStub = useUtilityPipeContent(
-    jacketDutyMedia,
-    isJacketUtilityKind(config.kind),
-    { retainOnStop: true }
-  );
   const doseSeq = useDoseSkidSequence(
     isDoseUtilityKind(config.kind) ? doseMode : "idle"
   );
@@ -798,10 +843,14 @@ function FittingDrawing({
                   />
                 ) : null}
                 {config.kind === "water_source" ? (
-                  <WaterSourceGlyph pipeOd={equipOd} />
+                  <WaterSourceGlyph
+                    open={config.open !== false}
+                    flowing={sourceFlowing}
+                    pipeOd={equipOd}
+                  />
                 ) : null}
                 {config.kind === "water_sink" ? (
-                  <WaterSinkGlyph pipeOd={equipOd} />
+                  <WaterSinkGlyph pipeOd={equipOd} flowing={sinkFlowing} />
                 ) : null}
                 {config.kind === "membrane_cell" ? (
                   <MembraneCellGlyph
@@ -857,73 +906,6 @@ function FittingDrawing({
                   color={PIPE_MEDIA_PAINT.air.liquid}
                 />
               ) : null}
-              {jacketStub.paintMedia &&
-              jacketStub.head - jacketStub.tail > 0.01 ? (
-                <>
-                  {(() => {
-                    const fallback =
-                      PIPE_MEDIA_PAINT[jacketStub.paintMedia].liquid;
-                    const outletStops =
-                      jacketField && jacketUtilSpan
-                        ? thermalFieldColorStops(
-                            jacketField,
-                            jacketUtilSpan.outlet.start01,
-                            jacketUtilSpan.outlet.end01,
-                            8
-                          )
-                        : undefined;
-                    const inletStops =
-                      jacketField && jacketUtilSpan
-                        ? thermalFieldColorStops(
-                            jacketField,
-                            jacketUtilSpan.inlet.start01,
-                            jacketUtilSpan.inlet.end01,
-                            8
-                          )
-                        : undefined;
-                    return (
-                      <>
-                        <FittingWaterStroke
-                          d={`M ${cx + 62} ${cy} H ${size}`}
-                          head01={jacketStub.head}
-                          tail01={jacketStub.tail}
-                          waterW={THERMAL_FLOW_WIDTH}
-                          linecap="butt"
-                          color={
-                            jacketField
-                              ? thermalFieldColorAt(
-                                  jacketField,
-                                  jacketUtilSpan?.outlet.start01 ?? 0
-                                )
-                              : fallback
-                          }
-                          colorStops={outletStops}
-                          flowDashes={jacketStub.flowing}
-                        />
-                        {jacketReturnConnected ? (
-                          <FittingWaterStroke
-                            d={`M 0 ${cy} H ${cx - 68}`}
-                            head01={jacketStub.head}
-                            tail01={jacketStub.tail}
-                            waterW={THERMAL_FLOW_WIDTH}
-                            linecap="butt"
-                            color={
-                              jacketField
-                                ? thermalFieldColorAt(
-                                    jacketField,
-                                    jacketUtilSpan?.inlet.start01 ?? 1
-                                  )
-                                : fallback
-                            }
-                            colorStops={inletStops}
-                            flowDashes={jacketStub.flowing}
-                          />
-                        ) : null}
-                      </>
-                    );
-                  })()}
-                </>
-              ) : null}
               {/* Repaint closed globe / pump casing above the water line so only stubs show fluid */}
               {config.kind === "valve" ? (
                 <g
@@ -976,36 +958,15 @@ function FittingDrawing({
                 </g>
               ) : null}
               {config.kind === "water_source" ? (
-                <g
-                  transform={`translate(${cx} ${cy})`}
-                  stroke={PIPE_METAL.stroke}
-                  strokeWidth={2}
-                  filter={metalShadow}
-                >
-                  <rect
-                    x={12}
-                    y={-Math.max(24, equipOd / 2 + 12)}
-                    width={10}
-                    height={Math.max(24, equipOd / 2 + 12) * 2}
-                    rx={2}
-                    fill={PIPE_METAL.flange}
-                  />
+                <g transform={`translate(${cx} ${cy})`}>
+                  <WaterSourceFlangeCover pipeOd={equipOd} />
                 </g>
               ) : null}
               {config.kind === "water_sink" ? (
-                <g
-                  transform={`translate(${cx} ${cy})`}
-                  stroke={PIPE_METAL.stroke}
-                  strokeWidth={2}
-                  filter={metalShadow}
-                >
-                  <rect
-                    x={-22}
-                    y={-Math.max(24, equipOd / 2 + 12)}
-                    width={10}
-                    height={Math.max(24, equipOd / 2 + 12) * 2}
-                    rx={2}
-                    fill={PIPE_METAL.flange}
+                <g transform={`translate(${cx} ${cy})`}>
+                  <WaterSinkForegroundCover
+                    pipeOd={equipOd}
+                    flowing={sinkFlowing}
                   />
                 </g>
               ) : null}
@@ -1154,13 +1115,6 @@ export default function PipeFittingNode({
   const canOperate = canOperateDevice(data.device.role);
   const canAdmin = canAdminDevice(data.device.role);
   const hasLinks = nodeConnections.length > 0;
-  const jacketReturnConnected =
-    isJacketUtilityKind(config.kind) &&
-    nodeConnections.some(
-      (c) =>
-        (c.source === id && c.sourceHandle === "inlet") ||
-        (c.target === id && c.targetHandle === "inlet")
-    );
 
   useEffect(() => {
     updateNodeInternals(id);
@@ -1244,17 +1198,6 @@ export default function PipeFittingNode({
               ? doseMode !== "idle"
               : null;
 
-  const statusLabel =
-    isValve || isWaterSource || isMembraneCell
-      ? activeState
-        ? t("piping.stateOpen")
-        : t("piping.stateClosed")
-      : isWaterPump || isCompressor || isJacket || isDose
-        ? activeState
-          ? t("piping.stateOn")
-          : t("piping.stateOff")
-        : null;
-
   const actionLabel =
     isValve || isWaterSource || isMembraneCell
       ? activeState
@@ -1270,6 +1213,8 @@ export default function PipeFittingNode({
   const canFlip =
     isForkKind(config.kind) ||
     config.kind === "pump" ||
+    config.kind === "water_source" ||
+    config.kind === "water_sink" ||
     isJacketUtilityKind(config.kind) ||
     config.kind === "membrane_cell";
   const showTools =
@@ -1293,20 +1238,11 @@ export default function PipeFittingNode({
         height: size * FITTING_SCALE,
       }}
     >
-      {displayOptions.showStatus && statusLabel ? (
-        <span
-          className={`bp-fitting__status ${activeState ? "is-positive" : "is-negative"}`}
-        >
-          {statusLabel}
-        </span>
-      ) : null}
-
       <FittingDrawing
         config={config}
         mode={mode}
         waterSegs={waterSegs}
         jacketMode={jacketMode}
-        jacketReturnConnected={jacketReturnConnected}
         jacketField={jacketField ?? null}
         jacketUtilSpan={jacketUtilSpan ?? null}
         doseMode={doseMode}
@@ -1351,13 +1287,8 @@ export default function PipeFittingNode({
           )
         ) : null}
 
-        {displayOptions.showNames ? (
-          <p className="bp-fitting__name">
-            {reducerCallout
-              ? `${data.device.name} (${reducerCallout})`
-              : data.device.name}
-          </p>
-        ) : reducerCallout ? (
+        {/* Reducer size spec stays; unit names are not shown on the canvas. */}
+        {reducerCallout ? (
           <p className="bp-fitting__name">{reducerCallout}</p>
         ) : null}
         {displayOptions.showTags && tag?.service ? (
