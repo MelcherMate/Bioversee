@@ -104,13 +104,33 @@ class PlantRunner:
 
         signature = _plan_signature(plan)
         if signature != self._signature or self.io is None:
-            if self.io is not None:
-                await asyncio.to_thread(self.io.release_all)
-            self.points = parse_plan(plan)
-            self.io = self._io_factory(self.points)
+            new_points = parse_plan(plan)
+            update = getattr(self.io, "update_points", None)
+            if self.io is not None and callable(update):
+                # Wiring edited while running: only channels that moved or were
+                # removed are released, everything else keeps its state.
+                old_points = self.points
+                released = await asyncio.to_thread(update, new_points)
+                touched = {p.symbol for p in released}
+                touched |= {p.symbol for p in new_points} - {p.symbol for p in old_points}
+                for symbol in touched:
+                    self._written.pop(symbol, None)
+                for p in old_points:
+                    if p.symbol in touched and not p.is_output and not p.feedback:
+                        self.readings.pop((p.device_id, p.agent_name), None)
+                log.info(
+                    "Plant plan updated: %d I/O points, %d channels changed",
+                    len(new_points),
+                    len(touched),
+                )
+            else:
+                if self.io is not None:
+                    await asyncio.to_thread(self.io.release_all)
+                self.io = self._io_factory(new_points)
+                self._written.clear()
+                log.info("Plant plan loaded: %d I/O points", len(new_points))
+            self.points = new_points
             self._signature = signature
-            self._written.clear()
-            log.info("Plant plan loaded: %d I/O points", len(self.points))
 
         io = self.io
         inputs = await asyncio.to_thread(self._read_inputs, io)

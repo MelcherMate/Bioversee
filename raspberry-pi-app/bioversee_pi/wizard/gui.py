@@ -2460,6 +2460,20 @@ class WizardApp:
             command=self._clear_confirmed,
         )
         self.clear_confirmed_btn.pack(side="right")
+        self.plant_wiring_btn = ctk.CTkButton(
+            conf_head,
+            text=self._tr("pw_open"),
+            width=118,
+            height=28,
+            fg_color=_ACCENT_SOFT,
+            border_width=1,
+            border_color=_ACCENT,
+            text_color=_ACCENT_HOVER,
+            hover_color="#D4EDE9",
+            font=ctk.CTkFont(size=11, weight="bold"),
+            command=self._open_plan_sheet,
+        )
+        self.plant_wiring_btn.pack(side="right", padx=(0, 8))
 
         add_row = ctk.CTkFrame(sensors, fg_color="transparent")
         add_row.pack(fill="x", pady=(6, 8))
@@ -3396,6 +3410,13 @@ class WizardApp:
                     pass
             if not all_sheets:
                 break
+
+    def _open_plan_sheet(self) -> None:
+        """Plant wiring screen: the plan shared with the website (edit here or there)."""
+        from bioversee_pi.wizard.plan_sheet import PlanSheet
+
+        sheet = self._push_sheet()
+        PlanSheet(self, sheet)
 
     def _push_sheet(self) -> Any:
         """In-window overlay — avoids CTkToplevel/grab_set freezes on Raspberry Pi."""

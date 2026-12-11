@@ -410,6 +410,64 @@ class PlantIO:
                 return round(int(part[2:]) / 1000.0, 3)
         return None
 
+    # --- plan changes ---------------------------------------------------
+
+    @staticmethod
+    def same_channel(a: IoPoint, b: IoPoint) -> bool:
+        """True when two points of one signal sit on the same hardware channel."""
+        return (
+            a.module_type == b.module_type
+            and a.module_key == b.module_key
+            and a.address == b.address
+            and a.channel_id == b.channel_id
+            and a.cls == b.cls
+        )
+
+    def update_points(self, points: list[IoPoint]) -> list[IoPoint]:
+        """Switch to a new plan without touching channels that stay as they are.
+
+        Outputs of signals that moved to another channel or were removed are put
+        in their safe state first (loads off, analog 0 %); everything else keeps
+        running. Returns the old points that were released.
+        """
+        released: list[IoPoint] = []
+        with self._lock:
+            new_by_symbol = {p.symbol: p for p in points}
+            for old in self.points:
+                kept = new_by_symbol.get(old.symbol)
+                if kept is not None and self.same_channel(old, kept):
+                    continue
+                if old.is_output:
+                    safe: bool | float = False if old.cls == "do" else 0.0
+                    self._latched[old.symbol] = safe
+                    self._latched_by_key.pop((old.device_id, old.agent_name), None)
+                    if not self.simulate:
+                        self._safely(lambda p=old, v=safe: self._write_hw(p, v))
+                released.append(old)
+            for symbol in [s for s in self._latched if s not in new_by_symbol]:
+                self._latched.pop(symbol, None)
+            for symbol in [s for s in self._fault if s not in new_by_symbol]:
+                self._fault.pop(symbol, None)
+            if not self.simulate:
+                self._close_unused_gpio(points)
+            self.points = list(points)
+        return released
+
+    def _close_unused_gpio(self, points: list[IoPoint]) -> None:
+        """Free Pi header pins no signal uses any more (so another signal can take them)."""
+        gpio = [p for p in points if p.module_type == "gpio"]
+        use_out = {self._bcm(p) for p in gpio if p.cls == "do"}
+        use_pwm = {self._bcm(p) for p in gpio if p.cls == "ao"}
+        use_in = {self._bcm(p) for p in gpio if p.cls == "di"}
+        for table, used in (
+            (self._gpio_out, use_out),
+            (self._gpio_pwm, use_pwm),
+            (self._gpio_in, use_in),
+        ):
+            for bcm in [b for b in table if b not in used]:
+                dev = table.pop(bcm)
+                self._safely(dev.close)
+
     # --- shutdown -------------------------------------------------------
 
     def release_all(self) -> None:

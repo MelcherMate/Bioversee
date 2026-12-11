@@ -26,7 +26,8 @@ export function isMissingPlcSetupStorage(error: unknown): boolean {
   return (
     text.includes("wiring_setups") ||
     text.includes("pi_install_token") ||
-    text.includes("set_device_plc_plan") ||
+    text.includes("save_device_plc_plan") ||
+    text.includes("set_device_plc_active") ||
     text.includes("pgrst202") ||
     text.includes("pgrst205") ||
     text.includes("42p01")
@@ -63,22 +64,63 @@ export async function fetchControllerState(deviceId: string): Promise<{
   return { plan: readDevicePlan(cfg), report: parsePlantIoReport(cfg) };
 }
 
+/** The plan was saved by someone else (the Pi, or another browser) in the meantime. */
+export class PlanConflictError extends Error {
+  constructor(message = "The wiring changed on the controller side.") {
+    super(message);
+    this.name = "PlanConflictError";
+  }
+}
+
+export function isPlanConflict(error: unknown): boolean {
+  if (error instanceof PlanConflictError) return true;
+  const text = (
+    error && typeof error === "object" ? JSON.stringify(error) : String(error)
+  ).toLowerCase();
+  return text.includes("plan_conflict");
+}
+
 /**
  * Send (or with `null` remove) the plan. It is stored on the controller's own
  * device, so a plant can run several controllers with different plans. The
  * plan is replaced as a whole; `controller` settings are merged.
+ *
+ * `expectedRevision` is the revision the edit started from: when the plan was
+ * saved by the Pi in the meantime the save is refused with a PlanConflictError.
+ * Returns the stored plan (with its new revision).
  */
 export async function publishDevicePlan(
   deviceId: string,
   plan: CloudPlan | null,
-  controller?: Record<string, unknown>
-): Promise<void> {
-  const { error } = await supabase.rpc("set_device_plc_plan", {
+  options: {
+    controller?: Record<string, unknown>;
+    expectedRevision?: number | null;
+  } = {}
+): Promise<CloudPlan | null> {
+  const { data, error } = await supabase.rpc("save_device_plc_plan", {
     p_device_id: deviceId,
     p_plan: plan as unknown as Json | null,
-    p_controller: (controller ?? null) as Json | null,
+    p_controller: (options.controller ?? null) as Json | null,
+    p_expected_revision: options.expectedRevision ?? null,
+  });
+  if (error) {
+    if (isPlanConflict(error)) throw new PlanConflictError();
+    throw error;
+  }
+  return readDevicePlan(asObject(data));
+}
+
+/** Run switch only; the wiring and its revision stay as they are. */
+export async function setDevicePlanActive(
+  deviceId: string,
+  active: boolean
+): Promise<CloudPlan | null> {
+  const { data, error } = await supabase.rpc("set_device_plc_active", {
+    p_device_id: deviceId,
+    p_active: active,
   });
   if (error) throw error;
+  return readDevicePlan(asObject(data));
 }
 
 /** Loop check: ask the controller to drive one output for a few seconds. */

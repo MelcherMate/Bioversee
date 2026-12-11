@@ -343,6 +343,53 @@ async def pi_install(
     return data
 
 
+class PlanConflict(DevicesError):
+    """The wiring was changed on the website since it was loaded here."""
+
+    def __init__(self, plan: dict[str, Any] | None) -> None:
+        super().__init__("The wiring was changed on the website. Reload it and try again.")
+        self.plan = plan
+
+
+async def plan_get(settings: AppSettings, api_key: str) -> dict[str, Any] | None:
+    """The wiring plan of this controller as stored in the cloud (None: no plan yet)."""
+    data = await pi_ingest(settings, api_key, {"action": "plan_get"})
+    plan = data.get("plan")
+    return plan if isinstance(plan, dict) else None
+
+
+async def plan_set(
+    settings: AppSettings,
+    api_key: str,
+    plan: dict[str, Any],
+    base_revision: int,
+) -> dict[str, Any]:
+    """Save a plan edited here. Raises PlanConflict when the cloud has a newer revision."""
+    url = f"{settings.supabase_url.rstrip('/')}{settings.ingest_path}"
+    client = _get_ingest_client()
+    try:
+        res = await client.post(
+            url,
+            headers={"X-Device-Key": api_key, "Content-Type": "application/json"},
+            json={"action": "plan_set", "plan": plan, "base_revision": base_revision},
+        )
+    except httpx.TransportError as exc:
+        await close_ingest_client()
+        raise DevicesError(f"Could not reach Bioversee: {exc}") from exc
+    try:
+        data = res.json()
+    except ValueError:
+        data = {}
+    if res.status_code == 409 and isinstance(data, dict) and data.get("error") == "plan_conflict":
+        current = data.get("plan")
+        raise PlanConflict(current if isinstance(current, dict) else None)
+    if res.status_code >= 400 or not isinstance(data, dict) or not data.get("ok", False):
+        message = data.get("error") if isinstance(data, dict) else None
+        raise DevicesError(str(message or res.text or f"HTTP {res.status_code}"))
+    saved = data.get("plan")
+    return saved if isinstance(saved, dict) else plan
+
+
 async def pi_ingest(
     settings: AppSettings,
     api_key: str,

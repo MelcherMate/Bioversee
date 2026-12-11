@@ -1077,7 +1077,43 @@ export type CloudPlanRow = {
   feedback: boolean;
   channel_id: string;
   module: { key: string; type: PlanModuleType; address: string | null };
+  /** Plant tag of the equipment and a readable signal name (for the Pi). */
+  tag?: string;
+  label?: string;
 };
+
+/** A channel of a module as the Pi's wiring editor offers it. */
+export type CloudPlanChannel = {
+  id: string;
+  terminal: string;
+  classes: ElectricalClass[];
+};
+
+/** A module with its channels, so the Pi can validate edits without its own catalog. */
+export type CloudPlanModule = {
+  key: string;
+  type: PlanModuleType;
+  label: string;
+  address: string | null;
+  /** True when channels are created on demand (1-Wire) and can't be moved by hand. */
+  fixed: boolean;
+  channels: CloudPlanChannel[];
+};
+
+/** A signal of the plant that is not wired right now (the Pi can add it). */
+export type CloudPlanSkipped = {
+  signal_id: string;
+  device_id: string;
+  key: string;
+  agent_name: string;
+  cls: ElectricalClass;
+  symbol: string;
+  feedback: boolean;
+  tag?: string;
+  label?: string;
+};
+
+export type PlanEditor = "web" | "pi";
 
 export type CloudPlan = {
   version: 1;
@@ -1093,6 +1129,14 @@ export type CloudPlan = {
   setup_name: string | null;
   /** The choices behind the plan, so the setup wizard can reopen them. */
   setup_data: WiringSetupData | null;
+  /** Raised by the database on every save; 0 for plans from before revisions. */
+  revision: number;
+  /** Who saved this revision. */
+  updated_by: PlanEditor | null;
+  /** Modules with their channels (absent in plans sent by an older website). */
+  modules: CloudPlanModule[];
+  /** Signals of the plant that are not wired (absent in older plans). */
+  skipped: CloudPlanSkipped[];
 };
 
 export type CloudPlanSource = {
@@ -1101,15 +1145,22 @@ export type CloudPlanSource = {
   data: WiringSetupData | null;
 };
 
+/** Readable names for a signal, e.g. `{ tag: "BR-101", label: "Stirrer speed" }`. */
+export type SignalLabeler = (signal: PlanSignal) => { tag: string; label: string };
+
 export function planToCloud(
   plan: WiringPlan,
   anchorDeviceId: string,
   active: boolean,
-  source: CloudPlanSource = { id: null, name: null, data: null }
+  source: CloudPlanSource = { id: null, name: null, data: null },
+  labeler?: SignalLabeler
 ): CloudPlan {
   const rows: CloudPlanRow[] = [];
+  const names = (signal: PlanSignal) =>
+    labeler ? labeler(signal) : { tag: signal.tag, label: signal.key };
   for (const mod of plan.modules) {
     for (const row of mod.rows) {
+      const { tag, label } = names(row.signal);
       rows.push({
         signal_id: row.signal.id,
         device_id: row.signal.deviceId,
@@ -1120,9 +1171,37 @@ export function planToCloud(
         feedback: row.signal.feedback,
         channel_id: row.channelId,
         module: { key: mod.key, type: mod.type, address: mod.address },
+        tag,
+        label,
       });
     }
   }
+  const modules: CloudPlanModule[] = plan.modules.map((mod) => ({
+    key: mod.key,
+    type: mod.type,
+    label: mod.label,
+    address: mod.address,
+    fixed: mod.type === "onewire",
+    channels: mod.channels.map((c) => ({
+      id: c.id,
+      terminal: c.terminal,
+      classes: [...c.classes],
+    })),
+  }));
+  const skipped: CloudPlanSkipped[] = plan.skipped.map((signal) => {
+    const { tag, label } = names(signal);
+    return {
+      signal_id: signal.id,
+      device_id: signal.deviceId,
+      key: signal.key,
+      agent_name: signal.agentName,
+      cls: signal.cls,
+      symbol: signal.symbol,
+      feedback: signal.feedback,
+      tag,
+      label,
+    };
+  });
   return {
     version: 1,
     active,
@@ -1133,6 +1212,11 @@ export function planToCloud(
     setup_id: source.id,
     setup_name: source.name,
     setup_data: source.data,
+    // The database sets the real revision when the plan is saved.
+    revision: 0,
+    updated_by: null,
+    modules,
+    skipped,
   };
 }
 
@@ -1163,7 +1247,107 @@ export function parseCloudPlan(raw: unknown): CloudPlan | null {
       o.setup_data && typeof o.setup_data === "object"
         ? parseSetupData(o.setup_data, platform)
         : null,
+    revision:
+      typeof o.revision === "number" && Number.isFinite(o.revision) && o.revision > 0
+        ? Math.floor(o.revision)
+        : 0,
+    updated_by: o.updated_by === "pi" || o.updated_by === "web" ? o.updated_by : null,
+    modules: Array.isArray(o.modules) ? o.modules.flatMap(parseCloudModule) : [],
+    skipped: Array.isArray(o.skipped)
+      ? o.skipped.filter(
+          (r): r is CloudPlanSkipped =>
+            Boolean(r) && typeof r === "object" && typeof (r as CloudPlanSkipped).signal_id === "string"
+        )
+      : [],
   };
+}
+
+function parseCloudModule(raw: unknown): CloudPlanModule[] {
+  if (!raw || typeof raw !== "object") return [];
+  const m = raw as Record<string, unknown>;
+  if (typeof m.key !== "string" || !Array.isArray(m.channels)) return [];
+  const channels: CloudPlanChannel[] = [];
+  for (const c of m.channels) {
+    if (!c || typeof c !== "object") continue;
+    const ch = c as Record<string, unknown>;
+    if (typeof ch.id !== "string") continue;
+    channels.push({
+      id: ch.id,
+      terminal: typeof ch.terminal === "string" ? ch.terminal : ch.id,
+      classes: Array.isArray(ch.classes)
+        ? ch.classes.filter((k): k is ElectricalClass => ELECTRICAL_CLASSES.includes(k as ElectricalClass))
+        : [],
+    });
+  }
+  return [
+    {
+      key: m.key,
+      type: m.type as PlanModuleType,
+      label: typeof m.label === "string" ? m.label : m.key,
+      address: typeof m.address === "string" ? m.address : null,
+      fixed: m.fixed === true,
+      channels,
+    },
+  ];
+}
+
+/** `moduleKey|channelId` of a plan row. */
+export function planRowPin(row: Pick<CloudPlanRow, "channel_id" | "module">): string {
+  return `${row.module.key}|${row.channel_id}`;
+}
+
+/**
+ * Choices of a plan edited on the Pi. The Pi keeps `setup_data` up to date; for
+ * plans without it the channels are rebuilt from the rows (every wired signal
+ * pinned where it is, signals the plan lists as unwired switched off).
+ */
+export function setupDataFromCloudPlan(plan: CloudPlan): WiringSetupData {
+  const assignments: Record<string, string> = {};
+  for (const row of plan.rows) assignments[row.signal_id] = planRowPin(row);
+  if (plan.setup_data) return { ...plan.setup_data, assignments };
+  return {
+    ...emptySetupData(plan.platform),
+    moduleCounts: defaultModuleCounts(plan.platform),
+    disabled: plan.skipped.filter((s) => !s.feedback).map((s) => s.signal_id),
+    overrides: { ...assignments },
+    assignments,
+  };
+}
+
+export type PlanChange =
+  | { kind: "moved"; row: CloudPlanRow; from: string; to: string }
+  | { kind: "added"; row: CloudPlanRow; to: string }
+  | { kind: "removed"; row: CloudPlanRow; from: string };
+
+/** Terminal text of a channel, e.g. `O_3` or `GPIO17 (pin 11)`. */
+function terminalOf(plan: Pick<CloudPlan, "modules">, moduleKey: string, channelId: string): string {
+  const mod = plan.modules.find((m) => m.key === moduleKey);
+  return mod?.channels.find((c) => c.id === channelId)?.terminal ?? channelId;
+}
+
+/** What changes on the controller when `next` replaces `current` (matched by signal). */
+export function diffCloudPlans(
+  current: Pick<CloudPlan, "rows" | "modules">,
+  next: Pick<CloudPlan, "rows" | "modules">
+): PlanChange[] {
+  const before = new Map(current.rows.map((r) => [r.signal_id, r]));
+  const after = new Map(next.rows.map((r) => [r.signal_id, r]));
+  const out: PlanChange[] = [];
+  for (const row of next.rows) {
+    const old = before.get(row.signal_id);
+    const to = terminalOf(next, row.module.key, row.channel_id);
+    if (!old) {
+      out.push({ kind: "added", row, to });
+    } else if (planRowPin(old) !== planRowPin(row) || old.cls !== row.cls) {
+      out.push({ kind: "moved", row, from: terminalOf(current, old.module.key, old.channel_id), to });
+    }
+  }
+  for (const row of current.rows) {
+    if (!after.has(row.signal_id)) {
+      out.push({ kind: "removed", row, from: terminalOf(current, row.module.key, row.channel_id) });
+    }
+  }
+  return out;
 }
 
 /** Live state of one channel, reported by the controller. */

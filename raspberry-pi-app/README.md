@@ -49,6 +49,39 @@ On the website open the plant's **Controllers** tab and press **Add new PLC** (o
    reactor's controls. Heating / cooling, pH dosing and the compressor demand are
    decided on the controller.
 
+### Changing the wiring later (website or Pi, always in sync)
+
+The wiring plan is stored once, in the cloud, on the controller's device. The
+website and the Pi both edit that one copy:
+
+- **Website:** Controllers → **Wiring** on a connected PLC opens its wiring
+  directly. Move, add or remove signals, press **Send to controller**, check the
+  list of changes and confirm.
+- **Pi shell:** `bioversee-wiring` (also from the website's Remote Shell):
+
+  ```bash
+  bioversee-wiring               # interactive editor
+  bioversee-wiring list          # numbered list of every signal
+  bioversee-wiring set 3 O_7     # move signal 3 to O_7
+  bioversee-wiring swap 3 O_2    # move it and give the other signal its old channel
+  bioversee-wiring remove ph     # take a signal out of the wiring
+  bioversee-wiring add base      # wire it again (first free channel, or name one)
+  ```
+
+  Every change shows a review and asks "Are you sure?" (`--yes` skips the question).
+- **Pi desktop app:** Wiring step → **Plant wiring**.
+
+Each save gets a new revision number and records who made it. If the other side
+saved in the meantime, the save is refused and you choose: load the new wiring,
+or keep your edits and send them on top. A change from the Pi shows up on the
+website within a few seconds, and the other way round.
+
+When the controller runs, a wiring change only touches the channels that
+change: their outputs switch off while they move, and readings of a moved
+sensor pause until its new channel is read. Everything else keeps running.
+Sensor readings keep going to the same device and data stream, because a
+stream belongs to the signal, not to the channel it is wired to.
+
 - Needs `supabase/plc_setup.sql`, the `pi-install` function and a redeployed `pi-ingest`.
 - The plan is stored on the controller's device (`config.plc_plan`), so a plant can run
   several controllers with different plans.

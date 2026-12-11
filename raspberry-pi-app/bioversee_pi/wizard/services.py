@@ -33,10 +33,14 @@ from bioversee_pi.config import (
 )
 from bioversee_pi.devices import (
     DevicesError,
+    PlanConflict,  # noqa: F401 - re-exported for the desktop wizard
+    close_ingest_client,
     create_device as create_device_api,
     list_accessible_devices,
     mint_device_key,
     pi_ingest,
+    plan_get,
+    plan_set,
     update_device_controller,
     update_device_pi_wiring,
 )
@@ -1456,3 +1460,45 @@ def uninstall_app(settings: AppSettings | None = None) -> dict[str, Any]:
         "errors": [],
         "message": "Bioversee removed from this Pi",
     }
+
+
+# --- Plant wiring plan (shared with the website) -------------------------------
+
+
+def plan_available() -> bool:
+    """True when this Pi is connected to a device, so a wiring plan can exist."""
+    cfg = load_local_config()
+    return bool(cfg.api_key and cfg.device_id)
+
+
+def _plan_session() -> tuple[AppSettings, str]:
+    bootstrap_env_from_system()
+    cfg = load_local_config()
+    if not (cfg.api_key and cfg.device_id):
+        raise DevicesError("This Pi is not connected to a Bioversee device yet.")
+    settings = AppSettings()
+    ensure_project(settings)
+    if cfg.supabase_url:
+        settings.supabase_url = cfg.supabase_url
+    if cfg.supabase_anon_key:
+        settings.supabase_anon_key = cfg.supabase_anon_key
+    return settings, cfg.api_key
+
+
+async def plan_load() -> dict[str, Any] | None:
+    """The wiring plan of this controller (None until the website sent one)."""
+    settings, key = _plan_session()
+    try:
+        return await plan_get(settings, key)
+    finally:
+        await close_ingest_client()
+
+
+async def plan_save(plan: dict[str, Any], base_revision: int) -> dict[str, Any]:
+    """Save an edited plan. Raises PlanConflict if the website saved a newer one."""
+    settings, key = _plan_session()
+    try:
+        return await plan_set(settings, key, plan, base_revision)
+    finally:
+        await close_ingest_client()
+

@@ -37,6 +37,8 @@ import {
   buildPlanFromSetup,
   cloudPlanSignature,
   collectPlanSignals,
+  diffCloudPlans,
+  setupDataFromCloudPlan,
   defaultModuleCounts,
   emptySetupData,
   isPlanPlatform,
@@ -47,6 +49,7 @@ import {
   planToCsv,
   setupSignature,
   type CloudPlan,
+  type PlanChange,
   type PlanConflict,
   type PlanModuleType,
   type PlanPlatform,
@@ -61,10 +64,12 @@ import {
   fetchControllerState,
   getInstallTokenStatus,
   isMissingPlcSetupStorage,
+  isPlanConflict,
   listWiringSetups,
   publishDevicePlan,
   readDevicePlan,
   requestOutputTest,
+  setDevicePlanActive,
   updateWiringSetup,
   type InstallToken,
   type InstallTokenStatus,
@@ -192,8 +197,14 @@ export default function PlcWizard({
   onClose,
   onSaved,
 }: PlcWizardProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [step, setStep] = useState<Step>(1);
+  /** A connected controller: the popup opens on its wiring and edits go live. */
+  const [manage, setManage] = useState(false);
+  /** Plan another side saved while this draft has unsent edits. */
+  const [incoming, setIncoming] = useState<CloudPlan | null>(null);
+  /** The "are you sure" review of what a send changes on the controller. */
+  const [review, setReview] = useState<{ next: CloudPlan; changes: PlanChange[] } | null>(null);
   const [maxStep, setMaxStep] = useState<Step>(1);
   const [ctrl, setCtrl] = useState<EdgeControllerConfig>(() => defaultControllerConfig());
   /** The PLC ID as P&ID tag parts (class, number, area, suffix, description). */
@@ -224,6 +235,11 @@ export default function PlcWizard({
   /** Choices as last opened, saved or sent; closing with other choices asks first. */
   const [baseline, setBaseline] = useState("");
   const lastSentRef = useRef("");
+  /** Revision of the plan this draft is based on (0: none / before revisions). */
+  const loadedRevRef = useRef(0);
+  /** Ignore polled plans briefly after our own write (a stale read would flicker). */
+  const holdPollUntilRef = useRef(0);
+  const remoteHandlerRef = useRef<(plan: CloudPlan) => void>(() => undefined);
 
   // The parent hands in fresh objects on every poll. Read them through refs
   // so the form is only reset when the wizard opens.
@@ -308,8 +324,8 @@ export default function PlcWizard({
     const platform = isPlanPlatform(parsed.platform) ? parsed.platform : null;
     const sent = fresh ? readDevicePlan(fresh.config) : null;
     let initial: WiringSetupData;
-    if (platform && sent?.setup_data && sent.platform === platform) {
-      initial = sent.setup_data;
+    if (platform && sent && sent.platform === platform) {
+      initial = setupDataFromCloudPlan(sent);
     } else {
       // Suggested setup: everything another controller doesn't serve yet.
       const claimed = new Set<string>();
@@ -325,8 +341,14 @@ export default function PlcWizard({
     setData(initial);
     setBaseline(choiceSignature(parsed.platform, initial));
     setSetupId(sent?.setup_id ?? null);
-    setStep(1);
-    setMaxStep(1);
+    const connected = Boolean(fresh && ids.byDevice.get(fresh.id)?.bound);
+    setManage(connected);
+    setIncoming(null);
+    setReview(null);
+    loadedRevRef.current = sent?.revision ?? 0;
+    holdPollUntilRef.current = 0;
+    setStep(connected ? 2 : 1);
+    setMaxStep(connected ? 4 : 1);
     setNewName(null);
     setBusy(false);
     setError(null);
@@ -374,10 +396,16 @@ export default function PlcWizard({
   }, [open, plant.id]);
 
   const closeRef = useRef(onClose);
+  const reviewOpenRef = useRef(false);
+  reviewOpenRef.current = review !== null;
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      if (reviewOpenRef.current) {
+        setReview(null);
+        return;
+      }
       if (picking) {
         setPicking(null);
         return;
@@ -512,17 +540,24 @@ export default function PlcWizard({
 
   // --- Controller state (send step) ----------------------------------------
 
+  // A connected controller is watched on every step: the Pi can change the
+  // wiring at any time and this popup has to follow.
   useEffect(() => {
-    if (!open || step !== 4 || !anchorId) return;
+    if (!open || !anchorId || !(step === 4 || manage)) return;
     let active = true;
     const pull = () =>
       fetchControllerState(anchorId)
         .then((st) => {
           if (!active || !st) return;
           setReport(st.report);
-          // Skip a read that started before our own last send.
-          if ((st.plan?.updated_at ?? "") < lastSentRef.current) return;
-          setCloud(st.plan);
+          // Skip reads that started before our own last write.
+          if (Date.now() < holdPollUntilRef.current) return;
+          const remote = st.plan;
+          if (remote && remote.revision < loadedRevRef.current) return;
+          setCloud(remote);
+          if (manage && remote && remote.revision > loadedRevRef.current) {
+            remoteHandlerRef.current(remote);
+          }
         })
         .catch(() => undefined);
     void pull();
@@ -531,7 +566,7 @@ export default function PlcWizard({
       active = false;
       window.clearInterval(timer);
     };
-  }, [open, step, anchorId]);
+  }, [open, step, anchorId, manage]);
 
   if (!open) return null;
 
@@ -891,29 +926,110 @@ export default function PlcWizard({
           : "waiting"
         : "sentOff";
 
-  const sendPlan = async () => {
+  /** English signal names for the Pi, whatever language the website is in. */
+  const labelSignal = (signal: { tag: string; labelKey: string; key: string }) => {
+    const en = i18n.getFixedT("en");
+    return { tag: signal.tag, label: en(signal.labelKey, { defaultValue: signal.key }) };
+  };
+
+  /** The plan this draft would send. */
+  const buildNextPlan = (): CloudPlan | null => {
+    if (!plan || !planPlatform || !anchorId) return null;
+    return planToCloud(
+      plan,
+      anchorId,
+      cloud?.active ?? false,
+      { id: selectedSetup?.id ?? null, name: selectedSetup?.name ?? null, data },
+      labelSignal
+    );
+  };
+
+  /** Step 1 of a send: show what changes on the controller and ask. */
+  const requestSend = () => {
     if (!plan || !planPlatform || !anchorId || busy || plan.conflicts.length > 0) return;
+    const next = buildNextPlan();
+    if (!next) return;
+    const changes = cloud ? diffCloudPlans(cloud, next) : [];
+    setError(null);
+    setNotice(null);
+    setReview({ next, changes });
+  };
+
+  /** Step 2: really send. */
+  const confirmSend = async () => {
+    if (!review || !anchorId || !planPlatform || busy) return;
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      const next = planToCloud(plan, anchorId, cloud?.active ?? false, {
-        id: selectedSetup?.id ?? null,
-        name: selectedSetup?.name ?? null,
-        data,
+      const stored = await publishDevicePlan(anchorId, review.next, {
+        controller: { ...hardwareConfig() },
+        expectedRevision: loadedRevRef.current,
       });
-      await publishDevicePlan(anchorId, next, { ...hardwareConfig() });
-      lastSentRef.current = next.updated_at;
-      setCloud(next);
+      const saved = stored ?? review.next;
+      loadedRevRef.current = saved.revision;
+      holdPollUntilRef.current = Date.now() + 3500;
+      lastSentRef.current = saved.updated_at;
+      setCloud(saved);
+      setIncoming(null);
+      setReview(null);
       setBaseline(choiceSignature(planPlatform, data));
       setNotice(t("plcWizard.sentOk", { plc: plcId }));
       notifyDeviceUpdated(anchorId);
       await onSaved();
     } catch (err) {
-      setError(storageError(err));
+      setReview(null);
+      if (isPlanConflict(err)) {
+        // Somebody (the Pi) saved wiring since this draft was loaded.
+        const latest = await fetchControllerState(anchorId).catch(() => null);
+        if (latest?.plan) setIncoming(latest.plan);
+        setError(t("plcWizard.conflictChanged"));
+      } else {
+        setError(storageError(err));
+      }
     } finally {
       setBusy(false);
     }
+  };
+
+  /** Take the wiring another side saved (replaces this draft). */
+  const adoptRemote = (remote: CloudPlan, announce: boolean) => {
+    const previous = cloud;
+    const adopted = setupDataFromCloudPlan(remote);
+    setData(adopted);
+    setBaseline(choiceSignature(remote.platform, adopted));
+    setSetupId(remote.setup_id);
+    setCloud(remote);
+    setIncoming(null);
+    setPicking(null);
+    loadedRevRef.current = remote.revision;
+    if (announce) {
+      const changes = previous ? diffCloudPlans(previous, remote) : [];
+      setNotice(
+        t(remote.updated_by === "pi" ? "plcWizard.updatedFromPi" : "plcWizard.updatedElsewhere", {
+          count: changes.length,
+        })
+      );
+    }
+    if (anchorId) notifyDeviceUpdated(anchorId);
+    void onSavedRef.current();
+  };
+
+  // The poll above calls this when the stored revision moved on.
+  remoteHandlerRef.current = (remote) => {
+    const draftIsClean = choiceSignature(ctrl.platform, data) === baseline;
+    if (draftIsClean && !review) {
+      adoptRemote(remote, true);
+    } else {
+      setIncoming((prev) => (prev && prev.revision >= remote.revision ? prev : remote));
+      setNotice(null);
+    }
+  };
+
+  /** Keep the draft: the next send knowingly replaces what the other side saved. */
+  const keepMine = () => {
+    if (incoming) loadedRevRef.current = incoming.revision;
+    setIncoming(null);
   };
 
   const setRunning = async (active: boolean) => {
@@ -921,10 +1037,9 @@ export default function PlcWizard({
     setBusy(true);
     setError(null);
     try {
-      const next: CloudPlan = { ...cloud, active, updated_at: new Date().toISOString() };
-      await publishDevicePlan(anchorId, next);
-      lastSentRef.current = next.updated_at;
-      setCloud(next);
+      const stored = await setDevicePlanActive(anchorId, active);
+      holdPollUntilRef.current = Date.now() + 3500;
+      setCloud(stored ?? { ...cloud, active });
       notifyDeviceUpdated(anchorId);
     } catch (err) {
       setError(storageError(err));
@@ -1159,6 +1274,76 @@ export default function PlcWizard({
     </div>
   );
 
+  const unsentCount = cloud && plan && anchorId
+    ? diffCloudPlans(cloud, planToCloud(plan, anchorId, cloud.active)).length
+    : 0;
+  const lastEditor = cloud?.updated_by === "pi" ? t("plcWizard.byPi") : t("plcWizard.byWeb");
+  /** Nothing to send: the controller already runs exactly this wiring. */
+  const nothingToSend = cloud !== null && unsentCount === 0 && !planChanged;
+  const syncBar =
+    manage ? (
+      <div className="plc-wiz__sync">
+        {incoming ? (
+          <div className="plc-wiz__incoming" role="status">
+            <div>
+              <strong>
+                {t(incoming.updated_by === "pi" ? "plcWizard.incomingPi" : "plcWizard.incomingWeb", {
+                  plc: plcId,
+                })}
+              </strong>
+              <span>{t("plcWizard.incomingHint")}</span>
+            </div>
+            <div className="plc-wiz__incoming-actions">
+              <button
+                type="button"
+                className="plc-wiz__btn plc-wiz__btn--accent"
+                onClick={() => adoptRemote(incoming, true)}
+              >
+                {t("plcWizard.loadTheirs")}
+              </button>
+              <button type="button" className="plc-wiz__btn" onClick={keepMine}>
+                {t("plcWizard.keepMine")}
+              </button>
+            </div>
+          </div>
+        ) : null}
+        <div className="plc-wiz__sync-row">
+          <span className={`plc-wiz__state is-${ctrlState}`}>{t(`wiring.state.${ctrlState}`)}</span>
+          {cloud ? (
+            <span className="wire-hint">
+              {t("plcWizard.revision", { rev: cloud.revision || 1 })}
+              {" · "}
+              {t("plcWizard.lastChange", {
+                who: lastEditor,
+                time: cloud.updated_at ? new Date(cloud.updated_at).toLocaleTimeString() : "–",
+              })}
+            </span>
+          ) : null}
+          <span className="plc-wiz__sync-spacer" />
+          {unsentCount > 0 ? (
+            <span className="plc-wiz__unsent">
+              {t("plcWizard.unsent", { count: unsentCount })}
+            </span>
+          ) : null}
+          <button
+            type="button"
+            className="plc-wiz__btn plc-wiz__btn--accent"
+            disabled={
+              busy ||
+              !canEditAnchor ||
+              !plan ||
+              plan.conflicts.length > 0 ||
+              plan.rows.length === 0 ||
+              nothingToSend
+            }
+            onClick={requestSend}
+          >
+            {t("plcWizard.sendToController")}
+          </button>
+        </div>
+      </div>
+    ) : null;
+
   const stepWiring = !planPlatform ? (
     <div className="plc-wiz__body plc-wiz__body--form">
       <section className="plc-wiz__card plc-wiz__empty">
@@ -1173,6 +1358,7 @@ export default function PlcWizard({
     </div>
   ) : (
     <div className="plc-wiz__body plc-wiz__body--wiring">
+      {syncBar}
       {setupsBar}
       <div className="plc-wiz__split">
         <div className="plc-wiz__pane plc-wiz__pane--signals">
@@ -1520,7 +1706,7 @@ export default function PlcWizard({
             disabled={
               busy || !canEditAnchor || plan.conflicts.length > 0 || plan.rows.length === 0
             }
-            onClick={() => void sendPlan()}
+            onClick={requestSend}
           >
             {cloud ? t("plcWizard.sendAgain") : t("plcWizard.sendButton")}
           </button>
@@ -1644,7 +1830,11 @@ export default function PlcWizard({
     </div>
   );
 
-  const title = device ? t("plcWizard.title") : t("plcWizard.titleNew");
+  const title = manage
+    ? t("plcWizard.titleManage")
+    : device
+      ? t("plcWizard.title")
+      : t("plcWizard.titleNew");
   const eyebrow = device
     ? t("controllerPanel.forProcess", { unit: processLabel })
     : t("plcWizard.eyebrowNew", { plant: plant.name });
@@ -1716,6 +1906,67 @@ export default function PlcWizard({
                 : stepSend}
         </div>
 
+        {review ? (
+          <div className="plc-wiz__review-scrim" role="presentation">
+            <div
+              className="plc-wiz__review"
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby="plc-review-title"
+            >
+              <h3 id="plc-review-title" className="plc-wiz__h3">
+                {t("plcWizard.reviewTitle", { plc: plcId })}
+              </h3>
+              {review.changes.length === 0 ? (
+                <p className="wire-hint">
+                  {cloud
+                    ? t("plcWizard.reviewNothing")
+                    : t("plcWizard.reviewFirst", { count: review.next.rows.length })}
+                </p>
+              ) : (
+                <>
+                  <p className="wire-hint">
+                    {t("plcWizard.reviewIntro", { count: review.changes.length })}
+                  </p>
+                  <ul className="plc-wiz__changes">
+                    {review.changes.map((c) => (
+                      <li key={`${c.kind}-${c.row.signal_id}`} data-kind={c.kind}>
+                        <span className="plc-wiz__change-kind">{t(`plcWizard.change.${c.kind}`)}</span>
+                        <span className="plc-wiz__change-what">
+                          <b className="wire-mono">{c.row.tag ?? ""}</b> {c.row.label ?? c.row.key}
+                        </span>
+                        <span className="wire-mono plc-wiz__change-where">
+                          {c.kind === "moved"
+                            ? `${c.from} → ${c.to}`
+                            : c.kind === "added"
+                              ? `→ ${c.to}`
+                              : `${c.from} →  ✕`}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              {cloud?.active && review.changes.length > 0 ? (
+                <p className="plc-wiz__callout">{t("plcWizard.reviewRunning")}</p>
+              ) : null}
+              <div className="plc-wiz__review-actions">
+                <button type="button" className="plc-wiz__btn" onClick={() => setReview(null)}>
+                  {t("common.cancel")}
+                </button>
+                <button
+                  type="button"
+                  className="plc-wiz__btn plc-wiz__btn--accent"
+                  disabled={busy}
+                  onClick={() => void confirmSend()}
+                >
+                  {busy ? t("deviceSettings.saving") : t("plcWizard.reviewConfirm")}
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
         <div className="ctrl-modal__foot">
           <div className="ctrl-modal__foot-meta">
             {error ? <p className="ctrl-modal__error">{error}</p> : null}
@@ -1741,14 +1992,32 @@ export default function PlcWizard({
                 {busy ? t("deviceSettings.saving") : t("plcWizard.continueWiring")} →
               </button>
             ) : step === 2 ? (
-              <button
-                type="button"
-                className="ctrl-modal__primary"
-                disabled={busy}
-                onClick={() => void goTo(3)}
-              >
-                {t("plcWizard.continueInstall")} →
-              </button>
+              manage ? (
+                <button
+                  type="button"
+                  className="ctrl-modal__primary"
+                  disabled={
+                    busy ||
+                    !canEditAnchor ||
+                    !plan ||
+                    plan.conflicts.length > 0 ||
+                    plan.rows.length === 0 ||
+                    nothingToSend
+                  }
+                  onClick={requestSend}
+                >
+                  {t("plcWizard.sendToController")}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="ctrl-modal__primary"
+                  disabled={busy}
+                  onClick={() => void goTo(3)}
+                >
+                  {t("plcWizard.continueInstall")} →
+                </button>
+              )
             ) : step === 3 ? (
               <button
                 type="button"

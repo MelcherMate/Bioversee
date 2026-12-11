@@ -608,8 +608,17 @@ export type Database = {
         Args: { p_token_id: string };
         Returns: Json;
       };
-      set_device_plc_plan: {
-        Args: { p_device_id: string; p_plan: Json | null; p_controller?: Json | null };
+      save_device_plc_plan: {
+        Args: {
+          p_device_id: string;
+          p_plan: Json | null;
+          p_controller?: Json | null;
+          p_expected_revision?: number | null;
+        };
+        Returns: Json;
+      };
+      set_device_plc_active: {
+        Args: { p_device_id: string; p_active: boolean };
         Returns: Json;
       };
       list_my_plants: {

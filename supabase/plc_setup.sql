@@ -140,11 +140,140 @@ grant execute on function public.get_pi_install_token_status(uuid) to authentica
 -- ---------------------------------------------------------------------------
 -- Wiring plan sent to a controller (config.plc_plan on the device it is paired
 -- with). Replaced as a whole so removed pins never linger from a merge.
+--
+-- Every save raises plc_plan.revision by one and records who made it
+-- ("web" or "pi"). A save that names the revision it started from is refused
+-- when the plan changed in the meantime (error PLAN_CONFLICT), so the website
+-- and the Pi never overwrite each other's wiring unnoticed.
 -- ---------------------------------------------------------------------------
+create or replace function public._store_device_plc_plan(
+  p_device_id uuid,
+  p_plan jsonb,
+  p_controller jsonb,
+  p_expected_revision bigint,
+  p_source text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_config jsonb;
+  v_current bigint;
+  v_plan jsonb;
+begin
+  if p_plan is not null and jsonb_typeof(p_plan) <> 'object' then
+    raise exception 'Wiring plan must be a JSON object';
+  end if;
+  if p_controller is not null and jsonb_typeof(p_controller) <> 'object' then
+    raise exception 'Controller settings must be a JSON object';
+  end if;
+
+  select coalesce(config, '{}'::jsonb) into v_config
+  from public.devices where id = p_device_id for update;
+  if not found then
+    raise exception 'Device not found';
+  end if;
+
+  v_current := coalesce(
+    case when jsonb_typeof(v_config -> 'plc_plan' -> 'revision') = 'number'
+         then (v_config -> 'plc_plan' ->> 'revision')::bigint end,
+    0
+  );
+  if p_expected_revision is not null and p_expected_revision <> v_current then
+    raise exception 'PLAN_CONFLICT: the wiring changed (revision % instead of %)',
+      v_current, p_expected_revision using errcode = 'P0001';
+  end if;
+
+  if p_plan is null then
+    v_config := v_config - 'plc_plan';
+  else
+    v_plan := p_plan || jsonb_build_object(
+      'revision', v_current + 1,
+      'updated_by', case when p_source = 'pi' then 'pi' else 'web' end
+    );
+    v_config := jsonb_set(v_config, '{plc_plan}', v_plan, true);
+  end if;
+  if p_controller is not null then
+    v_config := v_config || jsonb_build_object(
+      'controller',
+      public.jsonb_deep_merge(coalesce(v_config -> 'controller', '{}'::jsonb), p_controller)
+    );
+  end if;
+
+  update public.devices set config = v_config where id = p_device_id;
+  return v_config;
+end;
+$$;
+
+revoke all on function public._store_device_plc_plan(uuid, jsonb, jsonb, bigint, text) from public;
+grant execute on function public._store_device_plc_plan(uuid, jsonb, jsonb, bigint, text) to service_role;
+
+-- Website: an owner / admin sends a plan to the controller.
+create or replace function public.save_device_plc_plan(
+  p_device_id uuid,
+  p_plan jsonb,
+  p_controller jsonb default null,
+  p_expected_revision bigint default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if auth.uid() is null then
+    raise exception 'Not authenticated';
+  end if;
+  if not public.user_can_admin_device(p_device_id) then
+    raise exception 'Not allowed to change this controller';
+  end if;
+  return public._store_device_plc_plan(
+    p_device_id, p_plan, p_controller, p_expected_revision, 'web'
+  );
+end;
+$$;
+
+grant execute on function public.save_device_plc_plan(uuid, jsonb, jsonb, bigint) to authenticated;
+
+-- Kept for website builds from before revisions (saves without a revision check).
 create or replace function public.set_device_plc_plan(
   p_device_id uuid,
   p_plan jsonb,
   p_controller jsonb default null
+)
+returns jsonb
+language sql
+security definer
+set search_path = public
+as $$
+  select public.save_device_plc_plan(p_device_id, p_plan, p_controller, null);
+$$;
+
+grant execute on function public.set_device_plc_plan(uuid, jsonb, jsonb) to authenticated;
+
+-- Pi (pi-ingest, service role): the controller saves wiring edited on the Pi.
+create or replace function public.save_device_plc_plan_from_pi(
+  p_device_id uuid,
+  p_plan jsonb,
+  p_expected_revision bigint
+)
+returns jsonb
+language sql
+security definer
+set search_path = public
+as $$
+  select public._store_device_plc_plan(p_device_id, p_plan, null, p_expected_revision, 'pi');
+$$;
+
+revoke all on function public.save_device_plc_plan_from_pi(uuid, jsonb, bigint) from public;
+grant execute on function public.save_device_plc_plan_from_pi(uuid, jsonb, bigint) to service_role;
+
+-- Run switch only: leaves the wiring (and its revision) untouched.
+create or replace function public.set_device_plc_active(
+  p_device_id uuid,
+  p_active boolean
 )
 returns jsonb
 language plpgsql
@@ -160,34 +289,26 @@ begin
   if not public.user_can_admin_device(p_device_id) then
     raise exception 'Not allowed to change this controller';
   end if;
-  if p_plan is not null and jsonb_typeof(p_plan) <> 'object' then
-    raise exception 'Wiring plan must be a JSON object';
-  end if;
-  if p_controller is not null and jsonb_typeof(p_controller) <> 'object' then
-    raise exception 'Controller settings must be a JSON object';
-  end if;
-  update public.devices
-  set config = (
-      case
-        when p_plan is null then coalesce(config, '{}'::jsonb) - 'plc_plan'
-        else jsonb_set(coalesce(config, '{}'::jsonb), '{plc_plan}', p_plan, true)
-      end
-    ) || (
-      case
-        when p_controller is null then '{}'::jsonb
-        else jsonb_build_object(
-          'controller',
-          public.jsonb_deep_merge(coalesce(config -> 'controller', '{}'::jsonb), p_controller)
-        )
-      end
-    )
-  where id = p_device_id
-  returning config into v_config;
-  if v_config is null then
+  select coalesce(config, '{}'::jsonb) into v_config
+  from public.devices where id = p_device_id for update;
+  if not found then
     raise exception 'Device not found';
   end if;
+  -- coalesce: a missing plan must stop here (jsonb_set with NULL would wipe the config).
+  if coalesce(jsonb_typeof(v_config -> 'plc_plan'), '') <> 'object' then
+    raise exception 'No wiring plan on this controller';
+  end if;
+  v_config := jsonb_set(
+    v_config,
+    '{plc_plan}',
+    (v_config -> 'plc_plan') || jsonb_build_object(
+      'active', coalesce(p_active, false),
+      'updated_at', to_jsonb(now())
+    )
+  );
+  update public.devices set config = v_config where id = p_device_id;
   return v_config;
 end;
 $$;
 
-grant execute on function public.set_device_plc_plan(uuid, jsonb, jsonb) to authenticated;
+grant execute on function public.set_device_plc_active(uuid, boolean) to authenticated;

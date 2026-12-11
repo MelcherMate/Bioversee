@@ -13,6 +13,10 @@
 //                                  actuator states) + pipe connections, for a plant-wide PLC
 //   { "action": "plant_sensors", "readings": [{ "device_id", "name", "value" }] } → sensor rows
 //                                  for any device in the key's plant
+//   { "action": "plan_get" } → this controller's wiring plan (with revision)
+//   { "action": "plan_set", "plan": {...}, "base_revision": 7 } → the wiring was edited on the
+//                                  Pi: stored as the next revision, or 409 plan_conflict when the
+//                                  plan changed since base_revision (the current plan is returned)
 //
 // Secrets: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (auto-injected)
 
@@ -86,7 +90,7 @@ Deno.serve(async (req) => {
       const merged = await atomicMergeConfig(
         supabase,
         deviceId as string,
-        patch as Record<string, unknown>,
+        withoutPlan(patch as Record<string, unknown>),
       );
       if ("error" in merged) {
         return json({ ok: false, error: merged.error }, 500);
@@ -107,7 +111,7 @@ Deno.serve(async (req) => {
         const merged = await atomicMergeConfig(
           supabase,
           deviceId as string,
-          body.config as Record<string, unknown>,
+          withoutPlan(body.config as Record<string, unknown>),
         );
         if ("error" in merged) {
           return json({ ok: false, error: merged.error }, 500);
@@ -130,6 +134,46 @@ Deno.serve(async (req) => {
         return json({ ok: false, error: bundle.error }, 500);
       }
       return json({ ok: true, ...bundle }, 200);
+    }
+    if (action === "plan_get") {
+      const { data, error } = await supabase
+        .from("devices")
+        .select("config")
+        .eq("id", deviceId as string)
+        .maybeSingle();
+      if (error) return json({ ok: false, error: error.message }, 500);
+      const cfg = data?.config && typeof data.config === "object" ? (data.config as Record<string, unknown>) : {};
+      const plan = cfg.plc_plan && typeof cfg.plc_plan === "object" ? cfg.plc_plan : null;
+      return json({ ok: true, device_id: deviceId, plan }, 200);
+    }
+    if (action === "plan_set") {
+      const checked = validateEditedPlan(body.plan, deviceId as string);
+      if (typeof checked === "string") {
+        return json({ ok: false, error: `invalid_plan: ${checked}` }, 400);
+      }
+      const base = Number(body.base_revision);
+      if (!Number.isInteger(base) || base < 0) {
+        return json({ ok: false, error: "base_revision required" }, 400);
+      }
+      const { data, error } = await supabase.rpc("save_device_plc_plan_from_pi", {
+        p_device_id: deviceId,
+        p_plan: checked,
+        p_expected_revision: base,
+      });
+      if (error) {
+        if (String(error.message).includes("PLAN_CONFLICT")) {
+          const { data: cur } = await supabase
+            .from("devices")
+            .select("config")
+            .eq("id", deviceId as string)
+            .maybeSingle();
+          const cfg = cur?.config && typeof cur.config === "object" ? (cur.config as Record<string, unknown>) : {};
+          return json({ ok: false, error: "plan_conflict", plan: cfg.plc_plan ?? null }, 409);
+        }
+        return json({ ok: false, error: error.message }, 500);
+      }
+      const cfg = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
+      return json({ ok: true, device_id: deviceId, plan: cfg.plc_plan ?? null }, 200);
     }
     if (action === "plant_sensors") {
       const plantDevices = await plantDeviceIds(supabase, deviceId as string);
@@ -164,6 +208,76 @@ Deno.serve(async (req) => {
     return json({ ok: false, error: String(err) }, 500);
   }
 });
+
+/** The wiring plan changes only through plan_set (revision check), never via a config merge. */
+function withoutPlan(patch: Record<string, unknown>): Record<string, unknown> {
+  const { plc_plan: _ignored, ...rest } = patch;
+  return rest;
+}
+
+const MAX_PLAN_ROWS = 400;
+const CLASSES = ["do", "di", "ao", "ai", "rtd"];
+
+/**
+ * Checks a wiring plan edited on the Pi. Returns the plan to store, or a
+ * message saying what is wrong. The channel lists inside the plan are the
+ * catalog: a row must sit on a channel of its module that carries its class,
+ * and no channel may carry two signals.
+ */
+function validateEditedPlan(raw: unknown, deviceId: string): Record<string, unknown> | string {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return "plan must be an object";
+  const plan = raw as Record<string, unknown>;
+  if (!Array.isArray(plan.rows)) return "rows missing";
+  if (plan.rows.length > MAX_PLAN_ROWS) return "too many rows";
+  if (!Array.isArray(plan.modules) || plan.modules.length === 0) {
+    return "this plan has no channel catalog; send it again from the website";
+  }
+
+  const catalog = new Map<string, { fixed: boolean; channels: Map<string, Set<string>> }>();
+  for (const m of plan.modules as Record<string, unknown>[]) {
+    if (!m || typeof m.key !== "string" || !Array.isArray(m.channels)) return "bad module";
+    const channels = new Map<string, Set<string>>();
+    for (const c of m.channels as Record<string, unknown>[]) {
+      if (!c || typeof c.id !== "string") return "bad channel";
+      channels.set(c.id, new Set(Array.isArray(c.classes) ? (c.classes as string[]) : []));
+    }
+    catalog.set(m.key, { fixed: m.fixed === true, channels });
+  }
+
+  const used = new Set<string>();
+  const signals = new Set<string>();
+  const symbols = new Set<string>();
+  for (const r of plan.rows as Record<string, unknown>[]) {
+    if (!r || typeof r !== "object") return "bad row";
+    const mod = r.module as Record<string, unknown> | undefined;
+    const signalId = String(r.signal_id ?? "");
+    const symbol = String(r.symbol ?? "");
+    const channelId = String(r.channel_id ?? "");
+    const cls = String(r.cls ?? "");
+    if (!signalId || !symbol || !channelId || !mod || typeof mod.key !== "string") return "incomplete row";
+    if (!CLASSES.includes(cls)) return `unknown class ${cls}`;
+    if (signals.has(signalId)) return `signal ${signalId} twice`;
+    if (symbols.has(symbol)) return `symbol ${symbol} twice`;
+    signals.add(signalId);
+    symbols.add(symbol);
+    const entry = catalog.get(mod.key);
+    if (!entry) return `module ${mod.key} not in the plan`;
+    if (!entry.fixed) {
+      const classes = entry.channels.get(channelId);
+      if (!classes) return `channel ${channelId} not on ${mod.key}`;
+      if (!classes.has(cls)) return `channel ${channelId} can't carry ${cls}`;
+      const pin = `${mod.key}|${channelId}`;
+      if (used.has(pin)) return `channel ${channelId} on ${mod.key} used twice`;
+      used.add(pin);
+    }
+  }
+  return {
+    ...plan,
+    // The controller only ever edits its own plan.
+    anchor_device_id: deviceId,
+    updated_at: new Date().toISOString(),
+  };
+}
 
 function extractApiKey(req: Request): string | null {
   const headerKey = req.headers.get("X-Device-Key");
