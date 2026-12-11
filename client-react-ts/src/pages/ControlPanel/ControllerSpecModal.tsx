@@ -146,12 +146,19 @@ export default function ControllerSpecModal({
 
   const onSelectPlatform = (nextPlatform: ControllerPlatform) => {
     const def = defaultControllerConfig(nextPlatform);
-    setDraft((prev) => ({
-      ...prev,
-      platform: nextPlatform,
-      modules: def.modules,
-      protocol: def.protocol,
-    }));
+    setDraft((prev) => {
+      // Controllers that take the same I/O modules (RevPi Connect / Core)
+      // keep the user's module and protocol choice; others start from defaults.
+      const sameModules =
+        CONTROLLER_PLATFORM_BY_ID[prev.platform].defaultModules.join() ===
+        CONTROLLER_PLATFORM_BY_ID[nextPlatform].defaultModules.join();
+      return {
+        ...prev,
+        platform: nextPlatform,
+        modules: sameModules ? prev.modules : def.modules,
+        protocol: sameModules ? prev.protocol : def.protocol,
+      };
+    });
   };
 
   const toggleModule = (modId: RevPiModuleId) => {
