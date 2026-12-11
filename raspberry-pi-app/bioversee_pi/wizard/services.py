@@ -117,11 +117,14 @@ def has_project(settings: AppSettings) -> bool:
 
 async def status(settings: AppSettings) -> dict[str, Any]:
     cfg = load_local_config()
+    paired = bool(cfg.device_id and cfg.api_key)
     return {
         "version": __version__,
         "version_display": display_version(),
         "signed_in": bool(await auth.get_access_token(settings)),
         "email": auth.current_user_email(),
+        # Device credential from shell/token install — enough for agent + wizard skip-auth.
+        "paired": paired,
         "has_project": has_project(settings),
         "supabase_url": settings.supabase_url,
         "website_url": settings.website_url.rstrip("/"),
@@ -136,6 +139,7 @@ async def status(settings: AppSettings) -> dict[str, Any]:
             "device_name": cfg.device_name,
             "device_type": cfg.device_type,
             "has_api_key": bool(cfg.api_key),
+            "paired": paired,
             "controller": cfg.controller.model_dump(exclude_none=True),
             "wiring": [w.model_dump() for w in cfg.wiring],
             "agent_enabled": cfg.agent_enabled,

@@ -699,10 +699,22 @@ class WizardApp:
         self.banner_wrap.grid(row=1, column=0, sticky="ew", pady=(0, 10))
 
     def _update_sidebar_account(self) -> None:
-        if _alive(self.sidebar_user_lbl):
+        if not _alive(self.sidebar_user_lbl):
+            return
+        if self.user_email:
+            self.sidebar_user_lbl.configure(text=self.user_email)
+            return
+        # Token/shell pairing writes device credentials without a user JWT session.
+        if self._progress.get("has_device"):
+            from bioversee_pi.config import load_local_config
+
+            cfg = load_local_config()
+            label = cfg.device_name or cfg.controller.unit_id or "controller"
             self.sidebar_user_lbl.configure(
-                text=self.user_email or self._tr("not_signed_in")
+                text=self._tr("paired_device_sidebar", name=label)
             )
+            return
+        self.sidebar_user_lbl.configure(text=self._tr("not_signed_in"))
 
     def _start_bridge_poll(self) -> None:
         def tick() -> None:
@@ -764,10 +776,12 @@ class WizardApp:
         if name not in STEPS:
             return False
         p = self._progress
+        # Device pairing (config.toml api_key) unlocks the wizard without a user JWT.
+        account_ok = bool(p["signed_in"] or p["has_device"])
         if name == "account":
             return True
         if name == "device":
-            return bool(p["signed_in"])
+            return account_ok
         if name == "service":
             return bool(p["has_device"])
         if name == "wiring":
@@ -821,7 +835,10 @@ class WizardApp:
             key_index = STEPS.index(key)
             reachable = self._step_reachable(key)
             completed = reachable and (
-                (key == "account" and self._progress["signed_in"])
+                (
+                    key == "account"
+                    and (self._progress["signed_in"] or self._progress["has_device"])
+                )
                 or (key == "device" and self._progress["has_device"])
                 or (key == "service" and self._progress["service_ready"])
                 or (key == "wiring" and self._progress["setup_done"])
@@ -2045,7 +2062,7 @@ class WizardApp:
             fg_color=_ACCENT,
             hover_color=_ACCENT_HOVER,
             font=ctk.CTkFont(size=14, weight="bold"),
-            command=lambda: self._goto_step("device"),
+            command=self._continue_from_account,
         ).pack(side="left", padx=(0, 10))
         ctk.CTkButton(
             signed_actions,
@@ -2113,20 +2130,30 @@ class WizardApp:
         if not hasattr(self, "account_guest"):
             return
         from bioversee_pi.auth import current_user_email
+        from bioversee_pi.config import load_local_config
 
         email = self.user_email or current_user_email()
         if email and not self.user_email:
             self.user_email = email
         signed_in = bool(email) or bool(self._progress.get("signed_in"))
+        paired = bool(self._progress.get("has_device"))
 
-        if signed_in:
+        if signed_in or paired:
             self.account_guest.pack_forget()
-            self.account_signed_title.configure(text=self._tr("logged_in_title"))
-            self.account_signed_email.configure(
-                text=self._tr("logged_in_as", email=email) if email else ""
-            )
-            if email:
+            if signed_in and email:
+                self.account_signed_title.configure(text=self._tr("logged_in_title"))
+                self.account_signed_email.configure(
+                    text=self._tr("logged_in_as", email=email)
+                )
                 self.account_avatar_circle.configure(text=email[0].upper())
+            else:
+                cfg = load_local_config()
+                label = cfg.device_name or cfg.controller.unit_id or "controller"
+                self.account_signed_title.configure(text=self._tr("paired_ready_title"))
+                self.account_signed_email.configure(
+                    text=self._tr("paired_ready_body", name=label)
+                )
+                self.account_avatar_circle.configure(text="✓")
             if not self.account_signed_in.winfo_ismapped():
                 self.account_signed_in.pack(fill="both", expand=True)
         else:
@@ -2577,25 +2604,30 @@ class WizardApp:
         self.hw_label.configure(text=self._tr("hw_detected", hw=self._hardware_name))
 
         self.user_email = st.get("email")
-        self._update_sidebar_account()
         local = st.get("local") or {}
+        paired = bool(
+            st.get("paired")
+            or (local.get("device_id") and local.get("has_api_key"))
+        )
         self._update_progress(
             signed_in=bool(st.get("signed_in")),
-            has_device=bool(local.get("device_id") and local.get("has_api_key")),
+            has_device=paired,
             service_ready=bool(
                 local.get("agent_service_ready") and local.get("has_agent_service")
             ),
             setup_done=bool(local.get("agent_enabled")),
         )
+        self._update_sidebar_account()
         if not st.get("has_project"):
             if st.get("supabase_url"):
                 self.project_url.insert(0, st["supabase_url"])
             self._show("project")
             return
-        if not st.get("signed_in"):
+        # Shell / install-token pairing leaves no user session — still skip Sign in.
+        if not st.get("signed_in") and not paired:
             self._show("account")
             return
-        if not local.get("device_id") or not local.get("has_api_key"):
+        if not paired:
             self._show("device")
             self._load_devices()
             return
@@ -2678,6 +2710,20 @@ class WizardApp:
     def _auth_tick(self, st: dict[str, Any]) -> None:
         if st.get("signed_in"):
             self._on_oauth_completed({"email": st.get("email")})
+
+    def _continue_from_account(self) -> None:
+        """Leave Account for the next unfinished step (Device → Service → Wiring)."""
+        p = self._progress
+        if not p.get("has_device"):
+            self._goto_step("device")
+            return
+        if not p.get("service_ready"):
+            self._goto_step("service")
+            return
+        if p.get("setup_done"):
+            self._goto_step("done")
+            return
+        self._goto_step("wiring")
 
     def _stop_auth_poll(self) -> None:
         if self._auth_poll_job and _alive(self.root):
