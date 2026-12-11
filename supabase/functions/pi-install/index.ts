@@ -81,6 +81,7 @@ Deno.serve(async (req) => {
           suggested_plant_id: tok.plant_id,
           suggested_device_id:
             typeof tok.payload?.device_id === "string" ? tok.payload.device_id : null,
+          replace: tok.payload?.replace === true,
           controller: controllerFromPayload(tok.payload),
         },
         200,
@@ -98,6 +99,11 @@ Deno.serve(async (req) => {
         return json({ ok: false, error: "You can't pair a controller with that device." }, 403);
       }
 
+      // Install-token pairing defaults to replace (revoke prior keys for this device).
+      // Pass mode=add only when deliberately keeping an old controller credential.
+      const modeRaw = String(body.mode ?? "").trim().toLowerCase();
+      const mode: "replace" | "add" = modeRaw === "add" ? "add" : "replace";
+
       // Single use: claim the token first, so two parallel calls can't both pair.
       const { data: claimed, error: claimError } = await supabase
         .from("pi_install_tokens")
@@ -111,6 +117,21 @@ Deno.serve(async (req) => {
       }
       const release = () =>
         supabase.from("pi_install_tokens").update({ used_at: null, device_id: null }).eq("id", tok.id);
+
+      let revoked = 0;
+      if (mode === "replace") {
+        const { data: revokedRows, error: revokeError } = await supabase
+          .from("device_credentials")
+          .update({ revoked_at: new Date().toISOString() })
+          .eq("device_id", deviceId)
+          .is("revoked_at", null)
+          .select("id");
+        if (revokeError) {
+          await release();
+          return json({ ok: false, error: revokeError.message }, 500);
+        }
+        revoked = revokedRows?.length ?? 0;
+      }
 
       const apiKey = "bvpi_" + randomHex(24);
       const label = String(body.label ?? "").trim().slice(0, 80) || "Bioversee controller";
@@ -140,6 +161,8 @@ Deno.serve(async (req) => {
           device_name: device.name,
           device_type: device.type,
           controller,
+          mode,
+          revoked,
         },
         200,
       );

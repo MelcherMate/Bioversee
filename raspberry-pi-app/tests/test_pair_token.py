@@ -87,6 +87,7 @@ class TokenPairTest(unittest.IsolatedAsyncioTestCase):
         pair_payload = install.await_args_list[1].args[2]
         self.assertEqual(pair_payload["action"], "pair")
         self.assertEqual(pair_payload["device_id"], "dev-22")
+        self.assertEqual(pair_payload["mode"], "replace")
         self.assertIn("revpi-test", pair_payload["label"])
 
         args = self.pair_async.await_args.args[0]
@@ -107,13 +108,58 @@ class TokenPairTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_paired_device_needs_confirmation(self) -> None:
         install = self._install(LIST_RESPONSE)
-        # Plant 2, device 1 (already has a controller), then "no".
+        # Plant 2, device 1 (already has a controller, not website-targeted), then cancel.
         with mock.patch("builtins.input", side_effect=["2", "1", "n"]):
             code = await pair_cli._token_pair_async(token=TOKEN)
 
         self.assertEqual(code, 1)
         self.assertEqual(install.await_count, 1)
         self.pair_async.assert_not_awaited()
+
+    async def test_website_targeted_paired_device_replaces_without_prompt(self) -> None:
+        listing = {
+            **LIST_RESPONSE,
+            "suggested_device_id": "dev-21",
+            "replace": True,
+            "plants": [
+                LIST_RESPONSE["plants"][0],
+                {
+                    "id": "plant-2",
+                    "name": "Pilot plant",
+                    "devices": [
+                        {
+                            "id": "dev-21",
+                            "name": "CSTR 1",
+                            "type": "bioreactor",
+                            "tag": "CSTR-101",
+                            "paired": True,
+                        },
+                    ],
+                },
+            ],
+        }
+        install = self._install(
+            listing,
+            {**pair_response("dev-21", "CSTR 1"), "mode": "replace", "revoked": 1},
+        )
+        with mock.patch("builtins.input", side_effect=["", ""]):
+            code = await pair_cli._token_pair_async(token=TOKEN)
+
+        self.assertEqual(code, 0)
+        pair_payload = install.await_args_list[1].args[2]
+        self.assertEqual(pair_payload["device_id"], "dev-21")
+        self.assertEqual(pair_payload["mode"], "replace")
+
+    async def test_paired_device_can_add_instead_of_replace(self) -> None:
+        install = self._install(
+            LIST_RESPONSE,
+            {**pair_response("dev-21", "CSTR 1"), "mode": "add", "revoked": 0},
+        )
+        with mock.patch("builtins.input", side_effect=["2", "1", "a"]):
+            code = await pair_cli._token_pair_async(token=TOKEN)
+
+        self.assertEqual(code, 0)
+        self.assertEqual(install.await_args_list[1].args[2]["mode"], "add")
 
     async def test_invalid_entries_are_asked_again(self) -> None:
         install = self._install(LIST_RESPONSE, pair_response("dev-22", "MBR 1"))

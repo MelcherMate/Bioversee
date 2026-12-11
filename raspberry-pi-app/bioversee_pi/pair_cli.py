@@ -618,23 +618,48 @@ async def _token_pair_async(
     )
     device = devices[_choose("Device", len(devices), default_device) - 1]
     device_label = str(device.get("tag") or device.get("name") or "Device")
-    if device.get("paired"):
-        again = _ask(
-            f"{device_label} already has a controller. Connect this one as well? [y/N]: "
-        )
-        if again.lower() not in ("y", "yes"):
-            print("Nothing changed. Run the command again to pick another device.")
-            return 1
+    device_id = str(device.get("id") or "")
+    website_targeted = bool(suggested_device) and device_id == suggested_device
+    replace_hint = bool(info.get("replace")) or website_targeted
+    pair_mode = "replace"
 
-    print(f"\nConnecting this controller to {device_label}…")
+    if device.get("paired"):
+        if website_targeted or replace_hint:
+            # Hardware → reinstall for this device: replace the old key, no "add another".
+            print(
+                f"\n{device_label} already has a controller on the website.\n"
+                "Replacing it with this Pi (the previous device key will stop working)."
+            )
+            pair_mode = "replace"
+        else:
+            choice = _ask(
+                f"{device_label} already has a controller.\n"
+                "  [Y] Replace it with this Pi (recommended — revokes the old key)\n"
+                "  [a] Keep the old key and add this Pi as well\n"
+                "  [N] Cancel\n"
+                "Choice [Y/a/N]: "
+            ).lower()
+            if choice in ("", "y", "yes"):
+                pair_mode = "replace"
+            elif choice in ("a", "add"):
+                pair_mode = "add"
+            else:
+                print("Nothing changed. Run the command again to pick another device.")
+                return 1
+
+    if pair_mode == "replace" and device.get("paired"):
+        print(f"\nReplacing the controller on {device_label}…")
+    else:
+        print(f"\nConnecting this controller to {device_label}…")
     try:
         paired = await pi_install(
             settings,
             token,
             {
                 "action": "pair",
-                "device_id": str(device.get("id") or ""),
+                "device_id": device_id,
                 "label": f"{read_system_hostname()} ({device_label})"[:80],
+                "mode": pair_mode,
             },
         )
     except DevicesError as exc:
@@ -645,11 +670,15 @@ async def _token_pair_async(
     if not api_key.startswith("bvpi_"):
         print("Pairing failed: the server returned no device key.", file=sys.stderr)
         return 1
+    revoked = paired.get("revoked")
+    if isinstance(revoked, int) and revoked > 0:
+        noun = "key" if revoked == 1 else "keys"
+        print(f"✓ Revoked {revoked} previous controller {noun} for {device_label}")
     chosen = paired.get("controller") if isinstance(paired.get("controller"), dict) else controller
     poll = chosen.get("poll_ms")
     args = SimpleNamespace(
         key=api_key,
-        device_id=str(paired.get("device_id") or device.get("id") or ""),
+        device_id=str(paired.get("device_id") or device_id),
         name=str(paired.get("device_name") or device.get("name") or device_label),
         host=host,
         platform=platform or chosen.get("platform") or None,

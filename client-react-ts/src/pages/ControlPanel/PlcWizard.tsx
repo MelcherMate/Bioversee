@@ -653,6 +653,8 @@ export default function PlcWizard({
         protocol: hw.protocol,
         poll_ms: hw.poll_ms,
         ...(deviceId ? { device_id: deviceId } : {}),
+        // Reinstall / Hardware redo → Pi replaces the previous controller key.
+        ...((reinstall || Boolean(deviceId)) ? { replace: true } : {}),
       });
       setToken(next);
       setTokenStatus(null);
