@@ -3,7 +3,8 @@
  * duplicate check all read them from here, so they always agree.
  *
  * A PLC ID is a P&ID tag like a device tag (`[Area-]Class-Number[Suffix]`).
- * A controller without a stored ID shows a suggested one on its card.
+ * A connected controller without a stored ID shows a suggested one on its
+ * card; a device without a controller has no PLC ID yet.
  */
 import type { AccessibleDevice } from "./devices";
 import {
@@ -26,8 +27,8 @@ export const PLC_TAG_PRESETS = ["PLC", "CP", "UCP", "RIO", "RTU"];
 export const DEFAULT_PLC_TAG_TYPE = "PLC";
 
 export type ControllerIdInfo = {
-  /** PLC ID shown on the controller card. */
-  id: string;
+  /** PLC ID shown on the controller card; null while the device has no controller. */
+  id: string | null;
   /** False while the ID is only suggested (nothing stored on the device yet). */
   assigned: boolean;
   /** A controller is paired with the device (key, wiring or host reported). */
@@ -45,8 +46,7 @@ export type PlantControllerIds = {
   byDevice: Map<string, ControllerIdInfo>;
   /**
    * Tags a new PLC ID must not reuse: every device tag, every stored PLC ID
-   * and the suggested IDs of connected controllers. Suggestions on cards of
-   * devices without a controller are placeholders and stay free.
+   * and the suggested IDs of connected controllers.
    */
   taken: TakenTag[];
 };
@@ -89,20 +89,24 @@ export function plantControllerIds(
     byDevice.set(c.device.id, { id: c.unitId, assigned: true, bound: c.bound });
   }
 
-  // Connected controllers get their suggestion first, so adding a device
-  // never moves the number shown for real hardware.
-  const shown = taken.map((x) => x.tag);
-  for (const bound of [true, false]) {
-    for (const c of controllers) {
-      if (c.unitId || c.bound !== bound) continue;
-      const number = nextFreeTagNumber(shown, DEFAULT_PLC_TAG_TYPE, "");
-      const id = composePlantTag({ type: DEFAULT_PLC_TAG_TYPE, number });
-      const tag = tagFromString(id);
-      if (!tag) continue;
-      shown.push(tag);
-      if (bound) taken.push({ ownerId: c.device.id, kind: "controller", tag });
-      byDevice.set(c.device.id, { id, assigned: false, bound });
+  // Connected controllers that were paired without an ID get the next free
+  // ones, in plant order. Devices without a controller get no number.
+  for (const c of controllers) {
+    if (c.unitId) continue;
+    if (!c.bound) {
+      byDevice.set(c.device.id, { id: null, assigned: false, bound: false });
+      continue;
     }
+    const number = nextFreeTagNumber(
+      taken.map((x) => x.tag),
+      DEFAULT_PLC_TAG_TYPE,
+      ""
+    );
+    const id = composePlantTag({ type: DEFAULT_PLC_TAG_TYPE, number });
+    const tag = tagFromString(id);
+    if (!tag) continue;
+    taken.push({ ownerId: c.device.id, kind: "controller", tag });
+    byDevice.set(c.device.id, { id, assigned: false, bound: true });
   }
   return { byDevice, taken };
 }

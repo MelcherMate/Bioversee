@@ -888,7 +888,7 @@
     "continueInstall": "Continue to install",
     "continueSend": "Continue to send wiring",
     "readOnly": "Only owners and admins can change this controller. You can look at its setup.",
-    "plcIdHintNew": "A name for the controller, such as PLC-102. You pick the device it belongs to during the install.",
+    "plcIdHintNew": "The controller's P&ID tag. You pick the device it belongs to during the install.",
     "idRequired": "Enter a PLC ID.",
     "idTaken": "{{id}} is already used by {{unit}}.",
     "modulesPi": "40-pin GPIO header. Relay boards, ADC and DAC boards and the 1-Wire bus are added to the wiring plan when the plant needs them.",
@@ -977,7 +977,9 @@
     "manualWiring": "Manual wiring on the controller",
     "manualWiringHint": "The Bioversee app on the Pi keeps its own wiring. The controller uses it while no wiring plan runs.",
     "manualWiringEmpty": "No manual wiring on the controller.",
-    "closeConfirm": "Close the PLC setup? Changes that are not saved as a setup or sent to the controller are lost."
+    "closeConfirm": "Close the PLC setup? Changes that are not saved as a setup or sent to the controller are lost.",
+    "tagClass": "Controller class",
+    "servicePlaceholder": "e.g. Fermentation hall, Utilities"
   },
   "piSetup": {
     "kicker": "Raspberry Pi & PLC",
@@ -1131,7 +1133,7 @@
     "modalTitleShell": "Remote Shell",
     "plcIdLabel": "PLC ID",
     "plcIdHint": "Independent from the process unit tag ({{unit}}).",
-    "plcIdSuggested": "Suggested PLC ID — save Hardware to assign",
+    "plcIdSuggested": "Suggested PLC ID: open Hardware and continue to assign it",
     "forProcess": "For {{unit}}",
     "processUnit": "process unit",
     "btnHardware": "Hardware",
@@ -1250,6 +1252,7 @@
     "planChannels_one": "{{count}} channel",
     "planChannels_other": "{{count}} channels",
     "planRunning": "running",
-    "planOff": "off"
+    "planOff": "off",
+    "noPlcId": "No PLC yet"
   }
 }

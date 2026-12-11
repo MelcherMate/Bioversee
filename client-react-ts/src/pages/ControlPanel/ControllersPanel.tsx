@@ -12,7 +12,6 @@ import type { AccessibleDevice, DeviceCardSnapshot } from "../../lib/devices";
 import {
   CONTROLLER_PLATFORM_BY_ID,
   REVPI_MODULE_OPTIONS,
-  nextAvailablePlcUnitId,
   parseControllerConfig,
   parsePiHostInfo,
   parsePiWiring,
@@ -22,6 +21,7 @@ import {
 } from "../../lib/edgeController";
 import { notifyControllerStatus } from "../../lib/notifications";
 import { readDevicePlan } from "../../lib/plantWiringCloud";
+import type { PlantControllerIds } from "../../lib/plcTags";
 import { emitNotificationsChanged } from "../../lib/notificationsSync";
 import { subscribePlcLive, type PlcLiveSnapshot } from "../../lib/plcLive";
 import { parsePlantTag } from "../../lib/plantTags";
@@ -36,6 +36,8 @@ type ControllersPanelProps = {
   devices: AccessibleDevice[];
   snapshots: DeviceCardSnapshot[];
   credentials: DeviceCredentialSummary[];
+  /** PLC ID of every card (stored or suggested), shared with the PLC wizard. */
+  controllerIds: PlantControllerIds;
   onConfigure: (device: AccessibleDevice, initialTab?: ControllerModalTab) => void;
   /** Opens the PLC setup wizard for a controller that isn't paired yet. */
   onAddPlc?: () => void;
@@ -68,6 +70,7 @@ export default function ControllersPanel({
   devices,
   snapshots,
   credentials,
+  controllerIds,
   onConfigure,
   onAddPlc,
 }: ControllersPanelProps) {
@@ -112,10 +115,6 @@ export default function ControllersPanel({
   }, [credentials]);
 
   const rows = useMemo(() => {
-    const claimedIds = devices
-      .map((d) => parseControllerConfig(d.config).unit_id)
-      .filter((id): id is string => Boolean(id));
-
     return devices.map((device) => {
       const cfg = parseControllerConfig(device.config);
       const platform = CONTROLLER_PLATFORM_BY_ID[cfg.platform];
@@ -172,11 +171,10 @@ export default function ControllersPanel({
       const lanIp =
         live?.lanIp || termState?.lan_ip || piHost.lan_ip || cfg.lan_ip || null;
       const rttMs = live?.online ? live.rttMs : null;
-      const plcIdAssigned = Boolean(cfg.unit_id);
-      const plcId = plcIdAssigned
-        ? (cfg.unit_id as string)
-        : nextAvailablePlcUnitId(claimedIds);
-      if (!plcIdAssigned) claimedIds.push(plcId);
+      const shownId = controllerIds.byDevice.get(device.id);
+      // null: the device has no controller yet, so no PLC ID either.
+      const plcId = shownId ? shownId.id : (cfg.unit_id ?? null);
+      const plcIdAssigned = shownId ? shownId.assigned : Boolean(cfg.unit_id);
 
       return {
         device,
@@ -193,7 +191,7 @@ export default function ControllersPanel({
         plcIdAssigned,
       };
     });
-  }, [devices, credsByDevice, snapById, liveByDevice]);
+  }, [devices, credsByDevice, snapById, liveByDevice, controllerIds]);
 
   const counts = useMemo(() => {
     let rpi = 0;
@@ -371,17 +369,30 @@ export default function ControllersPanel({
               >
                 <header className="cp-ctrl-card__top">
                   <div className="cp-ctrl-card__identity">
-                    <span
-                      className={`cp-ctrl-card__plc-id${
-                        row.plcIdAssigned ? "" : " is-suggested"
-                      }`}
-                      title={
-                        row.plcIdAssigned
-                          ? t("controllerPanel.plcIdLabel")
-                          : t("controllerPanel.plcIdSuggested")
-                      }
-                    >
-                      {row.plcId}
+                    <span className="cp-ctrl-card__id-line">
+                      {row.plcId ? (
+                        <span
+                          className={`cp-ctrl-card__plc-id${
+                            row.plcIdAssigned ? "" : " is-suggested"
+                          }`}
+                          title={
+                            row.plcIdAssigned
+                              ? t("controllerPanel.plcIdLabel")
+                              : t("controllerPanel.plcIdSuggested")
+                          }
+                        >
+                          {row.plcId}
+                        </span>
+                      ) : (
+                        <span className="cp-ctrl-card__plc-id is-empty">
+                          {t("controllerPanel.noPlcId")}
+                        </span>
+                      )}
+                      {row.plcIdAssigned && row.cfg.tag?.service ? (
+                        <span className="cp-ctrl-card__plc-desc" title={row.cfg.tag.service}>
+                          {row.cfg.tag.service}
+                        </span>
+                      ) : null}
                     </span>
                     <h4 className="cp-ctrl-card__title">
                       {row.platform.shortLabel}

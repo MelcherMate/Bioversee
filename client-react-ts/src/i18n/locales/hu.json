@@ -888,7 +888,7 @@
     "continueInstall": "Tovább a telepítéshez",
     "continueSend": "Tovább a bekötés küldéséhez",
     "readOnly": "Ezt a vezérlőt csak tulajdonos vagy admin módosíthatja. A beállításait megnézheted.",
-    "plcIdHintNew": "A vezérlő neve, például PLC-102. Azt, hogy melyik eszközhöz tartozik, a telepítés közben választod ki.",
+    "plcIdHintNew": "A vezérlő P&ID címkéje. Azt, hogy melyik eszközhöz tartozik, a telepítés közben választod ki.",
     "idRequired": "Adj meg egy PLC azonosítót.",
     "idTaken": "A(z) {{id}} azonosítót már a(z) {{unit}} használja.",
     "modulesPi": "40 tűs GPIO fejléc. A relépanelek, az ADC és DAC panelek és az 1-Wire busz akkor kerülnek a bekötési tervbe, ha az üzemnek szüksége van rájuk.",
@@ -977,7 +977,9 @@
     "manualWiring": "Kézi bekötés a vezérlőn",
     "manualWiringHint": "A Pi-n futó Bioversee alkalmazásnak saját bekötése van. A vezérlő ezt használja, amíg nem fut bekötési terv.",
     "manualWiringEmpty": "Nincs kézi bekötés a vezérlőn.",
-    "closeConfirm": "Bezárod a PLC beállítását? Ami nincs beállításként mentve vagy elküldve a vezérlőnek, elvész."
+    "closeConfirm": "Bezárod a PLC beállítását? Ami nincs beállításként mentve vagy elküldve a vezérlőnek, elvész.",
+    "tagClass": "Vezérlő osztály",
+    "servicePlaceholder": "pl. Fermentációs csarnok, Segédüzem"
   },
   "piSetup": {
     "kicker": "Raspberry Pi & PLC",
@@ -1131,7 +1133,7 @@
     "modalTitleShell": "Remote Shell",
     "plcIdLabel": "PLC azonosító",
     "plcIdHint": "Független a folyamat egység címkéjétől ({{unit}}).",
-    "plcIdSuggested": "Javasolt PLC azonosító — mentés a Hardverben",
+    "plcIdSuggested": "Javasolt PLC azonosító: nyisd meg a Hardvert, és lépj tovább a hozzárendeléshez",
     "forProcess": "{{unit}} számára",
     "processUnit": "folyamatelem",
     "btnHardware": "Hardver",
@@ -1250,6 +1252,7 @@
     "planChannels_one": "{{count}} csatorna",
     "planChannels_other": "{{count}} csatorna",
     "planRunning": "fut",
-    "planOff": "ki"
+    "planOff": "ki",
+    "noPlcId": "Még nincs PLC"
   }
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
+import TagBuilder from "../../components/TagBuilder";
 import {
   ModuleBoard,
   ModuleSteppers,
@@ -20,7 +21,6 @@ import {
   CONTROLLER_PROTOCOLS,
   defaultControllerConfig,
   formatWireSource,
-  nextAvailablePlcUnitId,
   normalizePlcUnitId,
   parseControllerConfig,
   parsePiWiring,
@@ -71,7 +71,21 @@ import {
   type WiringSetup,
 } from "../../lib/plantWiringCloud";
 import { canAdminPlant, type Plant } from "../../lib/plants";
-import { parsePlantTag } from "../../lib/plantTags";
+import {
+  parsePlantTag,
+  tagDraftFrom,
+  tagFromDraft,
+  tagFromString,
+  type PlantDeviceTag,
+  type TagDraft,
+} from "../../lib/plantTags";
+import {
+  PLC_TAG_PRESETS,
+  findPlcIdOwner,
+  nextFreePlcId,
+  nextPlcNumber,
+  type PlantControllerIds,
+} from "../../lib/plcTags";
 import { ONLINE_MS } from "./dashboardMetrics";
 import "./ControllerSpecModal.css";
 import "./PlcWizard.css";
@@ -96,6 +110,8 @@ type PlcWizardProps = {
   /** Every device in the plant, pipe fittings included (they carry signals). */
   plantDevices: AccessibleDevice[];
   credentials: DeviceCredentialSummary[];
+  /** PLC IDs shown on the controller cards (stored or suggested). */
+  controllerIds: PlantControllerIds;
   onClose: () => void;
   onSaved: () => void | Promise<void>;
 };
@@ -141,14 +157,19 @@ function errorText(err: unknown): string {
   return String(err);
 }
 
-/** PLC ID, else the tag or name of the device a controller belongs to. */
-function controllerLabel(device: AccessibleDevice): string {
-  return (
-    parseControllerConfig(device.config).unit_id ||
-    parsePlantTag(device.config)?.full ||
-    device.name
-  );
+/** Controller tag as stored: every part present, so a merge never keeps an old area or suffix. */
+function controllerTagRecord(tag: PlantDeviceTag): PlantDeviceTag {
+  return {
+    area: tag.area ?? "",
+    type: tag.type,
+    number: tag.number,
+    suffix: tag.suffix ?? "",
+    full: tag.full,
+    service: tag.service ?? "",
+  };
 }
+
+const EMPTY_TAG: TagDraft = { area: "", type: "PLC", number: "", suffix: "", service: "", auto: true };
 
 /** The user's choices only; automatic channel assignments don't count as edits. */
 function choiceSignature(platform: string, data: WiringSetupData): string {
@@ -167,6 +188,7 @@ export default function PlcWizard({
   plant,
   plantDevices,
   credentials,
+  controllerIds,
   onClose,
   onSaved,
 }: PlcWizardProps) {
@@ -174,6 +196,8 @@ export default function PlcWizard({
   const [step, setStep] = useState<Step>(1);
   const [maxStep, setMaxStep] = useState<Step>(1);
   const [ctrl, setCtrl] = useState<EdgeControllerConfig>(() => defaultControllerConfig());
+  /** The PLC ID as P&ID tag parts (class, number, area, suffix, description). */
+  const [idTag, setIdTag] = useState<TagDraft>(EMPTY_TAG);
   const [pollText, setPollText] = useState("2500");
   const [data, setData] = useState<WiringSetupData>(() => emptySetupData("raspberry_pi"));
   const [setups, setSetups] = useState<WiringSetup[]>([]);
@@ -207,6 +231,8 @@ export default function PlcWizard({
   deviceRef.current = device;
   const plantDevicesRef = useRef(plantDevices);
   plantDevicesRef.current = plantDevices;
+  const controllerIdsRef = useRef(controllerIds);
+  controllerIdsRef.current = controllerIds;
   const onSavedRef = useRef(onSaved);
   onSavedRef.current = onSaved;
   const deviceId = device?.id ?? null;
@@ -241,7 +267,19 @@ export default function PlcWizard({
   const planPlatform: PlanPlatform | null = isPlanPlatform(ctrl.platform)
     ? ctrl.platform
     : null;
-  const plcId = normalizePlcUnitId(ctrl.unit_id) || "PLC";
+  const idTagValue = tagFromDraft(idTag);
+  const unitId = idTagValue ? normalizePlcUnitId(idTagValue.full) : "";
+  const plcId = unitId || "PLC";
+  const idOwner = unitId ? findPlcIdOwner(controllerIds, unitId, anchorId) : null;
+  const idOwnerDevice = idOwner ? plantDevices.find((d) => d.id === idOwner.ownerId) : undefined;
+  const idConflict = idOwner
+    ? t("plcWizard.idTaken", {
+        id: unitId,
+        unit: idOwnerDevice
+          ? parsePlantTag(idOwnerDevice.config)?.full || idOwnerDevice.name
+          : idOwner.ownerId,
+      })
+    : null;
 
   useEffect(() => {
     if (!open) return;
@@ -252,10 +290,19 @@ export default function PlcWizard({
       ? parseControllerConfig(fresh.config)
       : defaultControllerConfig("raspberry_pi");
     const others = all.filter((d) => d.id !== fresh?.id);
-    const unitId =
-      parsed.unit_id ||
-      nextAvailablePlcUnitId(others.map((d) => parseControllerConfig(d.config).unit_id));
-    setCtrl({ ...parsed, unit_id: unitId });
+    // The ID the controller's card shows; a new PLC gets the next free one.
+    const ids = controllerIdsRef.current;
+    const shown = fresh ? ids.byDevice.get(fresh.id) : undefined;
+    const initialTag =
+      (parsed.unit_id && parsed.tag) ||
+      tagFromString(shown?.id ?? parsed.unit_id ?? nextFreePlcId(ids)) ||
+      tagFromString(nextFreePlcId(ids));
+    setCtrl(parsed);
+    setIdTag(
+      initialTag
+        ? tagDraftFrom(initialTag, !parsed.unit_id)
+        : { ...EMPTY_TAG, number: nextPlcNumber(ids, "PLC", "", fresh?.id ?? null) }
+    );
     setPollText(String(parsed.poll_ms ?? 2500));
 
     const platform = isPlanPlatform(parsed.platform) ? parsed.platform : null;
@@ -412,11 +459,11 @@ export default function PlcWizard({
       if (d.id === anchorId) continue;
       const sent = readDevicePlan(d.config);
       if (!sent) continue;
-      const label = controllerLabel(d);
+      const label = controllerIds.byDevice.get(d.id)?.id ?? (parsePlantTag(d.config)?.full || d.name);
       for (const r of sent.rows) if (r.signal_id) map.set(r.signal_id, label);
     }
     return map;
-  }, [plantDevices, anchorId]);
+  }, [plantDevices, anchorId, controllerIds]);
   const claimedCount = (plan?.rows ?? []).filter((r) => claimedBy.has(r.signal.id)).length;
 
   const selectedSetup = setups.find((s) => s.id === setupId) ?? null;
@@ -429,9 +476,9 @@ export default function PlcWizard({
       selectedSetup
         ? plantDevices
             .filter((d) => readDevicePlan(d.config)?.setup_id === selectedSetup.id)
-            .map(controllerLabel)
+            .map((d) => controllerIds.byDevice.get(d.id)?.id ?? (parsePlantTag(d.config)?.full || d.name))
         : [],
-    [plantDevices, selectedSetup]
+    [plantDevices, selectedSetup, controllerIds]
   );
 
   const pickingRow = picking ? rowBySignal.get(picking) : undefined;
@@ -523,7 +570,8 @@ export default function PlcWizard({
       platform: ctrl.platform,
       modules,
       protocol: ctrl.protocol,
-      unit_id: normalizePlcUnitId(ctrl.unit_id),
+      unit_id: unitId,
+      ...(idTagValue ? { tag: controllerTagRecord(idTagValue) } : {}),
       poll_ms: Number.isFinite(poll) && poll >= 250 ? poll : 2500,
       ...(host ? { host } : {}),
     };
@@ -567,18 +615,12 @@ export default function PlcWizard({
 
   const leaveStep1 = async (): Promise<boolean> => {
     setError(null);
-    const unitId = normalizePlcUnitId(ctrl.unit_id);
     if (!unitId) {
       setError(t("plcWizard.idRequired"));
       return false;
     }
-    const clash = plantDevices.find(
-      (d) =>
-        d.id !== anchorId &&
-        normalizePlcUnitId(parseControllerConfig(d.config).unit_id) === unitId
-    );
-    if (clash) {
-      setError(t("plcWizard.idTaken", { id: unitId, unit: parsePlantTag(clash.config)?.full || clash.name }));
+    if (idConflict) {
+      setError(idConflict);
       return false;
     }
     if (device && canEdit) {
@@ -605,6 +647,7 @@ export default function PlcWizard({
       const hw = hardwareConfig();
       const next = await createInstallToken(plant.id, {
         unit_id: hw.unit_id,
+        ...(hw.tag ? { tag: hw.tag } : {}),
         platform: hw.platform,
         modules: hw.modules,
         protocol: hw.protocol,
@@ -624,6 +667,12 @@ export default function PlcWizard({
   const goTo = async (next: Step) => {
     if (busy || next === step) return;
     if (step === 1 && next > 1 && !(await leaveStep1())) return;
+    // Another controller may have taken the ID while this wizard was open.
+    if (next >= 3 && !token && idConflict) {
+      setStep(1);
+      setError(idConflict);
+      return;
+    }
     setPicking(null);
     setNotice(null);
     setError(null);
@@ -908,23 +957,27 @@ export default function PlcWizard({
     <div className="plc-wiz__body plc-wiz__body--form">
       {!canEdit ? <p className="plc-wiz__callout">{t("plcWizard.readOnly")}</p> : null}
       <section className="plc-wiz__card plc-wiz__id-card">
-        <label className="ctrl-modal__field">
-          <span className="ctrl-modal__label">{t("controllerPanel.plcIdLabel")}</span>
-          <input
-            className="ctrl-modal__input ctrl-modal__input--mono plc-wiz__id-input"
-            value={ctrl.unit_id ?? ""}
-            placeholder="PLC-101"
-            disabled={!canEdit || busy}
-            onChange={(e) =>
-              setCtrl((prev) => ({ ...prev, unit_id: e.target.value.toUpperCase() }))
-            }
-          />
-        </label>
-        <p className="ctrl-modal__hint">
-          {device
-            ? t("controllerPanel.plcIdHint", { unit: processLabel })
-            : t("plcWizard.plcIdHintNew")}
-        </p>
+        <TagBuilder
+          idPrefix="plc-wiz-tag"
+          value={idTag}
+          onChange={(next) => {
+            setIdTag(next);
+            setError(null);
+          }}
+          presets={PLC_TAG_PRESETS}
+          nextNumber={(type, area) => nextPlcNumber(controllerIds, type, area, anchorId)}
+          conflict={idConflict}
+          disabled={!canEdit || busy}
+          label={t("controllerPanel.plcIdLabel")}
+          presetsLabel={t("plcWizard.tagClass")}
+          typePlaceholder="PLC"
+          servicePlaceholder={t("plcWizard.servicePlaceholder")}
+          hint={
+            device
+              ? t("controllerPanel.plcIdHint", { unit: processLabel })
+              : t("plcWizard.plcIdHintNew")
+          }
+        />
       </section>
 
       <section className="plc-wiz__card">

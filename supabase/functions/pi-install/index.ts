@@ -243,13 +243,42 @@ const MODULES = [
   "modbus_io",
 ];
 
+/** One tag part, cleaned like the website does (A–Z, 0–9, "/", "_"). */
+function tagPart(value: unknown, max: number): string {
+  return typeof value === "string"
+    ? value.trim().toUpperCase().replace(/[^A-Z0-9/_]/g, "").slice(0, max)
+    : "";
+}
+
 /** Only the controller fields the wizard is allowed to set (same rules as the website). */
 function controllerFromPayload(payload: Record<string, unknown> | null): Record<string, unknown> {
   const p = payload && typeof payload === "object" ? payload : {};
   const out: Record<string, unknown> = {};
   if (typeof p.unit_id === "string") {
     const id = p.unit_id.trim().toUpperCase();
-    if (/^[A-Z0-9/_-]{1,24}$/.test(id)) out.unit_id = id;
+    if (/^[A-Z0-9/_-]{1,32}$/.test(id)) out.unit_id = id;
+  }
+  // PLC ID as tag parts ([Area-]Class-Number[Suffix]) plus its description.
+  // Kept only when the parts spell `unit_id`; every key is written so a merge
+  // never leaves an old area or suffix behind.
+  if (out.unit_id && p.tag && typeof p.tag === "object" && !Array.isArray(p.tag)) {
+    const raw = p.tag as Record<string, unknown>;
+    const area = tagPart(raw.area, 8);
+    const type = tagPart(raw.type, 8);
+    const number = tagPart(raw.number, 8);
+    const suffix = tagPart(raw.suffix, 4);
+    const core = `${type}-${number}${suffix}`;
+    const full = area ? `${area}-${core}` : core;
+    if (type && number && full === out.unit_id) {
+      out.tag = {
+        area,
+        type,
+        number,
+        suffix,
+        full,
+        service: typeof raw.service === "string" ? raw.service.trim().slice(0, 60) : "",
+      };
+    }
   }
   if (typeof p.platform === "string" && PLATFORMS.includes(p.platform)) out.platform = p.platform;
   if (Array.isArray(p.modules)) {

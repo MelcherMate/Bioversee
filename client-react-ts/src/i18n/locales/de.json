@@ -888,7 +888,7 @@
     "continueInstall": "Weiter zur Installation",
     "continueSend": "Weiter zum Senden",
     "readOnly": "Nur Eigentümer und Admins können diese Steuerung ändern. Du kannst ihre Einrichtung ansehen.",
-    "plcIdHintNew": "Ein Name für die Steuerung, z. B. PLC-102. Das zugehörige Gerät wählst du bei der Installation.",
+    "plcIdHintNew": "Das P&ID-Tag der Steuerung. Das zugehörige Gerät wählst du bei der Installation.",
     "idRequired": "Gib eine SPS-ID ein.",
     "idTaken": "{{id}} wird bereits von {{unit}} verwendet.",
     "modulesPi": "40-poliger GPIO-Header. Relaisplatinen, ADC- und DAC-Platinen und der 1-Wire-Bus kommen in den Verdrahtungsplan, wenn die Anlage sie braucht.",
@@ -977,7 +977,9 @@
     "manualWiring": "Manuelle Verdrahtung auf der Steuerung",
     "manualWiringHint": "Die Bioversee-App auf dem Pi hat ihre eigene Verdrahtung. Die Steuerung nutzt sie, solange kein Verdrahtungsplan läuft.",
     "manualWiringEmpty": "Keine manuelle Verdrahtung auf der Steuerung.",
-    "closeConfirm": "SPS-Einrichtung schließen? Änderungen, die nicht als Setup gespeichert oder an die Steuerung gesendet wurden, gehen verloren."
+    "closeConfirm": "SPS-Einrichtung schließen? Änderungen, die nicht als Setup gespeichert oder an die Steuerung gesendet wurden, gehen verloren.",
+    "tagClass": "Steuerungsklasse",
+    "servicePlaceholder": "z. B. Fermentationshalle, Versorgung"
   },
   "piSetup": {
     "kicker": "Raspberry Pi & SPS",
@@ -1131,7 +1133,7 @@
     "modalTitleShell": "Remote Shell",
     "plcIdLabel": "SPS-ID",
     "plcIdHint": "Unabhängig vom Prozess-Tag ({{unit}}).",
-    "plcIdSuggested": "Vorgeschlagene SPS-ID — unter Hardware speichern",
+    "plcIdSuggested": "Vorgeschlagene SPS-ID: Öffne Hardware und fahre fort, um sie zuzuweisen",
     "forProcess": "Für {{unit}}",
     "processUnit": "Prozesseinheit",
     "btnHardware": "Hardware",
@@ -1250,6 +1252,7 @@
     "planChannels_one": "{{count}} Kanal",
     "planChannels_other": "{{count}} Kanäle",
     "planRunning": "läuft",
-    "planOff": "aus"
+    "planOff": "aus",
+    "noPlcId": "Noch keine SPS"
   }
 }

@@ -1,5 +1,6 @@
 import { updateMyDeviceConfig } from "./devices";
 import type { Json } from "./database.types";
+import type { PlantDeviceTag } from "./plantTags";
 import {
   isPlanPlatform,
   parseCloudPlan,
@@ -194,6 +195,8 @@ export async function deleteWiringSetup(id: string): Promise<void> {
 /** Controller settings the installer applies to the device picked in the shell. */
 export type InstallPayload = {
   unit_id?: string;
+  /** Parts of `unit_id` and the PLC's service description. */
+  tag?: PlantDeviceTag;
   platform: string;
   modules: string[];
   protocol: string;

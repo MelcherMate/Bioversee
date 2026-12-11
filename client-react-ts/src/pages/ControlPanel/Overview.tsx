@@ -23,6 +23,7 @@ import { DEVICES_CHANGED_EVENT, notifyDevicesChanged } from "../../lib/onboardin
 import { isInlineFittingDevice } from "../../lib/pipeFittings";
 import { listPlantConnections, type PlantConnection } from "../../lib/plantGraph";
 import { canAdminPlant, type Plant } from "../../lib/plants";
+import { plantControllerIds } from "../../lib/plcTags";
 import { listPlantRoster } from "../../lib/sharing";
 import type { AppUser } from "../../lib/user";
 import ControllerSpecModal, { type ControllerModalTab } from "./ControllerSpecModal";
@@ -150,6 +151,12 @@ export default function Overview({
   const processDevices = useMemo(
     () => devices.filter((d) => !isInlineFittingDevice(d)),
     [devices]
+  );
+
+  /** PLC ID of every controller card; the PLC wizard numbers new PLCs from it. */
+  const controllerIds = useMemo(
+    () => plantControllerIds(devices, credentials),
+    [devices, credentials]
   );
 
   const alerts = useMemo<ProcessAlert[]>(() => {
@@ -342,6 +349,7 @@ export default function Overview({
                 devices={processDevices}
                 snapshots={snapshots}
                 credentials={credentials}
+                controllerIds={controllerIds}
                 onConfigure={(dev, tab = "hardware") => {
                   if (tab === "hardware") {
                     setWizard({ device: dev });
@@ -400,6 +408,7 @@ export default function Overview({
         plant={plant}
         plantDevices={devices}
         credentials={credentials}
+        controllerIds={controllerIds}
         onClose={closeWizard}
         onSaved={async () => {
           notifyDevicesChanged();
