@@ -72,6 +72,7 @@ import {
   isUtilitySourceKind,
   nextFittingRotation,
   parsePipeFittingConfig,
+  valveOpening01,
   rotateBoxPoint,
   type PipeFittingConfig,
   type PipeFittingRotation,
@@ -826,7 +827,11 @@ function FittingDrawing({
             <>
               <g transform={`translate(${cx} ${cy})`} filter={metalShadow}>
                 {config.kind === "valve" ? (
-                  <ControlValveGlyph open={config.open !== false} pipeOd={equipOd} />
+                  <ControlValveGlyph
+                    open={config.open !== false}
+                    position={config.position}
+                    pipeOd={equipOd}
+                  />
                 ) : null}
                 {config.kind === "pump" ? (
                   <CentrifugalPumpGlyph
@@ -1168,6 +1173,13 @@ export default function PipeFittingNode({
   };
 
   const isValve = config.kind === "valve";
+  const valvePosition = Math.round(valveOpening01(config) * 100);
+  const [valveDraft, setValveDraft] = useState<number | null>(null);
+  const commitValveDraft = () => {
+    if (valveDraft == null) return;
+    if (valveDraft !== valvePosition) dispatchPatch({ position: valveDraft });
+    setValveDraft(null);
+  };
   const isWaterSource = config.kind === "water_source";
   const isMembraneCell = config.kind === "membrane_cell";
   const isWaterPump = config.kind === "pump";
@@ -1253,7 +1265,27 @@ export default function PipeFittingNode({
       ))}
 
       <div className="bp-fitting__footer">
-        {!editing && isPrimary && actionLabel && canOperate ? (
+        {!editing && isPrimary && isValve && canOperate ? (
+          <div className="bp-fitting__valve nodrag nopan">
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              className="bp-fitting__valve-range"
+              aria-label={t("piping.valvePosition")}
+              value={valveDraft ?? valvePosition}
+              onChange={(e) => setValveDraft(Number(e.target.value))}
+              onPointerUp={commitValveDraft}
+              onKeyUp={commitValveDraft}
+              onBlur={commitValveDraft}
+            />
+            <span className="bp-fitting__valve-pct">
+              {valveDraft ?? valvePosition}%
+            </span>
+          </div>
+        ) : null}
+        {!editing && isPrimary && actionLabel && !isValve && canOperate ? (
           <button
             type="button"
             className="bp-fitting__action nodrag nopan"

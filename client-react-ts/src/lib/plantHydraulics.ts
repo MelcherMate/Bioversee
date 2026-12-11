@@ -56,6 +56,8 @@ export type HydraulicLegInput = {
   elbows?: number;
   /** Fitting kind if this leg crosses a fitting/equipment body. */
   fittingKind?: PipeFittingKind;
+  /** Control valve opening (0–1) when the leg crosses a valve. */
+  valveOpening01?: number;
 };
 
 export type HydraulicRouteInput = {
@@ -88,6 +90,19 @@ export function pipeInnerDiameterM(od: number): number {
 export function vesselLiquidColumnHeightM(capacityL: number): number {
   const cbrt = Math.cbrt(Math.max(50, capacityL) / 1000);
   return 2.0 * Math.min(2.2, Math.max(0.55, cbrt));
+}
+
+/**
+ * Linear-characteristic control valve: the flow coefficient scales with the
+ * opening, so the loss coefficient grows with 1 / opening² (K_open at 100 %).
+ */
+function valveThrottleFactor(
+  kind: PipeFittingKind | undefined,
+  opening01: number | undefined
+): number {
+  if (kind !== "valve" || opening01 === undefined) return 1;
+  const opening = Math.min(1, Math.max(0.02, opening01));
+  return 1 / (opening * opening);
 }
 
 function fittingMinorK(kind: PipeFittingKind | undefined): number {
@@ -157,7 +172,9 @@ export function solveRouteHydraulics(
     const d4 = Math.pow(d, 4);
     const lenM = Math.max(0.08, leg.lengthPx / PX_PER_METER);
     const kMinor =
-      (leg.elbows ?? 0) * K_ELBOW_90 + fittingMinorK(leg.fittingKind);
+      (leg.elbows ?? 0) * K_ELBOW_90 +
+      fittingMinorK(leg.fittingKind) *
+        valveThrottleFactor(leg.fittingKind, leg.valveOpening01);
 
     b += (128 * muPaS * lenM) / (Math.PI * density * GRAVITY_M_S2 * d4);
     a +=

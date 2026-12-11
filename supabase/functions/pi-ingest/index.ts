@@ -8,6 +8,10 @@
 //   { "action": "actuators" } → latest slider/switch states + live_secret + service/terminal specs
 //   { "action": "config", "config": { ... } } → atomic deep-merge into devices.config
 //   { "action": "sync", "readings"?: [...], "config"?: {...} } → combined batch flush + state fetch
+//   { "action": "plant_state" } → wiring plan + every device in the key's plant (config, latest
+//                                  actuator states) + pipe connections, for a plant-wide PLC
+//   { "action": "plant_sensors", "readings": [{ "device_id", "name", "value" }] } → sensor rows
+//                                  for any device in the key's plant
 //
 // Secrets: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (auto-injected)
 
@@ -119,6 +123,40 @@ Deno.serve(async (req) => {
       return json({ ok: true, inserted: insertedCount, ...state }, 200);
     }
 
+    if (action === "plant_state") {
+      const bundle = await fetchPlantBundle(supabase, deviceId as string);
+      if ("error" in bundle) {
+        return json({ ok: false, error: bundle.error }, 500);
+      }
+      return json({ ok: true, ...bundle }, 200);
+    }
+    if (action === "plant_sensors") {
+      const plantDevices = await plantDeviceIds(supabase, deviceId as string);
+      if ("error" in plantDevices) {
+        return json({ ok: false, error: plantDevices.error }, 500);
+      }
+      const allowed = new Set(plantDevices.ids);
+      const readings = Array.isArray(body.readings) ? body.readings : [];
+      let inserted = 0;
+      const byDevice = new Map<string, unknown[]>();
+      for (const r of readings as { device_id?: string }[]) {
+        const target = String(r?.device_id ?? "");
+        if (!allowed.has(target)) {
+          return json({ ok: false, error: "Reading for a device outside this plant" }, 403);
+        }
+        const list = byDevice.get(target) ?? [];
+        list.push(r);
+        byDevice.set(target, list);
+      }
+      for (const [target, list] of byDevice) {
+        const res = await insertReadings(supabase, target, list);
+        if ("error" in res) {
+          return json({ ok: false, error: res.error }, res.status);
+        }
+        inserted += res.count;
+      }
+      return json({ ok: true, inserted }, 200);
+    }
     return json({ ok: false, error: `Unknown action: ${action}` }, 400);
   } catch (err) {
     console.error(err);
@@ -240,6 +278,81 @@ async function fetchControlBundle(
   };
 }
 
+async function plantDeviceIds(
+  supabase: ReturnType<typeof createClient>,
+  anchorDeviceId: string,
+): Promise<{ plantId: string; ids: string[] } | { error: string }> {
+  const { data: anchor, error } = await supabase
+    .from("devices")
+    .select("plant_id")
+    .eq("id", anchorDeviceId)
+    .maybeSingle();
+  if (error) return { error: error.message };
+  const plantId = anchor?.plant_id ? String(anchor.plant_id) : "";
+  if (!plantId) return { plantId: "", ids: [anchorDeviceId] };
+  const { data, error: listError } = await supabase
+    .from("devices")
+    .select("id")
+    .eq("plant_id", plantId);
+  if (listError) return { error: listError.message };
+  return { plantId, ids: (data ?? []).map((d) => String((d as { id: string }).id)) };
+}
+// Everything a plant-wide PLC needs in one round trip. The wiring plan comes
+// back as stored; the agent only acts on it while `plan.active` is true.
+async function fetchPlantBundle(
+  supabase: ReturnType<typeof createClient>,
+  anchorDeviceId: string,
+): Promise<Record<string, unknown> | { error: string }> {
+  const ids = await plantDeviceIds(supabase, anchorDeviceId);
+  if ("error" in ids) return ids;
+  if (!ids.plantId) {
+    return { anchor_device_id: anchorDeviceId, plan: null, devices: [], switches: {}, sliders: {}, connections: [] };
+  }
+  const [planRes, devRes, connRes] = await Promise.all([
+    supabase.from("plants").select("wiring_plan").eq("id", ids.plantId).maybeSingle(),
+    supabase.from("devices").select("id, type, name, config").eq("plant_id", ids.plantId),
+    supabase
+      .from("plant_connections")
+      .select("source_device_id, target_device_id, source_handle, target_handle")
+      .eq("plant_id", ids.plantId),
+  ]);
+  if (devRes.error) return { error: devRes.error.message };
+  const devices = (devRes.data ?? []) as {
+    id: string;
+    type: string;
+    name: string;
+    config: unknown;
+  }[];
+  const switches: Record<string, Record<string, number | boolean>> = {};
+  const sliders: Record<string, Record<string, number | boolean>> = {};
+  await Promise.all(
+    devices
+      .filter((d) => d.type === "bioreactor" || d.type === "membrane_bioreactor")
+      .map(async (d) => {
+        const [sw, sl] = await Promise.all([
+          latestByName(supabase, "actuator_switches", d.id, "state"),
+          latestByName(supabase, "actuator_sliders", d.id, "state"),
+        ]);
+        switches[d.id] = sw;
+        sliders[d.id] = sl;
+      }),
+  );
+  const plan = planRes.data?.wiring_plan ?? null;
+  return {
+    anchor_device_id: anchorDeviceId,
+    plant_id: ids.plantId,
+    plan: plan && typeof plan === "object" && !Array.isArray(plan) ? plan : null,
+    devices: devices.map((d) => ({
+      id: d.id,
+      type: d.type,
+      name: d.name,
+      config: d.config && typeof d.config === "object" ? d.config : {},
+    })),
+    switches,
+    sliders,
+    connections: connRes.error ? [] : (connRes.data ?? []),
+  };
+}
 async function atomicMergeConfig(
   supabase: ReturnType<typeof createClient>,
   deviceId: string,

@@ -26,6 +26,21 @@ Then open **Bioversee** from the Desktop or the Applications menu.
    - Live **40-pin GPIO** board (HIGH / LOW / idle) with sensor auto-detect
 2. **`bioversee-agent`** (systemd) — reads sensors, applies actuators, talks to `pi-ingest` in the background so the website can control the process
 
+## Plant mode (one controller for the whole plant)
+Design the plant on the website, then open **Install on this Pi** → **Wiring plan**.
+Pick the controller, wire it as shown, press **Send plan to controller** and switch on
+**Controller runs this plan**. The agent then serves every device of the plant:
+valves, pumps, compressor, heat exchanger and dosing skid from the plant layout, and the
+reactor outputs from each reactor's controls. Heating / cooling, pH dosing and the
+compressor demand are decided on the controller.
+- Needs `supabase/plant_wiring_plan.sql` and a redeployed `pi-ingest` function.
+- On a RevPi, name each I/O point in piCtory like the channel name in the plan.
+- The **Loop check** table on the website shows every channel live and can drive one
+  output for 5 seconds.
+- While plant mode is active the single-device wiring (below) is not scanned.
+- Without a state update for 2 minutes all loads switch off.
+- Tests: `.venv/bin/python -m unittest discover -s tests -t .`
+
 ## Cloud setup (once)
 
 In the Supabase SQL editor, run:

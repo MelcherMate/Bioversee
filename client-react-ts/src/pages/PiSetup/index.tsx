@@ -8,6 +8,7 @@ import {
 } from "../../lib/devices";
 import { isInlineFittingDevice } from "../../lib/pipeFittings";
 import { mintHeadlessPairingKey } from "../../lib/plcLive";
+import WiringPlan from "./WiringPlan";
 import "./PiSetup.css";
 
 const SETUP_HREF = "/downloads/bioversee-pi-setup.sh";
@@ -401,6 +402,7 @@ function PiSetup() {
           </section>
         ) : null}
 
+        <WiringPlan />
         <footer className="pi-setup__footer">
           <p className="pi-setup__hint">{t("piSetup.hint")}</p>
           <p className="pi-setup__hint">{t("piSetup.hintFollowup")}</p>

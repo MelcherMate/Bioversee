@@ -187,3 +187,31 @@
   fill: color-mix(in srgb, var(--bv-text) 45%, #8a939e 55%);
   stroke: none;
 }
+
+.bp-fitting__valve {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  padding: 0 10px;
+  height: 27px;
+  border: 1px solid var(--bv-glass-border, rgba(148, 163, 184, 0.38));
+  border-radius: 999px;
+  background: var(--bv-card, #ffffff);
+}
+
+.bp-fitting__valve-range {
+  width: 84px;
+  margin: 0;
+  accent-color: var(--bv-accent, #0d9488);
+  cursor: pointer;
+}
+
+.bp-fitting__valve-pct {
+  min-width: 34px;
+  text-align: right;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--bv-text, #1e293b);
+}

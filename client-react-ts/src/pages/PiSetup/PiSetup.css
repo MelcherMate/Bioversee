@@ -363,3 +363,253 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Wiring plan */
+.pi-setup__plan-test {
+  appearance: none;
+  padding: 3px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--bv-accent-border);
+  background: var(--bv-accent-soft);
+  color: var(--bv-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.pi-setup__plan-test:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.pi-setup__plan {
+  margin-top: 28px;
+  padding: 22px;
+  border-radius: 18px;
+  border: 1px solid var(--bv-line);
+  background: #fff;
+}
+
+.pi-setup__plan-empty,
+.pi-setup__plan-hint {
+  margin: 0;
+  font-size: 13px;
+  color: var(--bv-text-secondary);
+}
+
+.pi-setup__plan-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.pi-setup__plan-field {
+  display: flex;
+  flex: 1;
+  min-width: 220px;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--bv-text-secondary);
+}
+
+.pi-setup__plan-modules,
+.pi-setup__plan-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-bottom: 14px;
+}
+
+.pi-setup__plan-label {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--bv-text-secondary);
+}
+
+.pi-setup__plan-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.pi-setup__plan-count select {
+  padding: 4px 6px;
+  border-radius: 8px;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  font: inherit;
+}
+
+.pi-setup__plan-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--bv-accent-soft);
+  font-size: 12.5px;
+  color: var(--bv-text);
+}
+
+.pi-setup__plan-pill--small {
+  padding: 1px 8px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.pi-setup__plan-pill[data-class="do"] { background: #e0f2fe; }
+.pi-setup__plan-pill[data-class="di"] { background: #ede9fe; }
+.pi-setup__plan-pill[data-class="ao"] { background: #fef3c7; }
+.pi-setup__plan-pill[data-class="ai"] { background: #dcfce7; }
+.pi-setup__plan-pill[data-class="rtd"] { background: #fee2e2; }
+
+.pi-setup__plan-warn {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fef3c7;
+  font-size: 13px;
+}
+
+.pi-setup__plan-note {
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: var(--bv-text-secondary);
+}
+
+.pi-setup__plan-print-title {
+  display: none;
+  margin: 0 0 10px;
+}
+
+.pi-setup__plan-module {
+  margin-bottom: 14px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--bv-line);
+  background: #fafafa;
+}
+
+.pi-setup__plan-module-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 8px;
+}
+
+.pi-setup__plan-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--bv-line);
+  background: #fff;
+  font-size: 11.5px;
+  font-weight: 650;
+}
+
+.pi-setup__plan-tag--add {
+  border-color: #f59e0b;
+  background: #fffbeb;
+  color: #92400e;
+}
+
+.pi-setup__plan-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.pi-setup__plan-table th {
+  padding: 6px 8px;
+  text-align: left;
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--bv-text-secondary);
+}
+
+.pi-setup__plan-table td {
+  padding: 6px 8px;
+  border-top: 1px solid var(--bv-line);
+  vertical-align: middle;
+}
+
+.pi-setup__plan-mono {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
+  font-size: 12.5px;
+}
+
+.pi-setup__plan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px 12px;
+}
+
+.pi-setup__plan-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.pi-setup__plan-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.pi-setup__plan-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.pi-setup__plan-qty {
+  display: inline-block;
+  min-width: 28px;
+  font-weight: 700;
+}
+
+@media print {
+  .pi-setup__hero,
+  .pi-setup__chooser,
+  .pi-setup__panel,
+  .pi-setup__footer,
+  .pi-setup__plan-noprint,
+  .pi-setup__plan-controls,
+  .pi-setup__plan-modules {
+    display: none !important;
+  }
+
+  .pi-setup {
+    padding: 0;
+    background: #fff;
+  }
+
+  .pi-setup__plan {
+    margin: 0;
+    border: 0;
+    padding: 0;
+  }
+
+  .pi-setup__plan-print-title {
+    display: block;
+  }
+
+  .pi-setup__plan-module {
+    break-inside: avoid;
+    background: #fff;
+  }
+}

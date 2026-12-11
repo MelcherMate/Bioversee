@@ -14,6 +14,7 @@ from bioversee_pi.agent.drivers import (
     read_sensor,
     set_actuator,
 )
+from bioversee_pi.agent.plant_runner import PlantModeFlag, run_plant_loop
 from bioversee_pi.agent.realtime_bridge import PlcRealtimeBridge
 from bioversee_pi.agent.remote_shell import LivePtySession, RemoteShellManager
 from bioversee_pi.agent.service_sync import (
@@ -285,6 +286,13 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
     wake_db_event = asyncio.Event()
 
     shell = RemoteShellManager()
+    # While a plant wiring plan is active, the plant runner owns every channel
+    # and this loop must not scan or drive its own (single-device) wiring.
+    plant_mode = PlantModeFlag()
+
+    def live_wiring() -> list[WiringEntry]:
+        return [] if plant_mode.active else cfg.wiring
+
     bridge_ref: dict[str, PlcRealtimeBridge | None] = {"bridge": None}
 
     async def emit_pty_event(event_name: str, payload: dict[str, Any]) -> None:
@@ -442,7 +450,7 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
             else:
                 return
 
-            apply_outputs_now(cfg.wiring)
+            apply_outputs_now(live_wiring())
             actual_val = (
                 actual_switches.get(name)
                 if kind == "switch"
@@ -535,7 +543,7 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
     except DevicesError as exc:
         log.warning("Initial cloud handshake deferred: %s", exc)
 
-    apply_outputs_now(cfg.wiring)
+    apply_outputs_now(live_wiring())
 
     def presence_meta() -> dict[str, Any]:
         return {
@@ -581,6 +589,9 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
                 out.append((w.name, float(val), _utc_iso()))
         return out
 
+    plant_task = asyncio.create_task(
+        run_plant_loop(settings, lambda: cfg, plant_mode), name="plant-runner"
+    )
     try:
         while True:
             now_mono = time.monotonic()
@@ -625,7 +636,7 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
 
             # 1. Fast non-blocking local sensor scan (25 Hz)
             confirmed_sensors = [
-                w for w in cfg.wiring if w.role == "sensor" and w.confirmed
+                w for w in live_wiring() if w.role == "sensor" and w.confirmed
             ]
             fast_wires = [w for w in confirmed_sensors if not is_slow_sensor(w)]
             slow_wires = [w for w in confirmed_sensors if is_slow_sensor(w)]
@@ -681,7 +692,7 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
                 slow_sensor_task = asyncio.create_task(_read_slow_sensors(slow_wires))
 
             # 2. Enforce local safety interlocks & closed-loop readback on every 40ms scan
-            if apply_outputs_now(cfg.wiring):
+            if apply_outputs_now(live_wiring()):
                 significant_change = True
 
             # 3. Instant WebSocket push on Report-by-Exception or 4 Hz active-viewer stream
@@ -804,7 +815,7 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
                             except (TypeError, ValueError):
                                 pass
 
-                    if apply_outputs_now(cfg.wiring):
+                    if apply_outputs_now(live_wiring()):
                         await broadcast_live_state()
 
                     remote_service_spec = actuators_bundle.get("controller_service")
@@ -859,6 +870,11 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
             except asyncio.TimeoutError:
                 pass
     finally:
+        plant_task.cancel()
+        try:
+            await plant_task
+        except (asyncio.CancelledError, Exception):  # noqa: BLE001
+            pass
         await pty_session.close(emit_exit=True)
         await bridge.stop()
         await close_ingest_client()

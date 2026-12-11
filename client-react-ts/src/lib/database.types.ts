@@ -567,6 +567,14 @@ export type Database = {
         Args: { p_plant_id: string };
         Returns: undefined;
       };
+      get_plant_wiring_plan: {
+        Args: { p_plant_id: string };
+        Returns: Json;
+      };
+      set_plant_wiring_plan: {
+        Args: { p_plant_id: string; p_plan: Json | null };
+        Returns: undefined;
+      };
       list_my_plants: {
         Args: Record<string, never>;
         Returns: {

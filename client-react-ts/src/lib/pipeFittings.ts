@@ -86,8 +86,13 @@ export type PipeFittingConfig = {
    * rewired without crossing supply and return.
    */
   flip?: boolean;
-  /** Control valve open/closed state (default true = open). */
+  /**
+   * Open/closed state (default true = open). For the control valve this is
+   * derived from `position` (open while position > 0).
+   */
   open?: boolean;
+  /** Control valve opening, 0 (closed) to 100 % (fully open). */
+  position?: number;
   /** Centrifugal pump running/stopped state (default true = on). */
   running?: boolean;
   /** AutoCAD Plant 3D-style reducer specification. */
@@ -369,7 +374,9 @@ export function defaultPipeFittingConfig(
   bore: PipeBore
 ): PipeFittingConfig {
   if (kind === "cross") return { kind, bore, rotation: 0 };
-  if (kind === "valve") return { kind, bore, rotation: 0, open: true };
+  if (kind === "valve") {
+    return { kind, bore, rotation: 0, open: true, position: 100 };
+  }
   if (kind === "pump") return { kind, bore, rotation: 0, running: true };
   if (kind === "water_source") return { kind, bore, rotation: 0, open: true };
   if (kind === "water_sink") {
@@ -462,15 +469,64 @@ export function parsePipeFittingConfig(
     return { standard, largeSize, smallSize, reducerType };
   })();
 
+  // Modulating control valve: older plants only stored open/closed.
+  const position =
+    kind === "valve"
+      ? clampValvePosition(
+          Number.isFinite(Number(raw?.position))
+            ? Number(raw?.position)
+            : open === false
+              ? 0
+              : 100
+        )
+      : undefined;
+
   return {
     kind,
     ...(usesBore ? { bore } : {}),
     rotation,
     ...(flip ? { flip: true } : {}),
-    ...(open !== undefined ? { open } : {}),
+    ...(position !== undefined
+      ? { open: position > 0, position }
+      : open !== undefined
+        ? { open }
+        : {}),
     ...(running !== undefined ? { running } : {}),
     ...reducerSpec,
   };
+}
+
+/** Valve opening in % (0–100), rounded to whole percent. */
+export function clampValvePosition(value: number): number {
+  if (!Number.isFinite(value)) return 100;
+  return Math.round(Math.min(100, Math.max(0, value)));
+}
+
+/** Control valve opening as a 0–1 fraction (1 for every other kind). */
+export function valveOpening01(config: PipeFittingConfig): number {
+  if (config.kind !== "valve") return 1;
+  return clampValvePosition(config.position ?? (config.open === false ? 0 : 100)) / 100;
+}
+
+/**
+ * Apply a patch to a fitting config. For the control valve, `position` wins;
+ * an `open` toggle alone moves the valve fully open or closed.
+ */
+export function mergeFittingPatch(
+  previous: PipeFittingConfig,
+  patch: Partial<PipeFittingConfig>
+): PipeFittingConfig {
+  const next: PipeFittingConfig = { ...previous, ...patch };
+  if (next.kind !== "valve") return next;
+  const position =
+    patch.position !== undefined
+      ? clampValvePosition(patch.position)
+      : patch.open !== undefined
+        ? patch.open
+          ? 100
+          : 0
+        : clampValvePosition(previous.position ?? (previous.open === false ? 0 : 100));
+  return { ...next, position, open: position > 0 };
 }
 
 /** Device config patch that stores `config` (merged into the saved JSON). */
@@ -497,7 +553,16 @@ export function pipeFittingConfigPatch(
     ...(usesBore && config.bore ? { bore: config.bore } : {}),
     rotation: config.rotation,
     ...(canFlip ? { flip: Boolean(config.flip) } : {}),
-    ...(openKinds ? { open: config.open !== false } : {}),
+    ...(config.kind === "valve"
+      ? (() => {
+          const position = clampValvePosition(
+            config.position ?? (config.open === false ? 0 : 100)
+          );
+          return { open: position > 0, position };
+        })()
+      : openKinds
+        ? { open: config.open !== false }
+        : {}),
     ...(config.kind === "pump" || config.kind === "air_compressor"
       ? { running: config.running !== false }
       : {}),

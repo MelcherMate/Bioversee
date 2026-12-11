@@ -20,6 +20,7 @@ import {
   isForkKind,
   isInlineFittingDevice,
   parsePipeFittingConfig,
+  valveOpening01,
   type PipeFittingConfig,
 } from "./pipeFittings";
 import {
@@ -951,6 +952,9 @@ export function resolveDrainFlow(
             lengthPx: sec.length,
             od: sec.od,
             fittingKind: idx === 0 ? fitCfg?.kind : undefined,
+            ...(idx === 0 && fitCfg?.kind === "valve"
+              ? { valveOpening01: valveOpening01(fitCfg) }
+              : {}),
           });
         });
       }
@@ -1341,7 +1345,14 @@ function buildUnlockedGraph(graph: FlowGraph): FlowGraph {
         (cfg.kind === "valve" || cfg.kind === "water_source") &&
         cfg.open === false
       ) {
-        return { ...d, config: { ...d.config, open: true } };
+        return {
+          ...d,
+          config: {
+            ...d.config,
+            open: true,
+            ...(cfg.kind === "valve" ? { position: 100 } : {}),
+          },
+        };
       }
       if (cfg.kind === "pump" && cfg.running === false) {
         return { ...d, config: { ...d.config, running: true } };

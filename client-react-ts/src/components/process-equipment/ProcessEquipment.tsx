@@ -209,12 +209,21 @@ function Bolts({ pts, r = 2 }: { pts: [number, number][]; r?: number }) {
 
 export function ControlValveGlyph({
   open,
+  position,
   pipeOd = OUTFLOW_PIPE_OD,
 }: {
   open: boolean;
+  /** Opening 0–100 %; overrides `open` for the stem travel. */
+  position?: number;
   pipeOd?: number;
 }) {
-  const travel = open ? -12 : 12;
+  const pos01 =
+    position !== undefined
+      ? Math.min(1, Math.max(0, position / 100))
+      : open
+        ? 1
+        : 0;
+  const travel = 12 - 24 * pos01;
   const flangeH = Math.max(52, pipeOd + 24);
   const fh = flangeH / 2;
   return (

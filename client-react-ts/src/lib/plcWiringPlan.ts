@@ -1,0 +1,867 @@
+/**
+ * PLC wiring plan: turns the plant designed on the website into an I/O list,
+ * a channel assignment on the chosen controller, and a parts list.
+ *
+ * Pure functions only; the setup page owns persistence and display.
+ */
+import type { AccessibleDevice } from "./devices";
+import {
+  isDoseUtilityKind,
+  isJacketUtilityKind,
+  parsePipeFittingConfig,
+} from "./pipeFittings";
+import { parseBioreactorConfig } from "./bioreactorGeometry";
+import { parseMembraneReactorConfig } from "./membraneReactorConfig";
+import { parsePlantTag } from "./plantTags";
+
+/** Electrical class of a signal, as seen from the controller. */
+export type ElectricalClass = "do" | "di" | "ao" | "ai" | "rtd";
+
+export const ELECTRICAL_CLASSES: ElectricalClass[] = [
+  "do",
+  "di",
+  "ao",
+  "ai",
+  "rtd",
+];
+
+export type PlanPlatform =
+  | "raspberry_pi"
+  | "revpi_connect"
+  | "revpi_core"
+  | "revpi_compact";
+
+export const PLAN_PLATFORMS: PlanPlatform[] = [
+  "revpi_connect",
+  "revpi_core",
+  "revpi_compact",
+  "raspberry_pi",
+];
+
+export type PlanModuleType =
+  | "revpi_dio"
+  | "revpi_di"
+  | "revpi_do"
+  | "revpi_aio"
+  | "revpi_mio"
+  | "gpio"
+  | "mcp23017"
+  | "ads1115"
+  | "mcp4728"
+  | "onewire";
+
+/** RevPi I/O modules the plan can start from (user selection). */
+export const PLAN_REVPI_MODULES: PlanModuleType[] = [
+  "revpi_dio",
+  "revpi_di",
+  "revpi_do",
+  "revpi_aio",
+  "revpi_mio",
+];
+
+export function defaultPlanModules(platform: PlanPlatform): PlanModuleType[] {
+  if (platform === "revpi_compact") return ["revpi_mio"];
+  if (platform === "raspberry_pi") return [];
+  return ["revpi_dio", "revpi_aio"];
+}
+
+export type PlanSignal = {
+  /** `${deviceId}:${key}` — stable across plan rebuilds. */
+  id: string;
+  deviceId: string;
+  /** Plant tag, or the device name when untagged. */
+  tag: string;
+  deviceName: string;
+  key: string;
+  /** i18n key for the signal label. */
+  labelKey: string;
+  /** Name the Pi agent uses for this actuator / sensor. */
+  agentName: string;
+  cls: ElectricalClass;
+  /** Optional feedback input (off by default). */
+  feedback: boolean;
+  /** Symbolic channel name to give the I/O point in piCtory / the wizard. */
+  symbol: string;
+};
+
+type SignalDef = {
+  key: string;
+  agentName?: string;
+  cls: ElectricalClass;
+  feedback?: boolean;
+};
+
+function def(
+  key: string,
+  cls: ElectricalClass,
+  agentName?: string,
+  feedback = false
+): SignalDef {
+  return { key, cls, agentName, feedback };
+}
+
+function tagSymbol(tag: string, fallback: string): string {
+  const cleaned = tag.replace(/[^A-Za-z0-9]+/g, "");
+  return cleaned || fallback.replace(/[^A-Za-z0-9]+/g, "").slice(0, 8) || "DEV";
+}
+
+function signalDefsFor(device: AccessibleDevice): SignalDef[] {
+  if (device.type === "bioreactor") {
+    const eq = parseBioreactorConfig(device.config).equipment;
+    return [
+      ...(eq.stirrer ? [def("rotor", "ao", "rotor")] : []),
+      ...(eq.aerator ? [def("aerator", "ao", "aerator")] : []),
+      ...(eq.thermal_jacket
+        ? [
+            def("warmPump", "do", "switchWarmWaterPump"),
+            def("coldPump", "do", "switchColdWaterPump"),
+          ]
+        : []),
+      ...(eq.dosing
+        ? [
+            def("acidPump", "do", "switchAcidPump"),
+            def("basePump", "do", "switchBasePump"),
+          ]
+        : []),
+      ...(eq.sensor_temperature ? [def("temperature", "rtd", "temperature")] : []),
+      ...(eq.sensor_ph ? [def("ph", "ai", "ph")] : []),
+      ...(eq.sensor_pressure ? [def("pressure", "ai", "pressure")] : []),
+    ];
+  }
+  if (device.type === "membrane_bioreactor") {
+    const cfg = parseMembraneReactorConfig(device.config);
+    const eq = cfg.equipment;
+    const hasUv = eq.uv_lamp && cfg.uv_placement !== "none";
+    return [
+      ...(hasUv ? [def("uvLamp", "do", "uvLamp")] : []),
+      ...(hasUv ? [def("uvIntensity", "ao", "uvIntensity")] : []),
+      ...(eq.permeate_pump ? [def("permeatePump", "do", "permeatePump")] : []),
+      ...(eq.backwash_valve ? [def("backwashValve", "do", "backwashValve")] : []),
+      ...(eq.stirrer ? [def("rotor", "ao", "rotor")] : []),
+      ...(eq.aerator ? [def("aerator", "ao", "aerator")] : []),
+      ...(eq.thermal_jacket
+        ? [
+            def("warmPump", "do", "switchWarmWaterPump"),
+            def("coldPump", "do", "switchColdWaterPump"),
+          ]
+        : []),
+      ...(eq.dosing
+        ? [
+            def("acidPump", "do", "switchAcidPump"),
+            def("basePump", "do", "switchBasePump"),
+          ]
+        : []),
+      ...(eq.sensor_temperature ? [def("temperature", "rtd", "temperature")] : []),
+      ...(eq.sensor_ph ? [def("ph", "ai", "ph")] : []),
+      ...(eq.sensor_tmp ? [def("tmp", "ai", "tmp")] : []),
+      ...(eq.sensor_uv_irradiance
+        ? [def("uvIrradiance", "ai", "uvIrradiance")]
+        : []),
+      ...(eq.sensor_turbidity ? [def("turbidity", "ai", "turbidity")] : []),
+    ];
+  }
+  if (device.type === "pipe_fitting") {
+    const kind = parsePipeFittingConfig(device.config, device).kind;
+    if (kind === "valve") {
+      return [
+        def("position", "ao", "valvePosition"),
+        def("positionFb", "ai", "valvePositionFeedback", true),
+      ];
+    }
+    if (kind === "pump") {
+      return [def("run", "do", "pumpRun"), def("runFb", "di", "pumpRunning", true)];
+    }
+    if (kind === "air_compressor") {
+      return [
+        def("run", "do", "compressorRun"),
+        def("runFb", "di", "compressorRunning", true),
+      ];
+    }
+    if (kind === "water_source" || kind === "membrane_cell") {
+      return [def("open", "do", "open"), def("openFb", "di", "openFeedback", true)];
+    }
+    if (isJacketUtilityKind(kind) || isDoseUtilityKind(kind)) {
+      return [def("enable", "do", "enable")];
+    }
+  }
+  return [];
+}
+
+/** Every signal the plant needs, in plant order (by tag, then name). */
+export function collectPlanSignals(devices: AccessibleDevice[]): PlanSignal[] {
+  const rows = devices.map((device) => {
+    const tag = parsePlantTag(device.config)?.full ?? "";
+    return { device, tag, label: tag || device.name };
+  });
+  rows.sort((a, b) =>
+    a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: "base" })
+  );
+  const out: PlanSignal[] = [];
+  for (const { device, tag, label } of rows) {
+    const symbolBase = tagSymbol(tag || device.name, device.id);
+    for (const d of signalDefsFor(device)) {
+      out.push({
+        id: `${device.id}:${d.key}`,
+        deviceId: device.id,
+        tag: label,
+        deviceName: device.name,
+        key: d.key,
+        labelKey: `wiring.sig.${d.key}`,
+        agentName: d.agentName ?? d.key,
+        cls: d.cls,
+        feedback: Boolean(d.feedback),
+        symbol: `${symbolBase}_${d.key}`,
+      });
+    }
+  }
+  return out;
+}
+
+// --- Hardware model -------------------------------------------------------
+
+type Channel = { id: string; terminal: string };
+
+type ModuleInstance = {
+  /** `${type}#${index}`: stable key stored with the channel assignment. */
+  key: string;
+  type: PlanModuleType;
+  index: number;
+  label: string;
+  /** I²C address or similar, when the module has one. */
+  address: string | null;
+  /** True when the plant needs it but the user has not selected it. */
+  extra: boolean;
+  classes: Partial<Record<ElectricalClass, Channel[]>>;
+  /** Channel id -> signal id. DO and DI can share the same pins. */
+  used: Map<string, string>;
+  /** Channels are created on demand (1-Wire bus). */
+  unlimited?: boolean;
+};
+
+function chans(prefix: string, n: number, id = (i: number) => `${prefix}${i}`) {
+  return Array.from({ length: n }, (_, i) => ({
+    id: id(i + 1),
+    terminal: `${prefix}${i + 1}`,
+  }));
+}
+
+/** BCM numbers usable as plain digital pins, with their 40-pin header number. */
+const PI_DIGITAL_PINS: { bcm: number; pin: number }[] = [
+  { bcm: 17, pin: 11 },
+  { bcm: 27, pin: 13 },
+  { bcm: 22, pin: 15 },
+  { bcm: 23, pin: 16 },
+  { bcm: 24, pin: 18 },
+  { bcm: 25, pin: 22 },
+  { bcm: 5, pin: 29 },
+  { bcm: 6, pin: 31 },
+  { bcm: 16, pin: 36 },
+  { bcm: 20, pin: 38 },
+  { bcm: 21, pin: 40 },
+  { bcm: 26, pin: 37 },
+];
+
+/** The Pi has two independent hardware PWM channels (GPIO18 and GPIO13). */
+const PI_PWM_PINS: { bcm: number; pin: number; name: string }[] = [
+  { bcm: 18, pin: 12, name: "PWM0" },
+  { bcm: 13, pin: 33, name: "PWM1" },
+];
+
+export const PI_ADS_LIMIT = 4;
+
+function makeModule(
+  type: PlanModuleType,
+  index: number,
+  extra: boolean
+): ModuleInstance {
+  const base = {
+    key: `${type}#${index}`,
+    type,
+    index,
+    extra,
+    used: new Map<string, string>(),
+    address: null as string | null,
+  };
+  switch (type) {
+    case "revpi_dio":
+      return {
+        ...base,
+        label: `RevPi DIO #${index}`,
+        classes: {
+          do: chans("O_", 14),
+          di: chans("I_", 14),
+        },
+      };
+    case "revpi_di":
+      return {
+        ...base,
+        label: `RevPi DI #${index}`,
+        classes: { di: chans("I_", 16) },
+      };
+    case "revpi_do":
+      return {
+        ...base,
+        label: `RevPi DO #${index}`,
+        classes: { do: chans("O_", 16) },
+      };
+    case "revpi_aio":
+      return {
+        ...base,
+        label: `RevPi AIO #${index}`,
+        classes: {
+          ai: chans("AI ", 4, (i) => `AI${i}`),
+          ao: chans("AO ", 2, (i) => `AO${i}`),
+          rtd: chans("RTD ", 2, (i) => `RTD${i}`),
+        },
+      };
+    case "revpi_mio": {
+      const dio = chans("DIO ", 4, (i) => `DIO${i}`);
+      return {
+        ...base,
+        label: `RevPi MIO #${index}`,
+        classes: {
+          do: dio,
+          di: dio,
+          ai: chans("AI ", 8, (i) => `AI${i}`),
+          ao: chans("AO ", 8, (i) => `AO${i}`),
+        },
+      };
+    }
+    case "gpio": {
+      const digital = PI_DIGITAL_PINS.map((p) => ({
+        id: `GPIO${p.bcm}`,
+        terminal: `GPIO${p.bcm} (pin ${p.pin})`,
+      }));
+      return {
+        ...base,
+        label: "Raspberry Pi 40-pin header",
+        classes: {
+          do: digital,
+          di: digital,
+          ao: PI_PWM_PINS.map((p) => ({
+            id: `GPIO${p.bcm}`,
+            terminal: `GPIO${p.bcm} (pin ${p.pin}) ${p.name}`,
+          })),
+        },
+      };
+    }
+    case "mcp23017": {
+      const pins = [
+        ...Array.from({ length: 8 }, (_, i) => `GPA${i}`),
+        ...Array.from({ length: 8 }, (_, i) => `GPB${i}`),
+      ].map((id) => ({ id, terminal: id }));
+      return {
+        ...base,
+        label: `MCP23017 I/O expander #${index}`,
+        address: `0x${(0x20 + index - 1).toString(16)}`,
+        classes: { do: pins, di: pins },
+      };
+    }
+    case "ads1115":
+      return {
+        ...base,
+        label: `ADS1115 ADC #${index}`,
+        address: `0x${(0x48 + index - 1).toString(16)}`,
+        classes: {
+          ai: [0, 1, 2, 3].map((i) => ({ id: `A${i}`, terminal: `A${i}` })),
+        },
+      };
+    case "mcp4728":
+      return {
+        ...base,
+        label: `MCP4728 DAC #${index}`,
+        address: `0x${(0x60 + index - 1).toString(16)}`,
+        classes: {
+          ao: ["A", "B", "C", "D"].map((c) => ({ id: `CH${c}`, terminal: `CH ${c}` })),
+        },
+      };
+    case "onewire":
+      return {
+        ...base,
+        label: "1-Wire bus (GPIO4)",
+        classes: { rtd: [] },
+        unlimited: true,
+      };
+  }
+}
+
+function expansionFor(
+  platform: PlanPlatform,
+  cls: ElectricalClass
+): PlanModuleType {
+  if (platform === "raspberry_pi") {
+    if (cls === "do" || cls === "di") return "mcp23017";
+    if (cls === "ao") return "mcp4728";
+    if (cls === "ai") return "ads1115";
+    return "onewire";
+  }
+  if (cls === "do" || cls === "di") return "revpi_dio";
+  return "revpi_aio";
+}
+
+// --- Plan -----------------------------------------------------------------
+
+export type PlanRow = {
+  signal: PlanSignal;
+  /** Class actually wired (a temperature set to 4–20 mA becomes `ai`). */
+  cls: ElectricalClass;
+  moduleKey: string;
+  moduleLabel: string;
+  /** Printed terminal / pin on the module. */
+  terminal: string;
+  /** Pi: BCM / expander pin id, RevPi: channel id. */
+  channelId: string;
+};
+
+export type PlanModule = {
+  key: string;
+  type: PlanModuleType;
+  label: string;
+  address: string | null;
+  extra: boolean;
+  rows: PlanRow[];
+};
+
+/** `add` is how many of `qty` the user still has to buy (0 = already owned). */
+export type PlanPart = { name: string; qty: number; add: number };
+
+export type WiringPlan = {
+  platform: PlanPlatform;
+  modules: PlanModule[];
+  /** Wired rows in module / terminal order. */
+  rows: PlanRow[];
+  /** Signals present in the plant but switched off in the plan. */
+  skipped: PlanSignal[];
+  parts: PlanPart[];
+  counts: Record<ElectricalClass, number>;
+  warnings: string[];
+  /** Persist and pass back as `previous` so wired channels never move. */
+  assignments: Record<string, string>;
+};
+
+export type PlanInput = {
+  signals: PlanSignal[];
+  platform: PlanPlatform;
+  /** RevPi modules the user owns (empty = platform default). */
+  modules?: PlanModuleType[];
+  /** Signal ids to include even though they are optional (feedback). */
+  includeFeedback?: ReadonlySet<string>;
+  /** Signal ids left out of the plan. */
+  disabled?: ReadonlySet<string>;
+  /** Temperature probes read through 4–20 mA instead of Pt100 / DS18B20. */
+  analogTemperature?: ReadonlySet<string>;
+  /** Earlier `assignments`: `signalId -> moduleKey|channelId`. */
+  previous?: Readonly<Record<string, string>>;
+};
+
+export function isSignalWired(
+  signal: PlanSignal,
+  input: Pick<PlanInput, "includeFeedback" | "disabled">
+): boolean {
+  if (input.disabled?.has(signal.id)) return false;
+  if (signal.feedback) return Boolean(input.includeFeedback?.has(signal.id));
+  return true;
+}
+
+export function buildWiringPlan(input: PlanInput): WiringPlan {
+  const { platform } = input;
+  const isPi = platform === "raspberry_pi";
+  const selected = isPi
+    ? []
+    : (input.modules && input.modules.length > 0
+        ? input.modules
+        : defaultPlanModules(platform)
+      ).filter((m) => PLAN_REVPI_MODULES.includes(m));
+
+  const selectedCount = new Map<PlanModuleType, number>();
+  for (const m of selected) selectedCount.set(m, (selectedCount.get(m) ?? 0) + 1);
+
+  const modules: ModuleInstance[] = [];
+  const countOf = (type: PlanModuleType) =>
+    modules.filter((m) => m.type === type).length;
+  const addModule = (type: PlanModuleType): ModuleInstance => {
+    const index = countOf(type) + 1;
+    const extra = isPi
+      ? type !== "gpio" && type !== "onewire"
+      : index > (selectedCount.get(type) ?? 0);
+    const mod = makeModule(type, index, extra);
+    modules.push(mod);
+    return mod;
+  };
+  const ensureModule = (type: PlanModuleType, index: number) => {
+    while (countOf(type) < index) addModule(type);
+    return modules.find((m) => m.type === type && m.index === index)!;
+  };
+
+  if (isPi) addModule("gpio");
+  else for (const m of selected) addModule(m);
+
+  const channelsOf = (mod: ModuleInstance, cls: ElectricalClass): Channel[] => {
+    if (mod.unlimited) {
+      if (cls !== "rtd") return [];
+      return Array.from({ length: mod.used.size + 1 }, (_, i) => ({
+        id: `ow${i + 1}`,
+        terminal: `GPIO4 (pin 7) · 1-Wire probe ${i + 1}`,
+      }));
+    }
+    return mod.classes[cls] ?? [];
+  };
+
+  const wiredSignals: { signal: PlanSignal; cls: ElectricalClass }[] = [];
+  const skipped: PlanSignal[] = [];
+  for (const signal of input.signals) {
+    if (!isSignalWired(signal, input)) {
+      skipped.push(signal);
+      continue;
+    }
+    const cls =
+      signal.cls === "rtd" && input.analogTemperature?.has(signal.id)
+        ? "ai"
+        : signal.cls;
+    wiredSignals.push({ signal, cls });
+  }
+
+  const placed = new Map<string, { mod: ModuleInstance; channel: Channel; cls: ElectricalClass }>();
+  const warnings: string[] = [];
+
+  // 1. Keep every channel that was wired before.
+  for (const { signal, cls } of wiredSignals) {
+    const prev = input.previous?.[signal.id];
+    if (!prev) continue;
+    const sep = prev.lastIndexOf("|");
+    if (sep < 0) continue;
+    const modKey = prev.slice(0, sep);
+    const chanId = prev.slice(sep + 1);
+    const hash = modKey.indexOf("#");
+    if (hash < 0) continue;
+    const type = modKey.slice(0, hash) as PlanModuleType;
+    const index = Number(modKey.slice(hash + 1));
+    if (!Number.isInteger(index) || index < 1 || index > 16) continue;
+    const knownType =
+      PLAN_REVPI_MODULES.includes(type) ||
+      ["gpio", "mcp23017", "ads1115", "mcp4728", "onewire"].includes(type);
+    if (!knownType) continue;
+    if (isPi !== !type.startsWith("revpi_")) continue;
+    const mod = ensureModule(type, index);
+    const channel = mod.unlimited
+      ? { id: chanId, terminal: `GPIO4 (pin 7) · 1-Wire probe ${chanId.replace("ow", "")}` }
+      : (mod.classes[cls] ?? []).find((c) => c.id === chanId);
+    if (!channel || mod.used.has(channel.id)) continue;
+    mod.used.set(channel.id, signal.id);
+    placed.set(signal.id, { mod, channel, cls });
+  }
+
+  // 2. Put new signals on the first free channel, adding modules when full.
+  for (const { signal, cls } of wiredSignals) {
+    if (placed.has(signal.id)) continue;
+    let target: { mod: ModuleInstance; channel: Channel } | null = null;
+    for (const mod of modules) {
+      const free = channelsOf(mod, cls).find((c) => !mod.used.has(c.id));
+      if (free) {
+        target = { mod, channel: free };
+        break;
+      }
+    }
+    if (!target) {
+      const mod = addModule(expansionFor(platform, cls));
+      const free = channelsOf(mod, cls).find((c) => !mod.used.has(c.id));
+      if (!free) continue;
+      target = { mod, channel: free };
+    }
+    target.mod.used.set(target.channel.id, signal.id);
+    placed.set(signal.id, { ...target, cls });
+  }
+
+  const planModules: PlanModule[] = [];
+  const allRows: PlanRow[] = [];
+  const assignments: Record<string, string> = {};
+  for (const mod of modules) {
+    const rows: PlanRow[] = [];
+    for (const { signal } of wiredSignals) {
+      const p = placed.get(signal.id);
+      if (!p || p.mod !== mod) continue;
+      rows.push({
+        signal,
+        cls: p.cls,
+        moduleKey: mod.key,
+        moduleLabel: mod.label,
+        terminal: p.channel.terminal,
+        channelId: p.channel.id,
+      });
+      assignments[signal.id] = `${mod.key}|${p.channel.id}`;
+    }
+    const channelOrder = (r: PlanRow) =>
+      (mod.classes[r.cls] ?? []).findIndex((c) => c.id === r.channelId);
+    rows.sort(
+      (a, b) =>
+        ELECTRICAL_CLASSES.indexOf(a.cls) - ELECTRICAL_CLASSES.indexOf(b.cls) ||
+        channelOrder(a) - channelOrder(b) ||
+        a.channelId.localeCompare(b.channelId, undefined, { numeric: true })
+    );
+    // Hide modules the plant does not use unless the user owns them.
+    if (rows.length === 0 && mod.extra) continue;
+    planModules.push({
+      key: mod.key,
+      type: mod.type,
+      label: mod.label,
+      address: mod.address,
+      extra: mod.extra,
+      rows,
+    });
+    allRows.push(...rows);
+  }
+
+  const counts: Record<ElectricalClass, number> = {
+    do: 0,
+    di: 0,
+    ao: 0,
+    ai: 0,
+    rtd: 0,
+  };
+  for (const row of allRows) counts[row.cls] += 1;
+
+  const adsCount = planModules.filter((m) => m.type === "ads1115").length;
+  if (isPi && adsCount > PI_ADS_LIMIT) {
+    warnings.push("wiring.warn.adsLimit");
+  }
+  if (isPi && modules.filter((m) => m.type === "mcp4728").length > 8) {
+    warnings.push("wiring.warn.dacLimit");
+  }
+
+  return {
+    platform,
+    modules: planModules,
+    rows: allRows,
+    skipped,
+    parts: buildParts(platform, planModules, counts),
+    counts,
+    warnings,
+    assignments,
+  };
+}
+
+function buildParts(
+  platform: PlanPlatform,
+  modules: PlanModule[],
+  counts: Record<ElectricalClass, number>
+): PlanPart[] {
+  const parts: PlanPart[] = [];
+  const push = (name: string, qty: number, add = 0) => {
+    if (qty > 0) parts.push({ name, qty, add });
+  };
+  if (platform === "raspberry_pi") {
+    const doTotal = counts.do;
+    push("Raspberry Pi (40-pin header), 5 V supply", 1);
+    push(
+      "8-channel opto-isolated relay board (or solid-state relays for the load voltage)",
+      Math.ceil(doTotal / 8)
+    );
+    const mcp = modules.filter((m) => m.type === "mcp23017").length;
+    push("MCP23017 I²C I/O expander", mcp, mcp);
+    push(
+      "Opto-isolated 24 V input board (8 channels) for feedback inputs",
+      Math.ceil(counts.di / 8)
+    );
+    const pwm = modules
+      .filter((m) => m.type === "gpio")
+      .flatMap((m) => m.rows)
+      .filter((r) => r.cls === "ao").length;
+    push("PWM to 0–10 V converter module", pwm);
+    const dac = modules.filter((m) => m.type === "mcp4728").length;
+    push("MCP4728 quad DAC with 0–10 V output stage", dac, dac);
+    const adc = modules.filter((m) => m.type === "ads1115").length;
+    push("ADS1115 16-bit ADC board", adc, adc);
+    push("150 Ω 0.1 % shunt resistor (one per 4–20 mA input)", counts.ai);
+    const probes = modules
+      .filter((m) => m.type === "onewire")
+      .flatMap((m) => m.rows).length;
+    push("DS18B20 waterproof temperature probe", probes);
+    push("4.7 kΩ pull-up resistor (1-Wire data to 3.3 V)", probes > 0 ? 1 : 0);
+    push("2-wire 4–20 mA transmitter with 24 V loop supply", counts.ai);
+    return parts;
+  }
+  const meta: Record<string, string> = {
+    revpi_connect: "KUNBUS RevPi Connect",
+    revpi_core: "KUNBUS RevPi Core",
+    revpi_compact: "KUNBUS RevPi Compact",
+  };
+  push(meta[platform] ?? "KUNBUS RevPi", 1);
+  const names: Record<string, string> = {
+    revpi_dio: "RevPi DIO (14 DI / 14 DO)",
+    revpi_di: "RevPi DI (16 DI)",
+    revpi_do: "RevPi DO (16 DO)",
+    revpi_aio: "RevPi AIO (4 AI / 2 AO / 2 RTD)",
+    revpi_mio: "RevPi MIO (4 DIO / 8 AI / 8 AO)",
+  };
+  const byType = new Map<string, { qty: number; extra: number }>();
+  for (const m of modules) {
+    const cur = byType.get(m.type) ?? { qty: 0, extra: 0 };
+    cur.qty += 1;
+    if (m.extra) cur.extra += 1;
+    byType.set(m.type, cur);
+  }
+  for (const [type, v] of byType) {
+    push(names[type] ?? type, v.qty, v.extra);
+  }
+  push("24 V DC power supply", 1);
+  push("Interposing relay / contactor for each switched load", counts.do);
+  push("Pt100 temperature probe (3-wire)", counts.rtd);
+  push("4–20 mA transmitter or loop-powered sensor", counts.ai);
+  push("Actuator with 0–10 V control input", counts.ao);
+  return parts;
+}
+
+/** Plan as CSV (one row per wired signal). */
+export function planToCsv(plan: WiringPlan): string {
+  const q = (v: string) => `"${v.replace(/"/g, '""')}"`;
+  const lines = [
+    ["module", "address", "terminal", "class", "tag", "signal", "agent_name", "symbol"]
+      .map(q)
+      .join(","),
+  ];
+  for (const m of plan.modules) {
+    for (const r of m.rows) {
+      lines.push(
+        [
+          m.label,
+          m.address ?? "",
+          r.terminal,
+          r.cls,
+          r.signal.tag,
+          r.signal.key,
+          r.signal.agentName,
+          r.signal.symbol,
+        ]
+          .map(q)
+          .join(",")
+      );
+    }
+  }
+  return lines.join("\n");
+}
+
+// --- Cloud format ---------------------------------------------------------
+
+/** One wired signal as the controller reads it. */
+export type CloudPlanRow = {
+  signal_id: string;
+  device_id: string;
+  key: string;
+  agent_name: string;
+  cls: ElectricalClass;
+  symbol: string;
+  feedback: boolean;
+  channel_id: string;
+  module: { key: string; type: PlanModuleType; address: string | null };
+};
+
+export type CloudPlan = {
+  version: 1;
+  /** The controller only acts on the plan while this is true. */
+  active: boolean;
+  platform: PlanPlatform;
+  /** Device the controller is paired with; carries status and test requests. */
+  anchor_device_id: string;
+  updated_at: string;
+  rows: CloudPlanRow[];
+};
+
+export function planToCloud(
+  plan: WiringPlan,
+  anchorDeviceId: string,
+  active: boolean
+): CloudPlan {
+  const rows: CloudPlanRow[] = [];
+  for (const mod of plan.modules) {
+    for (const row of mod.rows) {
+      rows.push({
+        signal_id: row.signal.id,
+        device_id: row.signal.deviceId,
+        key: row.signal.key,
+        agent_name: row.signal.agentName,
+        cls: row.cls,
+        symbol: row.signal.symbol,
+        feedback: row.signal.feedback,
+        channel_id: row.channelId,
+        module: { key: mod.key, type: mod.type, address: mod.address },
+      });
+    }
+  }
+  return {
+    version: 1,
+    active,
+    platform: plan.platform,
+    anchor_device_id: anchorDeviceId,
+    updated_at: new Date().toISOString(),
+    rows,
+  };
+}
+
+/** Rows only, to tell whether the plan changed since it was sent. */
+export function cloudPlanSignature(rows: CloudPlanRow[]): string {
+  return JSON.stringify(
+    rows.map((r) => [r.symbol, r.cls, r.module.key, r.channel_id, r.device_id, r.key])
+  );
+}
+
+export function parseCloudPlan(raw: unknown): CloudPlan | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const o = raw as Record<string, unknown>;
+  if (!Array.isArray(o.rows)) return null;
+  return {
+    version: 1,
+    active: o.active === true,
+    platform: PLAN_PLATFORMS.includes(o.platform as PlanPlatform)
+      ? (o.platform as PlanPlatform)
+      : "revpi_connect",
+    anchor_device_id: typeof o.anchor_device_id === "string" ? o.anchor_device_id : "",
+    updated_at: typeof o.updated_at === "string" ? o.updated_at : "",
+    rows: o.rows.filter(
+      (r): r is CloudPlanRow => Boolean(r) && typeof r === "object"
+    ),
+  };
+}
+
+/** Live state of one channel, reported by the controller. */
+export type PlantIoStatus = {
+  /** Measured value (inputs) or read-back (outputs). */
+  v: boolean | number | null;
+  /** Commanded value (outputs only). */
+  o?: boolean | number | null;
+  ok: boolean | null;
+  n?: string | null;
+};
+
+export type PlantIoReport = {
+  at: string | null;
+  simulated: boolean;
+  channels: Record<string, PlantIoStatus>;
+};
+
+export function parsePlantIoReport(
+  config: Record<string, unknown> | undefined
+): PlantIoReport | null {
+  const pi = config?.pi;
+  if (!pi || typeof pi !== "object" || Array.isArray(pi)) return null;
+  const io = (pi as Record<string, unknown>).plant_io;
+  if (!io || typeof io !== "object" || Array.isArray(io)) return null;
+  const channels: Record<string, PlantIoStatus> = {};
+  for (const [symbol, raw] of Object.entries(io as Record<string, unknown>)) {
+    if (!raw || typeof raw !== "object") continue;
+    const r = raw as Record<string, unknown>;
+    const scalar = (v: unknown) =>
+      typeof v === "boolean" || typeof v === "number" ? v : null;
+    channels[symbol] = {
+      v: scalar(r.v),
+      o: scalar(r.o),
+      ok: typeof r.ok === "boolean" ? r.ok : null,
+      n: typeof r.n === "string" ? r.n : null,
+    };
+  }
+  const at = (pi as Record<string, unknown>).plant_io_at;
+  return {
+    at: typeof at === "string" ? at : null,
+    simulated: (pi as Record<string, unknown>).plant_sim === true,
+    channels,
+  };
+}

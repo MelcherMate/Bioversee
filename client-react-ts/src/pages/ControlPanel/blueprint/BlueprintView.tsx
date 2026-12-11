@@ -85,6 +85,7 @@ import {
   isInlineFittingDevice,
   isPipeFittingKind,
   isSourceOnlyKind,
+  mergeFittingPatch,
   parsePipeFittingConfig,
   pipeFittingConfigPatch,
   type PipeBore,
@@ -1599,7 +1600,7 @@ function BlueprintInner({
       const beforeFull = device.config;
       const previous = parsePipeFittingConfig(device.config, device);
       const beforePatch = pipeFittingConfigPatch(previous);
-      const nextConfig: PipeFittingConfig = { ...previous, ...detail.patch };
+      const nextConfig: PipeFittingConfig = mergeFittingPatch(previous, detail.patch);
       const applyConfig = (
         nds: Node<BlueprintNodeData>[],
         config: Record<string, unknown>
