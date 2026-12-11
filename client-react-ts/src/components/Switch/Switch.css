@@ -4,10 +4,10 @@
   flex-direction: column;
   align-items: stretch;
   justify-content: space-between;
-  gap: 10px;
+  gap: 6px;
   margin: 0;
-  padding: 11px 12px;
-  min-height: 76px;
+  padding: 8px 11px;
+  min-height: 62px;
   min-width: 0;
   box-sizing: border-box;
   border-radius: 12px;
@@ -59,7 +59,7 @@
   font-weight: 650;
   letter-spacing: -0.01em;
   color: var(--bv-text);
-  line-height: 1.3;
+  line-height: 1.2;
 }
 
 .bv-switch__row {

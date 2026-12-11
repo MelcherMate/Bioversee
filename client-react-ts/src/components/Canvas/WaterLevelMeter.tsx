@@ -167,47 +167,49 @@ export function WaterLevelMeter({
           {` ${t("process.literUnit")} / ${capacityLabel} ${t("process.literUnit")}`}
         </span>
       </p>
-      <label className="br-level__dose" htmlFor="br-transfer-amount">
-        <span className="br-level__dose-label">{t("process.transferAmount")}</span>
-        <span className="br-level__field">
-          <input
-            id="br-transfer-amount"
-            type="text"
-            inputMode="decimal"
-            className="br-level__input"
-            value={transferAmountText}
-            onChange={(event) => onTransferAmountChange(event.target.value)}
-            placeholder="0"
-            disabled={readOnly || busy}
-            autoComplete="off"
-            max={capacityLiters}
-          />
-          <span className="br-level__unit" aria-hidden="true">
-            L
+      <div className="br-level__dose">
+        <label className="br-level__dose-label" htmlFor="br-transfer-amount">
+          {t("process.transferAmount")}
+        </label>
+        <div className="br-level__dose-row">
+          <span className="br-level__field">
+            <input
+              id="br-transfer-amount"
+              type="text"
+              inputMode="decimal"
+              className="br-level__input"
+              value={transferAmountText}
+              onChange={(event) => onTransferAmountChange(event.target.value)}
+              placeholder="0"
+              disabled={readOnly || busy}
+              autoComplete="off"
+              max={capacityLiters}
+            />
+            <span className="br-level__unit" aria-hidden="true">
+              L
+            </span>
           </span>
-        </span>
-      </label>
-      <div className="br-level__actions">
-        <button
-          type="button"
-          onClick={onFill}
-          disabled={fillDisabled}
-          aria-label={t("process.fill")}
-          aria-pressed={fillActive}
-          className={`br-level__btn br-level__btn--fill${fillActive ? " is-active" : ""}`}
-        >
-          {t("process.fill")}
-        </button>
-        <button
-          type="button"
-          onClick={onDrain}
-          disabled={drainDisabled}
-          aria-label={t("process.drain")}
-          aria-pressed={drainActive}
-          className={`br-level__btn br-level__btn--drain${drainActive ? " is-active" : ""}`}
-        >
-          {t("process.drain")}
-        </button>
+          <button
+            type="button"
+            onClick={onFill}
+            disabled={fillDisabled}
+            aria-label={t("process.fill")}
+            aria-pressed={fillActive}
+            className={`br-level__btn br-level__btn--fill${fillActive ? " is-active" : ""}`}
+          >
+            {t("process.fill")}
+          </button>
+          <button
+            type="button"
+            onClick={onDrain}
+            disabled={drainDisabled}
+            aria-label={t("process.drain")}
+            aria-pressed={drainActive}
+            className={`br-level__btn br-level__btn--drain${drainActive ? " is-active" : ""}`}
+          >
+            {t("process.drain")}
+          </button>
+        </div>
       </div>
     </div>
   );

@@ -143,18 +143,15 @@ export default function MembraneReactorControls({
       ) : null}
 
       <section className="controlPanel__section controlPanel__section--level">
-        <div className="waterLevelPanel">
-          <h4 className="waterLevelPanel__title">{t("process.waterLevel")}</h4>
-          <WaterLevelMeter
-            fillUnits={level.fillUnits}
-            capacityLiters={level.capacityL}
-            transferAmountText={level.transferAmountText}
-            onTransferAmountChange={level.setTransferAmountText}
-            onFill={level.fill}
-            onDrain={level.drain}
-            readOnly={readOnly}
-          />
-        </div>
+        <WaterLevelMeter
+          fillUnits={level.fillUnits}
+          capacityLiters={level.capacityL}
+          transferAmountText={level.transferAmountText}
+          onTransferAmountChange={level.setTransferAmountText}
+          onFill={level.fill}
+          onDrain={level.drain}
+          readOnly={readOnly}
+        />
       </section>
     </div>
   );

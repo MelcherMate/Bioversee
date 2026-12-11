@@ -29,72 +29,74 @@ export default function BioreactorControls({
         <section className="controlPanel__section controlPanel__section--pumps">
           <div className="br-pumps">
             <h4 className="br-pumps__title">{t("process.pumps")}</h4>
+            {/* Switches first, setpoints below: with both pumps the two
+                switches share a row and each setpoint sits under its pump. */}
             <div className="br-pumps__grid">
               {eq.thermal_jacket ? (
-                <>
-                  <Switch
-                    deviceId={device.id}
-                    name="switchJacketPump"
-                    setVal={pumps.setJacket}
-                    val={pumps.jacket}
-                    label={t("process.jacket")}
-                    user={user}
-                    disabled={pumps.jacketDisabled}
-                    title={
-                      pumps.jacketDisabled && !readOnly
-                        ? t("process.needsJacketUtility")
-                        : undefined
-                    }
-                  />
-                  <div className="br-mixing__card">
-                    <Knob
-                      deviceId={device.id}
-                      name="temperature_setpoint"
-                      setVal={pumps.setTempSetpoint}
-                      val={pumps.tempSetpoint}
-                      label={t("process.tempSetpoint")}
-                      user={user}
-                      min={15}
-                      max={50}
-                      unit="°C"
-                      decimals={1}
-                      disabled={readOnly || pumps.jacketDisabled}
-                    />
-                  </div>
-                </>
+                <Switch
+                  deviceId={device.id}
+                  name="switchJacketPump"
+                  setVal={pumps.setJacket}
+                  val={pumps.jacket}
+                  label={t("process.jacket")}
+                  user={user}
+                  disabled={pumps.jacketDisabled}
+                  title={
+                    pumps.jacketDisabled && !readOnly
+                      ? t("process.needsJacketUtility")
+                      : undefined
+                  }
+                />
               ) : null}
               {eq.dosing ? (
-                <>
-                  <Switch
+                <Switch
+                  deviceId={device.id}
+                  name="switchDoseControl"
+                  setVal={pumps.setDose}
+                  val={pumps.dose}
+                  label={t("process.dose")}
+                  user={user}
+                  disabled={pumps.doseDisabled}
+                  title={
+                    pumps.doseDisabled && !readOnly
+                      ? t("process.needsDoseUtility")
+                      : undefined
+                  }
+                />
+              ) : null}
+              {eq.thermal_jacket ? (
+                <div className="br-mixing__card">
+                  <Knob
                     deviceId={device.id}
-                    name="switchDoseControl"
-                    setVal={pumps.setDose}
-                    val={pumps.dose}
-                    label={t("process.dose")}
+                    name="temperature_setpoint"
+                    setVal={pumps.setTempSetpoint}
+                    val={pumps.tempSetpoint}
+                    label={t("process.tempSetpoint")}
                     user={user}
-                    disabled={pumps.doseDisabled}
-                    title={
-                      pumps.doseDisabled && !readOnly
-                        ? t("process.needsDoseUtility")
-                        : undefined
-                    }
+                    min={15}
+                    max={50}
+                    unit="°C"
+                    decimals={1}
+                    disabled={readOnly || pumps.jacketDisabled}
                   />
-                  <div className="br-mixing__card">
-                    <Knob
-                      deviceId={device.id}
-                      name="ph_setpoint"
-                      setVal={pumps.setPhSetpoint}
-                      val={pumps.phSetpoint}
-                      label={t("process.phSetpoint")}
-                      user={user}
-                      min={4}
-                      max={10}
-                      unit="pH"
-                      decimals={2}
-                      disabled={readOnly || pumps.doseDisabled}
-                    />
-                  </div>
-                </>
+                </div>
+              ) : null}
+              {eq.dosing ? (
+                <div className="br-mixing__card">
+                  <Knob
+                    deviceId={device.id}
+                    name="ph_setpoint"
+                    setVal={pumps.setPhSetpoint}
+                    val={pumps.phSetpoint}
+                    label={t("process.phSetpoint")}
+                    user={user}
+                    min={4}
+                    max={10}
+                    unit="pH"
+                    decimals={2}
+                    disabled={readOnly || pumps.doseDisabled}
+                  />
+                </div>
               ) : null}
             </div>
           </div>

@@ -5,7 +5,6 @@ import {
   useState,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
-  type WheelEvent as ReactWheelEvent,
 } from "react";
 import {
   getLatestSliderState,
@@ -43,6 +42,22 @@ type KnobProps = {
 const START_DEG = -135;
 const SWEEP_DEG = 270;
 
+/** Quiet time after the last wheel event before the value is written. */
+const WHEEL_IDLE_MS = 250;
+/**
+ * Wheel events closer together than this come from a trackpad, a
+ * smooth-scrolling mouse or a fast spin: they step by scroll distance.
+ * Slower events are single wheel notches and always move one step
+ * (a slow macOS mouse notch is only about 4 px).
+ */
+const WHEEL_STREAM_GAP_MS = 50;
+/** Scroll distance per step inside a fast event stream (CSS px). */
+const WHEEL_PX_PER_STEP = 40;
+/** Cap per event so one large accelerated delta can't jump far. */
+const WHEEL_MAX_STEPS = 5;
+/** After our own write lands, ignore polled and echoed values this long. */
+const WRITE_SETTLE_MS = 800;
+
 function valueToAngle(value: number, min: number, max: number): number {
   const t = max === min ? 0 : (value - min) / (max - min);
   return START_DEG + t * SWEEP_DEG;
@@ -73,6 +88,37 @@ function quantize(value: number, min: number, max: number, step?: number) {
   return Math.min(max, Math.max(min, snapped));
 }
 
+function isMultipleOf(value: number, unit: number): boolean {
+  const n = value / unit;
+  return Math.abs(n - Math.round(n)) < 1e-6;
+}
+
+/**
+ * Change per wheel notch: about 1% of the range, on a grid the readout can
+ * show, so every notch moves by the same amount (0.35 °C at one decimal
+ * would read +0.4, +0.4, +0.3 …; it becomes 0.5 °C).
+ */
+function wheelStepFor(min: number, max: number, decimals: number): number {
+  const unit = 10 ** -decimals;
+  const raw = Math.max(unit, (max - min) / 100);
+  if (isMultipleOf(raw, unit)) return raw;
+  const exp = 10 ** Math.floor(Math.log10(raw));
+  for (const m of [1, 2, 5, 10]) {
+    const candidate = m * exp;
+    if (candidate >= raw - 1e-9 && isMultipleOf(candidate, unit)) {
+      return candidate;
+    }
+  }
+  return Math.ceil(raw / unit) * unit;
+}
+
+/** Wheel delta in CSS px (lines and pages converted). */
+function wheelPixels(event: WheelEvent): number {
+  if (event.deltaMode === 1) return event.deltaY * 16;
+  if (event.deltaMode === 2) return event.deltaY * 400;
+  return event.deltaY;
+}
+
 function Knob(props: KnobProps) {
   const disabled = Boolean(props.disabled);
   const min = props.min ?? 0;
@@ -82,6 +128,7 @@ function Knob(props: KnobProps) {
   const step = props.step;
   const freeSpin = !(step && step > 0);
   const value = Number.isFinite(props.val) ? props.val : min;
+  const wheelStep = step && step > 0 ? step : wheelStepFor(min, max, decimals);
 
   const ticks = useMemo(() => {
     if (freeSpin || !step) return [];
@@ -94,19 +141,34 @@ function Knob(props: KnobProps) {
   }, [freeSpin, step, min, max]);
 
   const [dragging, setDragging] = useState(false);
+  const [wheeling, setWheeling] = useState(false);
   const [displayValue, setDisplayValue] = useState(value);
   const setValRef = useRef(props.setVal);
   setValRef.current = props.setVal;
   const draggingRef = useRef(false);
-  const localWriteUntilRef = useRef(0);
+  const wheelingRef = useRef(false);
   const dialRef = useRef<HTMLDivElement | null>(null);
-  const dragValueRef = useRef(value);
+  /** Latest value the user set; wheel steps accumulate from here. */
+  const liveValueRef = useRef(value);
   const displayValueRef = useRef(value);
   const easeRafRef = useRef(0);
+  /** Our slider writes still in flight, and when the last one landed. */
+  const pendingWritesRef = useRef(0);
+  const writeSettleUntilRef = useRef(0);
+  const wheelAtRef = useRef(0);
+  const wheelAccRef = useRef(0);
+  const wheelTimerRef = useRef<number | null>(null);
+  const wheelStartValueRef = useRef(value);
 
-  // Ease the dial toward remote / committed values; stay instant while dragging.
+  // While the user turns the knob (drag or wheel) it shows their value as is.
+  const live = dragging || wheeling;
+  if (!draggingRef.current && !wheelingRef.current) {
+    liveValueRef.current = value;
+  }
+
+  // Ease the dial toward remote / committed values; stay instant while turning.
   useEffect(() => {
-    if (dragging) {
+    if (live) {
       if (easeRafRef.current) {
         cancelAnimationFrame(easeRafRef.current);
         easeRafRef.current = 0;
@@ -150,9 +212,9 @@ function Knob(props: KnobProps) {
         easeRafRef.current = 0;
       }
     };
-  }, [value, dragging]);
+  }, [value, live]);
 
-  const visualValue = dragging ? value : displayValue;
+  const visualValue = live ? value : displayValue;
   const angle = valueToAngle(visualValue, min, max);
   const t =
     max === min ? 0 : (visualValue - min) / (max - min);
@@ -161,19 +223,18 @@ function Knob(props: KnobProps) {
     if (!props.deviceId) return;
 
     let cancelled = false;
+    const turning = () => draggingRef.current || wheelingRef.current;
+    // Until our write has landed (plus a short settle), the database and the
+    // 1 s backup poll can still return the value from before it.
+    const ownWritePending = () =>
+      pendingWritesRef.current > 0 || Date.now() < writeSettleUntilRef.current;
 
     const pull = () => {
-      if (draggingRef.current) return;
+      if (turning() || ownWritePending()) return;
       getLatestSliderState(props.deviceId, props.name)
         .then((state) => {
-          if (cancelled) return;
-          if (draggingRef.current) return;
-          const next = Number(state);
-          // During our own write echo window, ignore only matching values we just sent.
-          if (Date.now() < localWriteUntilRef.current) {
-            if (Math.abs(next - dragValueRef.current) < 0.001) return;
-          }
-          setValRef.current(next);
+          if (cancelled || turning() || ownWritePending()) return;
+          setValRef.current(Number(state));
         })
         .catch((error) => console.log(error));
     };
@@ -182,22 +243,16 @@ function Knob(props: KnobProps) {
 
     const unsubscribe = subscribeDeviceActuators(props.deviceId, (change) => {
       if (cancelled) return;
-      if (draggingRef.current) return;
+      if (turning()) return;
 
       if (change) {
         if (change.kind !== "slider" || change.name !== props.name) return;
         const next = Number(change.state);
-        // Accept other users/devices immediately; only skip our own echo briefly.
+        // Accept other users/devices immediately; skip echoes of our own writes.
         const fromSelf =
           change.userId != null &&
           change.userId.toLowerCase() === props.user.id.toLowerCase();
-        if (
-          fromSelf &&
-          Date.now() < localWriteUntilRef.current &&
-          Math.abs(next - dragValueRef.current) < 0.001
-        ) {
-          return;
-        }
+        if (fromSelf && ownWritePending()) return;
         setValRef.current(next);
         return;
       }
@@ -210,8 +265,6 @@ function Knob(props: KnobProps) {
       unsubscribe();
     };
   }, [props.deviceId, props.name, props.user.id]);
-
-  const commitTimerRef = useRef<number | null>(null);
 
   const roundDisplay = (next: number) => {
     if (step && step > 0) {
@@ -226,16 +279,39 @@ function Knob(props: KnobProps) {
   const commit = (next: number) => {
     if (disabled) return;
     const clamped = roundDisplay(next);
-    dragValueRef.current = clamped;
-    localWriteUntilRef.current = Date.now() + 1500;
+    liveValueRef.current = clamped;
     props.setVal(clamped);
+    pendingWritesRef.current += 1;
     insertSliderState(
       props.deviceId,
       props.name,
       clamped,
       props.user.id,
-    ).catch((error) => console.log(error));
+    )
+      .catch((error) => console.log(error))
+      .finally(() => {
+        pendingWritesRef.current = Math.max(0, pendingWritesRef.current - 1);
+        writeSettleUntilRef.current = Date.now() + WRITE_SETTLE_MS;
+      });
   };
+
+  const commitRef = useRef(commit);
+  commitRef.current = commit;
+
+  const endWheel = () => {
+    if (wheelTimerRef.current != null) {
+      window.clearTimeout(wheelTimerRef.current);
+      wheelTimerRef.current = null;
+    }
+    if (!wheelingRef.current) return;
+    wheelingRef.current = false;
+    setWheeling(false);
+    if (liveValueRef.current !== wheelStartValueRef.current) {
+      commitRef.current(liveValueRef.current);
+    }
+  };
+  const endWheelRef = useRef(endWheel);
+  endWheelRef.current = endWheel;
 
   const applyFromPointer = (clientX: number, clientY: number) => {
     const el = dialRef.current;
@@ -246,16 +322,17 @@ function Knob(props: KnobProps) {
     along = Math.min(SWEEP_DEG, Math.max(0, along));
     const next = angleToValue(START_DEG + along, min, max);
     const rounded = roundDisplay(next);
-    dragValueRef.current = rounded;
+    liveValueRef.current = rounded;
     props.setVal(rounded);
   };
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (disabled) return;
     event.preventDefault();
+    endWheel();
     draggingRef.current = true;
     setDragging(true);
-    dragValueRef.current = value;
+    liveValueRef.current = value;
     event.currentTarget.setPointerCapture(event.pointerId);
     applyFromPointer(event.clientX, event.clientY);
   };
@@ -272,33 +349,70 @@ function Knob(props: KnobProps) {
     if (!draggingRef.current) return;
     draggingRef.current = false;
     setDragging(false);
-    commit(dragValueRef.current);
+    commit(liveValueRef.current);
   };
 
-  const onWheel = (event: ReactWheelEvent<HTMLDivElement>) => {
-    if (disabled) return;
+  const onWheel = (event: WheelEvent) => {
+    // A disabled knob lets the panel scroll past it; ctrl+wheel is pinch-zoom.
+    if (disabled || draggingRef.current || event.ctrlKey) return;
     event.preventDefault();
-    const wheelStep =
-      step && step > 0
-        ? step
-        : Math.max((max - min) / 100, decimals > 0 ? 0.01 : 1);
-    const delta = event.deltaY > 0 ? -wheelStep : wheelStep;
-    const rounded = roundDisplay(value + delta);
-    dragValueRef.current = rounded;
-    props.setVal(rounded);
-    if (commitTimerRef.current != null) {
-      window.clearTimeout(commitTimerRef.current);
+    const px = wheelPixels(event);
+    if (px === 0) return;
+    const gap = event.timeStamp - wheelAtRef.current;
+    wheelAtRef.current = event.timeStamp;
+    let steps: number;
+    if (gap < WHEEL_STREAM_GAP_MS) {
+      wheelAccRef.current += px;
+      steps = Math.trunc(wheelAccRef.current / WHEEL_PX_PER_STEP);
+      wheelAccRef.current -= steps * WHEEL_PX_PER_STEP;
+    } else {
+      wheelAccRef.current = 0;
+      steps = Math.sign(px) * Math.max(1, Math.round(Math.abs(px) / 100));
     }
-    commitTimerRef.current = window.setTimeout(() => {
-      commit(rounded);
-      commitTimerRef.current = null;
-    }, 180);
+    steps = Math.max(-WHEEL_MAX_STEPS, Math.min(WHEEL_MAX_STEPS, steps));
+
+    if (!wheelingRef.current) {
+      wheelingRef.current = true;
+      wheelStartValueRef.current = liveValueRef.current;
+      setWheeling(true);
+    }
+    if (steps !== 0) {
+      // Wheel up (negative deltaY) turns the knob up.
+      const next = roundDisplay(liveValueRef.current - steps * wheelStep);
+      if (next !== liveValueRef.current) {
+        liveValueRef.current = next;
+        props.setVal(next);
+      }
+    }
+    if (wheelTimerRef.current != null) {
+      window.clearTimeout(wheelTimerRef.current);
+    }
+    wheelTimerRef.current = window.setTimeout(
+      () => endWheelRef.current(),
+      WHEEL_IDLE_MS,
+    );
   };
+  const onWheelRef = useRef(onWheel);
+  onWheelRef.current = onWheel;
+
+  // React attaches wheel listeners as passive, where preventDefault is
+  // ignored and the dock scrolls the knob out from under the cursor.
+  useEffect(() => {
+    const el = dialRef.current;
+    if (!el) return;
+    const listener = (event: WheelEvent) => onWheelRef.current(event);
+    el.addEventListener("wheel", listener, { passive: false });
+    return () => {
+      el.removeEventListener("wheel", listener);
+      // Write a wheel change that was still waiting when the dock closed.
+      endWheelRef.current();
+    };
+  }, []);
 
   // SVG ring geometry (viewBox 0–100). Stroke starts at 3 o'clock; rotate to match START_DEG.
-  // Match stepped-knob dot diameter (5px on a 62px dial → viewBox units).
+  // Match stepped-knob dot diameter (5px on a 56px dial → viewBox units).
   const arcR = 42;
-  const arcStroke = (5 / 62) * 100;
+  const arcStroke = (5 / 56) * 100;
   const arcC = 2 * Math.PI * arcR;
   const arcTrack = arcC * (SWEEP_DEG / 360);
   const arcProgress = arcTrack * t;
@@ -313,7 +427,7 @@ function Knob(props: KnobProps) {
     <div
       className={`bv-knob${disabled ? " bv-knob--disabled" : ""}${
         dragging ? " is-dragging" : ""
-      }${freeSpin ? " bv-knob--free" : " bv-knob--stepped"}`}
+      }${live ? " is-live" : ""}${freeSpin ? " bv-knob--free" : " bv-knob--stepped"}`}
       title={props.title}
       style={
         {
@@ -347,7 +461,6 @@ function Knob(props: KnobProps) {
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
-        onWheel={onWheel}
       >
         {freeSpin ? (
           <svg

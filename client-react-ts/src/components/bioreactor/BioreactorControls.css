@@ -28,11 +28,12 @@
 .controlPanel {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 7px;
+  padding: 10px;
 }
 
 .controlPanel > .bv-control-clock + .controlPanel__section {
-  padding-top: 12px;
+  padding-top: 7px;
   border-top: 1px solid var(--bv-line);
 }
 
@@ -44,7 +45,7 @@
 
 .controlPanel__section + .controlPanel__section {
   margin-top: 0;
-  padding-top: 12px;
+  padding-top: 7px;
   border-top: 1px solid var(--bv-line);
 }
 
@@ -78,8 +79,8 @@
 .br-level {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px;
+  gap: 6px;
+  padding: 9px;
   border-radius: 14px;
   background: var(--bv-fill);
   box-shadow: inset 0 0 0 1px var(--bv-line);
@@ -90,6 +91,7 @@
 .br-level__title {
   margin: 0;
   font-size: 12px;
+  line-height: 1.25;
   font-weight: 650;
   letter-spacing: 0.02em;
   color: var(--bv-text-tertiary);
@@ -111,7 +113,7 @@
   align-items: center;
   justify-content: center;
   min-width: 0;
-  padding: 10px 6px 12px;
+  padding: 7px 6px;
   border-radius: 12px;
   background: var(--bv-card);
   box-shadow: inset 0 0 0 1px var(--bv-line);
@@ -124,7 +126,7 @@
 }
 
 .br-level {
-  gap: 12px;
+  gap: 6px;
 }
 
 .br-level__head {
@@ -145,7 +147,7 @@
 
 .br-level__meter {
   position: relative;
-  height: 10px;
+  height: 8px;
   border-radius: 999px;
   overflow: hidden;
   background: color-mix(in srgb, var(--bv-text) 8%, transparent);
@@ -167,7 +169,7 @@
 }
 
 .br-level__volume {
-  margin: -2px 0 0;
+  margin: -3px 0 0;
   display: inline-flex;
   align-items: baseline;
   flex-wrap: wrap;
@@ -191,6 +193,13 @@
 .br-level__dose {
   display: flex;
   flex-direction: column;
+  gap: 4px;
+}
+
+/* Amount field with Fill / Drain beside it. */
+.br-level__dose-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr);
   gap: 6px;
 }
 
@@ -210,8 +219,8 @@
 .br-level__input {
   box-sizing: border-box;
   width: 100%;
-  height: 40px;
-  padding: 0 36px 0 12px;
+  height: 36px;
+  padding: 0 28px 0 10px;
   border-radius: 12px;
   border: 1px solid color-mix(in srgb, var(--bv-accent) 18%, var(--bv-line));
   background: var(--bv-card);
@@ -243,7 +252,7 @@
 
 .br-level__unit {
   position: absolute;
-  right: 12px;
+  right: 10px;
   top: 50%;
   transform: translateY(-50%);
   font-size: 12px;
@@ -253,15 +262,14 @@
   pointer-events: none;
 }
 
-.br-level__actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-
 .br-level__btn {
+  min-width: 0;
+  height: 36px;
   border-radius: 12px;
-  padding: 11px 12px;
+  padding: 0 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 13px;
   font-weight: 650;
   letter-spacing: -0.01em;

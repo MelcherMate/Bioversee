@@ -2,7 +2,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   padding: 0;
   min-width: 72px;
   contain: layout style;
@@ -15,7 +15,7 @@
   justify-content: flex-end;
   gap: 1px;
   width: 100%;
-  min-height: 2.2em;
+  min-height: 27px;
   overflow: hidden;
 }
 
@@ -37,6 +37,7 @@
   align-items: baseline;
   justify-content: center;
   gap: 2px;
+  font-size: 12px;
   height: 1.1em;
   line-height: 1.1;
   overflow: hidden;
@@ -76,11 +77,11 @@
 }
 
 .bv-knob__dial {
-  --bv-knob-tick-r: 28px;
+  --bv-knob-tick-r: 25.5px;
   position: relative;
-  width: 62px;
-  height: 62px;
-  flex: 0 0 62px;
+  width: 56px;
+  height: 56px;
+  flex: 0 0 56px;
   border-radius: 50%;
   cursor: grab;
   touch-action: none;
@@ -91,6 +92,11 @@
 
 .bv-knob.is-dragging .bv-knob__dial {
   cursor: grabbing;
+}
+
+/* While the knob is turned the readout keeps up instead of rolling behind. */
+.bv-knob.is-live .bv-knob__value {
+  --bv-num-duration: 90ms;
 }
 
 .bv-knob__dial:focus-visible {
@@ -143,7 +149,7 @@
 
 .bv-knob__face {
   position: absolute;
-  inset: 10px;
+  inset: 9px;
   border-radius: 50%;
   background: var(--bv-card);
   box-shadow:
