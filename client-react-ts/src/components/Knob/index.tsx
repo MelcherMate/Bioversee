@@ -57,6 +57,10 @@ const WHEEL_PX_PER_STEP = 40;
 const WHEEL_MAX_STEPS = 5;
 /** After our own write lands, ignore polled and echoed values this long. */
 const WRITE_SETTLE_MS = 800;
+/** Needle glide toward a wheel step; restarts from where the needle is. */
+const WHEEL_GLIDE_MS = 260;
+/** Glide toward remote / committed values. */
+const REMOTE_GLIDE_MS = 480;
 
 function valueToAngle(value: number, min: number, max: number): number {
   const t = max === min ? 0 : (value - min) / (max - min);
@@ -166,9 +170,10 @@ function Knob(props: KnobProps) {
     liveValueRef.current = value;
   }
 
-  // Ease the dial toward remote / committed values; stay instant while turning.
+  // Ease the dial toward wheel steps and remote / committed values; a drag
+  // follows the pointer directly.
   useEffect(() => {
-    if (live) {
+    if (dragging) {
       if (easeRafRef.current) {
         cancelAnimationFrame(easeRafRef.current);
         easeRafRef.current = 0;
@@ -188,7 +193,7 @@ function Knob(props: KnobProps) {
 
     if (easeRafRef.current) cancelAnimationFrame(easeRafRef.current);
     const start = performance.now();
-    const duration = 480;
+    const duration = wheeling ? WHEEL_GLIDE_MS : REMOTE_GLIDE_MS;
     const easeOutCubic = (t: number) => 1 - (1 - t) ** 3;
 
     const tick = (now: number) => {
@@ -212,9 +217,9 @@ function Knob(props: KnobProps) {
         easeRafRef.current = 0;
       }
     };
-  }, [value, live]);
+  }, [value, dragging, wheeling]);
 
-  const visualValue = live ? value : displayValue;
+  const visualValue = dragging ? value : displayValue;
   const angle = valueToAngle(visualValue, min, max);
   const t =
     max === min ? 0 : (visualValue - min) / (max - min);
@@ -265,6 +270,12 @@ function Knob(props: KnobProps) {
       unsubscribe();
     };
   }, [props.deviceId, props.name, props.user.id]);
+
+  /** Readout rounding (no step snapping, so counting looks continuous). */
+  const roundDisplayValue = (next: number) => {
+    const clamped = Math.min(max, Math.max(min, next));
+    return Number(clamped.toFixed(decimals));
+  };
 
   const roundDisplay = (next: number) => {
     if (step && step > 0) {
@@ -440,7 +451,8 @@ function Knob(props: KnobProps) {
         <div className="bv-knob__reading">
           <AnimatedNumber
             className="bv-knob__value"
-            value={value}
+            // While wheeling, the readout counts along with the gliding needle.
+            value={wheeling ? roundDisplayValue(displayValue) : value}
             decimals={decimals}
           />
           {unit ? <span className="bv-knob__unit">{unit.trim()}</span> : null}

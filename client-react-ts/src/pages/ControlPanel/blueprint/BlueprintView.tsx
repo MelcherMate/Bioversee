@@ -646,6 +646,8 @@ function BlueprintInner({
   const [controlsDock, setControlsDock] = useState<HTMLElement | null>(null);
   const [chartsDock, setChartsDock] = useState<HTMLElement | null>(null);
   const [pendingDrop, setPendingDrop] = useState<PendingDrop | null>(null);
+  // Node objects change on drag/selection; the device list only when a device does.
+  const plantDevices = useMemo(() => nodes.map((n) => n.data.device), [nodes]);
   const pendingDropRef = useRef<PendingDrop | null>(null);
   pendingDropRef.current = pendingDrop;
   const [pendingReducer, setPendingReducer] = useState<{
@@ -2287,7 +2289,7 @@ function BlueprintInner({
           <AddDevicePanel
             open={Boolean(pendingDrop)}
             plantId={plantId}
-            plantDevices={nodes.map((n) => n.data.device)}
+            plantDevices={plantDevices}
             defaultType={
               pendingDrop?.kind === "membrane_bioreactor"
                 ? "membrane_bioreactor"
@@ -2309,7 +2311,7 @@ function BlueprintInner({
 
           <AssignTagModal
             device={tagDevice}
-            plantDevices={nodes.map((n) => n.data.device)}
+            plantDevices={plantDevices}
             open={Boolean(tagDevice)}
             onClose={() => setTagDevice(null)}
             onSave={saveDeviceTag}
@@ -2416,7 +2418,7 @@ function BlueprintInner({
           <DeviceSettingsPanel
             device={settingsDevice}
             open={Boolean(settingsDevice)}
-            plantDevices={nodes.map((n) => n.data.device)}
+            plantDevices={plantDevices}
             onClose={() => setSettingsDevice(null)}
             onRenamed={async () => {
               if (!settingsDevice) return;

@@ -159,7 +159,10 @@ function DeviceSettingsPanel({
             )
           )
     );
-  }, [open, device, plantDevices]);
+    // Reset when the dialog opens for a device, not on every new array or
+    // object identity from the canvas (that wiped the user's edits).
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- open / device id only
+  }, [open, device?.id]);
 
   useEffect(() => {
     if (!open || !device) return;

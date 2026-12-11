@@ -94,9 +94,10 @@
   cursor: grabbing;
 }
 
-/* While the knob is turned the readout keeps up instead of rolling behind. */
+/* While the knob is turned the readout counts along with the needle; each
+   digit rolls quickly so the count stays smooth without trailing behind. */
 .bv-knob.is-live .bv-knob__value {
-  --bv-num-duration: 90ms;
+  --bv-num-duration: 160ms;
 }
 
 .bv-knob__dial:focus-visible {

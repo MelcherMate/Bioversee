@@ -106,6 +106,12 @@ function AddDevicePanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // The plant's device list is a new array on most parent renders; reading it
+  // through a ref keeps the reset below from wiping the form while it is open.
+  const plantDevicesRef = useRef(plantDevices);
+  plantDevicesRef.current = plantDevices;
+
+  // Reset the form only when the panel opens (or the dropped preset changes).
   useEffect(() => {
     if (!open) return;
     const resolvedType: CreatableReactorType =
@@ -115,7 +121,7 @@ function AddDevicePanel({
     setDeviceType(resolvedType);
 
     const defCode = defaultTagTypeForDevice({ type: resolvedType });
-    const nextNum = nextAvailableTagNumber(plantDevices, defCode, "");
+    const nextNum = nextAvailableTagNumber(plantDevicesRef.current, defCode, "");
     setArea("");
     setTagType(defCode);
     setTagNumber(nextNum);
@@ -148,7 +154,6 @@ function AddDevicePanel({
     defaultType,
     initialVesselShape,
     initialMembraneArchitecture,
-    plantDevices,
   ]);
 
   useEffect(() => {
