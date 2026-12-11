@@ -14,10 +14,12 @@
 #   bioversee-privileged remove-unit <unit-name>
 #   bioversee-privileged apply-update             # update in place, prints JSON
 #   bioversee-privileged update-start             # update in its own unit, prints the unit name
+#   bioversee-privileged uninstall [user] [home]  # wipe Bioversee from this Pi
 
 set -euo pipefail
 
 SYSTEMD_DIR="/etc/systemd/system"
+DEFAULT_PREFIX="/opt/bioversee-pi"
 
 _valid_unit() {
   local unit="$1"
@@ -103,7 +105,7 @@ case "${cmd}" in
     # bioversee-agent at the end, which kills everything in the agent's cgroup
     # (including a Remote Shell that started the update); a separate unit
     # finishes regardless, and its output stays in the journal.
-    PREFIX="/opt/bioversee-pi"
+    PREFIX="${DEFAULT_PREFIX}"
     SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
     if [[ -f "${SCRIPT_DIR}/packaging/update.sh" ]]; then
       PREFIX="$SCRIPT_DIR"
@@ -125,8 +127,71 @@ case "${cmd}" in
       /bin/bash "${PREFIX}/packaging/update.sh"
     echo "${unit}"
     ;;
+  uninstall)
+    # Wipe Bioversee install artifacts. Runs via NOPASSWD sudoers — never prompt.
+    # Args: optional service user + home directory for Desktop/config cleanup.
+    # Always targets the installed prefix (/opt/bioversee-pi), never a git checkout.
+    svc_user="${1:-}"
+    home_dir="${2:-}"
+    PREFIX="${DEFAULT_PREFIX}"
+
+    mapfile -t units < <(_list_agent_units)
+    for unit in "${units[@]+"${units[@]}"}"; do
+      systemctl disable --now "${unit}" 2>/dev/null || true
+      rm -f "${SYSTEMD_DIR}/${unit}"
+    done
+    systemctl daemon-reload 2>/dev/null || true
+
+    removed=()
+    _rm_path() {
+      local target="$1"
+      if [[ -e "${target}" || -L "${target}" ]]; then
+        rm -rf "${target}"
+        removed+=("${target}")
+      fi
+    }
+
+    _rm_path "/usr/share/applications/bioversee.desktop"
+    _rm_path "/usr/share/pixmaps/bioversee.png"
+    _rm_path "/usr/share/icons/hicolor/48x48/apps/bioversee.png"
+    _rm_path "/usr/share/icons/hicolor/128x128/apps/bioversee.png"
+    _rm_path "/usr/share/icons/hicolor/256x256/apps/bioversee.png"
+    _rm_path "/etc/bioversee"
+    _rm_path "/etc/sudoers.d/bioversee-pi"
+
+    if [[ -n "${home_dir}" && "${home_dir}" == /home/* ]]; then
+      _rm_path "${home_dir}/Desktop/Bioversee.desktop"
+      _rm_path "${home_dir}/.config/bioversee"
+    fi
+    if [[ -n "${svc_user}" && "${svc_user}" != "root" ]]; then
+      svc_home="$(getent passwd "${svc_user}" | cut -d: -f6 || true)"
+      if [[ -n "${svc_home}" && "${svc_home}" == /home/* && "${svc_home}" != "${home_dir}" ]]; then
+        _rm_path "${svc_home}/Desktop/Bioversee.desktop"
+        _rm_path "${svc_home}/.config/bioversee"
+      fi
+    fi
+
+    # Defer wiping the install prefix so the caller (running from .venv) can exit.
+    if [[ -d "${PREFIX}" ]]; then
+      removed+=("${PREFIX} (scheduled)")
+      (
+        sleep 2
+        rm -rf "${PREFIX}"
+      ) >/dev/null 2>&1 &
+    fi
+
+    if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+      gtk-update-icon-cache -f /usr/share/icons/hicolor >/dev/null 2>&1 || true
+    fi
+    if command -v update-desktop-database >/dev/null 2>&1; then
+      update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+    fi
+
+    printf 'ok removed=%s\n' "${#removed[@]}"
+    printf '%s\n' "${removed[@]+"${removed[@]}"}"
+    ;;
   *)
-    echo "Usage: bioversee-privileged <restart-agents|daemon-reload|start|stop|enable|disable|enable-now|disable-now|write-unit|remove-unit|apply-update|update-start> [unit]" >&2
+    echo "Usage: bioversee-privileged <restart-agents|daemon-reload|start|stop|enable|disable|enable-now|disable-now|write-unit|remove-unit|apply-update|update-start|uninstall> [args…]" >&2
     exit 1
     ;;
 esac

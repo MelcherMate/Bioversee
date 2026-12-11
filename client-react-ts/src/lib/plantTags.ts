@@ -23,7 +23,8 @@ export type TaggedDeviceLike = InlineDeviceLike & {
   id: string;
 };
 
-function cleanToken(raw: string | undefined | null, maxLen = 12): string {
+/** One tag part: upper case, only A–Z, 0–9, "/" and "_". */
+export function cleanTagToken(raw: string | undefined | null, maxLen = 12): string {
   if (!raw) return "";
   return raw
     .trim()
@@ -42,10 +43,10 @@ export function composePlantTag(parts: {
   number: string;
   suffix?: string;
 }): string {
-  const area = cleanToken(parts.area, 8);
-  const type = cleanToken(parts.type, 8);
-  const num = cleanToken(parts.number, 8);
-  const suffix = cleanToken(parts.suffix, 4);
+  const area = cleanTagToken(parts.area, 8);
+  const type = cleanTagToken(parts.type, 8);
+  const num = cleanTagToken(parts.number, 8);
+  const suffix = cleanTagToken(parts.suffix, 4);
 
   if (!type && !num) return "";
   const core =
@@ -88,7 +89,7 @@ export function splitTagString(raw: string): {
       suffix: compact[3] ?? "",
     };
   }
-  return { area: "", type: cleanToken(trimmed, 8), number: "", suffix: "" };
+  return { area: "", type: cleanTagToken(trimmed, 8), number: "", suffix: "" };
 }
 
 export function parsePlantTag(
@@ -99,26 +100,17 @@ export function parsePlantTag(
   if (!raw) return null;
 
   if (typeof raw === "string") {
-    const full = raw.trim().toUpperCase();
-    if (!full) return null;
-    const split = splitTagString(full);
-    return {
-      ...(split.area ? { area: split.area } : {}),
-      type: split.type,
-      number: split.number,
-      ...(split.suffix ? { suffix: split.suffix } : {}),
-      full,
-    };
+    return tagFromString(raw);
   }
 
   if (typeof raw === "object" && !Array.isArray(raw)) {
     const obj = raw as Record<string, unknown>;
-    const area = typeof obj.area === "string" ? cleanToken(obj.area, 8) : "";
-    const type = typeof obj.type === "string" ? cleanToken(obj.type, 8) : "";
+    const area = typeof obj.area === "string" ? cleanTagToken(obj.area, 8) : "";
+    const type = typeof obj.type === "string" ? cleanTagToken(obj.type, 8) : "";
     const number =
-      typeof obj.number === "string" ? cleanToken(obj.number, 8) : "";
+      typeof obj.number === "string" ? cleanTagToken(obj.number, 8) : "";
     const suffix =
-      typeof obj.suffix === "string" ? cleanToken(obj.suffix, 4) : "";
+      typeof obj.suffix === "string" ? cleanTagToken(obj.suffix, 4) : "";
     const service =
       typeof obj.service === "string" ? obj.service.trim().slice(0, 60) : "";
     const explicitFull =
@@ -138,6 +130,60 @@ export function parsePlantTag(
   return null;
 }
 
+/** Tag parts of a tag string such as "BR-101" or "100-PLC-101A". */
+export function tagFromString(raw: string): PlantDeviceTag | null {
+  const full = raw.trim().toUpperCase();
+  if (!full) return null;
+  const split = splitTagString(full);
+  return {
+    ...(split.area ? { area: split.area } : {}),
+    type: split.type,
+    number: split.number,
+    ...(split.suffix ? { suffix: split.suffix } : {}),
+    full,
+  };
+}
+
+/** Tag parts while they are edited in a form. */
+export type TagDraft = {
+  area: string;
+  type: string;
+  number: string;
+  suffix: string;
+  service: string;
+  /** True while the number follows "next free" (a new class or area renumbers it). */
+  auto: boolean;
+};
+
+export function tagDraftFrom(tag: PlantDeviceTag, auto: boolean): TagDraft {
+  return {
+    area: tag.area ?? "",
+    type: tag.type,
+    number: tag.number,
+    suffix: tag.suffix ?? "",
+    service: tag.service ?? "",
+    auto,
+  };
+}
+
+/** Cleaned tag of a draft, or null while class or number is missing. */
+export function tagFromDraft(draft: TagDraft): PlantDeviceTag | null {
+  const area = cleanTagToken(draft.area, 8);
+  const type = cleanTagToken(draft.type, 8);
+  const number = cleanTagToken(draft.number, 8);
+  const suffix = cleanTagToken(draft.suffix, 4);
+  if (!type || !number) return null;
+  const service = draft.service.trim().slice(0, 60);
+  return {
+    ...(area ? { area } : {}),
+    type,
+    number,
+    ...(suffix ? { suffix } : {}),
+    full: composePlantTag({ area, type, number, suffix }),
+    ...(service ? { service } : {}),
+  };
+}
+
 export function toPlantTagPatch(
   tag: PlantDeviceTag | null
 ): Record<string, unknown> {
@@ -146,10 +192,10 @@ export function toPlantTagPatch(
   }
   return {
     tag: {
-      ...(tag.area ? { area: cleanToken(tag.area, 8) } : {}),
-      type: cleanToken(tag.type, 8),
-      number: cleanToken(tag.number, 8),
-      ...(tag.suffix ? { suffix: cleanToken(tag.suffix, 4) } : {}),
+      ...(tag.area ? { area: cleanTagToken(tag.area, 8) } : {}),
+      type: cleanTagToken(tag.type, 8),
+      number: cleanTagToken(tag.number, 8),
+      ...(tag.suffix ? { suffix: cleanTagToken(tag.suffix, 4) } : {}),
       full: tag.full.trim().toUpperCase(),
       ...(tag.service?.trim() ? { service: tag.service.trim().slice(0, 60) } : {}),
     },
@@ -229,26 +275,22 @@ export function tagTypePresetsForDevice(device: InlineDeviceLike): string[] {
 }
 
 /**
- * AutoCAD Plant 3D "Next Available Number": scans existing plant tags with the
- * same `type` (and `area`, if given) and returns the smallest unused 3-digit
- * sequence number starting at `101` (`101`, `102`, `103`, …).
+ * AutoCAD Plant 3D "Next Available Number" over a list of tags: the smallest
+ * unused 3-digit sequence number from `101` among tags with the same `type`
+ * (and `area`, if given).
  */
-export function nextAvailableTagNumber(
-  devices: TaggedDeviceLike[],
+export function nextFreeTagNumber(
+  tags: Iterable<{ type: string; number: string; area?: string }>,
   typeCode: string,
-  areaCode?: string,
-  excludeDeviceId?: string
+  areaCode?: string
 ): string {
-  const normType = cleanToken(typeCode, 8);
-  const normArea = cleanToken(areaCode, 8);
+  const normType = cleanTagToken(typeCode, 8);
+  const normArea = cleanTagToken(areaCode, 8);
   const usedNumbers = new Set<number>();
 
-  for (const dev of devices) {
-    if (excludeDeviceId && dev.id === excludeDeviceId) continue;
-    const tag = parsePlantTag(dev.config ?? undefined);
-    if (!tag) continue;
-    if (tag.type !== normType) continue;
-    if ((tag.area ?? "") !== normArea) continue;
+  for (const tag of tags) {
+    if (cleanTagToken(tag.type, 8) !== normType) continue;
+    if (cleanTagToken(tag.area, 8) !== normArea) continue;
     const parsed = Number.parseInt(tag.number, 10);
     if (Number.isFinite(parsed) && parsed > 0) {
       usedNumbers.add(parsed);
@@ -260,6 +302,26 @@ export function nextAvailableTagNumber(
     candidate += 1;
   }
   return String(candidate).padStart(3, "0");
+}
+
+/**
+ * AutoCAD Plant 3D "Next Available Number": scans existing plant tags with the
+ * same `type` (and `area`, if given) and returns the smallest unused 3-digit
+ * sequence number starting at `101` (`101`, `102`, `103`, …).
+ */
+export function nextAvailableTagNumber(
+  devices: TaggedDeviceLike[],
+  typeCode: string,
+  areaCode?: string,
+  excludeDeviceId?: string
+): string {
+  const tags: PlantDeviceTag[] = [];
+  for (const dev of devices) {
+    if (excludeDeviceId && dev.id === excludeDeviceId) continue;
+    const tag = parsePlantTag(dev.config ?? undefined);
+    if (tag) tags.push(tag);
+  }
+  return nextFreeTagNumber(tags, typeCode, areaCode);
 }
 
 /** Check if another unit in the same plant already owns `fullTag`. */

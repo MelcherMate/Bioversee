@@ -1,5 +1,10 @@
 import { supabase } from "./supabase";
 import type { Json } from "./database.types";
+import {
+  parsePlantTag,
+  tagFromString,
+  type PlantDeviceTag,
+} from "./plantTags";
 
 export type ControllerPlatform =
   | "raspberry_pi"
@@ -64,6 +69,8 @@ export type EdgeControllerConfig = {
   protocol: ControllerProtocol;
   /** Distinct PLC / edge controller tag (e.g. PLC-101). Not the process unit tag. */
   unit_id?: string;
+  /** Parts of `unit_id` (class, number, area, suffix) and its service description. */
+  tag?: PlantDeviceTag;
   host?: string;
   lan_ip?: string;
   poll_ms?: number;
@@ -410,7 +417,8 @@ export function parsePiWiring(config: Record<string, unknown> | undefined): PiWi
   return result;
 }
 
-const PLC_UNIT_ID_RE = /^PLC-(\d+)$/i;
+/** Area-Class-NumberSuffix is at most 8 + 1 + 8 + 1 + 8 + 4 characters. */
+const PLC_UNIT_ID_MAX = 32;
 
 export function normalizePlcUnitId(raw: string | undefined | null): string {
   if (!raw) return "";
@@ -419,28 +427,20 @@ export function normalizePlcUnitId(raw: string | undefined | null): string {
     .toUpperCase()
     .replace(/\s+/g, "-")
     .replace(/[^A-Z0-9/_-]/g, "")
-    .slice(0, 24);
+    .slice(0, PLC_UNIT_ID_MAX);
 }
 
-/** Next free PLC-### tag across controllers in the plant (starts at PLC-101). */
-export function nextAvailablePlcUnitId(
-  existingUnitIds: Array<string | undefined | null>,
-  keepId?: string | null
-): string {
-  const keep = normalizePlcUnitId(keepId);
-  if (keep && PLC_UNIT_ID_RE.test(keep)) return keep;
-  const used = new Set<number>();
-  for (const raw of existingUnitIds) {
-    const id = normalizePlcUnitId(raw);
-    if (keep && id === keep) continue;
-    const match = PLC_UNIT_ID_RE.exec(id);
-    if (!match) continue;
-    const n = Number.parseInt(match[1] ?? "", 10);
-    if (Number.isFinite(n) && n > 0) used.add(n);
-  }
-  let candidate = 101;
-  while (used.has(candidate)) candidate += 1;
-  return `PLC-${String(candidate).padStart(3, "0")}`;
+/**
+ * Tag parts of a controller's PLC ID. Parts that no longer match `unit_id`
+ * (edited elsewhere) are rebuilt from it; the service description stays.
+ */
+function parseControllerTag(raw: unknown, unitId: string): PlantDeviceTag | undefined {
+  const stored = parsePlantTag({ tag: raw });
+  if (!unitId) return stored ?? undefined;
+  if (stored && stored.full === unitId) return stored;
+  const fromId = tagFromString(unitId);
+  if (!fromId) return undefined;
+  return stored?.service ? { ...fromId, service: stored.service } : fromId;
 }
 
 export function defaultControllerConfig(
@@ -476,9 +476,11 @@ export function parseControllerConfig(
   const protocol: ControllerProtocol = isProtocol(raw.protocol)
     ? raw.protocol
     : base.protocol;
-  const unit_id = normalizePlcUnitId(
+  const storedUnitId = normalizePlcUnitId(
     typeof raw.unit_id === "string" ? raw.unit_id : ""
   );
+  const tag = parseControllerTag(raw.tag, storedUnitId);
+  const unit_id = storedUnitId || (tag ? normalizePlcUnitId(tag.full) : "");
   const host = typeof raw.host === "string" ? raw.host.trim() : undefined;
   const lan_ip = typeof raw.lan_ip === "string" ? raw.lan_ip.trim() : undefined;
   const poll_ms =
@@ -492,6 +494,7 @@ export function parseControllerConfig(
     modules: modules.length > 0 ? modules : base.modules,
     protocol,
     ...(unit_id ? { unit_id } : {}),
+    ...(tag ? { tag } : {}),
     ...(host ? { host } : {}),
     ...(lan_ip ? { lan_ip } : {}),
     poll_ms,

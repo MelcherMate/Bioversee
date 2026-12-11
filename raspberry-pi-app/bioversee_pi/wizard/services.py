@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import secrets
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -730,8 +731,8 @@ def _run_sudo(cmd: list[str]) -> subprocess.CompletedProcess[str]:
         if action == "disable" and len(cmd) == 4 and cmd[2] == "--now":
             return _run_privileged("disable-now", cmd[3])
 
-    if cmd[0] == "rm" and "-f" in cmd:
-        # Expect: rm -f /etc/systemd/system/bioversee-agent….service
+    if cmd[0] == "rm" and any(p in ("-f", "-rf", "-fr") or p.startswith("-") and "f" in p for p in cmd[1:]):
+        # Expect: rm -f[r] /etc/systemd/system/bioversee-agent….service
         for part in cmd[1:]:
             if part.startswith("-"):
                 continue
@@ -1321,12 +1322,64 @@ def agent_service_delete(unit: str | None = None, *, force: bool = False) -> dic
     }
 
 
+def _uninstall_shell_script(*, prefix: Path, svc_user: str, home: Path) -> str:
+    """Self-contained root wipe used when bioversee-privileged lacks ``uninstall``."""
+    home_s = str(home)
+    prefix_s = str(prefix)
+    return f"""set -euo pipefail
+SYSTEMD_DIR=/etc/systemd/system
+PREFIX={prefix_s!r}
+HOME_DIR={home_s!r}
+SVC_USER={svc_user!r}
+shopt -s nullglob
+for path in "$SYSTEMD_DIR"/bioversee-agent*.service; do
+  unit="$(basename "$path")"
+  systemctl disable --now "$unit" 2>/dev/null || true
+  rm -f "$path"
+done
+systemctl daemon-reload 2>/dev/null || true
+rm -f /usr/share/applications/bioversee.desktop
+rm -f /usr/share/pixmaps/bioversee.png
+rm -f /usr/share/icons/hicolor/48x48/apps/bioversee.png
+rm -f /usr/share/icons/hicolor/128x128/apps/bioversee.png
+rm -f /usr/share/icons/hicolor/256x256/apps/bioversee.png
+rm -rf /etc/bioversee
+rm -f /etc/sudoers.d/bioversee-pi
+if [[ "$HOME_DIR" == /home/* ]]; then
+  rm -f "$HOME_DIR/Desktop/Bioversee.desktop"
+  rm -rf "$HOME_DIR/.config/bioversee"
+fi
+if [[ -n "$SVC_USER" && "$SVC_USER" != root ]]; then
+  svc_home="$(getent passwd "$SVC_USER" | cut -d: -f6 || true)"
+  if [[ -n "$svc_home" && "$svc_home" == /home/* && "$svc_home" != "$HOME_DIR" ]]; then
+    rm -f "$svc_home/Desktop/Bioversee.desktop"
+    rm -rf "$svc_home/.config/bioversee"
+  fi
+fi
+if [[ -d "$PREFIX" ]]; then
+  ( sleep 2; rm -rf "$PREFIX" ) >/dev/null 2>&1 &
+fi
+echo ok
+"""
+
+
 def uninstall_app(settings: AppSettings | None = None) -> dict[str, Any]:
-    """Remove the installed app, service, desktop entries, and local config."""
+    """Remove the installed app, service, desktop entries, and local config.
+
+    Uses ``bioversee-privileged uninstall`` (NOPASSWD) so the desktop GUI does not
+    need an interactive sudo TTY. Falls back to pkexec shell wipe when the helper
+    is outdated. The install prefix is deleted a few seconds later so this process
+    can exit cleanly while still running from the venv.
+    """
     settings = settings or AppSettings()
     prefix = Path(settings.install_prefix)
+    if str(prefix) != "/opt/bioversee-pi":
+        # Only wipe the standard install tree from the GUI danger zone.
+        prefix = Path("/opt/bioversee-pi")
+    svc_user = detect_service_user(prefix)
+    home = Path.home()
 
-    # Stop & remove all agent units first so nothing holds files open.
+    # Best-effort unit cleanup first (privileged uninstall also removes units).
     listed = list_agent_services().get("services") or []
     for svc in listed:
         try:
@@ -1334,39 +1387,68 @@ def uninstall_app(settings: AppSettings | None = None) -> dict[str, Any]:
         except RuntimeError:
             pass
 
-    paths_to_remove = [
-        str(prefix),
-        "/usr/share/applications/bioversee.desktop",
-        "/usr/share/pixmaps/bioversee.png",
-        "/usr/share/icons/hicolor/48x48/apps/bioversee.png",
-        "/etc/bioversee",
-    ]
+    helper = _privileged_helper()
+    result: subprocess.CompletedProcess[str]
+    if helper is not None:
+        # Non-interactive sudo — never hang the GUI waiting for a TTY password.
+        result = subprocess.run(
+            ["sudo", "-n", str(helper), "uninstall", svc_user, str(home)],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    else:
+        result = subprocess.CompletedProcess(
+            args=["bioversee-privileged", "uninstall"],
+            returncode=127,
+            stdout="",
+            stderr="bioversee-privileged not installed",
+        )
 
-    # User desktop shortcut(s)
-    home = Path.home()
-    paths_to_remove.append(str(home / "Desktop" / "Bioversee.desktop"))
-    paths_to_remove.append(str(CONFIG_PATH.parent))
+    if result.returncode != 0:
+        pkexec = shutil.which("pkexec")
+        has_gui = bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+        script = _uninstall_shell_script(prefix=prefix, svc_user=svc_user, home=home)
+        if pkexec and helper and has_gui:
+            # Prefer the helper when it knows uninstall; otherwise run embedded wipe.
+            helper_try = subprocess.run(
+                [pkexec, str(helper), "uninstall", svc_user, str(home)],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            if helper_try.returncode == 0:
+                result = helper_try
+            else:
+                result = subprocess.run(
+                    [pkexec, "bash", "-c", script],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+        elif pkexec and has_gui:
+            result = subprocess.run(
+                [pkexec, "bash", "-c", script],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
 
-    removed: list[str] = []
-    errors: list[str] = []
-    for path in paths_to_remove:
-        if not Path(path).exists():
-            continue
-        result = _run_sudo(["rm", "-rf", path])
-        if result.returncode != 0:
-            errors.append((result.stderr or result.stdout or path).strip())
-        else:
-            removed.append(path)
-
-    # Clear in-process session even if file wipe failed.
     auth.logout()
 
-    if errors and not removed:
-        raise RuntimeError("; ".join(errors) or "Uninstall failed")
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "Uninstall failed").strip()
+        raise RuntimeError(detail)
+
+    removed = [
+        line.strip()
+        for line in (result.stdout or "").splitlines()
+        if line.strip() and not line.startswith("ok")
+    ]
 
     return {
         "ok": True,
         "removed": removed,
-        "errors": errors,
+        "errors": [],
         "message": "Bioversee removed from this Pi",
     }
