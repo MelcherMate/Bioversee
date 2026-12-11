@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
@@ -75,7 +75,18 @@ export default function ControllerSpecModal({
   const [error, setError] = useState<string | null>(null);
   const [deployMessage, setDeployMessage] = useState<string | null>(null);
 
+  // The parent hands in a fresh device object and device list whenever the
+  // plant refreshes (heartbeats, polling). Reading them through refs keeps
+  // the form from being reset to the saved values while the user edits it.
+  const deviceRef = useRef(device);
+  deviceRef.current = device;
+  const plantDevicesRef = useRef(plantDevices);
+  plantDevicesRef.current = plantDevices;
+  const deviceId = device?.id;
+
   useEffect(() => {
+    const device = deviceRef.current;
+    const plantDevices = plantDevicesRef.current;
     if (!open || !device) return;
     const parsed = parseControllerConfig(device.config);
     if (mode === "hardware" && !parsed.unit_id) {
@@ -100,7 +111,8 @@ export default function ControllerSpecModal({
     if (mode !== "terminal") {
       setExpanded(false);
     }
-  }, [open, device, mode, plantDevices]);
+    // Reset when the modal opens (or switches device / tab), nothing else.
+  }, [open, deviceId, mode]);
 
   useEffect(() => {
     if (!open) return;

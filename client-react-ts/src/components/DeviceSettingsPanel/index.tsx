@@ -171,7 +171,9 @@ function DeviceSettingsPanel({
       numberInputRef.current?.focus();
     }, 30);
     return () => window.clearTimeout(id);
-  }, [open, device]);
+    // Focus once per open; a refreshed device object must not pull focus back.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- device is only read for its role / presence
+  }, [open, device?.id]);
 
   useEffect(() => {
     if (!open) return;
