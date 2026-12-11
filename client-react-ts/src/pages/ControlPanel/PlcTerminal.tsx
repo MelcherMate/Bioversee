@@ -224,11 +224,22 @@ function shFailExpr(prefix: string, valueExpr: string): string {
 }
 
 function shSection(title: string): string {
-  return `printf '\\n%s[%s]%s\\n' ${SH_COLOR.teal}${SH_COLOR.bold} ${shQ(title)} ${SH_COLOR.reset}`;
+  return `printf '\\n   %s── %s ──%s\\n' ${SH_COLOR.teal}${SH_COLOR.bold} ${shQ(title)} ${SH_COLOR.reset}`;
 }
 
 function shSub(title: string): string {
-  return `printf '\\n      %s── %s ──%s\\n' ${SH_COLOR.dim} ${shQ(title)} ${SH_COLOR.reset}`;
+  return `printf '\\n      %s· %s%s\\n' ${SH_COLOR.dim} ${shQ(title)} ${SH_COLOR.reset}`;
+}
+
+/** Indent every line of a command's stdout so raw dumps nest under our summary. */
+function shIndent(cmd: string, spaces = 8): string {
+  const pad = " ".repeat(spaces);
+  return `( ${cmd} ) 2>/dev/null | sed 's/^/${pad}/' || true`;
+}
+
+/** Blank spacer line. */
+function shBlank(): string {
+  return `printf '\\n'`;
 }
 
 export default function PlcTerminal({
@@ -919,27 +930,53 @@ export default function PlcTerminal({
         primary: true,
         label: t("controllerPanel.termQuickHealth"),
         cmd: [
-          shBanner(
-            "Bioversee health",
-            "$(cat /opt/bioversee-pi/VERSION 2>/dev/null || echo unknown)",
+          // Gather facts first, then print a clean summary + indented details.
+          [
+            "B=/opt/bioversee-pi",
+            'VER=$(tr -d "[:space:]" <"$B/VERSION" 2>/dev/null || echo unknown)',
+            'HW=$(tr -d "\\0\\n" </proc/device-tree/model 2>/dev/null || uname -m)',
+            'HOST=$(hostname 2>/dev/null || echo unknown)',
+            'ST=$(systemctl is-active bioversee-agent.service 2>/dev/null || echo missing)',
+            'EN=$(systemctl is-enabled bioversee-agent.service 2>/dev/null || echo unknown)',
+            'IPV4=$(hostname -I 2>/dev/null | tr " " "\\n" | awk \'/^[0-9]+\\./{print; exit}\')',
+            'IPV6=$(hostname -I 2>/dev/null | tr " " "\\n" | awk \'/:/{print; exit}\')',
+            'UP=$(uptime -p 2>/dev/null | sed "s/^up //" || uptime)',
+            'MEM=$(free -h | awk \'/^Mem:/{printf "%s used / %s total (%s avail)", $3, $2, $7}\')',
+            'DISK=$(df -h / | awk \'NR==2{printf "%s used / %s (%s)", $3, $2, $5}\')',
+            'TEMP=$(vcgencmd measure_temp 2>/dev/null | sed -E "s/^temp=([0-9.]+).*/\\1°C/" || awk \'{printf "%.1f°C", $1/1000}\' /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo n/a)',
+            'LOAD=$(awk \'{printf "%s  %s  %s", $1, $2, $3}\' /proc/loadavg 2>/dev/null || echo n/a)',
+          ].join("; "),
+          shBanner("Bioversee health", `"$VER"`),
+          shBlank(),
+          shSection("Summary"),
+          shInfoKV("Hardware ", `"$HW"`),
+          shInfoKV("Hostname ", `"$HOST"`),
+          `if [ "$ST" = active ]; then ${shOkExpr("Bridge   ", `"active (enabled: $EN)"`)}; else ${shFailExpr("Bridge   ", `"$ST (enabled: $EN)"`)}; fi`,
+          shInfoKV("IPv4     ", `"\${IPV4:-none}"`),
+          `if [ -n "\$IPV6" ]; then ${shInfoKV("IPv6     ", `"\$IPV6"`)}; fi`,
+          shInfoKV("Uptime   ", `"$UP"`),
+          shInfoKV("Memory   ", `"$MEM"`),
+          shInfoKV("Disk /   ", `"$DISK"`),
+          shInfoKV("CPU temp ", `"$TEMP"`),
+          shInfoKV("Load     ", `"$LOAD (1/5/15 min)"`),
+          shBlank(),
+          shSection("Bridge detail"),
+          shIndent(
+            "SYSTEMD_COLORS=1 systemctl --no-pager -l status bioversee-agent.service 2>/dev/null | head -n 14",
           ),
-          shInfoKV(
-            "Hardware ",
-            `"$(tr -d '\\0\\n' </proc/device-tree/model 2>/dev/null || uname -m)"`,
+          shBlank(),
+          shSection("Interfaces (non-loopback)"),
+          shIndent(
+            "ip -br addr 2>/dev/null | awk '\$1!=\"lo\"{print}' || ip -br addr",
           ),
-          shInfoKV("Host     ", `"$(hostname 2>/dev/null)"`),
-          `st=$(systemctl is-active bioversee-agent.service 2>/dev/null || echo missing); if [ "\$st" = active ]; then ${shOkExpr("Bridge   ", `"\$st"`)}; else ${shFailExpr("Bridge   ", `"\$st"`)}; fi`,
-          shSection("Agent status"),
-          "SYSTEMD_COLORS=1 systemctl --no-pager -l status bioversee-agent.service 2>/dev/null | head -n 12 || true",
-          shSection("Network"),
-          shOkExpr("Addresses ", `"$(hostname -I 2>/dev/null | xargs)"`),
-          "ip -br -c addr 2>/dev/null || ip -br addr 2>/dev/null || true",
-          shSection("Host resources"),
-          shInfoKV("Uptime   ", `"$(uptime -p 2>/dev/null || uptime)"`),
-          "free -h | head -n 2",
-          "df -h / | tail -n 1",
-          `TEMP=$(vcgencmd measure_temp 2>/dev/null || awk '{printf "%.1f°C", \$1/1000}' /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo n/a); ${shInfoKV("CPU temp ", `"\$TEMP"`)}`,
-          shOk("Health check complete"),
+          shBlank(),
+          shSection("Memory table"),
+          shIndent("free -h"),
+          shBlank(),
+          shSection("Disk table"),
+          shIndent("df -h / /boot 2>/dev/null || df -h /"),
+          shBlank(),
+          shOk("Health check complete — all facts above"),
         ].join("; "),
       },
       {
@@ -947,13 +984,40 @@ export default function PlcTerminal({
         primary: true,
         label: t("controllerPanel.termQuickServices"),
         cmd: [
+          [
+            'ST=$(systemctl is-active bioversee-agent.service 2>/dev/null || echo missing)',
+            'EN=$(systemctl is-enabled bioversee-agent.service 2>/dev/null || echo unknown)',
+            'PID=$(systemctl show -p MainPID --value bioversee-agent.service 2>/dev/null || echo 0)',
+            'DESC=$(systemctl show -p Description --value bioversee-agent.service 2>/dev/null || echo Bioversee agent)',
+            'EXEC=$(systemctl show -p ExecStart --value bioversee-agent.service 2>/dev/null | head -c 120)',
+            'USER=$(systemctl show -p User --value bioversee-agent.service 2>/dev/null || echo -)',
+            'N=$(systemctl list-units "bioversee*" --all --no-legend --no-pager 2>/dev/null | awk "NF{c++} END{print c+0}")',
+          ].join("; "),
           shBanner("Bioversee services"),
-          shInfo("Listing systemd units matching bioversee*"),
-          "SYSTEMD_COLORS=1 systemctl list-units 'bioversee*' --all --no-pager 2>/dev/null || true",
-          shSection("Unit files"),
-          "ls --color=always -la /etc/systemd/system/bioversee* /opt/bioversee-pi/packaging/*.service 2>/dev/null || true",
-          shSection("bioversee-agent.service"),
-          "SYSTEMD_COLORS=1 systemctl cat bioversee-agent.service --no-pager 2>/dev/null | head -n 50 || true",
+          shBlank(),
+          shSection("Summary"),
+          `if [ "$ST" = active ]; then ${shOkExpr("Agent    ", `"$ST · $DESC"`)}; else ${shFailExpr("Agent    ", `"$ST · $DESC"`)}; fi`,
+          shInfoKV("Enabled  ", `"$EN"`),
+          shInfoKV("Main PID ", `"\${PID:-—}"`),
+          shInfoKV("Runs as  ", `"\${USER:-—}"`),
+          shInfoKV("ExecStart", `"\${EXEC:-—}"`),
+          shInfoKV("bioversee units loaded", `"$N"`),
+          shBlank(),
+          shSection("All bioversee* units"),
+          shIndent(
+            'systemctl list-units "bioversee*" --all --no-pager --no-legend 2>/dev/null | awk \'{printf "%-40s  %-10s  %s\\n", $1, $3, $4}\' || systemctl list-units "bioversee*" --all --no-pager',
+          ),
+          shBlank(),
+          shSection("Installed unit files"),
+          shIndent(
+            'for f in /etc/systemd/system/bioversee*.service /opt/bioversee-pi/packaging/bioversee*.service; do [ -e "$f" ] || continue; printf "%s  %s\\n" "$(ls -l "$f" | awk \'{print $1,$3,$4,$5,$6,$7,$8}\')" "$f"; done',
+          ),
+          shBlank(),
+          shSection("bioversee-agent.service (full unit)"),
+          shIndent(
+            "systemctl cat bioversee-agent.service --no-pager 2>/dev/null | head -n 60",
+          ),
+          shBlank(),
           shOk("Service inventory complete"),
         ].join("; "),
       },
@@ -963,10 +1027,21 @@ export default function PlcTerminal({
         label: t("controllerPanel.termQuickLogs"),
         cmd: [
           shBanner("Agent logs"),
-          shInfo("journalctl -u bioversee-agent.service"),
+          shBlank(),
+          shSection("Summary"),
+          shInfo("Unit     : bioversee-agent.service"),
+          shInfo(
+            stage === "connected_pty"
+              ? "Showing  : last 50 lines, then follow (Ctrl+C to stop)"
+              : "Showing  : last 40 lines",
+          ),
+          shBlank(),
+          shSection("Journal"),
           stage === "connected_pty"
             ? "SYSTEMD_COLORS=1 journalctl -u bioversee-agent.service -n 50 -f --output=short-iso"
-            : "SYSTEMD_COLORS=1 journalctl -u bioversee-agent.service -n 40 --no-pager --output=short-iso",
+            : shIndent(
+                "SYSTEMD_COLORS=1 journalctl -u bioversee-agent.service -n 40 --no-pager --output=short-iso",
+              ),
         ].join("; "),
       },
       {
@@ -974,13 +1049,30 @@ export default function PlcTerminal({
         primary: true,
         label: t("controllerPanel.termQuickIp"),
         cmd: [
+          [
+            'HOST=$(hostname 2>/dev/null || echo unknown)',
+            'IPV4=$(hostname -I 2>/dev/null | tr " " "\\n" | awk \'/^[0-9]+\\./{print; exit}\')',
+            'GW=$(ip route 2>/dev/null | awk \'/default/ {print $3; exit}\')',
+            'IFACE=$(ip route 2>/dev/null | awk \'/default/ {print $5; exit}\')',
+          ].join("; "),
           shBanner("Network addresses"),
-          shInfoKV("Hostname ", `"$(hostname 2>/dev/null)"`),
-          shOkExpr("IPs      ", `"$(hostname -I 2>/dev/null | xargs)"`),
+          shBlank(),
+          shSection("Summary"),
+          shInfoKV("Hostname ", `"$HOST"`),
+          shOkExpr("Primary  ", `"\${IPV4:-none}  (via \${IFACE:-?})"`),
+          shInfoKV("Gateway  ", `"\${GW:-none}"`),
+          shBlank(),
+          shSection("All addresses"),
+          shIndent(
+            'hostname -I 2>/dev/null | tr " " "\\n" | awk \'NF{printf "• %s\\n", $0}\'',
+          ),
+          shBlank(),
           shSection("Interfaces"),
-          "ip -br -c addr 2>/dev/null || ip addr",
+          shIndent("ip -br addr 2>/dev/null || ip addr"),
+          shBlank(),
           shSection("Routes"),
-          "ip -c route 2>/dev/null || ip route 2>/dev/null || route -n",
+          shIndent("ip route 2>/dev/null || route -n"),
+          shBlank(),
           shOk("Address scan complete"),
         ].join("; "),
       },
@@ -989,13 +1081,20 @@ export default function PlcTerminal({
         primary: true,
         label: t("controllerPanel.termQuickPing"),
         cmd: [
-          shBanner("Network ping"),
           "GW=$(ip route 2>/dev/null | awk '/default/ {print $3; exit}')",
+          "IFACE=$(ip route 2>/dev/null | awk '/default/ {print $5; exit}')",
+          shBanner("Network ping"),
+          shBlank(),
+          shSection("Summary"),
           shInfoKV("Gateway  ", `"\${GW:-none}"`),
-          `if [ -n "\$GW" ]; then ${shOk("Pinging default gateway (3×)")}; ping -c 3 -W 2 "\$GW"; else ${shFail("No default gateway")}; fi`,
-          shSection("Internet"),
-          shInfo("Pinging 1.1.1.1 / 8.8.8.8"),
-          "ping -c 2 -W 2 1.1.1.1 || ping -c 2 -W 2 8.8.8.8",
+          shInfoKV("Via      ", `"\${IFACE:-none}"`),
+          shBlank(),
+          shSection("Gateway (3 packets)"),
+          `if [ -n "\$GW" ]; then ping -c 3 -W 2 "\$GW" | sed 's/^/        /'; else ${shFail("No default gateway")}; fi`,
+          shBlank(),
+          shSection("Internet (1.1.1.1 then 8.8.8.8)"),
+          "(ping -c 2 -W 2 1.1.1.1 || ping -c 2 -W 2 8.8.8.8) | sed 's/^/        /'",
+          shBlank(),
           shOk("Ping check complete"),
         ].join("; "),
       },
@@ -1008,30 +1107,28 @@ export default function PlcTerminal({
         label: t("controllerPanel.termQuickUpdate"),
         cmd: [
           "B=/opt/bioversee-pi",
-          shBanner(
-            "Bioversee update",
-            "$(cat $B/VERSION 2>/dev/null || echo unknown)",
-          ),
-          shInfoKV(
-            "Installed",
-            `"v$(cat $B/VERSION 2>/dev/null || echo unknown)"`,
-          ),
+          'VER=$(tr -d "[:space:]" <"$B/VERSION" 2>/dev/null || echo unknown)',
+          shBanner("Bioversee update", `"$VER"`),
+          shBlank(),
+          shSection("Summary"),
+          shInfoKV("Installed", `"v$VER"`),
           shInfo("Checking GitHub for a newer release…"),
           "CHK=$($B/.venv/bin/bioversee-update check --json 2>/dev/null)",
           [
             `if printf '%s' "$CHK" | grep -q '"update_available": true'; then`,
             `NEW=$(printf '%s' "$CHK" | sed -n 's/.*"remote": "\\([^"]*\\)".*/\\1/p' | head -n 1);`,
-            `${shWarnExpr("Updating to v", `"\$NEW"`)};`,
-            `${shInfo("Bridge restarts at the end; reconnect this shell afterward.")};`,
+            `${shBlank()}; ${shSection("Update")};`,
+            `${shWarnExpr("New version ", `"v\$NEW"`)};`,
+            `${shInfo("Bridge will restart — reconnect this shell when done.")};`,
             `if U=$(sudo -n $B/bin/bioversee-privileged update-start 2>/dev/null); then`,
-            `${shOkExpr("Started  ", `"\$U"`)};`,
+            `${shOkExpr("Job      ", `"\$U"`)};`,
             stage === "connected_pty"
               ? `journalctl -u "$U" -f -n 50 --output=cat;`
               : `${shInfoKV("Follow   ", `"journalctl -u \$U"`)};`,
             `else ${shWarn("Older helper — updating in place…")}; sudo -n $B/bin/bioversee-privileged apply-update; fi;`,
             `elif printf '%s' "$CHK" | grep -q '"ok": true'; then`,
-            `${shOk("Already on the latest version.")};`,
-            `else ${shFail("Could not check GitHub for updates")}; printf '%s\\n' "$CHK" | tail -n 5; fi`,
+            `${shBlank()}; ${shOk("Already on the latest version.")};`,
+            `else ${shBlank()}; ${shFail("Could not check GitHub for updates")}; printf '%s\\n' "$CHK" | sed 's/^/        /' | tail -n 5; fi`,
           ].join(" "),
         ].join("; "),
       },
@@ -1041,12 +1138,21 @@ export default function PlcTerminal({
         label: t("controllerPanel.termQuickRestart"),
         cmd: [
           shBanner("Restart agent"),
+          shBlank(),
+          shSection("Action"),
           shWarn("Restarting bioversee-agent.service…"),
           "sudo systemctl restart bioversee-agent.service",
           "sleep 1",
-          `st=$(systemctl is-active bioversee-agent.service 2>/dev/null || echo missing); if [ "\$st" = active ]; then ${shOkExpr("Bridge   ", `"\$st"`)}; else ${shFailExpr("Bridge   ", `"\$st"`)}; fi`,
-          shSection("Status"),
-          "SYSTEMD_COLORS=1 systemctl --no-pager -l status bioversee-agent.service | head -n 18",
+          'ST=$(systemctl is-active bioversee-agent.service 2>/dev/null || echo missing)',
+          'PID=$(systemctl show -p MainPID --value bioversee-agent.service 2>/dev/null || echo —)',
+          shBlank(),
+          shSection("Result"),
+          `if [ "$ST" = active ]; then ${shOkExpr("Bridge   ", `"$ST  (PID $PID)"`)}; else ${shFailExpr("Bridge   ", `"$ST"`)}; fi`,
+          shBlank(),
+          shSection("Status detail"),
+          shIndent(
+            "SYSTEMD_COLORS=1 systemctl --no-pager -l status bioversee-agent.service | head -n 18",
+          ),
         ].join("; "),
       },
       {
@@ -1054,18 +1160,23 @@ export default function PlcTerminal({
         primary: false,
         label: t("controllerPanel.termQuickVersion"),
         cmd: [
-          shBanner(
-            "Version / update",
-            "$(cat /opt/bioversee-pi/VERSION 2>/dev/null || echo unknown)",
-          ),
-          shInfoKV(
-            "Installed",
-            `"v$(cat /opt/bioversee-pi/VERSION 2>/dev/null || echo unknown)"`,
-          ),
+          'VER=$(tr -d "[:space:]" </opt/bioversee-pi/VERSION 2>/dev/null || echo unknown)',
+          shBanner("Version / update", `"$VER"`),
+          shBlank(),
+          shSection("Summary"),
+          shInfoKV("Installed", `"v$VER"`),
+          shInfoKV("Prefix   ", `"/opt/bioversee-pi"`),
+          shBlank(),
           shSection("Binaries"),
-          "ls --color=always -la /opt/bioversee-pi/VERSION /opt/bioversee-pi/.venv/bin/bioversee-* 2>/dev/null | head -n 20 || true",
+          shIndent(
+            "ls -la /opt/bioversee-pi/VERSION /opt/bioversee-pi/.venv/bin/bioversee-* 2>/dev/null | head -n 20",
+          ),
+          shBlank(),
           shSection("Remote check"),
-          "/opt/bioversee-pi/.venv/bin/bioversee-update check 2>/dev/null || true",
+          shIndent(
+            "/opt/bioversee-pi/.venv/bin/bioversee-update check 2>/dev/null || echo '(update check unavailable)'",
+          ),
+          shBlank(),
           shOk("Version check complete"),
         ].join("; "),
       },
@@ -1074,16 +1185,24 @@ export default function PlcTerminal({
         primary: false,
         label: t("controllerPanel.termQuickSys"),
         cmd: [
+          [
+            'HW=$(tr -d "\\0\\n" </proc/device-tree/model 2>/dev/null || uname -m)',
+            'UP=$(uptime -p 2>/dev/null | sed "s/^up //" || uptime)',
+            'TEMP=$(vcgencmd measure_temp 2>/dev/null | sed -E "s/^temp=([0-9.]+).*/\\1°C/" || awk \'{printf "%.1f°C", $1/1000}\' /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo n/a)',
+            'LOAD=$(awk \'{printf "%s / %s / %s", $1, $2, $3}\' /proc/loadavg)',
+          ].join("; "),
           shBanner("System & temp"),
-          shInfoKV(
-            "Hardware ",
-            `"$(tr -d '\\0\\n' </proc/device-tree/model 2>/dev/null || uname -m)"`,
-          ),
+          shBlank(),
+          shSection("Summary"),
+          shInfoKV("Hardware ", `"$HW"`),
           shInfoKV("Kernel   ", `"$(uname -r)"`),
-          shInfoKV("Uptime   ", `"$(uptime -p 2>/dev/null || uptime)"`),
-          `TEMP=$(vcgencmd measure_temp 2>/dev/null || awk '{printf "%.1f°C", \$1/1000}' /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo n/a); ${shInfoKV("CPU temp ", `"\$TEMP"`)}`,
-          shSection("uname"),
-          `printf '      %s%s%s\\n' ${SH_COLOR.dim} "$(uname -a)" ${SH_COLOR.reset}`,
+          shInfoKV("Uptime   ", `"$UP"`),
+          shInfoKV("CPU temp ", `"$TEMP"`),
+          shInfoKV("Load avg ", `"$LOAD (1 / 5 / 15 min)"`),
+          shBlank(),
+          shSection("Full uname"),
+          shIndent("uname -a"),
+          shBlank(),
           shOk("System snapshot complete"),
         ].join("; "),
       },
@@ -1095,14 +1214,28 @@ export default function PlcTerminal({
           platformMeta.family === "revpi"
             ? [
                 shBanner("I2C / RevPi I/O"),
-                shInfo("Reading piControl / I2C devices"),
-                "(piTest -d 2>/dev/null || ls --color=always -la /dev/piControl* /dev/i2c* /dev/gpiochip* 2>/dev/null || true)",
+                shBlank(),
+                shSection("Summary"),
+                shInfo("Probing piControl and I2C / GPIO device nodes"),
+                shBlank(),
+                shSection("Devices"),
+                shIndent(
+                  "piTest -d 2>/dev/null || ls -la /dev/piControl* /dev/i2c* /dev/gpiochip* 2>/dev/null || echo '(no RevPi/I2C nodes found)'",
+                ),
+                shBlank(),
                 shOk("I/O probe complete"),
               ].join("; ")
             : [
                 shBanner("I2C / GPIO"),
-                shInfo("Scanning bus 1 and GPIO chips"),
-                "(i2cdetect -y 1 2>/dev/null || ls --color=always -la /dev/i2c* /dev/gpiochip* /sys/bus/w1/devices 2>/dev/null || true)",
+                shBlank(),
+                shSection("Summary"),
+                shInfo("Scanning I2C bus 1 and listing GPIO / 1-wire nodes"),
+                shBlank(),
+                shSection("Scan / devices"),
+                shIndent(
+                  "i2cdetect -y 1 2>/dev/null || ls -la /dev/i2c* /dev/gpiochip* /sys/bus/w1/devices 2>/dev/null || echo '(no I2C/GPIO nodes found)'",
+                ),
+                shBlank(),
                 shOk("I/O probe complete"),
               ].join("; "),
       },
@@ -1111,11 +1244,20 @@ export default function PlcTerminal({
         primary: false,
         label: t("controllerPanel.termQuickDisk"),
         cmd: [
+          'MEM=$(free -h | awk \'/^Mem:/{printf "%s used / %s total · %s available", $3, $2, $7}\')',
+          'DISK=$(df -h / | awk \'NR==2{printf "%s used / %s (%s full) on %s", $3, $2, $5, $1}\')',
           shBanner("RAM & disk"),
-          shSection("Memory"),
-          "free -h",
-          shSection("Filesystem"),
-          "df -h /",
+          shBlank(),
+          shSection("Summary"),
+          shInfoKV("Memory   ", `"$MEM"`),
+          shInfoKV("Root disk", `"$DISK"`),
+          shBlank(),
+          shSection("Memory table"),
+          shIndent("free -h"),
+          shBlank(),
+          shSection("Filesystem table"),
+          shIndent("df -h / /boot 2>/dev/null || df -h /"),
+          shBlank(),
           shOk("Storage snapshot complete"),
         ].join("; "),
       },
