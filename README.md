@@ -4,7 +4,7 @@
 
 Bioversee turns industrial bioprocess plants into living, interactive models: design custom vessels, pipe reactors together across valves, pumps, and manifolds, watch liquid transfer through the line in real time, and drive physical hardware from the cloud. Built for labs, classrooms, and facilities that want a clear, affordable HMI grounded in how real equipment behaves.
 
-> *See the plant. Then run it.*
+> _See the plant. Then run it._
 
 ---
 
@@ -45,6 +45,7 @@ Age of the hardware does not matter — if you can wire it to a Pi, Bioversee ca
 ## What's inside
 
 ### 1. Plants & Interactive Plant Blueprint
+
 - **Plant workspaces**: organize units into separate plants with an **Overview** dashboard (live telemetry snapshots + team roster) and an interactive **Plant View** blueprint canvas (`@xyflow/react`).
 - **Swept stainless piping**: automatic orthogonal routing with circular-arc 90° elbows, coaxial brushed-metal barrels, weld collars, bolted flanges, and bore reducers.
 - **Inline process equipment**:
@@ -56,18 +57,21 @@ Age of the hardware does not matter — if you can wire it to a Pi, Bioversee ca
 - **Desktop-style Device Library**: floating Edit Mode palette window that drags freely around the canvas or snaps/docks to the left, right, or bottom edge.
 
 ### 2. Custom Bioreactor Studio & Vessel Physics
+
 - **Configurable geometry & equipment**: vessel shape presets (CSTR, tall column, wide tank…), selectable inlet/outlet nozzle directions, Rushton agitator, sparger aeration, dual-wall thermal jacket (warm/cold sweep), acid/base pH dosing, inline flowmeters, and temperature / pH / pressure probes.
 - **Fluid-aware motion**: water, buffer, culture broth, and viscous presets adjust wave damping and stirred bubble trajectories from density, viscosity, and surface tension.
 - **Dry-run & probe safety**: live warnings when agitators, aerators, or submerged sensor tips are uncovered.
 - **Dedicated process views**: **Bioreactor**, **Pressure Vessel**, **Membrane Bioreactor**, and **Water Purifier**, with side-docked controls and live Recharts trends.
 
 ### 3. Collaboration, Multi-Account & Localization
+
 - **Role-based access**: `owner`, `admin`, `operator`, and `viewer` permissions across plants and devices.
 - **Invite & notification inbox**: share links and in-app invites with accept-to-join flow and Realtime updates.
 - **Multi-account vault**: stay signed in to multiple accounts and switch seamlessly (web + iOS Keychain).
 - **Personalization**: light/dark appearance, custom accent colors, and full **English · Deutsch · Magyar** localization.
 
 ### 4. Raspberry Pi & Native iOS
+
 - **Raspberry Pi app (`v1.6`)**: native CustomTkinter desktop setup wizard with in-app Email/Google sign-in, live **40-pin GPIO** pinout inspector, sensor auto-detection, and background `bioversee-agent` (`systemd`).
 - **Native iOS app (SwiftUI)**: companion app (not a web wrapper) with Keychain multi-account sessions, live vessel controls, unified notification inbox, APNs support, and selectable home-screen icons.
 
@@ -95,14 +99,14 @@ Bioversee/
 
 ## Tech stack
 
-| Layer | Technologies |
-|-------|--------------|
-| **Web** | React 18 · TypeScript · Vite 5 · `@xyflow/react` · Recharts · Lottie · i18next · pnpm |
-| **Backend** | Supabase (PostgreSQL, Row-Level Security, Auth, Realtime, Storage, Deno Edge Functions) |
-| **Hosting** | Vercel (SPA routing via `vercel.json`) |
-| **Edge hardware** | Raspberry Pi 5 · Python · `gpiozero` · CustomTkinter · `systemd` |
-| **Mobile** | SwiftUI (iOS) · Keychain · APNs |
-| **Support / Donate** | Stripe Payment Link (`VITE_STRIPE_DONATE_URL`) |
+| Layer                | Technologies                                                                            |
+| -------------------- | --------------------------------------------------------------------------------------- |
+| **Web**              | React 18 · TypeScript · Vite 5 · `@xyflow/react` · Recharts · Lottie · i18next · pnpm   |
+| **Backend**          | Supabase (PostgreSQL, Row-Level Security, Auth, Realtime, Storage, Deno Edge Functions) |
+| **Hosting**          | Vercel (SPA routing via `vercel.json`)                                                  |
+| **Edge hardware**    | Raspberry Pi 5 · Python · `gpiozero` · CustomTkinter · `systemd`                        |
+| **Mobile**           | SwiftUI (iOS) · Keychain · APNs                                                         |
+| **Support / Donate** | Stripe Payment Link (`VITE_STRIPE_DONATE_URL`)                                          |
 
 ---
 
@@ -132,6 +136,7 @@ pnpm dev
 ```
 
 Useful workspace scripts:
+
 - `pnpm dev` — start Vite on `http://localhost:5173`
 - `pnpm build` — typecheck (`tsc`) and build production bundle into `client-react-ts/dist`
 - `pnpm lint` — run ESLint (`--max-warnings 0`)
@@ -141,16 +146,14 @@ Useful workspace scripts:
 
 ## Supabase setup
 
-1. In the Supabase **SQL Editor**, apply the base schema in [`supabase/schema.sql`](supabase/schema.sql) (see [`supabase/CUTOVER.md`](supabase/CUTOVER.md) if resetting an older instance), followed by the plant & piping migrations:
-   - [`supabase/plants.sql`](supabase/plants.sql) & [`supabase/plant_sharing.sql`](supabase/plant_sharing.sql) — plants, node layouts, connections, and plant-level sharing
-   - [`supabase/pipe_fittings.sql`](supabase/pipe_fittings.sql) — `pipe_fitting` device type and handle-level `plant_connections`
-   - [`supabase/device_config.sql`](supabase/device_config.sql) & [`supabase/user_settings.sql`](supabase/user_settings.sql) — JSON device configs and synced user preferences
-   - [`supabase/devices_realtime.sql`](supabase/devices_realtime.sql), [`supabase/actuators_realtime.sql`](supabase/actuators_realtime.sql), [`supabase/notifications_realtime.sql`](supabase/notifications_realtime.sql) — Realtime publications
-   - [`supabase/avatars_storage.sql`](supabase/avatars_storage.sql) — profile avatar bucket & policies
+1. In the Supabase **SQL Editor**, run [`supabase/schema.sql`](supabase/schema.sql). This one file sets up the whole database: tables, functions, RLS policies, Realtime publications and the avatars bucket. It is idempotent, so running it again is safe.
+   - The incremental scripts that brought older projects to this state are in [`supabase/changes/`](supabase/changes). A new project does not need them.
+   - See [`supabase/CUTOVER.md`](supabase/CUTOVER.md) if resetting an older instance.
 2. Enable **Email** and **Google** under **Authentication → Providers**.
 3. Add `http://localhost:5173` (plus your production domain and iOS redirect URLs if using iOS) under **Authentication → URL Configuration**.
 
 ### Deploy on Vercel
+
 1. Import the repository into Vercel (`vercel.json` configures the build and SPA rewrites).
 2. Configure `VITE_PUBLIC_URL`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, and optionally `VITE_STRIPE_DONATE_URL`.
 3. Add your Vercel domain to the Supabase Auth redirect allow-list.
@@ -187,11 +190,12 @@ Configure OAuth deep-link redirects (`com.bioversee.app://login-callback` and `/
 
 A bioreactor (fermenter) sustains a living culture through four coupled loops: aeration for dissolved oxygen, agitation for mixing and mass transfer, acid/base dosing for pH, and a dual-wall thermal jacket circulating warm or cold water for temperature control.
 
-Bioversee models those loops visually so students can *see* how they interact — and wires the same mental model directly to physical sensors and relays on compact teaching rigs or lab vessels.
+Bioversee models those loops visually so students can _see_ how they interact — and wires the same mental model directly to physical sensors and relays on compact teaching rigs or lab vessels.
 
 ![Bioreactor](blueprints/basicBioreactor.png)
 
 ### Further documentation
+
 - [`documentation/softwareSystem.md`](documentation/softwareSystem.md) — software architecture notes
 - [`documentation/hardwareSystem.md`](documentation/hardwareSystem.md) — hardware & prototype notes
 - [`blueprints/`](blueprints/) — Draw.io & PNG system and prototype diagrams

@@ -480,7 +480,7 @@ async function atomicMergeConfig(
   deviceId: string,
   patch: Record<string, unknown>,
 ): Promise<{ config: Record<string, unknown> } | { error: string }> {
-  // Prefer atomic server-side jsonb_deep_merge RPC when plc_live_realtime.sql is applied.
+  // Prefer atomic server-side jsonb_deep_merge RPC when supabase/changes/plc_live_realtime.sql is applied.
   const rpcRes = await supabase.rpc("merge_device_config", {
     p_device_id: deviceId,
     p_patch: patch,

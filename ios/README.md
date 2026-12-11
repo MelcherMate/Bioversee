@@ -35,7 +35,7 @@ Until you enroll, the app uses **inbox polling (15s) + local banners**. That wor
 
 When enrolled:
 
-1. Run `supabase/push_tokens.sql` in the Supabase SQL Editor (safe to leave if already run).
+1. Run `supabase/schema.sql` in the Supabase SQL Editor (or `supabase/changes/push_tokens.sql` on an older project; safe to leave if already run).
 2. In Apple Developer → Keys → create an **APNs** key (`.p8`). Note Key ID + Team ID.
 3. In `ios/Bioversee/Bioversee.entitlements` add:
    ```xml
@@ -53,7 +53,7 @@ supabase secrets set APNS_KEY_ID=... APNS_TEAM_ID=... APNS_BUNDLE_ID=com.biovers
 
 5. Supabase Dashboard → Database → Webhooks → create webhook on `public.notifications` **INSERT** → HTTPS → your `push-notify` function URL.
 
-Until the webhook is live, the app still polls every 2s and shows local banners for new unread items across all accounts. Run `supabase/notifications_realtime.sql` so web + iOS also get live inbox updates via Realtime.
+Until the webhook is live, the app still polls every 2s and shows local banners for new unread items across all accounts. Run `supabase/schema.sql` (or `supabase/changes/notifications_realtime.sql` on an older project) so web + iOS also get live inbox updates via Realtime.
 
 ## Open / run
 

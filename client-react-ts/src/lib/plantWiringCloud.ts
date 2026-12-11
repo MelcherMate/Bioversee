@@ -14,9 +14,9 @@ import {
 import { supabase } from "./supabase";
 
 /** SQL that creates saved setups and install tokens. */
-export const PLC_SETUP_SQL = "supabase/plc_setup.sql";
+export const PLC_SETUP_SQL = "supabase/changes/plc_setup.sql";
 
-/** True when supabase/plc_setup.sql has not been run yet. */
+/** True when supabase/changes/plc_setup.sql (part of schema.sql) has not been run yet. */
 export function isMissingPlcSetupStorage(error: unknown): boolean {
   const text = (
     error && typeof error === "object"

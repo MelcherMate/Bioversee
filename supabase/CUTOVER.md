@@ -2,11 +2,15 @@
 
 Destructive. Wipes shared actuator/sensor history and rebuilds around private devices.
 
+A new project only needs [`schema.sql`](./schema.sql). The scripts in
+[`changes/`](./changes) are the incremental steps for projects set up before
+the schema was merged; skip any you have already run.
+
 ## 1. Wipe old tables
 
 In Supabase → **SQL Editor**, run:
 
-[`wipe_and_migrate.sql`](./wipe_and_migrate.sql)
+[`wipe_and_migrate.sql`](./changes/wipe_and_migrate.sql)
 
 ## 2. Apply new schema
 
@@ -21,6 +25,9 @@ This creates:
 - RLS helpers (`user_can_access_device`, `user_can_operate_device`, …)
 - no auto-provisioning — users add devices via **+** (`create_my_device`)
 - share invites, notifications, rename/delete/leave
+- plants, plant sharing, pipe fittings, PLC setup, Realtime and the avatars bucket
+
+After `schema.sql` the per-feature sections below are not needed.
 
 ## 3. App
 
@@ -34,27 +41,27 @@ Redeploy or refresh the Vite app. New accounts start with **no** devices; use **
 
 ## Share links (if you already ran schema before share landed)
 
-Run [`share_links.sql`](./share_links.sql) once. Fresh installs get this from `schema.sql`.
+Run [`share_links.sql`](./changes/share_links.sql) once.
 
 ## Notifications + accept-to-join (if share already applied)
 
-Run [`notifications.sql`](./notifications.sql) once. Invites become pending until the recipient accepts from the bell.
+Run [`notifications.sql`](./changes/notifications.sql) once. Invites become pending until the recipient accepts from the bell.
 
 ## Create device from header
 
-Run [`create_device.sql`](./create_device.sql) once so the **+** button can create named devices.
+Run [`create_device.sql`](./changes/create_device.sql) once so the **+** button can create named devices.
 
 ## Device settings / delete
 
-Run [`device_manage.sql`](./device_manage.sql) once for rename, delete, and leave.
+Run [`device_manage.sql`](./changes/device_manage.sql) once for rename, delete, and leave.
 
 ## No auto devices
 
-Run [`no_auto_devices.sql`](./no_auto_devices.sql) so new accounts start with **zero** devices (users add via **+**). Also enables reading owner avatars on shared device icons.
+Run [`no_auto_devices.sql`](./changes/no_auto_devices.sql) so new accounts start with **zero** devices (users add via **+**). Also enables reading owner avatars on shared device icons.
 
 ## User appearance settings
 
-Run [`user_settings.sql`](./user_settings.sql) once so theme / accent / language sync to the signed-in account.
+Run [`user_settings.sql`](./changes/user_settings.sql) once so theme / accent / language sync to the signed-in account.
 
 ## Notes
 
@@ -64,5 +71,5 @@ Run [`user_settings.sql`](./user_settings.sql) once so theme / accent / language
 - Shared devices show the **owner’s avatar** on the icon.
 - Right-click a device icon → **Settings** / **Share** / **Delete** / **Leave**.
 - Header gear → Appearance (theme, accent, language) — stored in `user_settings`.
-- Pi API keys: run [`device_credentials_pi.sql`](./device_credentials_pi.sql), then deploy Edge Functions `mint-device-key` and `pi-ingest` (`pi-ingest` with `--no-verify-jwt`).
+- Pi API keys: run [`device_credentials_pi.sql`](./changes/device_credentials_pi.sql), then deploy Edge Functions `mint-device-key` and `pi-ingest` (`pi-ingest` with `--no-verify-jwt`).
 - Pi agent authenticates with `X-Device-Key: bvpi_…` against `pi-ingest`.

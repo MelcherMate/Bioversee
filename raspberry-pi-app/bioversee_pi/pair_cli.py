@@ -293,7 +293,7 @@ async def _status_or_doctor(doctor: bool = False) -> int:
         if paired and cfg.api_key:
             hs = await pi_ingest(settings, cfg.api_key, {"action": "handshake"})
             has_sec = bool(hs.get("live_secret"))
-            print(f"✓ Cloud API (pi-ingest)       : reachable (live ticket secret: {'ready' if has_sec else 'missing plc_live_realtime.sql'})")
+            print(f"✓ Cloud API (pi-ingest)       : reachable (live ticket secret: {'ready' if has_sec else 'missing supabase/changes/plc_live_realtime.sql'})")
         else:
             print("• Cloud API (pi-ingest)       : skipped (not paired yet — run `bioversee-pair --key bvpi_...`)")
     except Exception as exc:  # noqa: BLE001

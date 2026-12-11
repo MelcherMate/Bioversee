@@ -311,7 +311,7 @@ async def select_device(
     minted = await mint_device_key(settings, device_id)
     api_key = minted.get("api_key")
     if not api_key:
-        raise DevicesError("Mint did not return api_key — run device_credentials_pi.sql")
+        raise DevicesError("Mint did not return api_key — run supabase/changes/device_credentials_pi.sql")
 
     cfg = load_local_config()
     live_host = read_system_hostname()

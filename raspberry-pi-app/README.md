@@ -69,6 +69,7 @@ website and the Pi both edit that one copy:
   ```
 
   Every change shows a review and asks "Are you sure?" (`--yes` skips the question).
+
 - **Pi desktop app:** Wiring step → **Plant wiring**.
 
 Each save gets a new revision number and records who made it. If the other side
@@ -82,7 +83,8 @@ sensor pause until its new channel is read. Everything else keeps running.
 Sensor readings keep going to the same device and data stream, because a
 stream belongs to the signal, not to the channel it is wired to.
 
-- Needs `supabase/plc_setup.sql`, the `pi-install` function and a redeployed `pi-ingest`.
+- Needs the current `supabase/schema.sql` (or `supabase/changes/plc_setup.sql` on an older
+  project), the `pi-install` function and a redeployed `pi-ingest`.
 - The plan is stored on the controller's device (`config.plc_plan`), so a plant can run
   several controllers with different plans.
 - On a RevPi, name each I/O point in piCtory like the channel name in the plan.
@@ -95,12 +97,13 @@ stream belongs to the signal, not to the channel it is wired to.
 
 ## Cloud setup (once)
 
-In the Supabase SQL editor, run:
+In the Supabase SQL editor, run [`supabase/schema.sql`](../supabase/schema.sql). It includes
+the device credentials, plant mode and PLC wizard tables and functions.
 
-[`supabase/device_credentials_pi.sql`](../supabase/device_credentials_pi.sql)
-
-For plant mode and the PLC wizard also run
-[`supabase/plc_setup.sql`](../supabase/plc_setup.sql).
+On a project set up before the schema was merged, run the missing scripts from
+[`supabase/changes/`](../supabase/changes) instead, such as
+[`device_credentials_pi.sql`](../supabase/changes/device_credentials_pi.sql) and
+[`plc_setup.sql`](../supabase/changes/plc_setup.sql).
 
 Deploy Edge Functions:
 

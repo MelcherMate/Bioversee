@@ -196,7 +196,7 @@ async function ensureTicket(hub: PlcHub): Promise<LiveTicket | null> {
       });
       if (error || !data || typeof data !== "object" || Array.isArray(data)) {
         if (error && /could not find|does not exist|schema cache/i.test(error.message)) {
-          // Avoid spamming RPC for 45s if plc_live_realtime.sql hasn't been executed yet.
+          // Avoid spamming RPC for 45s if supabase/changes/plc_live_realtime.sql hasn't been executed yet.
           hub.ticketUnsupportedUntil = Date.now() + 45_000;
         }
         return null;
