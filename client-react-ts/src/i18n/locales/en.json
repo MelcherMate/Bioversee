@@ -796,11 +796,6 @@
     "unit": "Unit",
     "type": "Type",
     "symbol": "Channel name",
-    "leftOut": "Left out of the plan",
-    "optional": "Optional feedback inputs",
-    "optionalHint": "Off by default. Switch one on to give it a channel.",
-    "wired": "Wire this signal",
-    "analogTemp": "4–20 mA probe",
     "parts": "Parts list",
     "partsAdd": "add {{n}}",
     "print": "Print / save as PDF",
@@ -860,7 +855,39 @@
     "status": "Status",
     "check": "Check",
     "test": "Test",
-    "testHint": "Drives this output for 5 seconds. Make sure it is safe to move."
+    "testHint": "Drives this output for 5 seconds. Make sure it is safe to move.",
+    "notes": "Notes",
+    "sentAt": "Last sent {{time}} · {{count}} channels",
+    "state": {
+      "notSent": "Not sent yet",
+      "changed": "Changed, send again",
+      "running": "Running",
+      "waiting": "On, waiting for the controller",
+      "sentOff": "Sent, controller off"
+    },
+    "platformSub": {
+      "revpi_connect": "DIO + AIO modules",
+      "revpi_core": "DIO + AIO modules",
+      "revpi_compact": "Built-in MIO",
+      "raspberry_pi": "GPIO header + add-on boards"
+    },
+    "modulesHint": "Set how many of each module you already own. Missing ones are added to the plan.",
+    "signalsHint": "Tap a signal to add it to the plan or take it out. A wired signal gets its channel right away.",
+    "optionalTag": "optional",
+    "notWired": "Not wired",
+    "groupCount": "wired",
+    "groupAll": "Wire everything on {{tag}}",
+    "probeLabel": "Probe type",
+    "probe": {
+      "pt100": "Pt100",
+      "ds18b20": "DS18B20",
+      "analog": "4–20 mA"
+    },
+    "step": {
+      "controller": "Choose your controller",
+      "signals": "Choose what to wire",
+      "sheet": "Wiring sheet"
+    }
   },
   "piSetup": {
     "kicker": "Raspberry Pi & PLC",

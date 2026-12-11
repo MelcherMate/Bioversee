@@ -7,6 +7,13 @@ import {
 } from "../../lib/devices";
 import { CONTROLLER_PLATFORM_BY_ID } from "../../lib/edgeController";
 import {
+  ModuleSteppers,
+  PlatformPicker,
+  RollNumber,
+  SignalList,
+  StepHead,
+} from "./WiringControls";
+import {
   buildWiringPlan,
   cloudPlanSignature,
   collectPlanSignals,
@@ -43,14 +50,6 @@ type StoredPlan = {
 };
 
 const STORAGE_PREFIX = "bv.wiringPlan.v1.";
-const MODULE_NAMES: Record<string, string> = {
-  revpi_dio: "RevPi DIO",
-  revpi_di: "RevPi DI",
-  revpi_do: "RevPi DO",
-  revpi_aio: "RevPi AIO",
-  revpi_mio: "RevPi MIO",
-};
-
 function countsFor(platform: PlanPlatform): StoredPlan["moduleCounts"] {
   const counts: StoredPlan["moduleCounts"] = {};
   for (const m of defaultPlanModules(platform)) {
@@ -290,8 +289,6 @@ function WiringPlan() {
     // A different controller needs a fresh channel assignment.
     update({ platform, moduleCounts: countsFor(platform), assignments: {} });
 
-  const feedbackSignals = signals.filter((s) => s.feedback);
-  const leftOut = plan.skipped.filter((s) => !s.feedback);
   const rowBySignal = new Map(plan.rows.map((r) => [r.signal.id, r]));
 
   const downloadCsv = () => {
@@ -345,6 +342,16 @@ function WiringPlan() {
     : null;
   const online = reportAgeS !== null && reportAgeS < 30;
 
+  const ctrlState: "notSent" | "changed" | "running" | "waiting" | "sentOff" = !cloud
+    ? "notSent"
+    : planChanged
+      ? "changed"
+      : cloud.active
+        ? online
+          ? "running"
+          : "waiting"
+        : "sentOff";
+
   const runTest = async (symbol: string, cls: string) => {
     if (!anchorId) return;
     setTestedSymbol(symbol);
@@ -378,8 +385,8 @@ function WiringPlan() {
         </p>
       ) : (
         <>
-          <div className="pi-setup__plan-controls">
-            <label className="pi-setup__plan-field">
+          {planPlants.length > 1 ? (
+            <label className="pi-setup__plan-field pi-setup__plan-plant">
               <span>{t("wiring.plant")}</span>
               <select
                 className="pi-setup__select"
@@ -393,55 +400,46 @@ function WiringPlan() {
                 ))}
               </select>
             </label>
-            <label className="pi-setup__plan-field">
-              <span>{t("wiring.controller")}</span>
-              <select
-                className="pi-setup__select"
-                value={stored.platform}
-                onChange={(e) => setPlatform(e.target.value as PlanPlatform)}
-              >
-                {PLAN_PLATFORMS.map((p) => (
-                  <option key={p} value={p}>
-                    {CONTROLLER_PLATFORM_BY_ID[p].label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-
-          {stored.platform !== "raspberry_pi" ? (
-            <div className="pi-setup__plan-modules">
-              <span className="pi-setup__plan-label">{t("wiring.modules")}</span>
-              {PLAN_REVPI_MODULES.map((type) => (
-                <label key={type} className="pi-setup__plan-count">
-                  <span>{MODULE_NAMES[type]}</span>
-                  <select
-                    value={stored.moduleCounts[type] ?? 0}
-                    onChange={(e) =>
-                      update({
-                        moduleCounts: {
-                          ...stored.moduleCounts,
-                          [type]: Number(e.target.value),
-                        },
-                      })
-                    }
-                  >
-                    {[0, 1, 2, 3, 4].map((n) => (
-                      <option key={n} value={n}>
-                        {n}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ))}
-            </div>
           ) : null}
+
+          <StepHead n={1} title={t("wiring.step.controller")} />
+          <PlatformPicker value={stored.platform} onChange={setPlatform} />
+          {stored.platform !== "raspberry_pi" ? (
+            <ModuleSteppers
+              counts={stored.moduleCounts}
+              onChange={(type, count) =>
+                update({ moduleCounts: { ...stored.moduleCounts, [type]: count } })
+              }
+            />
+          ) : null}
+
+          <StepHead n={2} title={t("wiring.step.signals")} />
+          <SignalList
+            signals={signals}
+            isWired={(sig) => isSignalWired(sig, { includeFeedback, disabled })}
+            rowBySignal={rowBySignal}
+            analogTemp={analogTemp}
+            platform={stored.platform}
+            onToggle={(sig, on) =>
+              sig.feedback
+                ? update({ feedback: toggle(stored.feedback, sig.id, on) })
+                : update({ disabled: toggle(stored.disabled, sig.id, !on) })
+            }
+            onToggleGroup={(group, on) => {
+              let next = stored.disabled;
+              for (const sig of group) next = toggle(next, sig.id, !on);
+              update({ disabled: next });
+            }}
+            onProbe={(id, analog) =>
+              update({ analogTemp: toggle(stored.analogTemp, id, analog) })
+            }
+          />
 
           <div className="pi-setup__plan-summary">
             <span className="pi-setup__plan-label">{t("wiring.summary")}</span>
             {ELECTRICAL_CLASSES.map((cls) => (
               <span key={cls} className="pi-setup__plan-pill" data-class={cls}>
-                <strong>{plan.counts[cls]}</strong> {t(`wiring.class.${cls}`)}
+                <strong><RollNumber value={plan.counts[cls]} /></strong> {t(`wiring.class.${cls}`)}
               </span>
             ))}
           </div>
@@ -454,6 +452,7 @@ function WiringPlan() {
 
           <p className="pi-setup__plan-note">{t("wiring.stable")}</p>
 
+          <StepHead n={3} title={t("wiring.step.sheet")} />
           <h3 className="pi-setup__plan-print-title">
             {plantName} · {CONTROLLER_PLATFORM_BY_ID[stored.platform].label}
           </h3>
@@ -482,7 +481,6 @@ function WiringPlan() {
                       <th>{t("wiring.signal")}</th>
                       <th>{t("wiring.type")}</th>
                       <th>{t("wiring.symbol")}</th>
-                      <th className="pi-setup__plan-noprint" />
                     </tr>
                   </thead>
                   <tbody>
@@ -500,44 +498,7 @@ function WiringPlan() {
                           </span>
                         </td>
                         <td className="pi-setup__plan-mono">{row.signal.symbol}</td>
-                        <td className="pi-setup__plan-noprint pi-setup__plan-actions">
-                          {row.signal.cls === "rtd" ? (
-                            <label className="pi-setup__plan-inline">
-                              <input
-                                type="checkbox"
-                                checked={analogTemp.has(row.signal.id)}
-                                onChange={(e) =>
-                                  update({
-                                    analogTemp: toggle(
-                                      stored.analogTemp,
-                                      row.signal.id,
-                                      e.target.checked
-                                    ),
-                                  })
-                                }
-                              />
-                              {t("wiring.analogTemp")}
-                            </label>
-                          ) : null}
-                          {!row.signal.feedback ? (
-                            <label className="pi-setup__plan-inline">
-                              <input
-                                type="checkbox"
-                                checked
-                                onChange={() =>
-                                  update({
-                                    disabled: toggle(
-                                      stored.disabled,
-                                      row.signal.id,
-                                      true
-                                    ),
-                                  })
-                                }
-                              />
-                              {t("wiring.wired")}
-                            </label>
-                          ) : null}
-                        </td>
+
                       </tr>
                     ))}
                   </tbody>
@@ -545,72 +506,6 @@ function WiringPlan() {
               )}
             </div>
           ))}
-
-          {feedbackSignals.length > 0 ? (
-            <div className="pi-setup__plan-module pi-setup__plan-noprint">
-              <div className="pi-setup__plan-module-head">
-                <strong>{t("wiring.optional")}</strong>
-                <span className="pi-setup__plan-hint">{t("wiring.optionalHint")}</span>
-              </div>
-              <ul className="pi-setup__plan-list">
-                {feedbackSignals.map((s) => {
-                  const wired = isSignalWired(s, { includeFeedback, disabled });
-                  const row = rowBySignal.get(s.id);
-                  return (
-                    <li key={s.id}>
-                      <label className="pi-setup__plan-inline">
-                        <input
-                          type="checkbox"
-                          checked={wired}
-                          onChange={(e) =>
-                            update({
-                              feedback: toggle(
-                                stored.feedback,
-                                s.id,
-                                e.target.checked
-                              ),
-                            })
-                          }
-                        />
-                        <span className="pi-setup__plan-mono">{s.tag}</span>
-                        {t(s.labelKey)}
-                      </label>
-                      {row ? (
-                        <span className="pi-setup__plan-hint">
-                          {row.moduleLabel} · {row.terminal}
-                        </span>
-                      ) : null}
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ) : null}
-
-          {leftOut.length > 0 ? (
-            <div className="pi-setup__plan-module pi-setup__plan-noprint">
-              <div className="pi-setup__plan-module-head">
-                <strong>{t("wiring.leftOut")}</strong>
-              </div>
-              <ul className="pi-setup__plan-list">
-                {leftOut.map((s) => (
-                  <li key={s.id}>
-                    <label className="pi-setup__plan-inline">
-                      <input
-                        type="checkbox"
-                        checked={false}
-                        onChange={() =>
-                          update({ disabled: toggle(stored.disabled, s.id, false) })
-                        }
-                      />
-                      <span className="pi-setup__plan-mono">{s.tag}</span>
-                      {t(s.labelKey)}
-                    </label>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
 
           <div className="pi-setup__plan-module">
             <div className="pi-setup__plan-module-head">
@@ -630,62 +525,92 @@ function WiringPlan() {
             </ul>
           </div>
 
-          <div className="pi-setup__plan-module pi-setup__plan-noprint">
-            <div className="pi-setup__plan-module-head">
+          <div className="pi-setup__plan-module pi-setup__plan-noprint pi-setup__ctrl">
+            <div className="pi-setup__ctrl-head">
+              <span className="pi-setup__step-num">4</span>
               <strong>{t("wiring.controllerTitle")}</strong>
+              <span className={`pi-setup__ctrl-status is-${ctrlState}`}>
+                {t(`wiring.state.${ctrlState}`)}
+              </span>
             </div>
-            <label className="pi-setup__plan-field">
-              <span>{t("wiring.anchor")}</span>
-              <select
-                className="pi-setup__select"
-                value={anchorId}
-                onChange={(e) => setAnchorId(e.target.value)}
-              >
-                {anchorChoices.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <p className="pi-setup__plan-hint">{t("wiring.anchorHint")}</p>
-            <div className="pi-setup__actions">
+
+            <div className="pi-setup__ctrl-row">
+              <label className="pi-setup__ctrl-field">
+                <span>{t("wiring.anchor")}</span>
+                <select
+                  className="pi-setup__select"
+                  value={anchorId}
+                  onChange={(e) => setAnchorId(e.target.value)}
+                >
+                  {anchorChoices.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+                <small>{t("wiring.anchorHint")}</small>
+              </label>
               <button
                 type="button"
-                className="pi-setup__btn"
+                className="pi-setup__ctrl-send"
                 disabled={cloudBusy || !anchorId}
                 onClick={() => void sendPlan(cloud?.active ?? false)}
               >
                 {t("wiring.send")}
               </button>
-              <label className="pi-setup__plan-inline">
+            </div>
+            {cloud ? (
+              <p className="pi-setup__plan-hint">
+                {t("wiring.sentAt", {
+                  time: cloud.updated_at
+                    ? new Date(cloud.updated_at).toLocaleString()
+                    : "–",
+                  count: cloud.rows.length,
+                })}
+              </p>
+            ) : null}
+
+            <div className="pi-setup__ctrl-switch">
+              <label className="pi-setup__switch">
                 <input
                   type="checkbox"
+                  role="switch"
                   checked={cloud?.active ?? false}
                   disabled={cloudBusy || !cloud}
                   onChange={(e) => void sendPlan(e.target.checked)}
                 />
-                {t("wiring.active")}
+                <span className="pi-setup__switch-track" aria-hidden="true" />
               </label>
+              <div>
+                <strong>{t("wiring.active")}</strong>
+                <p>{t("wiring.activeHint")}</p>
+              </div>
             </div>
-            <p className="pi-setup__plan-hint">{t("wiring.activeHint")}</p>
+
             {planChanged ? (
-              <p className="pi-setup__plan-warn">{t("wiring.changed")}</p>
+              <p className="pi-setup__callout">{t("wiring.changed")}</p>
             ) : null}
             {cloudError ? (
-              <p className="pi-setup__plan-warn">{cloudError}</p>
+              <p className="pi-setup__callout pi-setup__callout--error">{cloudError}</p>
             ) : null}
-            <p className="pi-setup__plan-hint">
-              {stored.platform === "raspberry_pi"
-                ? t("wiring.hint.pi")
-                : t("wiring.hint.revpi")}{" "}
-              {t("wiring.scaleNote")}
-            </p>
+
+            <details className="pi-setup__ctrl-notes">
+              <summary>{t("wiring.notes")}</summary>
+              <ul>
+                <li>
+                  {stored.platform === "raspberry_pi"
+                    ? t("wiring.hint.pi")
+                    : t("wiring.hint.revpi")}
+                </li>
+                <li>{t("wiring.scaleNote")}</li>
+              </ul>
+            </details>
           </div>
 
           {cloud ? (
             <div className="pi-setup__plan-module pi-setup__plan-noprint">
               <div className="pi-setup__plan-module-head">
+                <span className="pi-setup__step-num">5</span>
                 <strong>{t("wiring.loopCheck")}</strong>
                 <span
                   className={`pi-setup__plan-tag${online ? "" : " pi-setup__plan-tag--add"}`}

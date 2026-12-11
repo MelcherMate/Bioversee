@@ -796,11 +796,6 @@
     "unit": "Gerät",
     "type": "Typ",
     "symbol": "Kanalname",
-    "leftOut": "Nicht im Plan",
-    "optional": "Optionale Rückmeldeeingänge",
-    "optionalHint": "Standardmäßig aus. Schalte einen ein, um ihm einen Kanal zu geben.",
-    "wired": "Signal verdrahten",
-    "analogTemp": "4–20-mA-Fühler",
     "parts": "Stückliste",
     "partsAdd": "{{n}} dazu",
     "print": "Drucken / als PDF speichern",
@@ -860,7 +855,39 @@
     "status": "Status",
     "check": "Prüfen",
     "test": "Test",
-    "testHint": "Steuert diesen Ausgang 5 Sekunden an. Stelle sicher, dass die Bewegung ungefährlich ist."
+    "testHint": "Steuert diesen Ausgang 5 Sekunden an. Stelle sicher, dass die Bewegung ungefährlich ist.",
+    "notes": "Hinweise",
+    "sentAt": "Zuletzt gesendet {{time}} · {{count}} Kanäle",
+    "state": {
+      "notSent": "Noch nicht gesendet",
+      "changed": "Geändert, erneut senden",
+      "running": "Läuft",
+      "waiting": "An, wartet auf die Steuerung",
+      "sentOff": "Gesendet, Steuerung aus"
+    },
+    "platformSub": {
+      "revpi_connect": "DIO- + AIO-Module",
+      "revpi_core": "DIO- + AIO-Module",
+      "revpi_compact": "Integriertes MIO",
+      "raspberry_pi": "GPIO-Header + Zusatzplatinen"
+    },
+    "modulesHint": "Stelle ein, wie viele Module du schon hast. Fehlende werden zum Plan hinzugefügt.",
+    "signalsHint": "Tippe ein Signal an, um es in den Plan aufzunehmen oder zu entfernen. Ein verdrahtetes Signal bekommt sofort seinen Kanal.",
+    "optionalTag": "optional",
+    "notWired": "Nicht verdrahtet",
+    "groupCount": "verdrahtet",
+    "groupAll": "Alles an {{tag}} verdrahten",
+    "probeLabel": "Fühlertyp",
+    "probe": {
+      "pt100": "Pt100",
+      "ds18b20": "DS18B20",
+      "analog": "4–20 mA"
+    },
+    "step": {
+      "controller": "Steuerung wählen",
+      "signals": "Auswählen, was verdrahtet wird",
+      "sheet": "Verdrahtungsblatt"
+    }
   },
   "piSetup": {
     "kicker": "Raspberry Pi & SPS",

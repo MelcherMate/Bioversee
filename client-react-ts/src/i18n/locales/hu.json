@@ -796,11 +796,6 @@
     "unit": "Egység",
     "type": "Típus",
     "symbol": "Csatornanév",
-    "leftOut": "Nincs a tervben",
-    "optional": "Opcionális visszajelző bemenetek",
-    "optionalHint": "Alapból ki van kapcsolva. Kapcsold be, hogy csatornát kapjon.",
-    "wired": "Jel bekötése",
-    "analogTemp": "4–20 mA érzékelő",
     "parts": "Alkatrészlista",
     "partsAdd": "{{n}} hozzá",
     "print": "Nyomtatás / mentés PDF-ként",
@@ -860,7 +855,39 @@
     "status": "Állapot",
     "check": "Ellenőrzés",
     "test": "Teszt",
-    "testHint": "5 másodpercig meghajtja ezt a kimenetet. Győződj meg róla, hogy biztonságos a mozgás."
+    "testHint": "5 másodpercig meghajtja ezt a kimenetet. Győződj meg róla, hogy biztonságos a mozgás.",
+    "notes": "Megjegyzések",
+    "sentAt": "Utoljára elküldve: {{time}} · {{count}} csatorna",
+    "state": {
+      "notSent": "Még nincs elküldve",
+      "changed": "Megváltozott, küldd újra",
+      "running": "Fut",
+      "waiting": "Be van kapcsolva, várja a vezérlőt",
+      "sentOff": "Elküldve, a vezérlő ki van kapcsolva"
+    },
+    "platformSub": {
+      "revpi_connect": "DIO + AIO modulok",
+      "revpi_core": "DIO + AIO modulok",
+      "revpi_compact": "Beépített MIO",
+      "raspberry_pi": "GPIO fejléc + kiegészítő panelek"
+    },
+    "modulesHint": "Add meg, melyik modulból hány darabod van. A hiányzókat a terv hozzáadja.",
+    "signalsHint": "Koppints egy jelre, hogy bekerüljön a tervbe vagy kikerüljön belőle. A bekötött jel azonnal csatornát kap.",
+    "optionalTag": "opcionális",
+    "notWired": "Nincs bekötve",
+    "groupCount": "bekötve",
+    "groupAll": "Minden bekötése: {{tag}}",
+    "probeLabel": "Érzékelő típusa",
+    "probe": {
+      "pt100": "Pt100",
+      "ds18b20": "DS18B20",
+      "analog": "4–20 mA"
+    },
+    "step": {
+      "controller": "Válaszd ki a vezérlőt",
+      "signals": "Válaszd ki, mit kötsz be",
+      "sheet": "Bekötési lap"
+    }
   },
   "piSetup": {
     "kicker": "Raspberry Pi & PLC",
