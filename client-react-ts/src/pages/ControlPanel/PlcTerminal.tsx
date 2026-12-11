@@ -153,23 +153,82 @@ function formatPromptCwd(cwd: string, homeDir: string): string {
   return cwd;
 }
 
-/** ANSI helpers embedded in Pi-side quick commands (xterm renders them). */
+/** ANSI helpers embedded in Pi-side quick commands (matches install.sh style). */
 const SH_COLOR = {
-  // bold cyan / green / red / yellow / dim / reset
-  head: String.raw`$'\033[1;36m'`,
+  reset: String.raw`$'\033[0m'`,
+  bold: String.raw`$'\033[1m'`,
+  dim: String.raw`$'\033[2m'`,
+  teal: String.raw`$'\033[38;5;37m'`,
   ok: String.raw`$'\033[1;32m'`,
   bad: String.raw`$'\033[1;31m'`,
   warn: String.raw`$'\033[1;33m'`,
-  dim: String.raw`$'\033[2m'`,
-  reset: String.raw`$'\033[0m'`,
+  /** @deprecated alias — prefer teal */
+  head: String.raw`$'\033[38;5;37m'`,
 } as const;
 
-function shHeader(title: string): string {
-  return `printf '%s\\n' ${SH_COLOR.head}"=== ${title} ==="${SH_COLOR.reset}`;
+function shQ(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+/** Installer-style banner box. Optional shell expr for a trailing version tag. */
+function shBanner(title: string, versionExpr?: string): string {
+  const parts = [
+    `printf '\\n%s┌──────────────────────────────────────────────────────────────┐%s\\n' ${SH_COLOR.teal} ${SH_COLOR.reset}`,
+  ];
+  if (versionExpr) {
+    parts.push(
+      `printf '%s│%s  %s%s%s  %sv%s%s\\n' ${SH_COLOR.teal} ${SH_COLOR.reset} ${SH_COLOR.bold} ${shQ(title)} ${SH_COLOR.reset} ${SH_COLOR.teal} ${versionExpr} ${SH_COLOR.reset}`,
+    );
+  } else {
+    parts.push(
+      `printf '%s│%s  %s%s%s\\n' ${SH_COLOR.teal} ${SH_COLOR.reset} ${SH_COLOR.bold} ${shQ(title)} ${SH_COLOR.reset}`,
+    );
+  }
+  parts.push(
+    `printf '%s└──────────────────────────────────────────────────────────────┘%s\\n' ${SH_COLOR.teal} ${SH_COLOR.reset}`,
+  );
+  return parts.join("; ");
+}
+
+function shInfo(text: string): string {
+  return `printf '      %s•%s %s\\n' ${SH_COLOR.teal} ${SH_COLOR.reset} ${shQ(text)}`;
+}
+
+/** `label` is fixed text; `valueExpr` is expanded by the shell on the Pi. */
+function shInfoKV(label: string, valueExpr: string): string {
+  return `printf '      %s•%s %s%s\\n' ${SH_COLOR.teal} ${SH_COLOR.reset} ${shQ(`${label}: `)} ${valueExpr}`;
+}
+
+function shOk(text: string): string {
+  return `printf '      %s✓%s %s\\n' ${SH_COLOR.ok} ${SH_COLOR.reset} ${shQ(text)}`;
+}
+
+function shOkExpr(prefix: string, valueExpr: string): string {
+  return `printf '      %s✓%s %s%s\\n' ${SH_COLOR.ok} ${SH_COLOR.reset} ${shQ(prefix)} ${valueExpr}`;
+}
+
+function shWarn(text: string): string {
+  return `printf '      %s!%s %s\\n' ${SH_COLOR.warn} ${SH_COLOR.reset} ${shQ(text)}`;
+}
+
+function shWarnExpr(prefix: string, valueExpr: string): string {
+  return `printf '      %s!%s %s%s\\n' ${SH_COLOR.warn} ${SH_COLOR.reset} ${shQ(prefix)} ${valueExpr}`;
+}
+
+function shFail(text: string): string {
+  return `printf '      %s✗%s %s\\n' ${SH_COLOR.bad} ${SH_COLOR.reset} ${shQ(text)}`;
+}
+
+function shFailExpr(prefix: string, valueExpr: string): string {
+  return `printf '      %s✗%s %s%s\\n' ${SH_COLOR.bad} ${SH_COLOR.reset} ${shQ(prefix)} ${valueExpr}`;
+}
+
+function shSection(title: string): string {
+  return `printf '\\n%s[%s]%s\\n' ${SH_COLOR.teal}${SH_COLOR.bold} ${shQ(title)} ${SH_COLOR.reset}`;
 }
 
 function shSub(title: string): string {
-  return `printf '%s\\n' ${SH_COLOR.dim}"--- ${title} ---"${SH_COLOR.reset}`;
+  return `printf '\\n      %s── %s ──%s\\n' ${SH_COLOR.dim} ${shQ(title)} ${SH_COLOR.reset}`;
 }
 
 export default function PlcTerminal({
@@ -860,64 +919,84 @@ export default function PlcTerminal({
         primary: true,
         label: t("controllerPanel.termQuickHealth"),
         cmd: [
-          shHeader("Bioversee health"),
-          `printf '%s' ${SH_COLOR.dim}"Version: "${SH_COLOR.reset}; printf '%s\\n' ${SH_COLOR.ok}"$(cat /opt/bioversee-pi/VERSION 2>/dev/null || echo unknown)"${SH_COLOR.reset}`,
-          `st=$(systemctl is-active bioversee-agent.service 2>/dev/null || echo missing); if [ "\$st" = active ]; then printf '%s' ${SH_COLOR.dim}"Agent: "${SH_COLOR.reset}; printf '%s\\n' ${SH_COLOR.ok}"\$st"${SH_COLOR.reset}; else printf '%s' ${SH_COLOR.dim}"Agent: "${SH_COLOR.reset}; printf '%s\\n' ${SH_COLOR.bad}"\$st"${SH_COLOR.reset}; fi`,
-          "SYSTEMD_COLORS=1 systemctl --no-pager -l status bioversee-agent.service 2>/dev/null | head -n 12",
-          shSub("network"),
-          `printf '%s\\n' ${SH_COLOR.ok}"$(hostname -I 2>/dev/null)"${SH_COLOR.reset}`,
+          shBanner(
+            "Bioversee health",
+            "$(cat /opt/bioversee-pi/VERSION 2>/dev/null || echo unknown)",
+          ),
+          shInfoKV(
+            "Hardware ",
+            `"$(tr -d '\\0\\n' </proc/device-tree/model 2>/dev/null || uname -m)"`,
+          ),
+          shInfoKV("Host     ", `"$(hostname 2>/dev/null)"`),
+          `st=$(systemctl is-active bioversee-agent.service 2>/dev/null || echo missing); if [ "\$st" = active ]; then ${shOkExpr("Bridge   ", `"\$st"`)}; else ${shFailExpr("Bridge   ", `"\$st"`)}; fi`,
+          shSection("Agent status"),
+          "SYSTEMD_COLORS=1 systemctl --no-pager -l status bioversee-agent.service 2>/dev/null | head -n 12 || true",
+          shSection("Network"),
+          shOkExpr("Addresses ", `"$(hostname -I 2>/dev/null | xargs)"`),
           "ip -br -c addr 2>/dev/null || ip -br addr 2>/dev/null || true",
-          shSub("host"),
-          "uptime",
+          shSection("Host resources"),
+          shInfoKV("Uptime   ", `"$(uptime -p 2>/dev/null || uptime)"`),
           "free -h | head -n 2",
           "df -h / | tail -n 1",
-          `(vcgencmd measure_temp 2>/dev/null || awk '{printf "temp=%.1f°C\\n", $1/1000}' /sys/class/thermal/thermal_zone0/temp 2>/dev/null || true)`,
-        ].join(" && "),
+          `TEMP=$(vcgencmd measure_temp 2>/dev/null || awk '{printf "%.1f°C", \$1/1000}' /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo n/a); ${shInfoKV("CPU temp ", `"\$TEMP"`)}`,
+          shOk("Health check complete"),
+        ].join("; "),
       },
       {
         id: "services",
         primary: true,
         label: t("controllerPanel.termQuickServices"),
         cmd: [
-          shHeader("Bioversee units"),
+          shBanner("Bioversee services"),
+          shInfo("Listing systemd units matching bioversee*"),
           "SYSTEMD_COLORS=1 systemctl list-units 'bioversee*' --all --no-pager 2>/dev/null || true",
-          shSub("unit files"),
+          shSection("Unit files"),
           "ls --color=always -la /etc/systemd/system/bioversee* /opt/bioversee-pi/packaging/*.service 2>/dev/null || true",
-          shSub("bioversee-agent.service"),
-          "SYSTEMD_COLORS=1 systemctl cat bioversee-agent.service --no-pager 2>/dev/null | head -n 50",
-        ].join(" && "),
+          shSection("bioversee-agent.service"),
+          "SYSTEMD_COLORS=1 systemctl cat bioversee-agent.service --no-pager 2>/dev/null | head -n 50 || true",
+          shOk("Service inventory complete"),
+        ].join("; "),
       },
       {
         id: "logs",
         primary: true,
         label: t("controllerPanel.termQuickLogs"),
-        cmd:
+        cmd: [
+          shBanner("Agent logs"),
+          shInfo("journalctl -u bioversee-agent.service"),
           stage === "connected_pty"
             ? "SYSTEMD_COLORS=1 journalctl -u bioversee-agent.service -n 50 -f --output=short-iso"
             : "SYSTEMD_COLORS=1 journalctl -u bioversee-agent.service -n 40 --no-pager --output=short-iso",
+        ].join("; "),
       },
       {
         id: "ip",
         primary: true,
         label: t("controllerPanel.termQuickIp"),
         cmd: [
-          shHeader("Pi addresses"),
-          `printf '%s\\n' ${SH_COLOR.ok}"$(hostname -I 2>/dev/null)"${SH_COLOR.reset}`,
+          shBanner("Network addresses"),
+          shInfoKV("Hostname ", `"$(hostname 2>/dev/null)"`),
+          shOkExpr("IPs      ", `"$(hostname -I 2>/dev/null | xargs)"`),
+          shSection("Interfaces"),
           "ip -br -c addr 2>/dev/null || ip addr",
-          shSub("routes"),
+          shSection("Routes"),
           "ip -c route 2>/dev/null || ip route 2>/dev/null || route -n",
-        ].join(" && "),
+          shOk("Address scan complete"),
+        ].join("; "),
       },
       {
         id: "ping",
         primary: true,
         label: t("controllerPanel.termQuickPing"),
         cmd: [
+          shBanner("Network ping"),
           "GW=$(ip route 2>/dev/null | awk '/default/ {print $3; exit}')",
-          `printf '%s' ${SH_COLOR.dim}"Gateway: "${SH_COLOR.reset}; printf '%s\\n' ${SH_COLOR.warn}"\${GW:-none}"${SH_COLOR.reset}`,
-          `if [ -n "\$GW" ]; then ping -c 3 -W 2 "\$GW"; else printf '%s\\n' ${SH_COLOR.bad}"No default gateway"${SH_COLOR.reset}; fi`,
-          shSub("internet"),
+          shInfoKV("Gateway  ", `"\${GW:-none}"`),
+          `if [ -n "\$GW" ]; then ${shOk("Pinging default gateway (3×)")}; ping -c 3 -W 2 "\$GW"; else ${shFail("No default gateway")}; fi`,
+          shSection("Internet"),
+          shInfo("Pinging 1.1.1.1 / 8.8.8.8"),
           "ping -c 2 -W 2 1.1.1.1 || ping -c 2 -W 2 8.8.8.8",
+          shOk("Ping check complete"),
         ].join("; "),
       },
       {
@@ -928,23 +1007,31 @@ export default function PlcTerminal({
         primary: true,
         label: t("controllerPanel.termQuickUpdate"),
         cmd: [
-          shHeader("Update Bioversee"),
           "B=/opt/bioversee-pi",
-          `printf '%s' ${SH_COLOR.dim}"Installed: "${SH_COLOR.reset}; printf '%s\\n' ${SH_COLOR.ok}"v$(cat $B/VERSION 2>/dev/null || echo unknown)"${SH_COLOR.reset}`,
+          shBanner(
+            "Bioversee update",
+            "$(cat $B/VERSION 2>/dev/null || echo unknown)",
+          ),
+          shInfoKV(
+            "Installed",
+            `"v$(cat $B/VERSION 2>/dev/null || echo unknown)"`,
+          ),
+          shInfo("Checking GitHub for a newer release…"),
           "CHK=$($B/.venv/bin/bioversee-update check --json 2>/dev/null)",
           [
             `if printf '%s' "$CHK" | grep -q '"update_available": true'; then`,
             `NEW=$(printf '%s' "$CHK" | sed -n 's/.*"remote": "\\([^"]*\\)".*/\\1/p' | head -n 1);`,
-            `printf '%s\\n' ${SH_COLOR.warn}"Updating to v$NEW. The bridge restarts at the end, so this shell drops for a few seconds. Reconnect, then run Health check."${SH_COLOR.reset};`,
+            `${shWarnExpr("Updating to v", `"\$NEW"`)};`,
+            `${shInfo("Bridge restarts at the end; reconnect this shell afterward.")};`,
             `if U=$(sudo -n $B/bin/bioversee-privileged update-start 2>/dev/null); then`,
+            `${shOkExpr("Started  ", `"\$U"`)};`,
             stage === "connected_pty"
               ? `journalctl -u "$U" -f -n 50 --output=cat;`
-              : `printf '%s\\n' ${SH_COLOR.dim}"Started $U. Progress: journalctl -u $U"${SH_COLOR.reset};`,
-            // Pis whose helper predates update-start update in place (no progress output).
-            `else printf '%s\\n' ${SH_COLOR.dim}"Older helper: updating in place without progress output…"${SH_COLOR.reset}; sudo -n $B/bin/bioversee-privileged apply-update; fi;`,
+              : `${shInfoKV("Follow   ", `"journalctl -u \$U"`)};`,
+            `else ${shWarn("Older helper — updating in place…")}; sudo -n $B/bin/bioversee-privileged apply-update; fi;`,
             `elif printf '%s' "$CHK" | grep -q '"ok": true'; then`,
-            `printf '%s\\n' ${SH_COLOR.ok}"Already on the latest version."${SH_COLOR.reset};`,
-            `else printf '%s\\n' ${SH_COLOR.bad}"Could not check GitHub for updates:"${SH_COLOR.reset}; printf '%s\\n' "$CHK" | tail -n 5; fi`,
+            `${shOk("Already on the latest version.")};`,
+            `else ${shFail("Could not check GitHub for updates")}; printf '%s\\n' "$CHK" | tail -n 5; fi`,
           ].join(" "),
         ].join("; "),
       },
@@ -953,33 +1040,52 @@ export default function PlcTerminal({
         primary: false,
         label: t("controllerPanel.termQuickRestart"),
         cmd: [
-          `printf '%s\\n' ${SH_COLOR.warn}"Restarting bioversee-agent…"${SH_COLOR.reset}`,
+          shBanner("Restart agent"),
+          shWarn("Restarting bioversee-agent.service…"),
           "sudo systemctl restart bioversee-agent.service",
           "sleep 1",
+          `st=$(systemctl is-active bioversee-agent.service 2>/dev/null || echo missing); if [ "\$st" = active ]; then ${shOkExpr("Bridge   ", `"\$st"`)}; else ${shFailExpr("Bridge   ", `"\$st"`)}; fi`,
+          shSection("Status"),
           "SYSTEMD_COLORS=1 systemctl --no-pager -l status bioversee-agent.service | head -n 18",
-        ].join(" && "),
+        ].join("; "),
       },
       {
         id: "version",
         primary: false,
         label: t("controllerPanel.termQuickVersion"),
         cmd: [
-          shHeader("Version / update"),
-          `printf '%s' ${SH_COLOR.dim}"Installed: "${SH_COLOR.reset}; printf '%s\\n' ${SH_COLOR.ok}"$(cat /opt/bioversee-pi/VERSION 2>/dev/null || echo unknown)"${SH_COLOR.reset}`,
-          "ls --color=always -la /opt/bioversee-pi/VERSION /opt/bioversee-pi/.venv/bin/bioversee-* 2>/dev/null | head -n 20",
+          shBanner(
+            "Version / update",
+            "$(cat /opt/bioversee-pi/VERSION 2>/dev/null || echo unknown)",
+          ),
+          shInfoKV(
+            "Installed",
+            `"v$(cat /opt/bioversee-pi/VERSION 2>/dev/null || echo unknown)"`,
+          ),
+          shSection("Binaries"),
+          "ls --color=always -la /opt/bioversee-pi/VERSION /opt/bioversee-pi/.venv/bin/bioversee-* 2>/dev/null | head -n 20 || true",
+          shSection("Remote check"),
           "/opt/bioversee-pi/.venv/bin/bioversee-update check 2>/dev/null || true",
-        ].join(" && "),
+          shOk("Version check complete"),
+        ].join("; "),
       },
       {
         id: "sys",
         primary: false,
         label: t("controllerPanel.termQuickSys"),
         cmd: [
-          shHeader("System & temp"),
-          `printf '%s\\n' ${SH_COLOR.dim}"$(uname -a)"${SH_COLOR.reset}`,
-          "uptime",
-          `(vcgencmd measure_temp 2>/dev/null || awk '{printf "CPU %.1f°C\\n", $1/1000}' /sys/class/thermal/thermal_zone0/temp 2>/dev/null || true)`,
-        ].join(" && "),
+          shBanner("System & temp"),
+          shInfoKV(
+            "Hardware ",
+            `"$(tr -d '\\0\\n' </proc/device-tree/model 2>/dev/null || uname -m)"`,
+          ),
+          shInfoKV("Kernel   ", `"$(uname -r)"`),
+          shInfoKV("Uptime   ", `"$(uptime -p 2>/dev/null || uptime)"`),
+          `TEMP=$(vcgencmd measure_temp 2>/dev/null || awk '{printf "%.1f°C", \$1/1000}' /sys/class/thermal/thermal_zone0/temp 2>/dev/null || echo n/a); ${shInfoKV("CPU temp ", `"\$TEMP"`)}`,
+          shSection("uname"),
+          `printf '      %s%s%s\\n' ${SH_COLOR.dim} "$(uname -a)" ${SH_COLOR.reset}`,
+          shOk("System snapshot complete"),
+        ].join("; "),
       },
       {
         id: "io",
@@ -987,19 +1093,31 @@ export default function PlcTerminal({
         label: t("controllerPanel.termQuickIo"),
         cmd:
           platformMeta.family === "revpi"
-            ? `${shHeader("I2C / RevPi I/O")} && (piTest -d 2>/dev/null || ls --color=always -la /dev/piControl* /dev/i2c* /dev/gpiochip* 2>/dev/null)`
-            : `${shHeader("I2C / GPIO")} && (i2cdetect -y 1 2>/dev/null || ls --color=always -la /dev/i2c* /dev/gpiochip* /sys/bus/w1/devices 2>/dev/null)`,
+            ? [
+                shBanner("I2C / RevPi I/O"),
+                shInfo("Reading piControl / I2C devices"),
+                "(piTest -d 2>/dev/null || ls --color=always -la /dev/piControl* /dev/i2c* /dev/gpiochip* 2>/dev/null || true)",
+                shOk("I/O probe complete"),
+              ].join("; ")
+            : [
+                shBanner("I2C / GPIO"),
+                shInfo("Scanning bus 1 and GPIO chips"),
+                "(i2cdetect -y 1 2>/dev/null || ls --color=always -la /dev/i2c* /dev/gpiochip* /sys/bus/w1/devices 2>/dev/null || true)",
+                shOk("I/O probe complete"),
+              ].join("; "),
       },
       {
         id: "disk",
         primary: false,
         label: t("controllerPanel.termQuickDisk"),
         cmd: [
-          shHeader("RAM & disk"),
+          shBanner("RAM & disk"),
+          shSection("Memory"),
           "free -h",
-          shSub("filesystem"),
+          shSection("Filesystem"),
           "df -h /",
-        ].join(" && "),
+          shOk("Storage snapshot complete"),
+        ].join("; "),
       },
       {
         id: "clear",
