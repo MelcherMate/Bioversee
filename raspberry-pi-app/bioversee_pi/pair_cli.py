@@ -1,4 +1,9 @@
-"""Headless CLI pairing utility for KUNBUS RevPi PLCs & SSH-only Raspberry Pis."""
+"""Headless CLI pairing utility for KUNBUS RevPi PLCs & SSH-only Raspberry Pis.
+
+`bioversee-pair token` finishes an install started from the website's PLC
+wizard: the one-time token signs in, the user picks plant and device in the
+shell, and the controller is paired with the settings chosen on the website.
+"""
 
 from __future__ import annotations
 
@@ -42,6 +47,7 @@ from bioversee_pi.devices import (
     list_accessible_devices,
     mint_device_key,
     pi_ingest,
+    pi_install,
 )
 from bioversee_pi.version import display_version
 
@@ -178,6 +184,13 @@ async def _pair_async(args: argparse.Namespace) -> int:
         profile: ControllerProfile = default_controller_profile()
         if args.platform:
             profile.platform = args.platform
+        # Settings chosen in the website wizard win over auto-detection.
+        modules = getattr(args, "modules", None)
+        if modules:
+            profile.modules = [str(m) for m in modules]
+        protocol = getattr(args, "protocol", None)
+        if protocol:
+            profile.protocol = str(protocol)
         if args.host:
             profile.host = args.host.strip()
         elif not profile.host:
@@ -500,8 +513,190 @@ async def _login_and_pair_async(
     return code
 
 
+PLATFORM_CHOICES = ["raspberry_pi", "revpi_connect", "revpi_core", "revpi_compact", "plc_modbus"]
+
+
+def _ask(text: str) -> str:
+    """Read one answer; a closed stdin ends the setup instead of looping."""
+    try:
+        return input(text).strip()
+    except EOFError:
+        raise SystemExit(
+            "\nNo terminal input. Run `sudo bioversee-pair token <token>` in a terminal."
+        ) from None
+
+
+def _choose(label: str, count: int, default: int) -> int:
+    """1-based pick from a numbered list; Enter takes the default."""
+    while True:
+        raw = _ask(f"{label} [1–{count}, Enter = {default}]: ")
+        if not raw:
+            return default
+        if raw.isdigit() and 1 <= int(raw) <= count:
+            return int(raw)
+        print("Enter a number from the list.")
+
+
+def _type_label(device_type: str) -> str:
+    return device_type.replace("_", " ").capitalize()
+
+
+def _controller_summary(controller: dict[str, Any]) -> str:
+    parts = [
+        str(controller.get("unit_id") or "PLC"),
+        str(controller.get("platform") or "auto-detected hardware"),
+    ]
+    modules = controller.get("modules")
+    if isinstance(modules, list) and modules:
+        parts.append(", ".join(str(m) for m in modules))
+    return " · ".join(parts)
+
+
+async def _token_pair_async(
+    *,
+    token: str,
+    host: str | None = None,
+    platform: str | None = None,
+    user: str | None = None,
+    no_restart: bool = False,
+) -> int:
+    token = (token or "").strip()
+    if not token.startswith("bvinst_"):
+        print(
+            "Error: pass the install token from the website (bvinst_…), "
+            "or create a new install command in the PLC wizard.",
+            file=sys.stderr,
+        )
+        return 2
+    settings = _settings_from_env()
+
+    print("\nBioversee controller setup")
+    print("==========================")
+    try:
+        info = await pi_install(settings, token, {"action": "list"})
+    except DevicesError as exc:
+        print(f"Sign-in with the install token failed: {exc}", file=sys.stderr)
+        return 1
+
+    email = str(info.get("user_email") or "")
+    print(f"✓ Signed in{f' as {email}' if email else ''}")
+    controller = info.get("controller") if isinstance(info.get("controller"), dict) else {}
+    print(f"  Controller: {_controller_summary(controller)}")
+
+    plants = [p for p in info.get("plants") or [] if isinstance(p, dict) and p.get("devices")]
+    if not plants:
+        print(
+            "\nNo devices found in your plants. Add a device on bioversee.com, "
+            "then create a new install command.",
+            file=sys.stderr,
+        )
+        return 1
+
+    suggested_plant = str(info.get("suggested_plant_id") or "")
+    print("\nYour plants:")
+    for idx, plant in enumerate(plants, start=1):
+        mark = "  ← from the website" if str(plant.get("id")) == suggested_plant else ""
+        count = len(plant.get("devices") or [])
+        noun = "device" if count == 1 else "devices"
+        print(f"  {idx}. {plant.get('name') or 'Plant'} ({count} {noun}){mark}")
+    default_plant = next(
+        (i for i, p in enumerate(plants, start=1) if str(p.get("id")) == suggested_plant), 1
+    )
+    plant = plants[_choose("Plant", len(plants), default_plant) - 1]
+
+    devices = [d for d in plant.get("devices") or [] if isinstance(d, dict)]
+    suggested_device = str(info.get("suggested_device_id") or "")
+    print(f"\nDevices in {plant.get('name') or 'this plant'}:")
+    for idx, d in enumerate(devices, start=1):
+        label = d.get("tag") or d.get("name") or "Device"
+        name = f" {d.get('name')}" if d.get("tag") and d.get("name") != d.get("tag") else ""
+        state = "controller connected" if d.get("paired") else "no controller yet"
+        print(f"  {idx}. {label}{name} · {_type_label(str(d.get('type') or ''))} ({state})")
+    default_device = next(
+        (i for i, d in enumerate(devices, start=1) if str(d.get("id")) == suggested_device),
+        next((i for i, d in enumerate(devices, start=1) if not d.get("paired")), 1),
+    )
+    device = devices[_choose("Device", len(devices), default_device) - 1]
+    device_label = str(device.get("tag") or device.get("name") or "Device")
+    if device.get("paired"):
+        again = _ask(
+            f"{device_label} already has a controller. Connect this one as well? [y/N]: "
+        )
+        if again.lower() not in ("y", "yes"):
+            print("Nothing changed. Run the command again to pick another device.")
+            return 1
+
+    print(f"\nConnecting this controller to {device_label}…")
+    try:
+        paired = await pi_install(
+            settings,
+            token,
+            {
+                "action": "pair",
+                "device_id": str(device.get("id") or ""),
+                "label": f"{read_system_hostname()} ({device_label})"[:80],
+            },
+        )
+    except DevicesError as exc:
+        print(f"Pairing failed: {exc}", file=sys.stderr)
+        return 1
+
+    api_key = str(paired.get("api_key") or "").strip()
+    if not api_key.startswith("bvpi_"):
+        print("Pairing failed: the server returned no device key.", file=sys.stderr)
+        return 1
+    chosen = paired.get("controller") if isinstance(paired.get("controller"), dict) else controller
+    poll = chosen.get("poll_ms")
+    args = SimpleNamespace(
+        key=api_key,
+        device_id=str(paired.get("device_id") or device.get("id") or ""),
+        name=str(paired.get("device_name") or device.get("name") or device_label),
+        host=host,
+        platform=platform or chosen.get("platform") or None,
+        modules=chosen.get("modules") if isinstance(chosen.get("modules"), list) else None,
+        protocol=chosen.get("protocol") or None,
+        poll_ms=int(poll) if isinstance(poll, (int, float)) else None,
+        user=user,
+        supabase_url=None,
+        anon_key=None,
+        no_restart=no_restart,
+    )
+    code = await _pair_async(args)
+    if code == 0:
+        print("\nDone. Back on bioversee.com the PLC wizard shows this controller as connected.")
+        print("Send the wiring from there; the Pi wiring app keeps working for manual wiring.")
+    return code
+
+
 def main(argv: list[str] | None = None) -> None:
     raw_args = list(sys.argv[1:] if argv is None else argv)
+    if raw_args and raw_args[0] == "token":
+        parser = argparse.ArgumentParser(
+            prog="bioversee-pair token",
+            description="Finish an install started in the website's PLC wizard.",
+        )
+        parser.add_argument(
+            "token",
+            nargs="?",
+            default=os.environ.get("BIOVERSEE_INSTALL_TOKEN", ""),
+            help="Install token (bvinst_…); defaults to $BIOVERSEE_INSTALL_TOKEN",
+        )
+        parser.add_argument("--host", default=None)
+        parser.add_argument("--platform", choices=PLATFORM_CHOICES, default=None)
+        parser.add_argument("--user", default=None)
+        parser.add_argument("--no-restart", action="store_true")
+        ns = parser.parse_args(raw_args[1:])
+        raise SystemExit(
+            asyncio.run(
+                _token_pair_async(
+                    token=ns.token,
+                    host=ns.host,
+                    platform=ns.platform,
+                    user=ns.user,
+                    no_restart=bool(ns.no_restart),
+                )
+            )
+        )
     if raw_args and raw_args[0] in ("status", "doctor"):
         raise SystemExit(asyncio.run(_status_or_doctor(doctor=(raw_args[0] == "doctor"))))
     if raw_args and raw_args[0] in ("login", "interactive"):
@@ -510,7 +705,7 @@ def main(argv: list[str] | None = None) -> None:
         parser.add_argument("--host", default=None)
         parser.add_argument(
             "--platform",
-            choices=["raspberry_pi", "revpi_connect", "revpi_core", "revpi_compact", "plc_modbus"],
+            choices=PLATFORM_CHOICES,
             default=None,
         )
         parser.add_argument("--user", default=None)
@@ -548,7 +743,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--host", default=None, help="Optional hostname label override")
     parser.add_argument(
         "--platform",
-        choices=["raspberry_pi", "revpi_connect", "revpi_core", "revpi_compact", "plc_modbus"],
+        choices=PLATFORM_CHOICES,
         default=None,
         help="Override auto-detected hardware platform",
     )

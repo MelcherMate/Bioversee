@@ -1,7 +1,6 @@
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
 import {
   DownloadOutline,
   PlayOutline,
@@ -14,41 +13,30 @@ import {
 } from "../../lib/devices";
 import { notifyDeviceUpdated } from "../../lib/deviceEvents";
 import {
-  CONTROLLER_PLATFORMS,
-  CONTROLLER_PLATFORM_BY_ID,
-  CONTROLLER_PROTOCOLS,
-  REVPI_MODULE_OPTIONS,
   buildSystemdServiceUnit,
   defaultControllerConfig,
   defaultControllerService,
-  formatWireSource,
-  nextAvailablePlcUnitId,
   normalizePlcUnitId,
   normalizeServiceUnitName,
   parseControllerConfig,
-  parsePiWiring,
   slugifyServiceUnit,
-  suggestRevPiChannel,
   toControllerConfigPatch,
-  type ControllerPlatform,
-  type ControllerProtocol,
   type ControllerServiceSpec,
   type EdgeControllerConfig,
-  type RevPiModuleId,
   type ServiceDesiredAction,
 } from "../../lib/edgeController";
 import { parsePlantTag } from "../../lib/plantTags";
 import PlcTerminal from "./PlcTerminal";
 import "./ControllerSpecModal.css";
 
+/** Popups of a controller card. "hardware" opens the PLC setup wizard. */
 export type ControllerModalTab = "hardware" | "service" | "terminal";
 
 type ControllerSpecModalProps = {
   device: AccessibleDevice | null;
   open: boolean;
   /** Which dedicated popup to show — no in-modal tab switching. */
-  mode?: ControllerModalTab;
-  plantDevices?: AccessibleDevice[];
+  mode?: Exclude<ControllerModalTab, "hardware">;
   onClose: () => void;
   onSaved: () => void | Promise<void>;
 };
@@ -56,8 +44,7 @@ type ControllerSpecModalProps = {
 export default function ControllerSpecModal({
   device,
   open,
-  mode = "hardware",
-  plantDevices = [],
+  mode = "service",
   onClose,
   onSaved,
 }: ControllerSpecModalProps) {
@@ -75,31 +62,18 @@ export default function ControllerSpecModal({
   const [error, setError] = useState<string | null>(null);
   const [deployMessage, setDeployMessage] = useState<string | null>(null);
 
-  // The parent hands in a fresh device object and device list whenever the
-  // plant refreshes (heartbeats, polling). Reading them through refs keeps
-  // the form from being reset to the saved values while the user edits it.
+  // The parent hands in a fresh device object whenever the plant refreshes
+  // (heartbeats, polling). Reading it through a ref keeps the form from being
+  // reset to the saved values while the user edits it.
   const deviceRef = useRef(device);
   deviceRef.current = device;
-  const plantDevicesRef = useRef(plantDevices);
-  plantDevicesRef.current = plantDevices;
   const deviceId = device?.id;
 
   useEffect(() => {
     const device = deviceRef.current;
-    const plantDevices = plantDevicesRef.current;
     if (!open || !device) return;
     const parsed = parseControllerConfig(device.config);
-    if (mode === "hardware" && !parsed.unit_id) {
-      const siblingIds = plantDevices
-        .filter((d) => d.id !== device.id)
-        .map((d) => parseControllerConfig(d.config).unit_id);
-      setDraft({
-        ...parsed,
-        unit_id: nextAvailablePlcUnitId(siblingIds),
-      });
-    } else {
-      setDraft(parsed);
-    }
+    setDraft(parsed);
     setPollText(String(parsed.poll_ms ?? 5000));
     const processTagOnOpen = parsePlantTag(device.config);
     const defLabel = processTagOnOpen?.full || device.name || "Default";
@@ -123,56 +97,17 @@ export default function ControllerSpecModal({
     return () => document.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
-  const wiring = useMemo(
-    () => (device ? parsePiWiring(device.config) : []),
-    [device]
-  );
-
   if (!open || !device) return null;
 
   const canEdit = canAdminDevice(device.role);
   const processTag = parsePlantTag(device.config);
-  const platformMeta = CONTROLLER_PLATFORM_BY_ID[draft.platform];
-  const isRevPiOrPlc = platformMeta.family !== "rpi";
   const plcId = normalizePlcUnitId(draft.unit_id) || "PLC";
   const processLabel =
     processTag?.full || processTag?.service || device.name || t("controllerPanel.processUnit");
   const modalTitle =
-    mode === "service"
-      ? t("controllerPanel.modalTitleService")
-      : mode === "terminal"
-        ? t("controllerPanel.modalTitleShell")
-        : t("controllerPanel.modalTitleHardware");
-
-  const onSelectPlatform = (nextPlatform: ControllerPlatform) => {
-    const def = defaultControllerConfig(nextPlatform);
-    setDraft((prev) => {
-      // Controllers that take the same I/O modules (RevPi Connect / Core)
-      // keep the user's module and protocol choice; others start from defaults.
-      const sameModules =
-        CONTROLLER_PLATFORM_BY_ID[prev.platform].defaultModules.join() ===
-        CONTROLLER_PLATFORM_BY_ID[nextPlatform].defaultModules.join();
-      return {
-        ...prev,
-        platform: nextPlatform,
-        modules: sameModules ? prev.modules : def.modules,
-        protocol: sameModules ? prev.protocol : def.protocol,
-      };
-    });
-  };
-
-  const toggleModule = (modId: RevPiModuleId) => {
-    setDraft((prev) => {
-      const exists = prev.modules.includes(modId);
-      const next = exists
-        ? prev.modules.filter((m) => m !== modId)
-        : [...prev.modules, modId];
-      return {
-        ...prev,
-        modules: next.length > 0 ? next : [modId],
-      };
-    });
-  };
+    mode === "terminal"
+      ? t("controllerPanel.modalTitleShell")
+      : t("controllerPanel.modalTitleService");
 
   const patchSvc = (patch: Partial<ControllerServiceSpec>) => {
     setSvcDraft((prev) => {
@@ -342,191 +277,6 @@ export default function ControllerSpecModal({
               expanded={expanded}
               onToggleExpand={() => setExpanded((prev) => !prev)}
             />
-          ) : mode === "hardware" ? (
-            <div className="ctrl-modal__body">
-              <section className="ctrl-modal__setup-banner">
-                <div className="ctrl-modal__setup-banner-copy">
-                  <p className="ctrl-modal__setup-banner-title">
-                    {t("controllerPanel.openPiWizardTitle")}
-                  </p>
-                  <p className="ctrl-modal__setup-banner-body">
-                    {t("controllerPanel.openPiWizardBody")}
-                  </p>
-                </div>
-                <Link className="ctrl-modal__wizard-btn" to="/pi-setup">
-                  {t("controllerPanel.openPiWizard")}
-                </Link>
-              </section>
-
-              <div className="ctrl-modal__col">
-                <section className="ctrl-modal__card">
-                  <label className="ctrl-modal__field">
-                    <span className="ctrl-modal__label">
-                      {t("controllerPanel.plcIdLabel")}
-                    </span>
-                    <input
-                      className="ctrl-modal__input ctrl-modal__input--mono"
-                      value={draft.unit_id ?? ""}
-                      placeholder="PLC-101"
-                      disabled={!canEdit || busy}
-                      onChange={(e) =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          unit_id: e.target.value.toUpperCase(),
-                        }))
-                      }
-                    />
-                  </label>
-                  <p className="ctrl-modal__hint">
-                    {t("controllerPanel.plcIdHint", { unit: processLabel })}
-                  </p>
-                </section>
-
-                <section className="ctrl-modal__card">
-                  <p className="ctrl-modal__label">
-                    {t("controllerPanel.platformLabel")}
-                  </p>
-                  <div className="ctrl-modal__chips">
-                    {CONTROLLER_PLATFORMS.map((plat) => (
-                      <button
-                        key={plat.id}
-                        type="button"
-                        className={`ctrl-modal__chip${draft.platform === plat.id ? " is-active" : ""}`}
-                        disabled={!canEdit || busy}
-                        onClick={() => onSelectPlatform(plat.id)}
-                      >
-                        {plat.label}
-                      </button>
-                    ))}
-                  </div>
-                </section>
-
-                <section className="ctrl-modal__card">
-                  <p className="ctrl-modal__label">
-                    {t("controllerPanel.modulesLabel")}
-                  </p>
-                  <div className="ctrl-modal__modules">
-                    {REVPI_MODULE_OPTIONS.map((mod) => {
-                      const active = draft.modules.includes(mod.id);
-                      return (
-                        <button
-                          key={mod.id}
-                          type="button"
-                          className={`ctrl-modal__mod${active ? " is-active" : ""}`}
-                          disabled={!canEdit || busy}
-                          onClick={() => toggleModule(mod.id)}
-                        >
-                          <span className="ctrl-modal__mod-name">{mod.label}</span>
-                          <span className="ctrl-modal__mod-spec">{mod.spec}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
-
-                <section className="ctrl-modal__card ctrl-modal__row2">
-                  <label className="ctrl-modal__field">
-                    <span className="ctrl-modal__label">
-                      {t("controllerPanel.protocolLabel")}
-                    </span>
-                    <select
-                      className="ctrl-modal__input"
-                      value={draft.protocol}
-                      disabled={!canEdit || busy}
-                      onChange={(e) =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          protocol: e.target.value as ControllerProtocol,
-                        }))
-                      }
-                    >
-                      {CONTROLLER_PROTOCOLS.map((proto) => (
-                        <option key={proto.id} value={proto.id}>
-                          {proto.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="ctrl-modal__field">
-                    <span className="ctrl-modal__label">
-                      {t("controllerPanel.hostLabel")}
-                    </span>
-                    <input
-                      className="ctrl-modal__input ctrl-modal__input--mono"
-                      value={draft.host ?? ""}
-                      placeholder={
-                        isRevPiOrPlc ? "revpi-mbr01.local" : "rpi-reactor01.local"
-                      }
-                      disabled={!canEdit || busy}
-                      onChange={(e) =>
-                        setDraft((prev) => ({ ...prev, host: e.target.value }))
-                      }
-                    />
-                  </label>
-
-                  <label className="ctrl-modal__field">
-                    <span className="ctrl-modal__label">
-                      {t("controllerPanel.pollLabel")}
-                    </span>
-                    <input
-                      className="ctrl-modal__input ctrl-modal__input--mono"
-                      type="number"
-                      min={250}
-                      step={250}
-                      value={pollText}
-                      disabled={!canEdit || busy}
-                      onChange={(e) => setPollText(e.target.value)}
-                    />
-                  </label>
-                </section>
-              </div>
-
-              <div className="ctrl-modal__col">
-                <section className="ctrl-modal__card ctrl-modal__mapping">
-                  <div className="ctrl-modal__map-head">
-                    <p className="ctrl-modal__label">
-                      {isRevPiOrPlc
-                        ? t("controllerPanel.revpiMapLabel")
-                        : t("controllerPanel.gpioMapLabel")}
-                    </p>
-                  </div>
-
-                  {wiring.length === 0 ? (
-                    <p className="ctrl-modal__empty">
-                      {t("controllerPanel.noWiringYet")}
-                    </p>
-                  ) : (
-                    <ul className="ctrl-modal__wire-list">
-                      {wiring.map((wire, idx) => (
-                        <li
-                          key={`${wire.name}-${idx}`}
-                          className="ctrl-modal__wire-row"
-                        >
-                          <div className="ctrl-modal__wire-main">
-                            <span className="ctrl-modal__wire-name">
-                              {wire.name}
-                            </span>
-                            <span className="ctrl-modal__wire-pin">
-                              {formatWireSource(wire)} · {wire.role}
-                            </span>
-                          </div>
-                          {isRevPiOrPlc ? (
-                            <span className="ctrl-modal__wire-target">
-                              → {suggestRevPiChannel(wire)}
-                            </span>
-                          ) : (
-                            <span className="ctrl-modal__wire-driver">
-                              {wire.driver}
-                            </span>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </section>
-              </div>
-            </div>
           ) : (
             <div className="ctrl-modal__body">
               <div className="ctrl-modal__col">

@@ -309,6 +309,40 @@ async def close_ingest_client() -> None:
     _INGEST_CLIENT = None
 
 
+async def pi_install(
+    settings: AppSettings,
+    token: str,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    """Call the pi-install function with a one-time install token (bvinst_…).
+
+    `{"action": "list"}` returns the token owner's plants and devices;
+    `{"action": "pair", "device_id": …}` mints the device key and uses the token up.
+    """
+    url = f"{settings.supabase_url.rstrip('/')}{settings.install_path}"
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=8.0)) as client:
+            res = await client.post(
+                url,
+                headers={
+                    "X-Install-Token": token,
+                    "apikey": settings.supabase_anon_key,
+                    "Content-Type": "application/json",
+                },
+                json=payload,
+            )
+    except httpx.TransportError as exc:
+        raise DevicesError(f"Could not reach Bioversee: {exc}") from exc
+    try:
+        data = res.json()
+    except ValueError:
+        data = None
+    if res.status_code >= 400 or not isinstance(data, dict) or not data.get("ok", False):
+        message = data.get("error") if isinstance(data, dict) else None
+        raise DevicesError(str(message or res.text or f"HTTP {res.status_code}"))
+    return data
+
+
 async def pi_ingest(
     settings: AppSettings,
     api_key: str,

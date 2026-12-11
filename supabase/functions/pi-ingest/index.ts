@@ -8,7 +8,8 @@
 //   { "action": "actuators" } → latest slider/switch states + live_secret + service/terminal specs
 //   { "action": "config", "config": { ... } } → atomic deep-merge into devices.config
 //   { "action": "sync", "readings"?: [...], "config"?: {...} } → combined batch flush + state fetch
-//   { "action": "plant_state" } → wiring plan + every device in the key's plant (config, latest
+//   { "action": "plant_state" } → this controller's wiring plan (config.plc_plan) + every
+//                                  device in the key's plant (config, latest
 //                                  actuator states) + pipe connections, for a plant-wide PLC
 //   { "action": "plant_sensors", "readings": [{ "device_id", "name", "value" }] } → sensor rows
 //                                  for any device in the key's plant
@@ -297,8 +298,9 @@ async function plantDeviceIds(
   if (listError) return { error: listError.message };
   return { plantId, ids: (data ?? []).map((d) => String((d as { id: string }).id)) };
 }
-// Everything a plant-wide PLC needs in one round trip. The wiring plan comes
-// back as stored; the agent only acts on it while `plan.active` is true.
+// Everything a plant-wide PLC needs in one round trip. The wiring plan is the
+// one sent to this controller (its device's `config.plc_plan`) and comes back
+// as stored; the agent only acts on it while `plan.active` is true.
 async function fetchPlantBundle(
   supabase: ReturnType<typeof createClient>,
   anchorDeviceId: string,
@@ -308,8 +310,7 @@ async function fetchPlantBundle(
   if (!ids.plantId) {
     return { anchor_device_id: anchorDeviceId, plan: null, devices: [], switches: {}, sliders: {}, connections: [] };
   }
-  const [planRes, devRes, connRes] = await Promise.all([
-    supabase.from("plants").select("wiring_plan").eq("id", ids.plantId).maybeSingle(),
+  const [devRes, connRes] = await Promise.all([
     supabase.from("devices").select("id, type, name, config").eq("plant_id", ids.plantId),
     supabase
       .from("plant_connections")
@@ -337,17 +338,24 @@ async function fetchPlantBundle(
         sliders[d.id] = sl;
       }),
   );
-  const plan = planRes.data?.wiring_plan ?? null;
+  const anchorConfig = devices.find((d) => d.id === anchorDeviceId)?.config;
+  const plan =
+    anchorConfig && typeof anchorConfig === "object" && !Array.isArray(anchorConfig)
+      ? (anchorConfig as Record<string, unknown>).plc_plan ?? null
+      : null;
   return {
     anchor_device_id: anchorDeviceId,
     plant_id: ids.plantId,
     plan: plan && typeof plan === "object" && !Array.isArray(plan) ? plan : null,
-    devices: devices.map((d) => ({
-      id: d.id,
-      type: d.type,
-      name: d.name,
-      config: d.config && typeof d.config === "object" ? d.config : {},
-    })),
+    devices: devices.map((d) => {
+      // Plans of the plant's controllers stay out of the per-device configs;
+      // this controller's own plan is `plan` above.
+      const { plc_plan: _plan, ...config } =
+        d.config && typeof d.config === "object" && !Array.isArray(d.config)
+          ? (d.config as Record<string, unknown>)
+          : {};
+      return { id: d.id, type: d.type, name: d.name, config };
+    }),
     switches,
     sliders,
     connections: connRes.error ? [] : (connRes.data ?? []),

@@ -1,0 +1,840 @@
+/* PLC setup wizard: controller → wiring → install → send wiring.
+   Builds on the .ctrl-modal shell from ControllerSpecModal.css. */
+
+.ctrl-modal__dialog.plc-wiz {
+  width: min(860px, 100%);
+  height: min(700px, calc(100vh - 40px));
+  max-height: calc(100vh - 40px);
+  transition:
+    width 0.45s cubic-bezier(0.2, 0.8, 0.2, 1),
+    height 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* From the wiring step on the dialog grows to fit the signal list and board. */
+.ctrl-modal__dialog.plc-wiz.is-wide {
+  width: min(1360px, calc(100vw - 40px));
+  height: min(920px, calc(100vh - 40px));
+}
+
+.plc-wiz__head {
+  flex-wrap: wrap;
+}
+
+.plc-wiz__tag {
+  animation: plc-wiz-pop 0.35s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+@keyframes plc-wiz-pop {
+  0% {
+    transform: scale(0.8);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* Step indicator */
+.plc-wiz__steps {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 auto;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--bv-fill);
+  border: 1px solid var(--bv-line);
+  list-style: none;
+}
+
+.plc-wiz__step button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px 5px 6px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--bv-text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  transition:
+    background 0.25s ease,
+    color 0.25s ease;
+}
+
+.plc-wiz__step button:disabled {
+  cursor: default;
+}
+
+.plc-wiz__step.is-todo button {
+  opacity: 0.55;
+}
+
+.plc-wiz__step.is-current button {
+  background: var(--bv-card);
+  color: var(--bv-text);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+}
+
+.plc-wiz__step:not(.is-current) button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--bv-card) 60%, transparent);
+  color: var(--bv-text);
+}
+
+.plc-wiz__step-num {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--bv-text) 14%, transparent);
+  font-size: 11px;
+  font-weight: 750;
+  transition:
+    background 0.3s ease,
+    color 0.3s ease,
+    transform 0.3s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+.plc-wiz__step.is-current .plc-wiz__step-num,
+.plc-wiz__step.is-done .plc-wiz__step-num {
+  background: var(--bv-accent);
+  color: #fff;
+}
+
+.plc-wiz__step.is-current .plc-wiz__step-num {
+  transform: scale(1.08);
+}
+
+/* Each step slides in */
+.plc-wiz__stage {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  animation: plc-wiz-in 0.32s ease;
+}
+
+@keyframes plc-wiz-in {
+  0% {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.plc-wiz__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 14px 18px;
+  overflow-y: auto;
+}
+
+.plc-wiz__body--wiring {
+  overflow: hidden;
+}
+
+.plc-wiz__body--install,
+.plc-wiz__body--send {
+  max-width: 980px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.plc-wiz__card {
+  padding: 12px 14px;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--bv-fill) 52%, transparent);
+  border: 1px solid var(--bv-line);
+}
+
+.plc-wiz__h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.plc-wiz__empty {
+  display: grid;
+  place-items: center;
+  min-height: 180px;
+  text-align: center;
+  color: var(--bv-text-secondary);
+  font-size: 13.5px;
+}
+
+.plc-wiz__id-input {
+  max-width: 220px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.plc-wiz__advanced summary,
+.plc-wiz__details summary,
+.plc-wiz__parts summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--bv-text-secondary);
+}
+
+.plc-wiz__advanced[open] summary {
+  margin-bottom: 10px;
+}
+
+.plc-wiz__callout {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, #f59e0b 14%, transparent);
+  color: var(--bv-text);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.plc-wiz__callout--error {
+  background: var(--bv-danger-soft);
+  color: var(--bv-danger);
+}
+
+/* Buttons */
+.plc-wiz__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--bv-line);
+  border-radius: 9px;
+  background: var(--bv-card);
+  color: var(--bv-text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    transform 0.12s ease;
+}
+
+.plc-wiz__btn:hover:not(:disabled) {
+  border-color: var(--bv-accent-border);
+}
+
+.plc-wiz__btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.plc-wiz__btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.plc-wiz__btn--accent {
+  border-color: var(--bv-accent);
+  background: var(--bv-accent);
+  color: #fff;
+}
+
+.plc-wiz__btn--accent:hover:not(:disabled) {
+  background: var(--bv-accent-hover);
+  border-color: var(--bv-accent-hover);
+}
+
+.plc-wiz__btn--accent.is-done {
+  background: var(--bv-success);
+  border-color: var(--bv-success);
+}
+
+.plc-wiz__btn--danger {
+  color: var(--bv-danger);
+}
+
+.plc-wiz__btn--small {
+  padding: 3px 10px;
+  font-size: 12px;
+}
+
+.plc-wiz__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--bv-accent-hover);
+  font: inherit;
+  font-weight: 650;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* Wiring step */
+.plc-wiz__setups {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  border: 1px solid var(--bv-line);
+  background: var(--bv-card);
+}
+
+.plc-wiz__setup-field {
+  display: flex;
+  flex-direction: column;
+  min-width: 240px;
+}
+
+.plc-wiz__setup-field .ctrl-modal__label {
+  margin-bottom: 4px;
+}
+
+.plc-wiz__setup-actions,
+.plc-wiz__setup-new {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.plc-wiz__setup-new .ctrl-modal__input {
+  width: 220px;
+}
+
+.plc-wiz__setup-state {
+  align-self: center;
+  margin-left: auto;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--bv-fill);
+  color: var(--bv-text-secondary);
+  font-size: 11.5px;
+  font-weight: 650;
+}
+
+.plc-wiz__setup-state.is-saved {
+  background: var(--bv-accent-soft);
+  color: var(--bv-accent-hover);
+}
+
+.plc-wiz__setup-state.is-dirty {
+  background: color-mix(in srgb, #f59e0b 16%, transparent);
+  color: color-mix(in srgb, #b45309 80%, var(--bv-text));
+}
+
+.plc-wiz__setups-msg {
+  flex-basis: 100%;
+}
+
+.plc-wiz__split {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 14px;
+  min-height: 0;
+}
+
+.plc-wiz__pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding-right: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.plc-wiz__pane-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13.5px;
+}
+
+.plc-wiz__pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.plc-wiz__issues {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: 12.5px;
+  animation: plc-wiz-in 0.25s ease;
+}
+
+.plc-wiz__issues.is-ok {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  background: color-mix(in srgb, var(--bv-success) 12%, transparent);
+  color: var(--bv-success);
+}
+
+.plc-wiz__ok-mark {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--bv-success);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.plc-wiz__issues.is-bad {
+  background: var(--bv-danger-soft);
+  color: var(--bv-danger);
+}
+
+.plc-wiz__issues ul {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plc-wiz__issues li button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  text-decoration: underline dotted;
+  cursor: pointer;
+}
+
+.plc-wiz__issues p {
+  margin: 0;
+  color: var(--bv-text-secondary);
+  font-size: 12px;
+}
+
+.plc-wiz__parts ul {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+}
+
+.plc-wiz__parts li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.plc-wiz__qty {
+  display: inline-block;
+  min-width: 26px;
+  font-weight: 700;
+}
+
+.plc-wiz__sheet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-bottom: 4px;
+}
+
+/* Install step */
+.plc-wiz__howto {
+  margin: 10px 0 0;
+  padding-left: 20px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.plc-wiz__cmd-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.plc-wiz__cmd {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #0f172a;
+  color: #e2e8f0;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: all;
+}
+
+.plc-wiz__cmd.is-loading {
+  color: #94a3b8;
+  user-select: none;
+  animation: plc-wiz-pulse 1.4s ease-in-out infinite;
+}
+
+.plc-wiz__cmd.is-expired {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+
+@keyframes plc-wiz-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.plc-wiz__cmd-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.plc-wiz__timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plc-wiz__timeline li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 0;
+  font-size: 13px;
+  color: var(--bv-text-secondary);
+}
+
+.plc-wiz__timeline li + li::before {
+  content: "";
+  position: absolute;
+  top: -8px;
+  left: 10px;
+  width: 2px;
+  height: 16px;
+  background: var(--bv-line);
+}
+
+.plc-wiz__timeline li.is-done + li::before {
+  background: var(--bv-accent);
+}
+
+.plc-wiz__tl-dot {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid var(--bv-line);
+  background: var(--bv-card);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  transition:
+    background 0.3s ease,
+    border-color 0.3s ease;
+}
+
+.plc-wiz__timeline li.is-done {
+  color: var(--bv-text);
+  font-weight: 650;
+}
+
+.plc-wiz__timeline li.is-done .plc-wiz__tl-dot {
+  border-color: var(--bv-accent);
+  background: var(--bv-accent);
+  animation: plc-wiz-pop 0.35s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+.plc-wiz__timeline li.is-active {
+  color: var(--bv-text);
+}
+
+.plc-wiz__timeline li.is-active .plc-wiz__tl-dot {
+  border-color: var(--bv-accent);
+  border-top-color: transparent;
+  animation: plc-wiz-spin 0.9s linear infinite;
+}
+
+@keyframes plc-wiz-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.plc-wiz__connected {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.plc-wiz__host {
+  margin: 0;
+  color: var(--bv-text-secondary);
+}
+
+.plc-wiz__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--bv-fill);
+  color: var(--bv-text-secondary);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.plc-wiz__badge.is-ok {
+  background: color-mix(in srgb, var(--bv-success) 14%, transparent);
+  color: var(--bv-success);
+}
+
+.plc-wiz__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* Send step */
+.plc-wiz__send {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.plc-wiz__send-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.plc-wiz__send-head .plc-wiz__h3 {
+  margin-right: auto;
+}
+
+.plc-wiz__state {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--bv-fill);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.plc-wiz__state.is-running {
+  background: color-mix(in srgb, var(--bv-success) 16%, transparent);
+  color: var(--bv-success);
+}
+
+.plc-wiz__state.is-changed,
+.plc-wiz__state.is-waiting {
+  background: color-mix(in srgb, #f59e0b 16%, transparent);
+  color: color-mix(in srgb, #b45309 80%, var(--bv-text));
+}
+
+.plc-wiz__send-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.plc-wiz__send-btn {
+  padding: 9px 20px;
+}
+
+.plc-wiz__run {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--bv-line);
+  background: var(--bv-card);
+}
+
+.plc-wiz__run strong {
+  font-size: 13.5px;
+}
+
+.plc-wiz__switch {
+  position: relative;
+  flex: none;
+  margin-top: 2px;
+  cursor: pointer;
+}
+
+.plc-wiz__switch input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.plc-wiz__switch-track {
+  display: block;
+  width: 40px;
+  height: 24px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bv-text) 22%, transparent);
+  transition: background 0.18s ease;
+}
+
+.plc-wiz__switch-track::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform 0.2s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+
+.plc-wiz__switch input:checked + .plc-wiz__switch-track {
+  background: var(--bv-accent);
+}
+
+.plc-wiz__switch input:checked + .plc-wiz__switch-track::after {
+  transform: translateX(16px);
+}
+
+.plc-wiz__switch input:disabled + .plc-wiz__switch-track {
+  opacity: 0.5;
+}
+
+.plc-wiz__switch input:disabled {
+  cursor: not-allowed;
+}
+
+.plc-wiz__table-wrap {
+  margin-top: 8px;
+  overflow-x: auto;
+}
+
+.plc-wiz__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.plc-wiz__table th {
+  padding: 6px 8px;
+  text-align: left;
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--bv-text-secondary);
+}
+
+.plc-wiz__table td {
+  padding: 6px 8px;
+  border-top: 1px solid var(--bv-line);
+  vertical-align: middle;
+}
+
+.plc-wiz__manual {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+}
+
+.plc-wiz__manual li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.plc-wiz__notes {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--bv-text-secondary);
+}
+
+@media (max-width: 980px) {
+  .plc-wiz__steps {
+    order: 3;
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .plc-wiz__step-label {
+    display: none;
+  }
+
+  .plc-wiz__body--wiring {
+    overflow-y: auto;
+  }
+
+  .plc-wiz__split {
+    grid-template-columns: 1fr;
+  }
+
+  .plc-wiz__pane {
+    overflow: visible;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ctrl-modal__dialog.plc-wiz,
+  .plc-wiz__step button,
+  .plc-wiz__step-num,
+  .plc-wiz__tl-dot {
+    transition: none;
+  }
+
+  .plc-wiz__stage,
+  .plc-wiz__tag,
+  .plc-wiz__issues,
+  .plc-wiz__cmd.is-loading,
+  .plc-wiz__timeline li.is-done .plc-wiz__tl-dot,
+  .plc-wiz__timeline li.is-active .plc-wiz__tl-dot {
+    animation: none;
+  }
+}

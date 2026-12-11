@@ -81,6 +81,7 @@ class AppSettings(BaseSettings):
     website_url: str = "https://www.bioversee.com"
     mint_path: str = "/functions/v1/mint-device-key"
     ingest_path: str = "/functions/v1/pi-ingest"
+    install_path: str = "/functions/v1/pi-install"
     simulate_gpio: bool = False
     update_repo: str = "MelcherMate/Bioversee"
     update_branch: str = "master"

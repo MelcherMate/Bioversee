@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
 import {
+  AddOutline,
   ArrowForwardOutline,
   HardwareChipOutline,
   SettingsOutline,
@@ -21,6 +21,7 @@ import {
   type DeviceCredentialSummary,
 } from "../../lib/edgeController";
 import { notifyControllerStatus } from "../../lib/notifications";
+import { readDevicePlan } from "../../lib/plantWiringCloud";
 import { emitNotificationsChanged } from "../../lib/notificationsSync";
 import { subscribePlcLive, type PlcLiveSnapshot } from "../../lib/plcLive";
 import { parsePlantTag } from "../../lib/plantTags";
@@ -36,6 +37,8 @@ type ControllersPanelProps = {
   snapshots: DeviceCardSnapshot[];
   credentials: DeviceCredentialSummary[];
   onConfigure: (device: AccessibleDevice, initialTab?: ControllerModalTab) => void;
+  /** Opens the PLC setup wizard for a controller that isn't paired yet. */
+  onAddPlc?: () => void;
 };
 
 const MODULE_LABEL_MAP = Object.fromEntries(
@@ -66,6 +69,7 @@ export default function ControllersPanel({
   snapshots,
   credentials,
   onConfigure,
+  onAddPlc,
 }: ControllersPanelProps) {
   const { t } = useTranslation();
   const { toasts, push, dismiss } = useToasts();
@@ -307,22 +311,30 @@ export default function ControllersPanel({
           </span>
         </div>
 
-        {filterChips.length > 0 ? (
-          <div className="cp-panel__chips" role="tablist">
-            {filterChips.map((chip) => (
-              <button
-                key={chip.key}
-                type="button"
-                role="tab"
-                aria-selected={filter === chip.key}
-                className={`cp-panel__chip${filter === chip.key ? " is-active" : ""}`}
-                onClick={() => setFilter(chip.key)}
-              >
-                {chip.label}
-              </button>
-            ))}
-          </div>
-        ) : null}
+        <div className="cp-ctrl__head-actions">
+          {filterChips.length > 0 ? (
+            <div className="cp-panel__chips" role="tablist">
+              {filterChips.map((chip) => (
+                <button
+                  key={chip.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={filter === chip.key}
+                  className={`cp-panel__chip${filter === chip.key ? " is-active" : ""}`}
+                  onClick={() => setFilter(chip.key)}
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {onAddPlc ? (
+            <button type="button" className="cp-ctrl__add" onClick={onAddPlc}>
+              <AddOutline color="currentColor" height="15px" width="15px" />
+              <span>{t("plcWizard.addPlc")}</span>
+            </button>
+          ) : null}
+        </div>
       </div>
 
       {filtered.length === 0 ? (
@@ -345,6 +357,7 @@ export default function ControllersPanel({
                 : svc.runtime_state || "configured"
               : t("controllerPanel.svcNone");
             const needsSetup = row.heartbeat === "unbound" && !isRevPi;
+            const sentPlan = readDevicePlan(row.device.config);
             const processLabel =
               processTag?.full ||
               processTag?.service ||
@@ -427,12 +440,33 @@ export default function ControllersPanel({
 
                 {isRevPi && row.cfg.modules.length > 0 ? (
                   <div className="cp-ctrl-card__modules">
-                    {row.cfg.modules.map((m) => (
-                      <span key={m} className="cp-ctrl-card__module">
+                    {row.cfg.modules.map((m, i) => (
+                      <span key={`${m}-${i}`} className="cp-ctrl-card__module">
                         {MODULE_LABEL_MAP[m] ?? m}
                       </span>
                     ))}
                   </div>
+                ) : null}
+
+                {sentPlan ? (
+                  <button
+                    type="button"
+                    className={`cp-ctrl-card__plan${sentPlan.active ? " is-active" : ""}`}
+                    title={t("controllerPanel.planOpen")}
+                    onClick={() => onConfigure(row.device, "hardware")}
+                  >
+                    <span className="cp-ctrl-card__plan-dot" aria-hidden />
+                    <span className="cp-ctrl-card__plan-name">
+                      {sentPlan.setup_name ?? t("controllerPanel.planCustom")}
+                    </span>
+                    <span className="cp-ctrl-card__plan-meta">
+                      {t("controllerPanel.planChannels", { count: sentPlan.rows.length })}
+                      {" · "}
+                      {sentPlan.active
+                        ? t("controllerPanel.planRunning")
+                        : t("controllerPanel.planOff")}
+                    </span>
+                  </button>
                 ) : null}
 
                 <dl className="cp-ctrl-card__stats">
@@ -444,17 +478,23 @@ export default function ControllersPanel({
                   </div>
                   <div className="cp-ctrl-card__stat">
                     <dt>{t("controllerPanel.metricIo")}</dt>
-                    <dd
-                      className={row.wiring.length === 0 ? "is-muted" : undefined}
-                      title={t("controllerPanel.ioCounts", {
-                        sensors: sensorCount,
-                        actuators: actuatorCount,
-                      })}
-                    >
-                      {row.wiring.length === 0
-                        ? t("controllerPanel.ioNone")
-                        : `${sensorCount} · ${actuatorCount}`}
-                    </dd>
+                    {sentPlan ? (
+                      <dd title={sentPlan.setup_name ?? t("controllerPanel.planCustom")}>
+                        {t("controllerPanel.planChannels", { count: sentPlan.rows.length })}
+                      </dd>
+                    ) : (
+                      <dd
+                        className={row.wiring.length === 0 ? "is-muted" : undefined}
+                        title={t("controllerPanel.ioCounts", {
+                          sensors: sensorCount,
+                          actuators: actuatorCount,
+                        })}
+                      >
+                        {row.wiring.length === 0
+                          ? t("controllerPanel.ioNone")
+                          : `${sensorCount} · ${actuatorCount}`}
+                      </dd>
+                    )}
                   </div>
                   <div className="cp-ctrl-card__stat">
                     <dt>{t("controllerPanel.metricService")}</dt>
@@ -471,14 +511,18 @@ export default function ControllersPanel({
 
                 <footer className="cp-ctrl-card__actions">
                   {needsSetup ? (
-                    <Link className="cp-ctrl-card__setup" to="/pi-setup">
+                    <button
+                      type="button"
+                      className="cp-ctrl-card__setup"
+                      onClick={() => onConfigure(row.device, "hardware")}
+                    >
                       <span>{t("controllerPanel.setupPi")}</span>
                       <ArrowForwardOutline
                         color="currentColor"
                         height="14px"
                         width="14px"
                       />
-                    </Link>
+                    </button>
                   ) : (
                     <>
                       <button

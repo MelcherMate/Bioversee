@@ -1,6 +1,6 @@
 [project]
 name = "bioversee-pi"
-version = "2.3.13"
+version = "2.4.0"
 description = "Bioversee Raspberry Pi desktop setup app and monitoring agent"
 readme = "README.md"
 requires-python = ">=3.11"

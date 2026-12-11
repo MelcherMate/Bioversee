@@ -22,13 +22,14 @@ import {
 import { DEVICES_CHANGED_EVENT, notifyDevicesChanged } from "../../lib/onboarding";
 import { isInlineFittingDevice } from "../../lib/pipeFittings";
 import { listPlantConnections, type PlantConnection } from "../../lib/plantGraph";
-import type { Plant } from "../../lib/plants";
+import { canAdminPlant, type Plant } from "../../lib/plants";
 import { listPlantRoster } from "../../lib/sharing";
 import type { AppUser } from "../../lib/user";
 import ControllerSpecModal, { type ControllerModalTab } from "./ControllerSpecModal";
 import ControllersPanel from "./ControllersPanel";
 import MultiUnitChart from "./MultiUnitChart";
 import PlantInfo from "./PlantInfo";
+import PlcWizard from "./PlcWizard";
 import ScadaMatrix from "./ScadaMatrix";
 import {
   buildFlowLines,
@@ -70,7 +71,13 @@ export default function Overview({
   const [controllerDevice, setControllerDevice] =
     useState<AccessibleDevice | null>(null);
   const [controllerTab, setControllerTab] =
-    useState<ControllerModalTab>("hardware");
+    useState<Exclude<ControllerModalTab, "hardware">>("service");
+  /** PLC setup wizard: `device: null` adds a new PLC. */
+  const [wizard, setWizard] = useState<{ device: AccessibleDevice | null } | null>(
+    null
+  );
+
+  const closeWizard = useCallback(() => setWizard(null), []);
 
   const load = useCallback(async () => {
     if (!plantId || !plant) {
@@ -336,9 +343,18 @@ export default function Overview({
                 snapshots={snapshots}
                 credentials={credentials}
                 onConfigure={(dev, tab = "hardware") => {
+                  if (tab === "hardware") {
+                    setWizard({ device: dev });
+                    return;
+                  }
                   setControllerTab(tab);
                   setControllerDevice(dev);
                 }}
+                onAddPlc={
+                  canAdminPlant(plant.role)
+                    ? () => setWizard({ device: null })
+                    : undefined
+                }
               />
             )}
           </div>
@@ -371,8 +387,20 @@ export default function Overview({
         device={controllerDevice}
         open={Boolean(controllerDevice)}
         mode={controllerTab}
-        plantDevices={processDevices}
         onClose={() => setControllerDevice(null)}
+        onSaved={async () => {
+          notifyDevicesChanged();
+          await load();
+        }}
+      />
+
+      <PlcWizard
+        open={wizard !== null}
+        device={wizard?.device ?? null}
+        plant={plant}
+        plantDevices={devices}
+        credentials={credentials}
+        onClose={closeWizard}
         onSaved={async () => {
           notifyDevicesChanged();
           await load();

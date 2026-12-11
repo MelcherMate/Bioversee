@@ -27,17 +27,36 @@ Then open **Bioversee** from the Desktop or the Applications menu.
 2. **`bioversee-agent`** (systemd) — reads sensors, applies actuators, talks to `pi-ingest` in the background so the website can control the process
 
 ## Plant mode (one controller for the whole plant)
-Design the plant on the website, then open **Install on this Pi** → **Wiring plan**.
-Pick the controller, wire it as shown, press **Send plan to controller** and switch on
-**Controller runs this plan**. The agent then serves every device of the plant:
-valves, pumps, compressor, heat exchanger and dosing skid from the plant layout, and the
-reactor outputs from each reactor's controls. Heating / cooling, pH dosing and the
-compressor demand are decided on the controller.
-- Needs `supabase/plant_wiring_plan.sql` and a redeployed `pi-ingest` function.
+
+On the website open the plant's **Controllers** tab and press **Add new PLC** (or
+**Hardware** on a controller card). The wizard has four steps:
+
+1. **Controller**: PLC ID, hardware (Raspberry Pi, RevPi Connect / Core / Compact,
+   external PLC) and the I/O modules you own.
+2. **Wiring**: a suggested channel for every signal of the plant. Move any signal to
+   another channel from its list or on the channel board; two signals on one channel,
+   or a channel that can't carry the signal, show up as conflicts and block sending.
+   Save the result as a named **wiring setup**; any PLC of the plant can use a setup.
+3. **Install**: copy the command (it carries a one-time install token, valid 2 h) and
+   run it on the controller:
+   `curl -fsSL https://www.bioversee.com/downloads/bioversee-pi-setup.sh | sudo bash -s -- --token bvinst_…`
+   After the install the shell signs in with the token, lists your plants and devices
+   and pairs the controller with the device you pick. `sudo bioversee-pair token <token>`
+   runs that step again.
+4. **Send wiring**: send the plan and switch on **Controller runs this plan**. The
+   agent then serves every device of the plant: valves, pumps, compressor, heat
+   exchanger and dosing skid from the plant layout, and the reactor outputs from each
+   reactor's controls. Heating / cooling, pH dosing and the compressor demand are
+   decided on the controller.
+
+- Needs `supabase/plc_setup.sql`, the `pi-install` function and a redeployed `pi-ingest`.
+- The plan is stored on the controller's device (`config.plc_plan`), so a plant can run
+  several controllers with different plans.
 - On a RevPi, name each I/O point in piCtory like the channel name in the plan.
 - The **Loop check** table on the website shows every channel live and can drive one
   output for 5 seconds.
-- While plant mode is active the single-device wiring (below) is not scanned.
+- While plant mode is active the manual wiring of the desktop app (below) is not
+  scanned; the app keeps it and the controller uses it again when the plan is off.
 - Without a state update for 2 minutes all loads switch off.
 - Tests: `.venv/bin/python -m unittest discover -s tests -t .`
 
@@ -47,11 +66,15 @@ In the Supabase SQL editor, run:
 
 [`supabase/device_credentials_pi.sql`](../supabase/device_credentials_pi.sql)
 
+For plant mode and the PLC wizard also run
+[`supabase/plc_setup.sql`](../supabase/plc_setup.sql).
+
 Deploy Edge Functions:
 
 ```bash
 supabase functions deploy mint-device-key
 supabase functions deploy pi-ingest --no-verify-jwt
+supabase functions deploy pi-install --no-verify-jwt
 ```
 
 ## Manual / developer install

@@ -2103,3 +2103,92 @@
   background: color-mix(in srgb, var(--bv-accent-soft) 65%, var(--bv-accent-muted));
 }
 
+button.cp-ctrl-card__setup {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+/* Controllers header: filters + "Add new PLC" */
+.cp-ctrl__head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cp-ctrl__add {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 12px 0 9px;
+  border: 1px solid var(--bv-accent);
+  border-radius: 9px;
+  background: var(--bv-accent);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    background 0.15s var(--bv-ease, ease),
+    transform 0.15s var(--bv-ease, ease);
+}
+
+.cp-ctrl__add:hover {
+  background: var(--bv-accent-hover);
+  transform: translateY(-1px);
+}
+
+.cp-ctrl__add:active {
+  transform: scale(0.97);
+}
+
+/* Wiring plan sent to the controller */
+.cp-ctrl-card__plan {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--bv-line);
+  border-radius: 10px;
+  background: var(--bv-fill);
+  color: var(--bv-text);
+  font: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cp-ctrl-card__plan:hover {
+  border-color: var(--bv-accent-border);
+}
+
+.cp-ctrl-card__plan-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--bv-text) 30%, transparent);
+}
+
+.cp-ctrl-card__plan.is-active .cp-ctrl-card__plan-dot {
+  background: var(--bv-success);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--bv-success) 22%, transparent);
+}
+
+.cp-ctrl-card__plan-name {
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cp-ctrl-card__plan-meta {
+  flex: none;
+  margin-left: auto;
+  color: var(--bv-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+

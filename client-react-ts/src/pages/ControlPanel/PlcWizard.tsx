@@ -1,0 +1,1717 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useTranslation } from "react-i18next";
+import {
+  ModuleBoard,
+  ModuleSteppers,
+  PlatformPicker,
+  RollNumber,
+  SignalList,
+} from "../../components/WiringPlan/WiringControls";
+import { notifyDeviceUpdated } from "../../lib/deviceEvents";
+import {
+  canAdminDevice,
+  updateMyDeviceConfig,
+  type AccessibleDevice,
+} from "../../lib/devices";
+import {
+  CONTROLLER_PLATFORMS,
+  CONTROLLER_PLATFORM_BY_ID,
+  CONTROLLER_PROTOCOLS,
+  defaultControllerConfig,
+  formatWireSource,
+  nextAvailablePlcUnitId,
+  normalizePlcUnitId,
+  parseControllerConfig,
+  parsePiWiring,
+  type ControllerPlatform,
+  type ControllerProtocol,
+  type DeviceCredentialSummary,
+  type EdgeControllerConfig,
+  type RevPiModuleId,
+} from "../../lib/edgeController";
+import { usePlcLive } from "../../lib/plcLive";
+import {
+  ELECTRICAL_CLASSES,
+  PLAN_REVPI_MODULES,
+  buildPlanFromSetup,
+  cloudPlanSignature,
+  collectPlanSignals,
+  defaultModuleCounts,
+  emptySetupData,
+  isPlanPlatform,
+  isSignalWired,
+  moduleCountsFromList,
+  moduleListFromCounts,
+  planToCloud,
+  planToCsv,
+  setupSignature,
+  type CloudPlan,
+  type PlanConflict,
+  type PlanModuleType,
+  type PlanPlatform,
+  type PlantIoReport,
+  type WiringSetupData,
+} from "../../lib/plcWiringPlan";
+import {
+  PLC_SETUP_SQL,
+  createInstallToken,
+  createWiringSetup,
+  deleteWiringSetup,
+  fetchControllerState,
+  getInstallTokenStatus,
+  isMissingPlcSetupStorage,
+  listWiringSetups,
+  publishDevicePlan,
+  readDevicePlan,
+  requestOutputTest,
+  updateWiringSetup,
+  type InstallToken,
+  type InstallTokenStatus,
+  type WiringSetup,
+} from "../../lib/plantWiringCloud";
+import { canAdminPlant, type Plant } from "../../lib/plants";
+import { parsePlantTag } from "../../lib/plantTags";
+import { ONLINE_MS } from "./dashboardMetrics";
+import "./ControllerSpecModal.css";
+import "./PlcWizard.css";
+
+type Step = 1 | 2 | 3 | 4;
+
+const STEPS: { n: Step; key: "controller" | "wiring" | "install" | "send" }[] = [
+  { n: 1, key: "controller" },
+  { n: 2, key: "wiring" },
+  { n: 3, key: "install" },
+  { n: 4, key: "send" },
+];
+
+const SETUP_SCRIPT_PATH = "/downloads/bioversee-pi-setup.sh";
+const POLL_MS = 3000;
+
+type PlcWizardProps = {
+  open: boolean;
+  /** The controller's device, or null to add a new PLC (paired during install). */
+  device: AccessibleDevice | null;
+  plant: Plant;
+  /** Every device in the plant, pipe fittings included (they carry signals). */
+  plantDevices: AccessibleDevice[];
+  credentials: DeviceCredentialSummary[];
+  onClose: () => void;
+  onSaved: () => void | Promise<void>;
+};
+
+/** Where the controller downloads the installer (never a dev / preview host). */
+function publicSetupOrigin(): string {
+  const origin = window.location.origin;
+  if (
+    origin.includes("localhost") ||
+    origin.includes("127.0.0.1") ||
+    origin.includes("vercel.app")
+  ) {
+    return "https://www.bioversee.com";
+  }
+  return origin;
+}
+
+function toggleId(list: string[], id: string, on: boolean): string[] {
+  const next = list.filter((x) => x !== id);
+  return on ? [...next, id] : next;
+}
+
+function omitKey(record: Record<string, string>, key: string): Record<string, string> {
+  if (!(key in record)) return record;
+  const next = { ...record };
+  delete next[key];
+  return next;
+}
+
+function escapeHtml(text: string): string {
+  return text.replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c
+  );
+}
+
+function errorText(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (err && typeof err === "object" && "message" in err) {
+    return String((err as { message: unknown }).message);
+  }
+  return String(err);
+}
+
+/** PLC ID, else the tag or name of the device a controller belongs to. */
+function controllerLabel(device: AccessibleDevice): string {
+  return (
+    parseControllerConfig(device.config).unit_id ||
+    parsePlantTag(device.config)?.full ||
+    device.name
+  );
+}
+
+/** The user's choices only; automatic channel assignments don't count as edits. */
+function choiceSignature(platform: string, data: WiringSetupData): string {
+  return setupSignature(platform, { ...data, assignments: {} });
+}
+
+function sortSetups(list: WiringSetup[]): WiringSetup[] {
+  return [...list].sort((a, b) =>
+    a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" })
+  );
+}
+
+export default function PlcWizard({
+  open,
+  device,
+  plant,
+  plantDevices,
+  credentials,
+  onClose,
+  onSaved,
+}: PlcWizardProps) {
+  const { t } = useTranslation();
+  const [step, setStep] = useState<Step>(1);
+  const [maxStep, setMaxStep] = useState<Step>(1);
+  const [ctrl, setCtrl] = useState<EdgeControllerConfig>(() => defaultControllerConfig());
+  const [pollText, setPollText] = useState("2500");
+  const [data, setData] = useState<WiringSetupData>(() => emptySetupData("raspberry_pi"));
+  const [setups, setSetups] = useState<WiringSetup[]>([]);
+  const [setupsState, setSetupsState] = useState<"loading" | "ready" | "missing" | "error">(
+    "loading"
+  );
+  const [setupsError, setSetupsError] = useState<string | null>(null);
+  const [setupId, setSetupId] = useState<string | null>(null);
+  /** Name field of "Save as new" (null while closed). */
+  const [newName, setNewName] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [token, setToken] = useState<InstallToken | null>(null);
+  const [tokenStatus, setTokenStatus] = useState<InstallTokenStatus | null>(null);
+  const [tokenError, setTokenError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [reinstall, setReinstall] = useState(false);
+  const [cloud, setCloud] = useState<CloudPlan | null>(null);
+  const [report, setReport] = useState<PlantIoReport | null>(null);
+  const [testedSymbol, setTestedSymbol] = useState<string | null>(null);
+  const [picking, setPicking] = useState<string | null>(null);
+  const [highlight, setHighlight] = useState<string | null>(null);
+  /** Choices as last opened, saved or sent; closing with other choices asks first. */
+  const [baseline, setBaseline] = useState("");
+  const lastSentRef = useRef("");
+
+  // The parent hands in fresh objects on every poll. Read them through refs
+  // so the form is only reset when the wizard opens.
+  const deviceRef = useRef(device);
+  deviceRef.current = device;
+  const plantDevicesRef = useRef(plantDevices);
+  plantDevicesRef.current = plantDevices;
+  const onSavedRef = useRef(onSaved);
+  onSavedRef.current = onSaved;
+  const deviceId = device?.id ?? null;
+
+  const pairedId = tokenStatus?.deviceId ?? null;
+  const anchorId = deviceId ?? pairedId;
+  const anchorDevice = useMemo(
+    () =>
+      anchorId
+        ? (plantDevices.find((d) => d.id === anchorId) ??
+          (anchorId === deviceId ? device : null))
+        : null,
+    [anchorId, plantDevices, deviceId, device]
+  );
+  const anchorElsewhere =
+    !deviceId &&
+    Boolean(pairedId) &&
+    Boolean(tokenStatus?.devicePlantId) &&
+    tokenStatus?.devicePlantId !== plant.id;
+  const live = usePlcLive(open ? anchorId : null);
+  const anchorCreds = credentials.filter((c) => c.device_id === anchorId);
+  const anchorPaired = Boolean(anchorId) && (anchorCreds.length > 0 || Boolean(pairedId));
+  const anchorOnline =
+    Boolean(live?.online) ||
+    anchorCreds.some(
+      (c) => c.last_used_at && Date.now() - Date.parse(c.last_used_at) < ONLINE_MS
+    );
+
+  const canEdit = device ? canAdminDevice(device.role) : canAdminPlant(plant.role);
+  const canEditAnchor = anchorDevice ? canAdminDevice(anchorDevice.role) : false;
+  const platformMeta = CONTROLLER_PLATFORM_BY_ID[ctrl.platform];
+  const planPlatform: PlanPlatform | null = isPlanPlatform(ctrl.platform)
+    ? ctrl.platform
+    : null;
+  const plcId = normalizePlcUnitId(ctrl.unit_id) || "PLC";
+
+  useEffect(() => {
+    if (!open) return;
+    const all = plantDevicesRef.current;
+    const given = deviceRef.current;
+    const fresh = given ? (all.find((d) => d.id === given.id) ?? given) : null;
+    const parsed = fresh
+      ? parseControllerConfig(fresh.config)
+      : defaultControllerConfig("raspberry_pi");
+    const others = all.filter((d) => d.id !== fresh?.id);
+    const unitId =
+      parsed.unit_id ||
+      nextAvailablePlcUnitId(others.map((d) => parseControllerConfig(d.config).unit_id));
+    setCtrl({ ...parsed, unit_id: unitId });
+    setPollText(String(parsed.poll_ms ?? 2500));
+
+    const platform = isPlanPlatform(parsed.platform) ? parsed.platform : null;
+    const sent = fresh ? readDevicePlan(fresh.config) : null;
+    let initial: WiringSetupData;
+    if (platform && sent?.setup_data && sent.platform === platform) {
+      initial = sent.setup_data;
+    } else {
+      // Suggested setup: everything another controller doesn't serve yet.
+      const claimed = new Set<string>();
+      for (const d of others) {
+        for (const r of readDevicePlan(d.config)?.rows ?? []) claimed.add(r.signal_id);
+      }
+      initial = { ...emptySetupData(platform ?? "raspberry_pi"), disabled: [...claimed] };
+    }
+    if (platform && platform !== "raspberry_pi" && fresh && "controller" in fresh.config) {
+      const counts = moduleCountsFromList(parsed.modules);
+      if (Object.keys(counts).length > 0) initial = { ...initial, moduleCounts: counts };
+    }
+    setData(initial);
+    setBaseline(choiceSignature(parsed.platform, initial));
+    setSetupId(sent?.setup_id ?? null);
+    setStep(1);
+    setMaxStep(1);
+    setNewName(null);
+    setBusy(false);
+    setError(null);
+    setNotice(null);
+    setToken(null);
+    setTokenStatus(null);
+    setTokenError(null);
+    setCopied(false);
+    setReinstall(false);
+    setCloud(sent);
+    setReport(null);
+    setTestedSymbol(null);
+    setPicking(null);
+    setHighlight(null);
+    lastSentRef.current = "";
+    // Reset when the wizard opens or switches device, nothing else.
+  }, [open, deviceId]);
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    setSetupsState("loading");
+    setSetupsError(null);
+    listWiringSetups(plant.id)
+      .then((list) => {
+        if (!active) return;
+        setSetups(sortSetups(list));
+        setSetupsState("ready");
+        setSetupId((id) => (id && list.some((s) => s.id === id) ? id : null));
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setSetups([]);
+        setSetupId(null);
+        if (isMissingPlcSetupStorage(err)) {
+          setSetupsState("missing");
+        } else {
+          setSetupsState("error");
+          setSetupsError(errorText(err));
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, plant.id]);
+
+  const closeRef = useRef(onClose);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (picking) {
+        setPicking(null);
+        return;
+      }
+      closeRef.current();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open, picking]);
+
+  // --- Plan ---------------------------------------------------------------
+
+  const signals = useMemo(
+    () => (open ? collectPlanSignals(plantDevices) : []),
+    [open, plantDevices]
+  );
+  const signalById = useMemo(() => new Map(signals.map((s) => [s.id, s])), [signals]);
+  const describe = useCallback(
+    (id: string) => {
+      const s = signalById.get(id);
+      return s ? `${s.tag} · ${t(s.labelKey)}` : id;
+    },
+    [signalById, t]
+  );
+  const shortLabel = useCallback(
+    (id: string) => {
+      const s = signalById.get(id);
+      return s ? `${s.tag} ${t(s.labelKey)}` : id;
+    },
+    [signalById, t]
+  );
+
+  const plan = useMemo(
+    () => (open && planPlatform ? buildPlanFromSetup(signals, planPlatform, data) : null),
+    [open, signals, planPlatform, data]
+  );
+
+  // Remember every assigned channel so wired channels never move.
+  const planAssignments = plan ? JSON.stringify(plan.assignments) : null;
+  useEffect(() => {
+    if (!open || planAssignments === null || signals.length === 0) return;
+    setData((prev) =>
+      JSON.stringify(prev.assignments) === planAssignments
+        ? prev
+        : { ...prev, assignments: JSON.parse(planAssignments) as Record<string, string> }
+    );
+  }, [open, planAssignments, signals.length]);
+
+  const includeFeedback = useMemo(() => new Set(data.feedback), [data.feedback]);
+  const disabledSet = useMemo(() => new Set(data.disabled), [data.disabled]);
+  const analogTemp = useMemo(() => new Set(data.analogTemp), [data.analogTemp]);
+  const rowBySignal = useMemo(
+    () => new Map((plan?.rows ?? []).map((r) => [r.signal.id, r])),
+    [plan]
+  );
+  const conflictsBySignal = useMemo(() => {
+    const map = new Map<string, PlanConflict[]>();
+    for (const c of plan?.conflicts ?? []) {
+      map.set(c.signalId, [...(map.get(c.signalId) ?? []), c]);
+    }
+    return map;
+  }, [plan]);
+  const issues = useMemo(() => {
+    const seen = new Set<string>();
+    const out: PlanConflict[] = [];
+    for (const c of plan?.conflicts ?? []) {
+      const key = c.kind === "taken" ? `taken:${c.pin}` : `${c.kind}:${c.signalId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(c);
+    }
+    return out;
+  }, [plan]);
+
+  /** Signals another controller of the plant already has in its plan. */
+  const claimedBy = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const d of plantDevices) {
+      if (d.id === anchorId) continue;
+      const sent = readDevicePlan(d.config);
+      if (!sent) continue;
+      const label = controllerLabel(d);
+      for (const r of sent.rows) if (r.signal_id) map.set(r.signal_id, label);
+    }
+    return map;
+  }, [plantDevices, anchorId]);
+  const claimedCount = (plan?.rows ?? []).filter((r) => claimedBy.has(r.signal.id)).length;
+
+  const selectedSetup = setups.find((s) => s.id === setupId) ?? null;
+  const dirty = selectedSetup
+    ? setupSignature(ctrl.platform, data) !==
+      setupSignature(selectedSetup.platform, selectedSetup.data)
+    : false;
+  const setupUsers = useMemo(
+    () =>
+      selectedSetup
+        ? plantDevices
+            .filter((d) => readDevicePlan(d.config)?.setup_id === selectedSetup.id)
+            .map(controllerLabel)
+        : [],
+    [plantDevices, selectedSetup]
+  );
+
+  const pickingRow = picking ? rowBySignal.get(picking) : undefined;
+  const pickingInfo = picking && pickingRow ? { signalId: picking, cls: pickingRow.cls } : null;
+
+  // --- Install token ------------------------------------------------------
+
+  const tokenId = token?.tokenId ?? null;
+  const tokenUsed = Boolean(tokenStatus?.usedAt);
+  useEffect(() => {
+    if (!open || !tokenId || tokenUsed) return;
+    let active = true;
+    const pull = () =>
+      getInstallTokenStatus(tokenId)
+        .then((st) => {
+          if (active && st) setTokenStatus(st);
+        })
+        .catch(() => undefined);
+    void pull();
+    const timer = window.setInterval(pull, POLL_MS);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [open, tokenId, tokenUsed]);
+
+  // Once paired, reload the plant so the controller's device shows up here.
+  useEffect(() => {
+    if (pairedId) void onSavedRef.current();
+  }, [pairedId]);
+
+  // --- Controller state (send step) ----------------------------------------
+
+  useEffect(() => {
+    if (!open || step !== 4 || !anchorId) return;
+    let active = true;
+    const pull = () =>
+      fetchControllerState(anchorId)
+        .then((st) => {
+          if (!active || !st) return;
+          setReport(st.report);
+          // Skip a read that started before our own last send.
+          if ((st.plan?.updated_at ?? "") < lastSentRef.current) return;
+          setCloud(st.plan);
+        })
+        .catch(() => undefined);
+    void pull();
+    const timer = window.setInterval(pull, POLL_MS);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [open, step, anchorId]);
+
+  if (!open) return null;
+
+  // --- Helpers -------------------------------------------------------------
+
+  const requestClose = () => {
+    if (
+      choiceSignature(ctrl.platform, data) !== baseline &&
+      !window.confirm(t("plcWizard.closeConfirm"))
+    ) {
+      return;
+    }
+    onClose();
+  };
+  closeRef.current = requestClose;
+
+  const processTag = device ? parsePlantTag(device.config) : null;
+  const processLabel =
+    processTag?.full || processTag?.service || device?.name || t("controllerPanel.processUnit");
+
+  const hardwareConfig = (): EdgeControllerConfig => {
+    const poll = Number.parseInt(pollText, 10);
+    const keep = ctrl.modules.filter(
+      (m) => !PLAN_REVPI_MODULES.includes(m as PlanModuleType)
+    );
+    let modules: RevPiModuleId[] =
+      platformMeta.family === "revpi" && planPlatform
+        ? [
+            ...(moduleListFromCounts(planPlatform, data.moduleCounts) as RevPiModuleId[]),
+            ...keep.filter((m) => m !== "gpio_40pin" && m !== "modbus_io"),
+          ]
+        : ctrl.modules;
+    if (modules.length === 0) modules = [...platformMeta.defaultModules];
+    const host = (ctrl.host ?? "").trim();
+    return {
+      platform: ctrl.platform,
+      modules,
+      protocol: ctrl.protocol,
+      unit_id: normalizePlcUnitId(ctrl.unit_id),
+      poll_ms: Number.isFinite(poll) && poll >= 250 ? poll : 2500,
+      ...(host ? { host } : {}),
+    };
+  };
+
+  const storageError = (err: unknown) =>
+    isMissingPlcSetupStorage(err) ? t("plcWizard.setupsMissing", { file: PLC_SETUP_SQL }) : errorText(err);
+
+  const flashRow = (signalId: string) => {
+    const el = document.getElementById(`wire-sig-${signalId}`);
+    if (!el) return;
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    el.classList.remove("is-flash");
+    void el.offsetWidth;
+    el.classList.add("is-flash");
+    window.setTimeout(() => el.classList.remove("is-flash"), 1200);
+  };
+
+  const onSelectPlatform = (next: ControllerPlatform) => {
+    const sameModules =
+      CONTROLLER_PLATFORM_BY_ID[ctrl.platform].defaultModules.join() ===
+      CONTROLLER_PLATFORM_BY_ID[next].defaultModules.join();
+    const def = defaultControllerConfig(next);
+    setCtrl((prev) => ({
+      ...prev,
+      platform: next,
+      modules: sameModules ? prev.modules : def.modules,
+      protocol: sameModules ? prev.protocol : def.protocol,
+    }));
+    if (!sameModules) {
+      // Other hardware: start from its default modules and fresh channels.
+      setData((prev) => ({
+        ...prev,
+        moduleCounts: isPlanPlatform(next) ? defaultModuleCounts(next) : {},
+        overrides: {},
+        assignments: {},
+      }));
+      setPicking(null);
+    }
+  };
+
+  const leaveStep1 = async (): Promise<boolean> => {
+    setError(null);
+    const unitId = normalizePlcUnitId(ctrl.unit_id);
+    if (!unitId) {
+      setError(t("plcWizard.idRequired"));
+      return false;
+    }
+    const clash = plantDevices.find(
+      (d) =>
+        d.id !== anchorId &&
+        normalizePlcUnitId(parseControllerConfig(d.config).unit_id) === unitId
+    );
+    if (clash) {
+      setError(t("plcWizard.idTaken", { id: unitId, unit: parsePlantTag(clash.config)?.full || clash.name }));
+      return false;
+    }
+    if (device && canEdit) {
+      setBusy(true);
+      try {
+        await updateMyDeviceConfig(device.id, { controller: hardwareConfig() });
+        notifyDeviceUpdated(device.id);
+        await onSaved();
+      } catch (err) {
+        setError(errorText(err));
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    }
+    return true;
+  };
+
+  const makeToken = async () => {
+    if (!canAdminPlant(plant.role)) return;
+    setTokenError(null);
+    setBusy(true);
+    try {
+      const hw = hardwareConfig();
+      const next = await createInstallToken(plant.id, {
+        unit_id: hw.unit_id,
+        platform: hw.platform,
+        modules: hw.modules,
+        protocol: hw.protocol,
+        poll_ms: hw.poll_ms,
+        ...(deviceId ? { device_id: deviceId } : {}),
+      });
+      setToken(next);
+      setTokenStatus(null);
+      setCopied(false);
+    } catch (err) {
+      setTokenError(storageError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const goTo = async (next: Step) => {
+    if (busy || next === step) return;
+    if (step === 1 && next > 1 && !(await leaveStep1())) return;
+    setPicking(null);
+    setNotice(null);
+    setError(null);
+    if (next === 3 && !token && (!anchorPaired || reinstall)) void makeToken();
+    setStep(next);
+    setMaxStep((m) => (next > m ? next : m));
+  };
+
+  const patchData = (patch: Partial<WiringSetupData>) =>
+    setData((prev) => ({ ...prev, ...patch }));
+
+  /** A hand-picked channel replaces the signal's old one. */
+  const pinSignal = (signalId: string, pin: string | null) =>
+    setData((prev) => ({
+      ...prev,
+      overrides: pin ? { ...prev.overrides, [signalId]: pin } : omitKey(prev.overrides, signalId),
+      assignments: omitKey(prev.assignments, signalId),
+    }));
+
+  const applySetup = (id: string) => {
+    if (!id) {
+      setSetupId(null);
+      return;
+    }
+    if (dirty && !window.confirm(t("plcWizard.setupDiscardConfirm"))) return;
+    const s = setups.find((x) => x.id === id);
+    if (!s) return;
+    if (s.platform !== ctrl.platform) {
+      const def = defaultControllerConfig(s.platform);
+      setCtrl((prev) => {
+        const sameModules =
+          CONTROLLER_PLATFORM_BY_ID[prev.platform].defaultModules.join() === def.modules.join();
+        return {
+          ...prev,
+          platform: s.platform,
+          modules: sameModules ? prev.modules : def.modules,
+          protocol: sameModules ? prev.protocol : def.protocol,
+        };
+      });
+      setNotice(
+        t("plcWizard.setupPlatformSwitched", {
+          platform: CONTROLLER_PLATFORM_BY_ID[s.platform].shortLabel,
+        })
+      );
+    }
+    setData(s.data);
+    setBaseline(choiceSignature(s.platform, s.data));
+    setSetupId(s.id);
+    setPicking(null);
+  };
+
+  const suggestName = () => {
+    const base = t("plcWizard.setupNameDefault", { id: plcId });
+    const taken = new Set(setups.map((s) => s.name.toLowerCase()));
+    if (!taken.has(base.toLowerCase())) return base;
+    let n = 2;
+    while (taken.has(`${base} ${n}`.toLowerCase())) n += 1;
+    return `${base} ${n}`;
+  };
+
+  const saveSetup = async () => {
+    if (!planPlatform || busy) return;
+    if (!selectedSetup) {
+      setNewName(suggestName());
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const saved = await updateWiringSetup(selectedSetup.id, { platform: planPlatform, data });
+      setSetups((prev) => sortSetups(prev.map((s) => (s.id === saved.id ? saved : s))));
+      setBaseline(choiceSignature(planPlatform, data));
+      setNotice(t("plcWizard.setupSavedNotice", { name: saved.name }));
+    } catch (err) {
+      setError(storageError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const createSetup = async () => {
+    const name = (newName ?? "").trim();
+    if (!name || !planPlatform || busy) return;
+    if (setups.some((s) => s.name.toLowerCase() === name.toLowerCase())) {
+      setError(t("plcWizard.setupNameTaken", { name }));
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const created = await createWiringSetup(plant.id, name, planPlatform, data);
+      setSetups((prev) => sortSetups([...prev, created]));
+      setBaseline(choiceSignature(planPlatform, data));
+      setSetupId(created.id);
+      setNewName(null);
+      setNotice(t("plcWizard.setupSavedNotice", { name: created.name }));
+    } catch (err) {
+      setError(storageError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeSetup = async () => {
+    if (!selectedSetup || busy) return;
+    if (!window.confirm(t("plcWizard.setupDeleteConfirm", { name: selectedSetup.name }))) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await deleteWiringSetup(selectedSetup.id);
+      setSetups((prev) => prev.filter((s) => s.id !== selectedSetup.id));
+      setSetupId(null);
+    } catch (err) {
+      setError(storageError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const downloadCsv = () => {
+    if (!plan) return;
+    const blob = new Blob([planToCsv(plan)], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `wiring-${plcId}-${ctrl.platform}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const printSheet = () => {
+    if (!plan) return;
+    const w = window.open("", "_blank", "width=960,height=720");
+    if (!w) return;
+    const title = `${plant.name} · ${plcId} · ${platformMeta.label}`;
+    const head = [
+      t("wiring.terminal"),
+      t("wiring.unit"),
+      t("wiring.signal"),
+      t("wiring.type"),
+      t("wiring.symbol"),
+    ]
+      .map((h) => `<th>${escapeHtml(h)}</th>`)
+      .join("");
+    const modules = plan.modules
+      .filter((m) => m.rows.length > 0)
+      .map((m) => {
+        const rows = m.rows
+          .map(
+            (r) =>
+              `<tr><td>${escapeHtml(r.terminal)}</td><td>${escapeHtml(r.signal.tag)}</td><td>${escapeHtml(
+                t(r.signal.labelKey)
+              )}</td><td>${r.cls.toUpperCase()}</td><td>${escapeHtml(r.signal.symbol)}</td></tr>`
+          )
+          .join("");
+        const address = m.address
+          ? ` <small>${escapeHtml(t("wiring.address"))} ${escapeHtml(m.address)}</small>`
+          : "";
+        return `<h2>${escapeHtml(m.label)}${address}</h2><table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>`;
+      })
+      .join("");
+    const parts = plan.parts
+      .map((p) => `<li><b>${p.qty}×</b> ${escapeHtml(p.name)}</li>`)
+      .join("");
+    w.document.write(
+      `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>` +
+        "<style>body{font:13px system-ui,sans-serif;margin:24px;color:#111}h1{font-size:18px}" +
+        "h2{font-size:14px;margin:18px 0 6px}table{border-collapse:collapse;width:100%}" +
+        "th,td{border:1px solid #ccc;padding:4px 6px;text-align:left}" +
+        "th{background:#f3f3f3;font-size:11px;text-transform:uppercase}" +
+        "td{font-family:ui-monospace,Menlo,monospace;font-size:12px}small{color:#666;font-weight:400}" +
+        "h2,table{break-inside:avoid}</style></head><body>" +
+        `<h1>${escapeHtml(title)}</h1>${modules}<h2>${escapeHtml(t("wiring.parts"))}</h2><ul>${parts}</ul>` +
+        "</body></html>"
+    );
+    w.document.close();
+    w.focus();
+    w.print();
+  };
+
+  const installCommand = token
+    ? `curl -fsSL ${publicSetupOrigin()}${SETUP_SCRIPT_PATH} | sudo bash -s -- --token ${token.token}`
+    : "";
+  const tokenExpired = token ? Date.parse(token.expiresAt) < Date.now() && !tokenUsed : false;
+
+  const copyCommand = async () => {
+    if (!installCommand) return;
+    try {
+      await navigator.clipboard.writeText(installCommand);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2500);
+    } catch {
+      window.prompt(t("piSetup.copyFallback"), installCommand);
+    }
+  };
+
+  const currentCloud = plan && anchorId ? planToCloud(plan, anchorId, false) : null;
+  const planChanged =
+    cloud !== null &&
+    currentCloud !== null &&
+    (cloudPlanSignature(cloud.rows) !== cloudPlanSignature(currentCloud.rows) ||
+      cloud.platform !== planPlatform);
+  const reportAgeS = report?.at ? (Date.now() - new Date(report.at).getTime()) / 1000 : null;
+  const reportOnline = reportAgeS !== null && reportAgeS < 30;
+  const ctrlState: "notSent" | "changed" | "running" | "waiting" | "sentOff" = !cloud
+    ? "notSent"
+    : planChanged
+      ? "changed"
+      : cloud.active
+        ? reportOnline
+          ? "running"
+          : "waiting"
+        : "sentOff";
+
+  const sendPlan = async () => {
+    if (!plan || !planPlatform || !anchorId || busy || plan.conflicts.length > 0) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const next = planToCloud(plan, anchorId, cloud?.active ?? false, {
+        id: selectedSetup?.id ?? null,
+        name: selectedSetup?.name ?? null,
+        data,
+      });
+      await publishDevicePlan(anchorId, next, { ...hardwareConfig() });
+      lastSentRef.current = next.updated_at;
+      setCloud(next);
+      setBaseline(choiceSignature(planPlatform, data));
+      setNotice(t("plcWizard.sentOk", { plc: plcId }));
+      notifyDeviceUpdated(anchorId);
+      await onSaved();
+    } catch (err) {
+      setError(storageError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const setRunning = async (active: boolean) => {
+    if (!cloud || !anchorId || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const next: CloudPlan = { ...cloud, active, updated_at: new Date().toISOString() };
+      await publishDevicePlan(anchorId, next);
+      lastSentRef.current = next.updated_at;
+      setCloud(next);
+      notifyDeviceUpdated(anchorId);
+    } catch (err) {
+      setError(storageError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runTest = async (symbol: string, cls: string) => {
+    if (!anchorId) return;
+    setTestedSymbol(symbol);
+    try {
+      await requestOutputTest(anchorId, symbol, cls === "do" ? true : 50);
+    } catch {
+      // The loop check below shows whether the controller picked it up.
+    }
+    window.setTimeout(() => setTestedSymbol(null), 6000);
+  };
+
+  const formatValue = (v: boolean | number | null | undefined) =>
+    v === null || v === undefined
+      ? "–"
+      : typeof v === "boolean"
+        ? v
+          ? t("common.on")
+          : t("common.off")
+        : String(Math.round(v * 10) / 10);
+
+  // --- Steps ---------------------------------------------------------------
+
+  const stepController = (
+    <div className="plc-wiz__body plc-wiz__body--form">
+      {!canEdit ? <p className="plc-wiz__callout">{t("plcWizard.readOnly")}</p> : null}
+      <section className="plc-wiz__card plc-wiz__id-card">
+        <label className="ctrl-modal__field">
+          <span className="ctrl-modal__label">{t("controllerPanel.plcIdLabel")}</span>
+          <input
+            className="ctrl-modal__input ctrl-modal__input--mono plc-wiz__id-input"
+            value={ctrl.unit_id ?? ""}
+            placeholder="PLC-101"
+            disabled={!canEdit || busy}
+            onChange={(e) =>
+              setCtrl((prev) => ({ ...prev, unit_id: e.target.value.toUpperCase() }))
+            }
+          />
+        </label>
+        <p className="ctrl-modal__hint">
+          {device
+            ? t("controllerPanel.plcIdHint", { unit: processLabel })
+            : t("plcWizard.plcIdHintNew")}
+        </p>
+      </section>
+
+      <section className="plc-wiz__card">
+        <p className="ctrl-modal__label">{t("controllerPanel.platformLabel")}</p>
+        <PlatformPicker
+          platforms={CONTROLLER_PLATFORMS.map((p) => p.id)}
+          value={ctrl.platform}
+          disabled={!canEdit || busy}
+          onChange={onSelectPlatform}
+        />
+      </section>
+
+      <section className="plc-wiz__card">
+        <p className="ctrl-modal__label">{t("controllerPanel.modulesLabel")}</p>
+        {platformMeta.family === "revpi" ? (
+          <ModuleSteppers
+            counts={data.moduleCounts}
+            disabled={!canEdit || busy}
+            onChange={(type, count) =>
+              patchData({ moduleCounts: { ...data.moduleCounts, [type]: count } })
+            }
+          />
+        ) : (
+          <p className="wire-hint">
+            {platformMeta.family === "rpi" ? t("plcWizard.modulesPi") : t("plcWizard.modulesPlc")}
+          </p>
+        )}
+      </section>
+
+      <details className="plc-wiz__card plc-wiz__advanced">
+        <summary>{t("plcWizard.advanced")}</summary>
+        <div className="ctrl-modal__row2">
+          <label className="ctrl-modal__field">
+            <span className="ctrl-modal__label">{t("controllerPanel.protocolLabel")}</span>
+            <select
+              className="ctrl-modal__input"
+              value={ctrl.protocol}
+              disabled={!canEdit || busy}
+              onChange={(e) =>
+                setCtrl((prev) => ({ ...prev, protocol: e.target.value as ControllerProtocol }))
+              }
+            >
+              {CONTROLLER_PROTOCOLS.map((proto) => (
+                <option key={proto.id} value={proto.id}>
+                  {proto.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="ctrl-modal__field">
+            <span className="ctrl-modal__label">{t("controllerPanel.hostLabel")}</span>
+            <input
+              className="ctrl-modal__input ctrl-modal__input--mono"
+              value={ctrl.host ?? ""}
+              placeholder={platformMeta.family === "rpi" ? "rpi-reactor01.local" : "revpi-mbr01.local"}
+              disabled={!canEdit || busy}
+              onChange={(e) => setCtrl((prev) => ({ ...prev, host: e.target.value }))}
+            />
+          </label>
+          <label className="ctrl-modal__field">
+            <span className="ctrl-modal__label">{t("controllerPanel.pollLabel")}</span>
+            <input
+              className="ctrl-modal__input ctrl-modal__input--mono"
+              type="number"
+              min={250}
+              step={250}
+              value={pollText}
+              disabled={!canEdit || busy}
+              onChange={(e) => setPollText(e.target.value)}
+            />
+          </label>
+        </div>
+      </details>
+    </div>
+  );
+
+  const setupsBar = (
+    <div className="plc-wiz__setups">
+      <label className="plc-wiz__setup-field">
+        <span className="ctrl-modal__label">{t("plcWizard.setup")}</span>
+        <select
+          className="ctrl-modal__input"
+          value={setupId ?? ""}
+          disabled={busy || setupsState !== "ready"}
+          onChange={(e) => applySetup(e.target.value)}
+        >
+          <option value="">{t("plcWizard.setupDraft")}</option>
+          {setups.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name} · {CONTROLLER_PLATFORM_BY_ID[s.platform].shortLabel}
+            </option>
+          ))}
+        </select>
+      </label>
+      {newName !== null ? (
+        <form
+          className="plc-wiz__setup-new"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void createSetup();
+          }}
+        >
+          <input
+            className="ctrl-modal__input"
+            value={newName}
+            autoFocus
+            maxLength={80}
+            aria-label={t("plcWizard.setupName")}
+            placeholder={t("plcWizard.setupName")}
+            onChange={(e) => setNewName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.stopPropagation();
+                setNewName(null);
+              }
+            }}
+          />
+          <button type="submit" className="plc-wiz__btn plc-wiz__btn--accent" disabled={busy || !newName.trim()}>
+            {t("plcWizard.setupCreate")}
+          </button>
+          <button type="button" className="plc-wiz__btn" onClick={() => setNewName(null)}>
+            {t("common.cancel")}
+          </button>
+        </form>
+      ) : (
+        <div className="plc-wiz__setup-actions">
+          <button
+            type="button"
+            className="plc-wiz__btn plc-wiz__btn--accent"
+            disabled={!canEdit || busy || setupsState !== "ready" || (Boolean(selectedSetup) && !dirty)}
+            onClick={() => void saveSetup()}
+          >
+            {t("plcWizard.setupSave")}
+          </button>
+          <button
+            type="button"
+            className="plc-wiz__btn"
+            disabled={!canEdit || busy || setupsState !== "ready"}
+            onClick={() => setNewName(suggestName())}
+          >
+            {t("plcWizard.setupSaveAs")}
+          </button>
+          <button
+            type="button"
+            className="plc-wiz__btn plc-wiz__btn--danger"
+            disabled={!canEdit || busy || !selectedSetup}
+            onClick={() => void removeSetup()}
+          >
+            {t("plcWizard.setupDelete")}
+          </button>
+        </div>
+      )}
+      <span
+        className={`plc-wiz__setup-state${
+          selectedSetup ? (dirty ? " is-dirty" : " is-saved") : ""
+        }`}
+      >
+        {setupsState === "loading"
+          ? t("common.loading")
+          : selectedSetup
+            ? dirty
+              ? t("plcWizard.setupDirty")
+              : setupUsers.length > 0
+                ? t("plcWizard.setupUsedBy", { list: setupUsers.join(", ") })
+                : t("plcWizard.setupSaved")
+            : t("plcWizard.setupNotSaved")}
+      </span>
+      {setupsState === "missing" ? (
+        <p className="plc-wiz__callout plc-wiz__setups-msg">
+          {t("plcWizard.setupsMissing", { file: PLC_SETUP_SQL })}
+        </p>
+      ) : setupsState === "error" ? (
+        <p className="plc-wiz__callout plc-wiz__callout--error plc-wiz__setups-msg">
+          {t("plcWizard.setupsError", { error: setupsError ?? "" })}
+        </p>
+      ) : null}
+    </div>
+  );
+
+  const stepWiring = !planPlatform ? (
+    <div className="plc-wiz__body plc-wiz__body--form">
+      <section className="plc-wiz__card plc-wiz__empty">
+        <p>{t("plcWizard.noWiringPlc")}</p>
+      </section>
+    </div>
+  ) : signals.length === 0 || !plan ? (
+    <div className="plc-wiz__body plc-wiz__body--form">
+      <section className="plc-wiz__card plc-wiz__empty">
+        <p>{t("wiring.noSignals")}</p>
+      </section>
+    </div>
+  ) : (
+    <div className="plc-wiz__body plc-wiz__body--wiring">
+      {setupsBar}
+      <div className="plc-wiz__split">
+        <div className="plc-wiz__pane plc-wiz__pane--signals">
+          <div className="plc-wiz__pane-head">
+            <strong>{t("plcWizard.signals")}</strong>
+            <div className="plc-wiz__pills">
+              {ELECTRICAL_CLASSES.map((cls) => (
+                <span key={cls} className="wire-pill" data-class={cls} title={t(`wiring.class.${cls}`)}>
+                  <strong>
+                    <RollNumber value={plan.counts[cls]} />
+                  </strong>{" "}
+                  {cls.toUpperCase()}
+                </span>
+              ))}
+            </div>
+          </div>
+          <p className="wire-hint">{t("plcWizard.signalsHint")}</p>
+          <SignalList
+            signals={signals}
+            isWired={(sig) => isSignalWired(sig, { includeFeedback, disabled: disabledSet })}
+            rowBySignal={rowBySignal}
+            analogTemp={analogTemp}
+            platform={planPlatform}
+            disabled={!canEdit}
+            onToggle={(sig, on) =>
+              sig.feedback
+                ? patchData({ feedback: toggleId(data.feedback, sig.id, on) })
+                : patchData({ disabled: toggleId(data.disabled, sig.id, !on) })
+            }
+            onToggleGroup={(group, on) => {
+              let next = data.disabled;
+              for (const sig of group) next = toggleId(next, sig.id, !on);
+              patchData({ disabled: next });
+            }}
+            onProbe={(id, analog) =>
+              setData((prev) => ({
+                ...prev,
+                analogTemp: toggleId(prev.analogTemp, id, analog),
+                overrides: omitKey(prev.overrides, id),
+                assignments: omitKey(prev.assignments, id),
+              }))
+            }
+            options={plan.options}
+            overrides={data.overrides}
+            conflicts={conflictsBySignal}
+            claimedBy={claimedBy}
+            describe={describe}
+            onPin={pinSignal}
+            onResolve={(id) => pinSignal(id, null)}
+            picking={picking}
+            onPick={setPicking}
+            highlight={highlight}
+            onHover={setHighlight}
+          />
+        </div>
+
+        <div className="plc-wiz__pane plc-wiz__pane--board">
+          {issues.length > 0 ? (
+            <section className="plc-wiz__issues is-bad" aria-live="polite">
+              <strong>{t("plcWizard.conflicts", { count: issues.length })}</strong>
+              <ul>
+                {issues.map((c) => (
+                  <li key={`${c.kind}:${c.pin}:${c.signalId}`}>
+                    <button type="button" onClick={() => flashRow(c.signalId)}>
+                      {c.kind === "taken"
+                        ? `${c.terminal ?? c.pin}: ${[c.signalId, ...c.others].map(describe).join(" ↔ ")}`
+                        : `${describe(c.signalId)}: ${
+                            c.kind === "wrong_type"
+                              ? t("plcWizard.conflict.wrongType", { terminal: c.terminal ?? c.pin })
+                              : t("plcWizard.conflict.missingModule")
+                          }`}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <p>{t("plcWizard.conflictsBlock")}</p>
+            </section>
+          ) : (
+            <section className="plc-wiz__issues is-ok" aria-live="polite">
+              <span className="plc-wiz__ok-mark" aria-hidden="true">
+                ✓
+              </span>
+              <strong>{t("plcWizard.noConflicts")}</strong>
+            </section>
+          )}
+          {claimedCount > 0 ? (
+            <p className="plc-wiz__callout">{t("plcWizard.claimedCount", { count: claimedCount })}</p>
+          ) : null}
+          {plan.warnings.map((w) => (
+            <p key={w} className="plc-wiz__callout">
+              {t(w)}
+            </p>
+          ))}
+
+          <div className="plc-wiz__pane-head">
+            <strong>{t("plcWizard.board")}</strong>
+          </div>
+          <p className="wire-hint">
+            {pickingInfo
+              ? t("plcWizard.pickHint", { signal: describe(pickingInfo.signalId) })
+              : t("plcWizard.boardHint")}
+          </p>
+          <ModuleBoard
+            modules={plan.modules}
+            shortLabel={shortLabel}
+            describe={describe}
+            picking={pickingInfo}
+            highlight={highlight}
+            onHover={setHighlight}
+            onChannel={(pin, usedBy) => {
+              if (pickingInfo) {
+                pinSignal(pickingInfo.signalId, pin);
+                setPicking(null);
+                return;
+              }
+              if (usedBy[0]) flashRow(usedBy[0]);
+            }}
+          />
+
+          <details className="plc-wiz__parts">
+            <summary>{t("wiring.parts")}</summary>
+            <ul>
+              {plan.parts.map((part) => (
+                <li key={part.name}>
+                  <span className="plc-wiz__qty">{part.qty}×</span> {part.name}
+                  {part.add > 0 ? (
+                    <span className="wire-tag wire-tag--add">{t("wiring.partsAdd", { n: part.add })}</span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </details>
+          <div className="plc-wiz__sheet-actions">
+            <button type="button" className="plc-wiz__btn" onClick={printSheet}>
+              {t("plcWizard.print")}
+            </button>
+            <button type="button" className="plc-wiz__btn" onClick={downloadCsv}>
+              {t("wiring.csv")}
+            </button>
+            <button
+              type="button"
+              className="plc-wiz__btn"
+              disabled={!canEdit}
+              onClick={() => {
+                if (window.confirm(t("plcWizard.reassignConfirm"))) {
+                  patchData({ overrides: {}, assignments: {} });
+                }
+              }}
+            >
+              {t("wiring.reset")}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  const anchorName = anchorDevice
+    ? parsePlantTag(anchorDevice.config)?.full || anchorDevice.name
+    : (tokenStatus?.deviceName ?? "");
+
+  const timeline: { key: string; label: string; state: "done" | "active" | "todo" }[] = [
+    {
+      key: "created",
+      label: t("plcWizard.status.created"),
+      state: token ? "done" : tokenError || !canAdminPlant(plant.role) ? "todo" : "active",
+    },
+    {
+      key: "signedIn",
+      label: t("plcWizard.status.signedIn"),
+      state: tokenStatus?.lastSeenAt || tokenUsed ? "done" : token ? "active" : "todo",
+    },
+    {
+      key: "paired",
+      label: tokenUsed
+        ? t("plcWizard.status.paired", { device: anchorName })
+        : t("plcWizard.status.pairedPending"),
+      state: tokenUsed ? "done" : tokenStatus?.lastSeenAt ? "active" : "todo",
+    },
+    {
+      key: "online",
+      label: t("plcWizard.status.online"),
+      state: tokenUsed && anchorOnline ? "done" : tokenUsed ? "active" : "todo",
+    },
+  ];
+
+  const stepInstall =
+    anchorPaired && !reinstall && !token ? (
+      <div className="plc-wiz__body plc-wiz__body--form">
+        <section className="plc-wiz__card plc-wiz__connected">
+          <span className={`plc-wiz__badge${anchorOnline ? " is-ok" : ""}`}>
+            <span className="plc-wiz__dot" aria-hidden="true" />
+            {anchorOnline ? t("controllerPanel.hb.online") : t("controllerPanel.hb.offline")}
+          </span>
+          <h3 className="plc-wiz__h3">{t("plcWizard.alreadyPaired", { device: anchorName })}</h3>
+          <p className="wire-hint">{t("plcWizard.alreadyPairedHint")}</p>
+          {live?.hostname || anchorCreds[0]?.label ? (
+            <p className="wire-mono plc-wiz__host">{live?.hostname || anchorCreds[0]?.label}</p>
+          ) : null}
+          {canAdminPlant(plant.role) ? (
+            <button
+              type="button"
+              className="plc-wiz__btn"
+              disabled={busy}
+              onClick={() => {
+                setReinstall(true);
+                void makeToken();
+              }}
+            >
+              {t("plcWizard.installAnother")}
+            </button>
+          ) : null}
+        </section>
+      </div>
+    ) : (
+      <div className="plc-wiz__body plc-wiz__body--install">
+        <section className="plc-wiz__card plc-wiz__howto-card">
+          <h3 className="plc-wiz__h3">
+            {t("plcWizard.installTitle", { platform: platformMeta.shortLabel })}
+          </h3>
+          <p className="wire-hint">{t("plcWizard.installLede")}</p>
+          <ol className="plc-wiz__howto">
+            <li>{t("plcWizard.installStep1")}</li>
+            <li>{t("plcWizard.installStep2")}</li>
+            <li>{t("plcWizard.installStep3")}</li>
+            <li>{t("plcWizard.installStep4")}</li>
+          </ol>
+        </section>
+
+        <section className="plc-wiz__card plc-wiz__cmd-card">
+          <span className="ctrl-modal__label">{t("plcWizard.commandLabel")}</span>
+          {!canAdminPlant(plant.role) ? (
+            <p className="plc-wiz__callout">{t("plcWizard.notAdmin")}</p>
+          ) : tokenError ? (
+            <p className="plc-wiz__callout plc-wiz__callout--error">{tokenError}</p>
+          ) : (
+            <pre
+              className={`plc-wiz__cmd${token ? "" : " is-loading"}${tokenExpired ? " is-expired" : ""}`}
+              tabIndex={0}
+            >
+              {token ? installCommand : t("plcWizard.creating")}
+            </pre>
+          )}
+          <div className="plc-wiz__cmd-actions">
+            <button
+              type="button"
+              className={`plc-wiz__btn plc-wiz__btn--accent${copied ? " is-done" : ""}`}
+              disabled={!token || tokenExpired}
+              onClick={() => void copyCommand()}
+            >
+              {copied ? t("plcWizard.copied") : t("plcWizard.copy")}
+            </button>
+            <button
+              type="button"
+              className="plc-wiz__btn"
+              disabled={busy || !canAdminPlant(plant.role)}
+              onClick={() => void makeToken()}
+            >
+              {t("plcWizard.newCommand")}
+            </button>
+            {token ? (
+              <span className="wire-hint">
+                {tokenExpired
+                  ? t("plcWizard.expired")
+                  : t("plcWizard.expires", {
+                      time: new Date(token.expiresAt).toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      }),
+                    })}
+              </span>
+            ) : null}
+          </div>
+        </section>
+
+        <section className="plc-wiz__card">
+          <ol className="plc-wiz__timeline">
+            {timeline.map((item) => (
+              <li key={item.key} className={`is-${item.state}`}>
+                <span className="plc-wiz__tl-dot" aria-hidden="true">
+                  {item.state === "done" ? "✓" : ""}
+                </span>
+                <span>{item.label}</span>
+              </li>
+            ))}
+          </ol>
+          {anchorElsewhere ? (
+            <p className="plc-wiz__callout">
+              {t("plcWizard.otherPlant", { device: tokenStatus?.deviceName ?? "" })}
+            </p>
+          ) : null}
+        </section>
+      </div>
+    );
+
+  const manualWiring = anchorDevice ? parsePiWiring(anchorDevice.config) : [];
+
+  const stepSend = !anchorId ? (
+    <div className="plc-wiz__body plc-wiz__body--form">
+      <section className="plc-wiz__card plc-wiz__empty">
+        <p>{t("plcWizard.sendWaiting")}</p>
+      </section>
+    </div>
+  ) : anchorElsewhere ? (
+    <div className="plc-wiz__body plc-wiz__body--form">
+      <section className="plc-wiz__card plc-wiz__empty">
+        <p>{t("plcWizard.otherPlant", { device: tokenStatus?.deviceName ?? "" })}</p>
+      </section>
+    </div>
+  ) : !planPlatform || !plan ? (
+    <div className="plc-wiz__body plc-wiz__body--form">
+      <section className="plc-wiz__card plc-wiz__empty">
+        <p>{planPlatform ? t("wiring.noSignals") : t("plcWizard.noWiringPlc")}</p>
+      </section>
+    </div>
+  ) : (
+    <div className="plc-wiz__body plc-wiz__body--send">
+      <section className="plc-wiz__card plc-wiz__send">
+        <div className="plc-wiz__send-head">
+          <h3 className="plc-wiz__h3">{t("plcWizard.sendTitle", { plc: plcId })}</h3>
+          <span className={`plc-wiz__state is-${ctrlState}`}>{t(`wiring.state.${ctrlState}`)}</span>
+        </div>
+        <p className="wire-hint">
+          {t("plcWizard.paired", { device: anchorName })} ·{" "}
+          {selectedSetup
+            ? dirty
+              ? `${selectedSetup.name} (${t("plcWizard.setupDirty")})`
+              : selectedSetup.name
+            : t("plcWizard.setupDraft")}
+        </p>
+        <p className="wire-hint">{t("plcWizard.sendLede")}</p>
+        {plan.conflicts.length > 0 ? (
+          <div className="plc-wiz__callout plc-wiz__callout--error">
+            <span>{t("plcWizard.conflictsBlock")}</span>{" "}
+            <button type="button" className="plc-wiz__link" onClick={() => void goTo(2)}>
+              {t("plcWizard.backToWiring")}
+            </button>
+          </div>
+        ) : null}
+        {planChanged ? <p className="plc-wiz__callout">{t("wiring.changed")}</p> : null}
+        <div className="plc-wiz__send-row">
+          <button
+            type="button"
+            className="ctrl-modal__primary plc-wiz__send-btn"
+            disabled={
+              busy || !canEditAnchor || plan.conflicts.length > 0 || plan.rows.length === 0
+            }
+            onClick={() => void sendPlan()}
+          >
+            {cloud ? t("plcWizard.sendAgain") : t("plcWizard.sendButton")}
+          </button>
+          {cloud ? (
+            <span className="wire-hint">
+              {t("wiring.sentAt", {
+                time: cloud.updated_at ? new Date(cloud.updated_at).toLocaleString() : "–",
+                count: cloud.rows.length,
+              })}
+            </span>
+          ) : null}
+        </div>
+        <div className="plc-wiz__run">
+          <label className="plc-wiz__switch">
+            <input
+              type="checkbox"
+              role="switch"
+              checked={cloud?.active ?? false}
+              disabled={busy || !cloud || !canEditAnchor}
+              onChange={(e) => void setRunning(e.target.checked)}
+            />
+            <span className="plc-wiz__switch-track" aria-hidden="true" />
+          </label>
+          <div>
+            <strong>{t("wiring.active")}</strong>
+            <p className="wire-hint">{t("wiring.activeHint")}</p>
+          </div>
+        </div>
+      </section>
+
+      {cloud ? (
+        <section className="plc-wiz__card">
+          <div className="plc-wiz__send-head">
+            <h3 className="plc-wiz__h3">{t("wiring.loopCheck")}</h3>
+            <span className={`wire-tag${reportOnline ? "" : " wire-tag--add"}`}>
+              {reportOnline ? t("wiring.online") : t("wiring.offline")}
+            </span>
+            {report?.simulated ? <span className="wire-tag">{t("wiring.simulated")}</span> : null}
+          </div>
+          {cloud.active ? null : <p className="wire-hint">{t("wiring.loopInactive")}</p>}
+          <div className="plc-wiz__table-wrap">
+            <table className="plc-wiz__table">
+              <thead>
+                <tr>
+                  <th>{t("wiring.terminal")}</th>
+                  <th>{t("wiring.unit")}</th>
+                  <th>{t("wiring.signal")}</th>
+                  <th>{t("wiring.command")}</th>
+                  <th>{t("wiring.liveValue")}</th>
+                  <th>{t("wiring.status")}</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {plan.rows.map((row) => {
+                  const st = report?.channels[row.signal.symbol];
+                  const isOutput = row.cls === "do" || row.cls === "ao";
+                  return (
+                    <tr key={row.signal.id}>
+                      <td className="wire-mono">{row.terminal}</td>
+                      <td className="wire-mono">{row.signal.tag}</td>
+                      <td>{t(row.signal.labelKey)}</td>
+                      <td className="wire-mono">{isOutput ? formatValue(st?.o) : ""}</td>
+                      <td className="wire-mono">{formatValue(st?.v)}</td>
+                      <td>
+                        {st?.ok === true ? "✓" : st?.ok === false ? t("wiring.check") : "–"}
+                        {st?.n ? ` (${st.n})` : ""}
+                      </td>
+                      <td>
+                        {isOutput ? (
+                          <button
+                            type="button"
+                            className="plc-wiz__btn plc-wiz__btn--small"
+                            disabled={
+                              !cloud.active || !reportOnline || testedSymbol !== null || !canEditAnchor
+                            }
+                            title={t("wiring.testHint")}
+                            onClick={() => void runTest(row.signal.symbol, row.cls)}
+                          >
+                            {testedSymbol === row.signal.symbol ? "…" : t("wiring.test")}
+                          </button>
+                        ) : null}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : null}
+
+      <details className="plc-wiz__card plc-wiz__details">
+        <summary>
+          {t("plcWizard.manualWiring")} ({manualWiring.length})
+        </summary>
+        <p className="wire-hint">{t("plcWizard.manualWiringHint")}</p>
+        {manualWiring.length === 0 ? (
+          <p className="wire-hint">{t("plcWizard.manualWiringEmpty")}</p>
+        ) : (
+          <ul className="plc-wiz__manual">
+            {manualWiring.map((wire, idx) => (
+              <li key={`${wire.name}-${idx}`}>
+                <strong>{wire.name}</strong>
+                <span className="wire-mono">
+                  {formatWireSource(wire)} · {wire.role} · {wire.driver}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </details>
+
+      <details className="plc-wiz__card plc-wiz__details">
+        <summary>{t("wiring.notes")}</summary>
+        <ul className="plc-wiz__notes">
+          <li>{planPlatform === "raspberry_pi" ? t("wiring.hint.pi") : t("wiring.hint.revpi")}</li>
+          <li>{t("wiring.scaleNote")}</li>
+        </ul>
+      </details>
+    </div>
+  );
+
+  const title = device ? t("plcWizard.title") : t("plcWizard.titleNew");
+  const eyebrow = device
+    ? t("controllerPanel.forProcess", { unit: processLabel })
+    : t("plcWizard.eyebrowNew", { plant: plant.name });
+  const footHint =
+    step === 2 && plan && plan.conflicts.length > 0
+      ? t("plcWizard.conflicts", { count: issues.length })
+      : null;
+
+  return createPortal(
+    <div className="ctrl-modal" role="presentation">
+      <button
+        type="button"
+        className="ctrl-modal__backdrop"
+        aria-label={t("common.close")}
+        onClick={requestClose}
+      />
+      <div
+        className={`ctrl-modal__dialog plc-wiz${step >= 2 ? " is-wide" : ""}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+      >
+        <div className="ctrl-modal__head plc-wiz__head">
+          <div className="ctrl-modal__head-left">
+            <span key={plcId} className="ctrl-modal__tag plc-wiz__tag">
+              {plcId}
+            </span>
+            <div>
+              <p className="ctrl-modal__eyebrow">{eyebrow}</p>
+              <h2 className="ctrl-modal__title">{title}</h2>
+            </div>
+          </div>
+          <ol className="plc-wiz__steps" aria-label={t("plcWizard.stepsLabel")}>
+            {STEPS.map(({ n, key }) => {
+              const state =
+                n < step ? "done" : n === step ? "current" : n <= maxStep ? "reached" : "todo";
+              return (
+                <li key={key} className={`plc-wiz__step is-${state}`}>
+                  <button
+                    type="button"
+                    disabled={busy || n > maxStep || n === step}
+                    aria-current={n === step ? "step" : undefined}
+                    onClick={() => void goTo(n)}
+                  >
+                    <span className="plc-wiz__step-num">{n < step ? "✓" : n}</span>
+                    <span className="plc-wiz__step-label">{t(`plcWizard.steps.${key}`)}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+          <button
+            type="button"
+            className="ctrl-modal__close"
+            onClick={requestClose}
+            aria-label={t("common.close")}
+          >
+            ×
+          </button>
+        </div>
+
+        <div key={step} className="plc-wiz__stage">
+          {step === 1
+            ? stepController
+            : step === 2
+              ? stepWiring
+              : step === 3
+                ? stepInstall
+                : stepSend}
+        </div>
+
+        <div className="ctrl-modal__foot">
+          <div className="ctrl-modal__foot-meta">
+            {error ? <p className="ctrl-modal__error">{error}</p> : null}
+            {!error && notice ? <p className="ctrl-modal__ok">{notice}</p> : null}
+            {!error && !notice && footHint ? <p className="ctrl-modal__error">{footHint}</p> : null}
+          </div>
+          <div className="ctrl-modal__foot-actions">
+            <button
+              type="button"
+              className="ctrl-modal__cancel"
+              disabled={busy}
+              onClick={() => (step === 1 ? requestClose() : void goTo((step - 1) as Step))}
+            >
+              {step === 1 ? t("common.close") : t("plcWizard.back")}
+            </button>
+            {step === 1 ? (
+              <button
+                type="button"
+                className="ctrl-modal__primary"
+                disabled={busy}
+                onClick={() => void goTo(2)}
+              >
+                {busy ? t("deviceSettings.saving") : t("plcWizard.continueWiring")} →
+              </button>
+            ) : step === 2 ? (
+              <button
+                type="button"
+                className="ctrl-modal__primary"
+                disabled={busy}
+                onClick={() => void goTo(3)}
+              >
+                {t("plcWizard.continueInstall")} →
+              </button>
+            ) : step === 3 ? (
+              <button
+                type="button"
+                className="ctrl-modal__primary"
+                disabled={busy || !anchorPaired}
+                onClick={() => void goTo(4)}
+              >
+                {t("plcWizard.continueSend")} →
+              </button>
+            ) : (
+              <button type="button" className="ctrl-modal__primary" onClick={requestClose}>
+                {t("plcWizard.done")}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}

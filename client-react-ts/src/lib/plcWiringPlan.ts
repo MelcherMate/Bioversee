@@ -413,6 +413,15 @@ export type PlanRow = {
   channelId: string;
 };
 
+/** One channel of a module, for the board view. */
+export type PlanModuleChannel = {
+  id: string;
+  terminal: string;
+  classes: ElectricalClass[];
+  /** Signal ids on this channel (more than one is a conflict). */
+  usedBy: string[];
+};
+
 export type PlanModule = {
   key: string;
   type: PlanModuleType;
@@ -420,6 +429,37 @@ export type PlanModule = {
   address: string | null;
   extra: boolean;
   rows: PlanRow[];
+  channels: PlanModuleChannel[];
+};
+
+/**
+ * `taken`: two signals share one channel. `wrong_type`: the chosen channel
+ * can't carry this kind of signal. `missing_module`: the chosen channel is on
+ * a module this controller can't have.
+ */
+export type PlanConflictKind = "taken" | "wrong_type" | "missing_module";
+
+export type PlanConflict = {
+  signalId: string;
+  kind: PlanConflictKind;
+  /** `moduleKey|channelId` the conflict is about. */
+  pin: string;
+  /** Printed terminal, when the channel exists. */
+  terminal: string | null;
+  /** Other signals on the same channel (kind `taken`). */
+  others: string[];
+};
+
+/** A channel a signal of one class can be moved to. */
+export type PlanChannelOption = {
+  /** `moduleKey|channelId` */
+  pin: string;
+  moduleKey: string;
+  moduleLabel: string;
+  channelId: string;
+  terminal: string;
+  /** Signal ids on this channel right now. */
+  usedBy: string[];
 };
 
 /** `add` is how many of `qty` the user still has to buy (0 = already owned). */
@@ -437,6 +477,10 @@ export type WiringPlan = {
   warnings: string[];
   /** Persist and pass back as `previous` so wired channels never move. */
   assignments: Record<string, string>;
+  /** Pins that clash or can't be honoured. Sending is blocked while any exist. */
+  conflicts: PlanConflict[];
+  /** Channels each class can be pinned to (1-Wire probes are not pinnable). */
+  options: Record<ElectricalClass, PlanChannelOption[]>;
 };
 
 export type PlanInput = {
@@ -452,7 +496,39 @@ export type PlanInput = {
   analogTemperature?: ReadonlySet<string>;
   /** Earlier `assignments`: `signalId -> moduleKey|channelId`. */
   previous?: Readonly<Record<string, string>>;
+  /** Channels the user picked by hand (`signalId -> moduleKey|channelId`). They win over everything else. */
+  overrides?: Readonly<Record<string, string>>;
 };
+
+const PI_MODULE_TYPES: PlanModuleType[] = [
+  "gpio",
+  "mcp23017",
+  "ads1115",
+  "mcp4728",
+  "onewire",
+];
+
+/** `moduleKey|channelId` -> parts, or null when it isn't a known module. */
+export function parsePin(pin: string): {
+  moduleKey: string;
+  type: PlanModuleType;
+  index: number;
+  channelId: string;
+} | null {
+  const sep = pin.lastIndexOf("|");
+  if (sep < 0) return null;
+  const moduleKey = pin.slice(0, sep);
+  const channelId = pin.slice(sep + 1);
+  const hash = moduleKey.indexOf("#");
+  if (hash < 0 || !channelId) return null;
+  const type = moduleKey.slice(0, hash) as PlanModuleType;
+  const index = Number(moduleKey.slice(hash + 1));
+  if (!Number.isInteger(index) || index < 1 || index > 16) return null;
+  if (!PLAN_REVPI_MODULES.includes(type) && !PI_MODULE_TYPES.includes(type)) {
+    return null;
+  }
+  return { moduleKey, type, index, channelId };
+}
 
 export function isSignalWired(
   signal: PlanSignal,
@@ -521,37 +597,84 @@ export function buildWiringPlan(input: PlanInput): WiringPlan {
     wiredSignals.push({ signal, cls });
   }
 
-  const placed = new Map<string, { mod: ModuleInstance; channel: Channel; cls: ElectricalClass }>();
+  type Placement = {
+    mod: ModuleInstance;
+    channel: Channel;
+    cls: ElectricalClass;
+    pinned: boolean;
+  };
+  const placed = new Map<string, Placement>();
+  /** `moduleKey|channelId` -> signal ids on it. */
+  const occupancy = new Map<string, string[]>();
+  const conflicts: PlanConflict[] = [];
   const warnings: string[] = [];
+  const pinKey = (mod: ModuleInstance, channel: Channel) => `${mod.key}|${channel.id}`;
+  const occupy = (signalId: string, p: Placement) => {
+    placed.set(signalId, p);
+    const key = pinKey(p.mod, p.channel);
+    occupancy.set(key, [...(occupancy.get(key) ?? []), signalId]);
+    p.mod.used.set(p.channel.id, signalId);
+  };
+  const fitsPlatform = (type: PlanModuleType) => isPi === !type.startsWith("revpi_");
 
-  // 1. Keep every channel that was wired before.
+  // 1. Channels the user picked by hand.
   for (const { signal, cls } of wiredSignals) {
-    const prev = input.previous?.[signal.id];
-    if (!prev) continue;
-    const sep = prev.lastIndexOf("|");
-    if (sep < 0) continue;
-    const modKey = prev.slice(0, sep);
-    const chanId = prev.slice(sep + 1);
-    const hash = modKey.indexOf("#");
-    if (hash < 0) continue;
-    const type = modKey.slice(0, hash) as PlanModuleType;
-    const index = Number(modKey.slice(hash + 1));
-    if (!Number.isInteger(index) || index < 1 || index > 16) continue;
-    const knownType =
-      PLAN_REVPI_MODULES.includes(type) ||
-      ["gpio", "mcp23017", "ads1115", "mcp4728", "onewire"].includes(type);
-    if (!knownType) continue;
-    if (isPi !== !type.startsWith("revpi_")) continue;
-    const mod = ensureModule(type, index);
-    const channel = mod.unlimited
-      ? { id: chanId, terminal: `GPIO4 (pin 7) · 1-Wire probe ${chanId.replace("ow", "")}` }
-      : (mod.classes[cls] ?? []).find((c) => c.id === chanId);
-    if (!channel || mod.used.has(channel.id)) continue;
-    mod.used.set(channel.id, signal.id);
-    placed.set(signal.id, { mod, channel, cls });
+    const pin = input.overrides?.[signal.id];
+    if (!pin) continue;
+    const parsed = parsePin(pin);
+    // 1-Wire probes are numbered by the bus, not by hand.
+    if (parsed?.type === "onewire") continue;
+    if (!parsed || !fitsPlatform(parsed.type)) {
+      conflicts.push({
+        signalId: signal.id,
+        kind: "missing_module",
+        pin,
+        terminal: null,
+        others: [],
+      });
+      continue;
+    }
+    const mod = ensureModule(parsed.type, parsed.index);
+    const channel = (mod.classes[cls] ?? []).find((c) => c.id === parsed.channelId);
+    if (!channel) {
+      const elsewhere = ELECTRICAL_CLASSES.flatMap((k) => mod.classes[k] ?? []).find(
+        (c) => c.id === parsed.channelId
+      );
+      conflicts.push({
+        signalId: signal.id,
+        kind: elsewhere ? "wrong_type" : "missing_module",
+        pin,
+        terminal: elsewhere?.terminal ?? null,
+        others: [],
+      });
+      continue;
+    }
+    occupy(signal.id, { mod, channel, cls, pinned: true });
   }
 
-  // 2. Put new signals on the first free channel, adding modules when full.
+  // 2. Keep every channel that was wired before. A hand-picked channel on the
+  //    same spot is reported as a conflict instead of silently moving wires.
+  for (const { signal, cls } of wiredSignals) {
+    if (placed.has(signal.id)) continue;
+    const prev = input.previous?.[signal.id];
+    const parsed = prev ? parsePin(prev) : null;
+    if (!parsed || !fitsPlatform(parsed.type)) continue;
+    const mod = ensureModule(parsed.type, parsed.index);
+    const channel = mod.unlimited
+      ? cls === "rtd" && /^ow\d+$/.test(parsed.channelId)
+        ? {
+            id: parsed.channelId,
+            terminal: `GPIO4 (pin 7) · 1-Wire probe ${parsed.channelId.replace("ow", "")}`,
+          }
+        : undefined
+      : (mod.classes[cls] ?? []).find((c) => c.id === parsed.channelId);
+    if (!channel) continue;
+    const occupants = occupancy.get(pinKey(mod, channel)) ?? [];
+    if (occupants.some((id) => !placed.get(id)?.pinned)) continue;
+    occupy(signal.id, { mod, channel, cls, pinned: false });
+  }
+
+  // 3. Put new signals on the first free channel, adding modules when full.
   for (const { signal, cls } of wiredSignals) {
     if (placed.has(signal.id)) continue;
     let target: { mod: ModuleInstance; channel: Channel } | null = null;
@@ -568,13 +691,33 @@ export function buildWiringPlan(input: PlanInput): WiringPlan {
       if (!free) continue;
       target = { mod, channel: free };
     }
-    target.mod.used.set(target.channel.id, signal.id);
-    placed.set(signal.id, { ...target, cls });
+    occupy(signal.id, { ...target, cls, pinned: false });
+  }
+
+  for (const [pin, ids] of occupancy) {
+    if (ids.length < 2) continue;
+    const terminal = placed.get(ids[0]!)?.channel.terminal ?? null;
+    for (const id of ids) {
+      conflicts.push({
+        signalId: id,
+        kind: "taken",
+        pin,
+        terminal,
+        others: ids.filter((other) => other !== id),
+      });
+    }
   }
 
   const planModules: PlanModule[] = [];
   const allRows: PlanRow[] = [];
   const assignments: Record<string, string> = {};
+  const options: Record<ElectricalClass, PlanChannelOption[]> = {
+    do: [],
+    di: [],
+    ao: [],
+    ai: [],
+    rtd: [],
+  };
   for (const mod of modules) {
     const rows: PlanRow[] = [];
     for (const { signal } of wiredSignals) {
@@ -600,6 +743,40 @@ export function buildWiringPlan(input: PlanInput): WiringPlan {
     );
     // Hide modules the plant does not use unless the user owns them.
     if (rows.length === 0 && mod.extra) continue;
+
+    const channels = new Map<string, PlanModuleChannel>();
+    for (const cls of ELECTRICAL_CLASSES) {
+      const list = mod.unlimited
+        ? rows
+            .filter((r) => r.cls === cls)
+            .map((r) => ({ id: r.channelId, terminal: r.terminal }))
+        : (mod.classes[cls] ?? []);
+      for (const c of list) {
+        const usedBy = occupancy.get(`${mod.key}|${c.id}`) ?? [];
+        const entry = channels.get(c.id);
+        if (entry) {
+          if (!entry.classes.includes(cls)) entry.classes.push(cls);
+        } else {
+          channels.set(c.id, {
+            id: c.id,
+            terminal: c.terminal,
+            classes: [cls],
+            usedBy,
+          });
+        }
+        if (!mod.unlimited) {
+          options[cls].push({
+            pin: `${mod.key}|${c.id}`,
+            moduleKey: mod.key,
+            moduleLabel: mod.label,
+            channelId: c.id,
+            terminal: c.terminal,
+            usedBy,
+          });
+        }
+      }
+    }
+
     planModules.push({
       key: mod.key,
       type: mod.type,
@@ -607,6 +784,7 @@ export function buildWiringPlan(input: PlanInput): WiringPlan {
       address: mod.address,
       extra: mod.extra,
       rows,
+      channels: [...channels.values()],
     });
     allRows.push(...rows);
   }
@@ -637,6 +815,8 @@ export function buildWiringPlan(input: PlanInput): WiringPlan {
     counts,
     warnings,
     assignments,
+    conflicts,
+    options,
   };
 }
 
@@ -740,6 +920,150 @@ export function planToCsv(plan: WiringPlan): string {
   return lines.join("\n");
 }
 
+// --- Saved setups ---------------------------------------------------------
+
+/** Everything a saved wiring setup stores; the plan is rebuilt from it. */
+export type WiringSetupData = {
+  /** Owned RevPi modules, by type. */
+  moduleCounts: Partial<Record<PlanModuleType, number>>;
+  /** Optional feedback inputs that are switched on. */
+  feedback: string[];
+  /** Signals left out of the plan. */
+  disabled: string[];
+  /** Temperature probes read through 4–20 mA. */
+  analogTemp: string[];
+  /** Channels picked by hand: `signalId -> moduleKey|channelId`. */
+  overrides: Record<string, string>;
+  /** Every channel of the last plan, so wired channels never move. */
+  assignments: Record<string, string>;
+};
+
+export const PLAN_MODULE_MAX = 4;
+
+export function isPlanPlatform(value: unknown): value is PlanPlatform {
+  return PLAN_PLATFORMS.includes(value as PlanPlatform);
+}
+
+export function defaultModuleCounts(
+  platform: PlanPlatform
+): Partial<Record<PlanModuleType, number>> {
+  const counts: Partial<Record<PlanModuleType, number>> = {};
+  for (const m of defaultPlanModules(platform)) counts[m] = (counts[m] ?? 0) + 1;
+  return counts;
+}
+
+/** Module counts from a controller's module list (`["revpi_dio", "revpi_dio", …]`). */
+export function moduleCountsFromList(
+  modules: readonly string[]
+): Partial<Record<PlanModuleType, number>> {
+  const counts: Partial<Record<PlanModuleType, number>> = {};
+  for (const m of modules) {
+    if (!PLAN_REVPI_MODULES.includes(m as PlanModuleType)) continue;
+    const type = m as PlanModuleType;
+    counts[type] = Math.min(PLAN_MODULE_MAX, (counts[type] ?? 0) + 1);
+  }
+  return counts;
+}
+
+export function moduleListFromCounts(
+  platform: PlanPlatform,
+  counts: Partial<Record<PlanModuleType, number>>
+): PlanModuleType[] {
+  if (platform === "raspberry_pi") return [];
+  const list: PlanModuleType[] = [];
+  for (const type of PLAN_REVPI_MODULES) {
+    for (let i = 0; i < (counts[type] ?? 0); i += 1) list.push(type);
+  }
+  return list;
+}
+
+export function emptySetupData(platform: PlanPlatform): WiringSetupData {
+  return {
+    moduleCounts: defaultModuleCounts(platform),
+    feedback: [],
+    disabled: [],
+    analogTemp: [],
+    overrides: {},
+    assignments: {},
+  };
+}
+
+function stringList(raw: unknown): string[] {
+  return Array.isArray(raw)
+    ? [...new Set(raw.filter((v): v is string => typeof v === "string"))]
+    : [];
+}
+
+function pinRecord(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof value === "string" && parsePin(value)) out[key] = value;
+  }
+  return out;
+}
+
+export function parseSetupData(raw: unknown, platform: PlanPlatform): WiringSetupData {
+  const base = emptySetupData(platform);
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return base;
+  const o = raw as Record<string, unknown>;
+  let moduleCounts = base.moduleCounts;
+  if (o.moduleCounts && typeof o.moduleCounts === "object" && !Array.isArray(o.moduleCounts)) {
+    moduleCounts = {};
+    for (const type of PLAN_REVPI_MODULES) {
+      const n = (o.moduleCounts as Record<string, unknown>)[type];
+      if (typeof n === "number" && Number.isInteger(n) && n > 0) {
+        moduleCounts[type] = Math.min(PLAN_MODULE_MAX, n);
+      }
+    }
+  }
+  return {
+    moduleCounts,
+    feedback: stringList(o.feedback),
+    disabled: stringList(o.disabled),
+    analogTemp: stringList(o.analogTemp),
+    overrides: pinRecord(o.overrides),
+    assignments: pinRecord(o.assignments),
+  };
+}
+
+/** Order-independent fingerprint, to tell whether a draft differs from what was saved. */
+export function setupSignature(platform: string, data: WiringSetupData): string {
+  const sortedRecord = (r: Record<string, string>) =>
+    Object.keys(r)
+      .sort()
+      .map((k) => [k, r[k]]);
+  return JSON.stringify([
+    platform,
+    platform === "raspberry_pi"
+      ? []
+      : PLAN_REVPI_MODULES.map((type) => data.moduleCounts[type] ?? 0),
+    [...data.feedback].sort(),
+    [...data.disabled].sort(),
+    [...data.analogTemp].sort(),
+    sortedRecord(data.overrides),
+    sortedRecord(data.assignments),
+  ]);
+}
+
+/** Build the plan a setup describes for the current plant. */
+export function buildPlanFromSetup(
+  signals: PlanSignal[],
+  platform: PlanPlatform,
+  data: WiringSetupData
+): WiringPlan {
+  return buildWiringPlan({
+    signals,
+    platform,
+    modules: moduleListFromCounts(platform, data.moduleCounts),
+    includeFeedback: new Set(data.feedback),
+    disabled: new Set(data.disabled),
+    analogTemperature: new Set(data.analogTemp),
+    previous: data.assignments,
+    overrides: data.overrides,
+  });
+}
+
 // --- Cloud format ---------------------------------------------------------
 
 /** One wired signal as the controller reads it. */
@@ -764,12 +1088,24 @@ export type CloudPlan = {
   anchor_device_id: string;
   updated_at: string;
   rows: CloudPlanRow[];
+  /** Saved setup the plan was built from (null for an unsaved draft). */
+  setup_id: string | null;
+  setup_name: string | null;
+  /** The choices behind the plan, so the setup wizard can reopen them. */
+  setup_data: WiringSetupData | null;
+};
+
+export type CloudPlanSource = {
+  id: string | null;
+  name: string | null;
+  data: WiringSetupData | null;
 };
 
 export function planToCloud(
   plan: WiringPlan,
   anchorDeviceId: string,
-  active: boolean
+  active: boolean,
+  source: CloudPlanSource = { id: null, name: null, data: null }
 ): CloudPlan {
   const rows: CloudPlanRow[] = [];
   for (const mod of plan.modules) {
@@ -794,6 +1130,9 @@ export function planToCloud(
     anchor_device_id: anchorDeviceId,
     updated_at: new Date().toISOString(),
     rows,
+    setup_id: source.id,
+    setup_name: source.name,
+    setup_data: source.data,
   };
 }
 
@@ -808,17 +1147,22 @@ export function parseCloudPlan(raw: unknown): CloudPlan | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const o = raw as Record<string, unknown>;
   if (!Array.isArray(o.rows)) return null;
+  const platform = isPlanPlatform(o.platform) ? o.platform : "revpi_connect";
   return {
     version: 1,
     active: o.active === true,
-    platform: PLAN_PLATFORMS.includes(o.platform as PlanPlatform)
-      ? (o.platform as PlanPlatform)
-      : "revpi_connect",
+    platform,
     anchor_device_id: typeof o.anchor_device_id === "string" ? o.anchor_device_id : "",
     updated_at: typeof o.updated_at === "string" ? o.updated_at : "",
     rows: o.rows.filter(
       (r): r is CloudPlanRow => Boolean(r) && typeof r === "object"
     ),
+    setup_id: typeof o.setup_id === "string" && o.setup_id ? o.setup_id : null,
+    setup_name: typeof o.setup_name === "string" && o.setup_name ? o.setup_name : null,
+    setup_data:
+      o.setup_data && typeof o.setup_data === "object"
+        ? parseSetupData(o.setup_data, platform)
+        : null,
   };
 }
 

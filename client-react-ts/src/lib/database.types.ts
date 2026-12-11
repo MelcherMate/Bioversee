@@ -87,6 +87,39 @@ export type Database = {
         };
         Relationships: [];
       };
+      wiring_setups: {
+        Row: {
+          id: string;
+          plant_id: string;
+          name: string;
+          platform: string;
+          setup: Json;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          plant_id: string;
+          name: string;
+          platform: string;
+          setup?: Json;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          plant_id?: string;
+          name?: string;
+          platform?: string;
+          setup?: Json;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       plant_connections: {
         Row: {
           id: string;
@@ -567,13 +600,17 @@ export type Database = {
         Args: { p_plant_id: string };
         Returns: undefined;
       };
-      get_plant_wiring_plan: {
-        Args: { p_plant_id: string };
+      create_pi_install_token: {
+        Args: { p_plant_id: string; p_payload?: Json };
         Returns: Json;
       };
-      set_plant_wiring_plan: {
-        Args: { p_plant_id: string; p_plan: Json | null };
-        Returns: undefined;
+      get_pi_install_token_status: {
+        Args: { p_token_id: string };
+        Returns: Json;
+      };
+      set_device_plc_plan: {
+        Args: { p_device_id: string; p_plan: Json | null; p_controller?: Json | null };
+        Returns: Json;
       };
       list_my_plants: {
         Args: Record<string, never>;
