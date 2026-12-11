@@ -309,7 +309,7 @@
   "devices": {
     "bioreactor": "Bioreactor",
     "pressure_vessel": "Pressure Vessel",
-    "membrane_bioreactor": "Membrane MBR",
+    "membrane_bioreactor": "Membrane bioreactor",
     "water_purifier": "Water Purifier",
     "pipe_fitting": "Pipe fitting",
     "bioreactorDesc": "Culture vessel with pumps, rotor, and aerator.",
@@ -633,7 +633,7 @@
     "loadingBioreactor": "Loading your bioreactor…",
     "loadingWaterPurifier": "Loading your water purifier…",
     "loadingPressureVessel": "Loading your pressure vessel…",
-    "loadingMbr": "Loading your membrane MBR…",
+    "loadingMbr": "Loading your membrane bioreactor…",
     "pumps": "Pumps",
     "motion": "Mixing",
     "warmWater": "Warm water",

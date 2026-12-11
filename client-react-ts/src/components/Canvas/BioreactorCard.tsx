@@ -1,4 +1,13 @@
-import { useEffect, useId, useMemo, useRef, useState, memo, type CSSProperties } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  memo,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { APPLE_DEPTH_COLORS } from "../pressure-vessel/apple-depth-style";
 import { VESSEL_MAX_FILL_UNITS } from "../pressure-vessel/constants";
 import { PIPE_FILL, PIPE_METAL, PIPE_OD } from "../pressure-vessel/pipe-style";
@@ -45,6 +54,7 @@ import {
   layoutCssVars,
   OUTFLOW_WATER_WIDTH,
   type BioreactorLayout,
+  type VesselPipeRun,
 } from "./bioreactorLayout";
 import { StirredBubbleField } from "./StirredBubbleField";
 import "./Bioreactor.css";
@@ -573,7 +583,10 @@ function useDelayedActive(
 
 type ThermalJacketProps = {
   mode: JacketMode;
-  layout: BioreactorLayout;
+  layout: Pick<
+    BioreactorLayout,
+    "vessel" | "jacketThick" | "jacketPipeY" | "jacketSvg"
+  >;
   awaitExternal?: boolean;
   /** Shared plant loop temperature field (HX outlet → around → return). */
   tempField?: ThermalLoopField | null;
@@ -678,7 +691,7 @@ function PipeFlowmeter({
   );
 }
 
-function ThermalJacket({
+export function ThermalJacket({
   mode,
   layout,
   awaitExternal = false,
@@ -761,7 +774,12 @@ function ThermalJacket({
 
   return (
     <div className={`thermal-jacket ${modeClass}`}>
-      <svg className="thermal-jacket__svg" viewBox={viewBox} aria-hidden>
+      <svg
+        className="thermal-jacket__svg"
+        viewBox={viewBox}
+        style={{ left, top, width, height }}
+        aria-hidden
+      >
         <defs>
           <filter
             id={`${prefix}-metal`}
@@ -959,7 +977,12 @@ function doseColor(mode: DoseMode) {
   return null;
 }
 
-function doseDripFallPx(fillUnits: number, layout: BioreactorLayout) {
+/** Geometry the lid dose valve needs: its own box plus the water column. */
+type DoseValveLayout = Pick<BioreactorLayout, "dose"> & {
+  waterClip: Pick<BioreactorLayout["waterClip"], "top" | "height">;
+};
+
+function doseDripFallPx(fillUnits: number, layout: DoseValveLayout) {
   const fillRatio = Math.min(1, Math.max(0, fillUnits / VESSEL_MAX_FILL_UNITS));
   const tipAbsY = layout.dose.svgTop + layout.dose.tipY;
   const surfaceAbsY =
@@ -970,7 +993,7 @@ function doseDripFallPx(fillUnits: number, layout: BioreactorLayout) {
 type DoseInjectionValveProps = {
   mode: DoseMode;
   fillUnits: number;
-  layout: BioreactorLayout;
+  layout: DoseValveLayout;
   awaitExternal?: boolean;
 };
 
@@ -979,7 +1002,7 @@ type DoseInjectionValveProps = {
  * tip drips into the headspace. Outflow flushes forward last: after the dosing
  * skid and plant pipe clear, the nozzle slug travels out the tip.
  */
-function DoseInjectionValve({
+export function DoseInjectionValve({
   mode,
   fillUnits,
   layout,
@@ -1288,12 +1311,12 @@ function aeratorDiffuserLevel(val: number) {
 
 type AeratorSupplyProps = {
   aeratorVal: number;
-  layout: BioreactorLayout;
+  layout: Pick<BioreactorLayout, "aerator">;
   awaitExternal?: boolean;
   onAirAtSpargerChange?: (ready: boolean) => void;
 };
 
-function AeratorSupply({
+export function AeratorSupply({
   aeratorVal,
   layout,
   awaitExternal = false,
@@ -1789,18 +1812,30 @@ function pipeFlowAtSensor(tail: number, head: number, sensorDist: number) {
 }
 
 /**
- * Lid fill nozzle on the flat apex (inner + outer still horizontal),
- * just clear of the agitator shaft — vertical drop, plus a short supply run
- * to the left or right unless the inlet comes straight down.
+ * Vessel water pipe: swept metal with elbow weld collars, a flange where it
+ * passes through the shell, an inline flowmeter and the water slug. The
+ * bioreactor fill inlet and drain use it, and so do the membrane bioreactor's
+ * inlet, drain and permeate line.
  */
-function FillInletPipe({
-  layout,
+export function VesselWaterPipe({
+  run,
+  className,
+  waterColor,
+  waterWidth,
   waterTail = 0,
   waterHead = 0,
+  children,
 }: {
-  layout: BioreactorLayout;
+  run: VesselPipeRun;
+  /** Root class; the SVG gets `${className}__svg` (canvas layer + hit-test CSS). */
+  className: string;
+  waterColor: string;
+  waterWidth: number;
+  /** Water slug ends along the centerline, measured from where water enters. */
   waterTail?: number;
   waterHead?: number;
+  /** Extra instruments in the pipe SVG's local coords, drawn above the water. */
+  children?: ReactNode;
 }) {
   const prefix = useId().replace(/:/g, "");
   const {
@@ -1811,26 +1846,23 @@ function FillInletPipe({
     svgTop,
     svgWidth,
     svgHeight,
-    viewBox,
     joint,
     meter,
-  } = layout.fillInlet;
+  } = run;
   const swept = useMemo(
     () => buildVesselSweptPath(points, WATER_PIPE_ELBOW_RADIUS),
     [points],
   );
-  const pipeTail = Math.max(0, waterTail);
-  const pipeHead = Math.max(pipeTail, waterHead);
-  const segStart = Math.max(0, pipeTail);
-  const segEnd = Math.max(segStart, Math.min(pipeHead, pipePathLength));
+  const segStart = Math.max(0, waterTail);
+  const segEnd = Math.max(segStart, Math.min(waterHead, pipePathLength));
   const segLen = Math.max(0, segEnd - segStart);
-  const flowLit = pipeFlowAtSensor(pipeTail, pipeHead, meter.distance);
+  const flowLit = pipeFlowAtSensor(waterTail, waterHead, meter.distance);
 
   return (
-    <div className="br-fill-inlet" aria-hidden>
+    <div className={className} aria-hidden>
       <svg
-        className="br-fill-inlet__svg"
-        viewBox={viewBox}
+        className={`${className}__svg`}
+        viewBox={`0 0 ${svgWidth} ${svgHeight}`}
         style={{ left: svgLeft, top: svgTop, width: svgWidth, height: svgHeight }}
         overflow="visible"
       >
@@ -1864,8 +1896,8 @@ function FillInletPipe({
             d={swept.d}
             pathLength={pipePathLength}
             fill="none"
-            stroke={APPLE_DEPTH_COLORS.cyan}
-            strokeWidth={PIPE_WATER_WIDTH}
+            stroke={waterColor}
+            strokeWidth={waterWidth}
             strokeLinecap="butt"
             strokeLinejoin="round"
             strokeDasharray={`${segLen} ${pipePathLength}`}
@@ -1879,8 +1911,36 @@ function FillInletPipe({
           pipeOd={pipeOd}
           lit={flowLit}
         />
+        {children}
       </svg>
     </div>
+  );
+}
+
+/**
+ * Lid fill nozzle on the flat apex (inner + outer still horizontal),
+ * just clear of the agitator shaft — vertical drop, plus a short supply run
+ * to the left or right unless the inlet comes straight down.
+ */
+function FillInletPipe({
+  layout,
+  waterTail = 0,
+  waterHead = 0,
+}: {
+  layout: BioreactorLayout;
+  waterTail?: number;
+  waterHead?: number;
+}) {
+  const tail = Math.max(0, waterTail);
+  return (
+    <VesselWaterPipe
+      run={layout.fillInlet}
+      className="br-fill-inlet"
+      waterColor={APPLE_DEPTH_COLORS.cyan}
+      waterWidth={PIPE_WATER_WIDTH}
+      waterTail={tail}
+      waterHead={Math.max(tail, waterHead)}
+    />
   );
 }
 
@@ -1896,84 +1956,15 @@ function BottomOutflow({
   waterHead?: number;
   riseLength?: number;
 }) {
-  const prefix = useId().replace(/:/g, "");
-  const {
-    pipeOd,
-    pipePathLength,
-    svgLeft,
-    svgTop,
-    svgWidth,
-    svgHeight,
-    points,
-    joint,
-    meter,
-  } = layout.outflow;
-  const swept = useMemo(
-    () => buildVesselSweptPath(points, WATER_PIPE_ELBOW_RADIUS),
-    [points],
-  );
-  const pipeTail = Math.max(riseLength, waterTail) - riseLength;
-  const pipeHead = waterHead - riseLength;
-  const segStart = Math.max(0, pipeTail);
-  const segEnd = Math.max(segStart, pipeHead);
-  const segLen = Math.max(0, Math.min(segEnd, pipePathLength) - segStart);
-  const flowLit = pipeFlowAtSensor(pipeTail, pipeHead, meter.distance);
-
   return (
-    <div className="br-outflow" aria-hidden>
-      <svg
-        className="br-outflow__svg"
-        viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-        style={{ left: svgLeft, top: svgTop, width: svgWidth, height: svgHeight }}
-        overflow="visible"
-      >
-        <defs>
-          <filter
-            id={`${prefix}-metal`}
-            x="-30%"
-            y="-30%"
-            width="160%"
-            height="160%"
-          >
-            <feDropShadow
-              dx="1"
-              dy="2"
-              stdDeviation="1.2"
-              floodColor="#000"
-              floodOpacity="0.18"
-            />
-          </filter>
-        </defs>
-        <g filter={`url(#${prefix}-metal)`}>
-          <VesselWaterPipeMetal
-            d={swept.d}
-            od={pipeOd}
-            seams={swept.seams}
-          />
-          <PipeShellJoint cx={joint.x} cy={joint.y} pipeOd={pipeOd} />
-        </g>
-        {segLen > 0 ? (
-          <path
-            d={swept.d}
-            pathLength={pipePathLength}
-            fill="none"
-            stroke={APPLE_DEPTH_COLORS.blue}
-            strokeWidth={OUTFLOW_WATER_WIDTH}
-            strokeLinecap="butt"
-            strokeLinejoin="round"
-            strokeDasharray={`${segLen} ${pipePathLength}`}
-            strokeDashoffset={-segStart}
-          />
-        ) : null}
-        <PipeFlowmeter
-          x={meter.x}
-          y={meter.y}
-          rotate={meter.rotate}
-          pipeOd={pipeOd}
-          lit={flowLit}
-        />
-      </svg>
-    </div>
+    <VesselWaterPipe
+      run={layout.outflow}
+      className="br-outflow"
+      waterColor={APPLE_DEPTH_COLORS.blue}
+      waterWidth={OUTFLOW_WATER_WIDTH}
+      waterTail={Math.max(riseLength, waterTail) - riseLength}
+      waterHead={waterHead - riseLength}
+    />
   );
 }
 

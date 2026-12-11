@@ -778,6 +778,7 @@ button.bp-tag-plate:hover {
 /* Their open-end rings go too, so a hidden system cannot be wired by accident. */
 .cp-line__canvas.is-layer-hidden-water .bp-reactor .react-flow__handle[data-handleid="inlet"],
 .cp-line__canvas.is-layer-hidden-water .bp-reactor .react-flow__handle[data-handleid="outlet"],
+.cp-line__canvas.is-layer-hidden-water .bp-reactor .react-flow__handle[data-handleid="permeate"],
 .cp-line__canvas.is-layer-hidden-air .bp-reactor .react-flow__handle[data-handleid="air"],
 .cp-line__canvas.is-layer-hidden-thermal .bp-reactor .react-flow__handle[data-handleid="jacket_in"],
 .cp-line__canvas.is-layer-hidden-thermal .bp-reactor .react-flow__handle[data-handleid="jacket_out"] {

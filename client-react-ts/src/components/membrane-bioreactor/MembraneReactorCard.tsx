@@ -1,4 +1,4 @@
-import { memo, useMemo } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import type {
   BioreactorPiping,
   FluidMotionFactors,
@@ -10,10 +10,17 @@ import {
   type MembraneReactorEquipment,
   type UvSourcePlacement,
 } from "../../lib/membraneReactorConfig";
-import { AIR_PIPE_OD, DOSE_PIPE_OD, THERMAL_PIPE_OD } from "../../lib/pipeMedia";
+import {
+  AeratorSupply,
+  DoseInjectionValve,
+  ThermalJacket,
+  VesselWaterPipe,
+  type DoseMode,
+  type JacketMode,
+} from "../Canvas/BioreactorCard";
 import { waterWidthForOd } from "../Canvas/bioreactorLayout";
 import { StirredBubbleField } from "../Canvas/StirredBubbleField";
-import type { DoseMode, JacketMode } from "../Canvas/BioreactorCard";
+import { APPLE_DEPTH_COLORS } from "../pressure-vessel/apple-depth-style";
 import { VESSEL_MAX_FILL_UNITS } from "../pressure-vessel/constants";
 import { PIPE_METAL } from "../pressure-vessel/pipe-style";
 import { useSpringFillUnits } from "../pressure-vessel/useSpringFillUnits";
@@ -41,6 +48,13 @@ export type MembraneReactorCardProps = {
   tmpKpa?: number;
   jacketMode?: JacketMode;
   doseMode?: DoseMode;
+  /**
+   * When plant pipes feed the jacket / dose / air ports, delay the vessel-side
+   * fill so the utility appears to arrive from the plant first (bioreactor).
+   */
+  jacketAwaitExternal?: boolean;
+  doseAwaitExternal?: boolean;
+  airAwaitExternal?: boolean;
   fluidMotion?: FluidMotionFactors;
   sensorAlarms?: {
     temperature?: boolean;
@@ -59,38 +73,83 @@ const SLURRY_PARTICLES = Array.from({ length: 22 }, (_, i) => ({
   delaySec: ((i * 0.33) % 3.5).toFixed(2),
 }));
 
-function StainlessPipePath({
-  d,
-  od,
-  liquidColor,
-  liquidActive = false,
-  flowClass,
+/** Transmembrane-pressure gauge standing on the permeate run. */
+function TmpGauge({
+  x,
+  y,
+  pipeOd,
+  alarm,
 }: {
-  d: string;
-  od: number;
-  liquidColor?: string;
-  liquidActive?: boolean;
-  flowClass?: string;
+  x: number;
+  y: number;
+  pipeOd: number;
+  alarm: boolean;
 }) {
-  const innerW = waterWidthForOd(od);
   return (
-    <g fill="none" strokeLinecap="round" strokeLinejoin="round">
-      <path d={d} stroke={PIPE_METAL.stroke} strokeWidth={od + 4} />
-      <path d={d} stroke={PIPE_METAL.base} strokeWidth={od} />
-      <path
-        d={d}
-        stroke={PIPE_METAL.core}
-        strokeWidth={Math.max(2, od * 0.34)}
-        opacity={0.72}
+    <g transform={`translate(${x} ${y})`}>
+      <line
+        x1="0"
+        y1={-pipeOd / 2}
+        x2="0"
+        y2="-28"
+        stroke={PIPE_METAL.stroke}
+        strokeWidth="4"
       />
-      {liquidColor && liquidActive ? (
-        <path
-          d={d}
-          stroke={liquidColor}
-          strokeWidth={innerW}
-          className={flowClass}
-        />
-      ) : null}
+      <circle
+        cx="0"
+        cy="-44"
+        r="18"
+        fill="#f8fafc"
+        stroke={alarm ? "#ef4444" : PIPE_METAL.stroke}
+        strokeWidth="2.5"
+      />
+      <text
+        x="0"
+        y="-40"
+        textAnchor="middle"
+        fontSize="11"
+        fontWeight="800"
+        fill={alarm ? "#dc2626" : "#1e293b"}
+      >
+        TMP
+      </text>
+      <circle cx="13" cy="-56" r="4.5" fill={alarm ? "#ef4444" : "#22a05b"} />
+    </g>
+  );
+}
+
+/** Top-mounted lid probe with its status lamp. */
+function LidProbe({
+  x,
+  top,
+  length,
+  alarm,
+}: {
+  x: number;
+  top: number;
+  length: number;
+  alarm: boolean;
+}) {
+  return (
+    <g transform={`translate(${x} ${top})`}>
+      <rect
+        x="-5"
+        y="0"
+        width="10"
+        height={length}
+        rx="3"
+        fill={PIPE_METAL.base}
+        stroke={PIPE_METAL.stroke}
+        strokeWidth="1.5"
+      />
+      <circle
+        cx="0"
+        cy="-6"
+        r="6"
+        fill={alarm ? "#ef4444" : "#22a05b"}
+        stroke={PIPE_METAL.stroke}
+        strokeWidth="1.5"
+      />
     </g>
   );
 }
@@ -107,26 +166,61 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
     MEMBRANE_ARCHITECTURE_PRESETS[props.architecture].hasInternalMembrane;
   const isFlatSheet = props.architecture === "submerged_flat_sheet";
 
+  const drainAnim = props.drainAnim;
+  const inletFill = props.inletFill;
   const rawFillUnits =
     props.fillUnits ?? Math.round(VESSEL_MAX_FILL_UNITS * 0.88);
+  const levelFillUnits =
+    drainAnim?.isLevelFrozen && drainAnim.frozenFillUnits != null
+      ? drainAnim.frozenFillUnits
+      : rawFillUnits;
   const levelFollowExact = Boolean(
-    props.inletFill?.isAnimating || props.drainAnim?.isAnimating
+    inletFill?.isAnimating ||
+      (drainAnim?.isAnimating && !drainAnim.isLevelFrozen)
   );
-  const { displayFillUnits, fillVelocity } = useSpringFillUnits(rawFillUnits, {
-    stiffness: 120,
-    damping: 0.68,
-    followExact: levelFollowExact,
-  });
+  const { displayFillUnits, fillVelocity } = useSpringFillUnits(
+    levelFillUnits,
+    {
+      stiffness: 120,
+      damping: 0.68,
+      followExact: levelFollowExact,
+    }
+  );
 
   const aeratorVal = props.equipment.aerator ? props.aeratorVal ?? 0 : 0;
   const rotorVal = props.equipment.stirrer ? props.rotorVal ?? 0 : 0;
   const rotorNorm = Math.min(1, Math.max(0, rotorVal / 300));
+  // Bubbles start once the supply riser has carried air to the sparger.
+  const airActive = aeratorVal > 0;
+  const [airAtSparger, setAirAtSparger] = useState(airActive);
+  useEffect(() => {
+    if (!airActive) setAirAtSparger(false);
+  }, [airActive]);
+  const bubbleAeratorVal = airActive && airAtSparger ? aeratorVal : 0;
   const waveVelocity =
-    fillVelocity + (aeratorVal / 100) * 28 + rotorNorm * 18;
+    fillVelocity + (bubbleAeratorVal / 100) * 28 + rotorNorm * 18;
   const fillRatio = Math.max(
     0,
     Math.min(1, displayFillUnits / VESSEL_MAX_FILL_UNITS)
   );
+  // The bubble canvas only spans the filled column: express the fixed sparger
+  // height as a share of it (same as the bioreactor).
+  const spargerSpawnBottomPct = Math.min(
+    92,
+    Math.max(2, layout.aerator.spawnBottomPctAtFull / Math.max(0.05, fillRatio))
+  );
+
+  // Inlet / drain slugs in pipe px, same mapping as the bioreactor.
+  const inletPipeLen = layout.fillInlet.pipePathLength;
+  const showInletWater = Boolean(inletFill && inletFill.head > inletFill.tail);
+  const inletTail =
+    showInletWater && inletFill ? Math.min(inletFill.tail, inletPipeLen) : 0;
+  const inletHead =
+    showInletWater && inletFill ? Math.min(inletFill.head, inletPipeLen) : 0;
+  const showDrainWater = Boolean(drainAnim && drainAnim.head > drainAnim.tail);
+  const drainRiseLength =
+    Math.min(1, Math.max(0, levelFillUnits / VESSEL_MAX_FILL_UNITS)) *
+    layout.outflow.columnHeight;
 
   const uvActive =
     props.equipment.uv_lamp &&
@@ -151,19 +245,7 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
     hasInternalMembrane &&
     props.equipment.backwash_valve &&
     Boolean(props.backwashOn);
-
-  const doseColor =
-    props.doseMode === "acid"
-      ? "#e11d48"
-      : props.doseMode === "base"
-        ? "#2563eb"
-        : undefined;
-  const jacketColor =
-    props.jacketMode === "warm"
-      ? "#e11d48"
-      : props.jacketMode === "cold"
-        ? "#41E0E0"
-        : undefined;
+  const permeateWater = permeateActive || backwashActive;
 
   return (
     <div
@@ -176,141 +258,6 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
       }}
       onMouseDown={props.onMouseDown}
     >
-      {/* Brushed Pipes & Utility Stubs */}
-      <svg
-        className="pmr-pipes-svg"
-        viewBox={`0 0 ${layout.cardWidth} ${layout.cardHeight}`}
-        width={layout.cardWidth}
-        height={layout.cardHeight}
-        aria-hidden
-      >
-        <StainlessPipePath
-          d={layout.inletPath}
-          od={layout.ports.inlet.pipeOd}
-          liquidColor="#2563eb"
-          liquidActive={Boolean(props.inletFill?.isAnimating)}
-          flowClass="pmr-flow-fwd"
-        />
-
-        {props.equipment.outflow ? (
-          <StainlessPipePath
-            d={layout.outletPath}
-            od={layout.ports.outlet.pipeOd}
-            liquidColor="#2563eb"
-            liquidActive={Boolean(props.drainAnim?.isAnimating)}
-            flowClass="pmr-flow-fwd"
-          />
-        ) : null}
-
-        {hasInternalMembrane && props.equipment.permeate_pump ? (
-          <StainlessPipePath
-            d={layout.permeatePath}
-            od={layout.ports.permeate.pipeOd}
-            liquidColor={backwashActive ? "#0ea5e9" : "#38bdf8"}
-            liquidActive={permeateActive || backwashActive}
-            flowClass={backwashActive ? "pmr-flow-rev" : "pmr-flow-fwd"}
-          />
-        ) : null}
-
-        {props.equipment.aerator ? (
-          <StainlessPipePath
-            d={layout.airPath}
-            od={AIR_PIPE_OD}
-            liquidColor="#f8fafc"
-            liquidActive={aeratorVal > 0}
-            flowClass="pmr-flow-rev"
-          />
-        ) : null}
-
-        {props.equipment.dosing ? (
-          <StainlessPipePath
-            d={layout.dosePath}
-            od={DOSE_PIPE_OD}
-            liquidColor={doseColor}
-            liquidActive={Boolean(doseColor)}
-            flowClass="pmr-flow-fwd"
-          />
-        ) : null}
-
-        {props.equipment.thermal_jacket ? (
-          <>
-            <StainlessPipePath
-              d={layout.jacketLeftPath}
-              od={THERMAL_PIPE_OD}
-              liquidColor={jacketColor}
-              liquidActive={Boolean(jacketColor)}
-              flowClass="pmr-flow-fwd"
-            />
-            <StainlessPipePath
-              d={layout.jacketRightPath}
-              od={THERMAL_PIPE_OD}
-              liquidColor={jacketColor}
-              liquidActive={Boolean(jacketColor)}
-              flowClass="pmr-flow-fwd"
-            />
-          </>
-        ) : null}
-
-        {/* TMP Transmitter mounted on permeate line */}
-        {hasInternalMembrane && props.equipment.sensor_tmp ? (
-          <g transform={`translate(${layout.ports.permeate.x - 86} ${layout.ports.permeate.y})`}>
-            <line x1="0" y1="0" x2="0" y2="-28" stroke={PIPE_METAL.stroke} strokeWidth="4" />
-            <circle
-              cx="0"
-              cy="-44"
-              r="18"
-              fill="#f8fafc"
-              stroke={tmpAlarm ? "#ef4444" : PIPE_METAL.stroke}
-              strokeWidth="2.5"
-            />
-            <text
-              x="0"
-              y="-40"
-              textAnchor="middle"
-              fontSize="11"
-              fontWeight="800"
-              fill={tmpAlarm ? "#dc2626" : "#1e293b"}
-            >
-              TMP
-            </text>
-            <circle
-              cx="13"
-              cy="-56"
-              r="4.5"
-              fill={tmpAlarm ? "#ef4444" : "#22a05b"}
-            />
-          </g>
-        ) : null}
-
-        {/* Top-mounted Temp / pH / UV Irradiance probes */}
-        {props.equipment.sensor_temperature ? (
-          <g transform={`translate(${layout.chamber.left + 44} ${layout.chamber.top - 16})`}>
-            <rect x="-5" y="0" width="10" height="118" rx="3" fill={PIPE_METAL.base} stroke={PIPE_METAL.stroke} strokeWidth="1.5" />
-            <circle
-              cx="0"
-              cy="-6"
-              r="6"
-              fill={props.sensorAlarms?.temperature ? "#ef4444" : "#22a05b"}
-              stroke={PIPE_METAL.stroke}
-              strokeWidth="1.5"
-            />
-          </g>
-        ) : null}
-        {props.equipment.sensor_ph ? (
-          <g transform={`translate(${layout.chamber.left + 74} ${layout.chamber.top - 16})`}>
-            <rect x="-5" y="0" width="10" height="134" rx="3" fill={PIPE_METAL.base} stroke={PIPE_METAL.stroke} strokeWidth="1.5" />
-            <circle
-              cx="0"
-              cy="-6"
-              r="6"
-              fill={props.sensorAlarms?.ph ? "#ef4444" : "#22a05b"}
-              stroke={PIPE_METAL.stroke}
-              strokeWidth="1.5"
-            />
-          </g>
-        ) : null}
-      </svg>
-
       {/* Main Glass & Steel Reaction Chamber */}
       <div
         className="reaction_chamber"
@@ -321,6 +268,23 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
           height: layout.chamber.height,
           borderRadius: layout.chamber.radius,
         }}
+      />
+
+      {props.equipment.thermal_jacket ? (
+        <ThermalJacket
+          mode={props.jacketMode ?? "idle"}
+          layout={layout}
+          awaitExternal={Boolean(props.jacketAwaitExternal)}
+        />
+      ) : null}
+
+      <VesselWaterPipe
+        run={layout.fillInlet}
+        className="br-fill-inlet"
+        waterColor={APPLE_DEPTH_COLORS.cyan}
+        waterWidth={waterWidthForOd(layout.fillInlet.pipeOd)}
+        waterTail={inletTail}
+        waterHead={Math.max(inletTail, inletHead)}
       />
 
       {/* Clipped Interior: Water, UV Halo, Catalyst Slurry, Membrane Modules, Bubbles */}
@@ -397,7 +361,8 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
               strokeWidth={1.6}
             />
             {layout.membraneZone.centersX.map((cx, i) => {
-              const localX = cx - layout.inner.left - layout.membraneZone.moduleWidth / 2;
+              const localX =
+                cx - layout.inner.left - layout.membraneZone.moduleWidth / 2;
               const localY = layout.membraneZone.top - layout.inner.top;
               const w = layout.membraneZone.moduleWidth;
               const h = layout.membraneZone.moduleHeight;
@@ -457,7 +422,8 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
                           x2={localX + w * frac}
                           y2={localY + h - 12}
                           stroke={
-                            props.catalystMode === "immobilized_membrane" && uvActive
+                            props.catalystMode === "immobilized_membrane" &&
+                            uvActive
                               ? "#d8b4fe"
                               : fiberStroke
                           }
@@ -486,13 +452,11 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
         {/* Air Scouring Bubble Plume */}
         {props.equipment.aerator || props.equipment.stirrer ? (
           <StirredBubbleField
-            aeratorVal={aeratorVal}
+            aeratorVal={bubbleAeratorVal}
             rotorNorm={rotorNorm}
             fillRatio={fillRatio}
-            spawnBottomPct={8}
-            spawnLeftRange={
-              hasInternalMembrane ? [42, 92] : [24, 76]
-            }
+            spawnBottomPct={spargerSpawnBottomPct}
+            spawnLeftRange={layout.bubbles.spawnLeftRange}
             impellerLowerFromBottom={80}
             impellerUpperFromBottom={180}
             clipHeightPx={layout.inner.height}
@@ -503,6 +467,62 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
           />
         ) : null}
       </div>
+
+      {props.equipment.outflow ? (
+        <VesselWaterPipe
+          run={layout.outflow}
+          className="br-outflow"
+          waterColor={APPLE_DEPTH_COLORS.blue}
+          waterWidth={waterWidthForOd(layout.outflow.pipeOd)}
+          waterTail={
+            showDrainWater && drainAnim
+              ? Math.max(drainRiseLength, drainAnim.tail) - drainRiseLength
+              : 0
+          }
+          waterHead={
+            showDrainWater && drainAnim ? drainAnim.head - drainRiseLength : 0
+          }
+        />
+      ) : null}
+
+      {/* Permeate suction line with its flowmeter and TMP transmitter */}
+      {hasInternalMembrane && props.equipment.permeate_pump ? (
+        <VesselWaterPipe
+          run={layout.permeate}
+          className="br-outflow"
+          waterColor={APPLE_DEPTH_COLORS.blue}
+          waterWidth={waterWidthForOd(layout.permeate.pipeOd)}
+          waterTail={0}
+          waterHead={permeateWater ? layout.permeate.pipePathLength : 0}
+        >
+          {props.equipment.sensor_tmp ? (
+            <TmpGauge
+              x={layout.tmpGauge.x}
+              y={layout.tmpGauge.y}
+              pipeOd={layout.permeate.pipeOd}
+              alarm={tmpAlarm}
+            />
+          ) : null}
+        </VesselWaterPipe>
+      ) : null}
+
+      {props.equipment.dosing ? (
+        <DoseInjectionValve
+          mode={props.doseMode ?? "idle"}
+          fillUnits={displayFillUnits}
+          layout={{ dose: layout.dose, waterClip: layout.inner }}
+          awaitExternal={Boolean(props.doseAwaitExternal)}
+        />
+      ) : null}
+
+      {props.equipment.aerator ? (
+        <AeratorSupply
+          aeratorVal={aeratorVal}
+          layout={layout}
+          awaitExternal={Boolean(props.airAwaitExternal)}
+          onAirAtSpargerChange={setAirAtSparger}
+        />
+      ) : null}
 
       {/* UV Immersion Quartz Lamp */}
       {props.equipment.uv_lamp && props.uvPlacement === "immersed_quartz" ? (
@@ -537,9 +557,9 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
         <div
           className="pmr-uv-external"
           style={{
-            left: layout.chamber.left - 20,
-            top: layout.chamber.top + 64,
-            height: 190,
+            left: layout.uvArray.left,
+            top: layout.uvArray.top,
+            height: layout.uvArray.height,
             boxShadow: uvActive
               ? "8px 0 24px rgba(139, 92, 246, 0.7)"
               : "none",
@@ -560,20 +580,32 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
         />
       ) : null}
 
-      {/* Bottom Air-Scouring Diffuser Bar */}
-      {props.equipment.aerator ? (
-        <div
-          className={`pmr-diffuser${aeratorVal > 0 ? " is-active" : ""}`}
-          style={{
-            left: layout.diffuser.left,
-            bottom:
-              layout.cardHeight -
-              (layout.inner.top + layout.inner.height) +
-              layout.diffuser.bottom,
-            width: layout.diffuser.width,
-            height: layout.diffuser.height,
-          }}
-        />
+      {/* Top-mounted temperature / pH probes */}
+      {props.equipment.sensor_temperature || props.equipment.sensor_ph ? (
+        <svg
+          className="pmr-pipes-svg"
+          viewBox={`0 0 ${layout.cardWidth} ${layout.cardHeight}`}
+          width={layout.cardWidth}
+          height={layout.cardHeight}
+          aria-hidden
+        >
+          {props.equipment.sensor_temperature ? (
+            <LidProbe
+              x={layout.probes.temperatureX}
+              top={layout.probes.top}
+              length={118}
+              alarm={Boolean(props.sensorAlarms?.temperature)}
+            />
+          ) : null}
+          {props.equipment.sensor_ph ? (
+            <LidProbe
+              x={layout.probes.phX}
+              top={layout.probes.top}
+              length={134}
+              alarm={Boolean(props.sensorAlarms?.ph)}
+            />
+          ) : null}
+        </svg>
       ) : null}
     </div>
   );

@@ -309,7 +309,7 @@
   "devices": {
     "bioreactor": "Bioreaktor",
     "pressure_vessel": "Nyomástartó edény",
-    "membrane_bioreactor": "Membrán MBR",
+    "membrane_bioreactor": "Membrán bioreaktor",
     "water_purifier": "Vízkezelő",
     "pipe_fitting": "Csőidom",
     "bioreactorDesc": "Tenyésztőedény szivattyúkkal, rotorral és levegőztetővel.",
@@ -633,7 +633,7 @@
     "loadingBioreactor": "Bioreaktor betöltése…",
     "loadingWaterPurifier": "Vízkezelő betöltése…",
     "loadingPressureVessel": "Nyomástartó edény betöltése…",
-    "loadingMbr": "Membrán MBR betöltése…",
+    "loadingMbr": "Membrán bioreaktor betöltése…",
     "pumps": "Szivattyúk",
     "motion": "Keverés",
     "warmWater": "Meleg víz",

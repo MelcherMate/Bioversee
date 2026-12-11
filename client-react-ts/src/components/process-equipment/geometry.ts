@@ -20,6 +20,12 @@ export const HEAT_EXCHANGER_INLET_DX = -68;
 export const HEAT_EXCHANGER_OUTLET_DX = 62;
 /** X offset of the dose skid ferrule tip relative to center (before flip/rotation). */
 export const DOSE_OUTLET_DX = 65;
+/**
+ * X offset of the air compressor's discharge collar face relative to center
+ * (before rotation). The plant air pipe joins the collar directly; the
+ * compressor has no pipe stub of its own.
+ */
+export const AIR_COMPRESSOR_OUTLET_DX = 60;
 
 /**
  * X offset (centered coords) of the water source's outer bolted flange face —

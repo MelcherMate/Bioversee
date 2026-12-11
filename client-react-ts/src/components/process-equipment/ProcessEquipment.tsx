@@ -5,7 +5,7 @@
  *  - <CentrifugalPumpGlyph running pipeOd /> horizontal end-suction pump skid
  *  - <WaterSourceGlyph open flowing pipeOd /> pressurized feed-water supply skid
  *  - <WaterSinkGlyph flowing pipeOd />       air-break drain tundish & grated sump
- *  - <AirCompressorGlyph running pipeOd />   skid-mounted air compressor
+ *  - <AirCompressorGlyph running />          skid-mounted air compressor
  *  - <JacketUtilityGlyph mode pipeOd />      tank + HX jacket utility
  *  - <DoseUtilityGlyph mode pipeOd />        dual-tank dosing skid (A/B)
  *  - <EquipmentLibraryPreview kind />        compact 72×72 tile preview
@@ -17,13 +17,13 @@ import { useId } from "react";
 import { OUTFLOW_PIPE_OD } from "../Canvas/bioreactorLayout";
 import type { ProcessEquipmentKind } from "../../lib/pipeFittings";
 import {
-  AIR_PIPE_OD,
   DOSE_FLOW_WIDTH,
   DOSE_PIPE_OD,
   THERMAL_PIPE_OD,
 } from "../../lib/pipeMedia";
 import { PIPE_METAL } from "../pressure-vessel/pipe-style";
 import {
+  AIR_COMPRESSOR_OUTLET_DX,
   EQUIPMENT_HALF,
   PUMP_DISCHARGE_DX,
   PUMP_VIEWBOX,
@@ -1169,16 +1169,12 @@ export function WaterSinkGlyph({
 /* Skid-mounted twin-cylinder reciprocating air compressor             */
 /* ------------------------------------------------------------------ */
 
-/** Air compressor; vessel-matched air discharge stub sits on (+120, 0). */
-export function AirCompressorGlyph({
-  running = false,
-  pipeOd = AIR_PIPE_OD,
-}: {
-  running?: boolean;
-  pipeOd?: number;
-}) {
-  const collarX = 52;
-  const stubX = 60;
+/**
+ * Air compressor. The plant air pipe joins the discharge collar face at
+ * (AIR_COMPRESSOR_OUTLET_DX, 0); there is no pipe stub.
+ */
+export function AirCompressorGlyph({ running = false }: { running?: boolean }) {
+  const collarX = AIR_COMPRESSOR_OUTLET_DX - 8;
   return (
     <g stroke={C.line} strokeWidth={2} strokeLinejoin="round">
       <style>{SPIN_STYLE}</style>
@@ -1359,14 +1355,7 @@ export function AirCompressorGlyph({
       />
       <circle cx={43} cy={-34} r={1.8} fill={C.deep} stroke="none" />
 
-      {/* Vessel-matched air discharge pipe stub (x = 60..120) + machined collar */}
-      <VesselPipeStubH
-        x={stubX}
-        y={0}
-        w={EQUIPMENT_HALF - stubX}
-        od={pipeOd}
-        wallPad={2}
-      />
+      {/* Machined discharge collar; the plant air pipe joins its outer face */}
       <rect x={collarX} y={-14} width={8} height={28} rx={2} fill={C.dark} />
       <Bolts
         pts={[
@@ -2014,8 +2003,8 @@ export function EquipmentLibraryPreview({
   }
   if (kind === "air_compressor") {
     return (
-      <svg width={height} height={height} viewBox="-108 -84 234 162" aria-hidden="true">
-        <AirCompressorGlyph running={false} pipeOd={AIR_PIPE_OD} />
+      <svg width={height} height={height} viewBox="-138 -84 234 162" aria-hidden="true">
+        <AirCompressorGlyph running={false} />
       </svg>
     );
   }

@@ -18,7 +18,7 @@ import {
 import { pipeSizeDrawOd } from "../../lib/pipeStandards";
 
 /** Jacket centerline offset from the vessel wall (pipe sits against the shell). */
-const JACKET_THICK = 18;
+export const JACKET_THICK = 18;
 
 /** Fitting size caps (px). */
 const MAX_AGITATOR_WIDTH = 210;
@@ -60,6 +60,25 @@ export type PipeMeterPlacement = LocalPoint & {
   rotate: number;
   /** Distance along the centerline from where water enters the pipe. */
   distance: number;
+};
+
+/**
+ * A vessel water pipe (fill inlet, drain, permeate line) in the local coords
+ * of its own SVG, which sits at (svgLeft, svgTop) in the parent drawing.
+ */
+export type VesselPipeRun = {
+  pipeOd: number;
+  /** Metal pipe centerline length, from where water enters to where it leaves. */
+  pipePathLength: number;
+  svgLeft: number;
+  svgTop: number;
+  svgWidth: number;
+  svgHeight: number;
+  /** Orthogonal polyline for swept-elbow metal (matches plant water pipes). */
+  points: LocalPoint[];
+  /** Where the pipe passes through the vessel shell (flange). */
+  joint: LocalPoint;
+  meter: PipeMeterPlacement;
 };
 
 export type BioreactorLayout = {
@@ -268,6 +287,254 @@ function portSide(sign: number, straight: PipePortSide): PipePortSide {
   return sign < 0 ? "left" : "right";
 }
 
+/** Height of the fill riser's elbow above the lid. */
+export const FILL_RISER_ABOVE_LID = 96;
+/** Bottom drain: vertical drop below the vessel before the elbow. */
+const OUTFLOW_DROP = 100;
+
+/**
+ * Lid fill nozzle: a vertical drop through the lid with a flowmeter high on
+ * the riser, plus a short supply run to the left or right unless the inlet
+ * comes straight down. Coordinates are in the parent drawing's space.
+ */
+export function buildLidFillInlet({
+  centerX,
+  lidY,
+  tipY,
+  elbowY,
+  direction,
+  pipeOd,
+  columnHeight,
+}: {
+  centerX: number;
+  /** Y where the riser passes through the outer lid. */
+  lidY: number;
+  /** Y of the open tip at the inner lid face. */
+  tipY: number;
+  /** Y of the top elbow / horizontal run (open end when straight). */
+  elbowY: number;
+  direction: PipeDirection;
+  pipeOd: number;
+  columnHeight: number;
+}): { fillInlet: BioreactorLayout["fillInlet"]; port: PipePort } {
+  // Straight inlets keep only the vertical leg, ending at the elbow height.
+  const fillSign = runSign(direction);
+  const fillHoriz = 72 * Math.abs(fillSign);
+  const fillRunEndX = centerX + fillSign * fillHoriz;
+  const fillPad = Math.max(20, Math.ceil(pipeOd / 2 + 10));
+  const fillSvgLeft = Math.min(centerX, fillRunEndX) - fillPad;
+  const fillSvgTop = elbowY - fillPad;
+  const fillSvgW = fillHoriz + fillPad * 2 + pipeOd;
+  const fillSvgH = tipY - elbowY + fillPad * 2;
+  const fillLocalX = centerX - fillSvgLeft;
+  const fillLocalElbowY = fillPad;
+  const fillLocalLidY = lidY - fillSvgTop;
+  const fillLocalTipY = tipY - fillSvgTop;
+  const fillLocalRunEndX = fillRunEndX - fillSvgLeft;
+  const fillVert = tipY - elbowY;
+  // Open end → elbow → tip (matches inlet fill advance direction).
+  const fillCenterline = [
+    `M ${fillLocalRunEndX} ${fillLocalElbowY}`,
+    ...(fillHoriz > 0 ? [`L ${fillLocalX} ${fillLocalElbowY}`] : []),
+    `L ${fillLocalX} ${fillLocalTipY}`,
+  ].join(" ");
+  // Flowmeter high on the vertical riser (just under the elbow / top of a
+  // straight drop) so it does not collide with the dose valve on the lid.
+  const fillMeterAlongVert = Math.max(14, (lidY - elbowY) * 0.18);
+  return {
+    fillInlet: {
+      direction,
+      centerX,
+      lidY,
+      tipY,
+      elbowY,
+      runEndX: fillRunEndX,
+      pipeOd,
+      pipePathLength: fillHoriz + fillVert,
+      columnHeight,
+      svgLeft: fillSvgLeft,
+      svgTop: fillSvgTop,
+      svgWidth: fillSvgW,
+      svgHeight: fillSvgH,
+      viewBox: `0 0 ${fillSvgW} ${fillSvgH}`,
+      centerline: fillCenterline,
+      points:
+        fillHoriz > 0
+          ? [
+              { x: fillLocalRunEndX, y: fillLocalElbowY },
+              { x: fillLocalX, y: fillLocalElbowY },
+              { x: fillLocalX, y: fillLocalTipY },
+            ]
+          : [
+              { x: fillLocalX, y: fillLocalElbowY },
+              { x: fillLocalX, y: fillLocalTipY },
+            ],
+      joint: { x: fillLocalX, y: fillLocalLidY },
+      meter: {
+        x: fillLocalX,
+        y: fillLocalElbowY + fillMeterAlongVert,
+        rotate: 90,
+        distance: fillHoriz + fillMeterAlongVert,
+      },
+    },
+    port: {
+      x: fillRunEndX,
+      y: elbowY,
+      side: portSide(fillSign, "top"),
+      pipeOd,
+    },
+  };
+}
+
+/**
+ * Bottom drain: fixed drop from the vessel bottom, then the run leaves the
+ * elbow to the left or right (or the drop ends straight down), with a
+ * flowmeter on the run. Coordinates are in the parent drawing's space.
+ */
+export function buildBottomOutflow({
+  centerX,
+  vesselBottom,
+  direction,
+  pipeOd,
+  columnHeight,
+}: {
+  centerX: number;
+  /** Y of the outer vessel bottom where the nozzle leaves the shell. */
+  vesselBottom: number;
+  direction: PipeDirection;
+  pipeOd: number;
+  columnHeight: number;
+}): { outflow: BioreactorLayout["outflow"]; port: PipePort } {
+  const outflowSign = runSign(direction);
+  const outflowRun = 110 * Math.abs(outflowSign);
+  const outflowPad = Math.max(28, Math.ceil(pipeOd / 2 + 12));
+  const outflowEndX = centerX + outflowSign * outflowRun;
+  const outflowSvgLeft = Math.min(centerX, outflowEndX) - outflowPad;
+  const outflowSvgTop = vesselBottom - 4;
+  const outflowX0 = centerX - outflowSvgLeft;
+  const outflowX1 = outflowEndX - outflowSvgLeft;
+  const outflowY0 = 4;
+  const outflowY1 = outflowY0 + OUTFLOW_DROP;
+  const outflowCenterline = [
+    `M ${outflowX0} ${outflowY0}`,
+    `L ${outflowX0} ${outflowY1}`,
+    ...(outflowRun > 0 ? [`L ${outflowX1} ${outflowY1}`] : []),
+  ].join(" ");
+  // Flowmeter rides the run; on a straight drain it sits on the drop, head to the right.
+  const outflowMeter: PipeMeterPlacement =
+    outflowRun > 0
+      ? {
+          x: outflowX0 + (outflowX1 - outflowX0) * 0.62,
+          y: outflowY1,
+          rotate: 0,
+          distance: OUTFLOW_DROP + outflowRun * 0.62,
+        }
+      : {
+          x: outflowX0,
+          y: outflowY0 + OUTFLOW_DROP * 0.62,
+          rotate: 90,
+          distance: OUTFLOW_DROP * 0.62,
+        };
+  return {
+    outflow: {
+      direction,
+      centerX,
+      vesselBottom,
+      drop: OUTFLOW_DROP,
+      run: outflowRun,
+      pipeOd,
+      pipePathLength: OUTFLOW_DROP + outflowRun,
+      columnHeight,
+      svgLeft: outflowSvgLeft,
+      svgTop: outflowSvgTop,
+      svgWidth: outflowRun + outflowPad * 2 + 8,
+      svgHeight: OUTFLOW_DROP + 48,
+      centerline: outflowCenterline,
+      points:
+        outflowRun > 0
+          ? [
+              { x: outflowX0, y: outflowY0 },
+              { x: outflowX0, y: outflowY1 },
+              { x: outflowX1, y: outflowY1 },
+            ]
+          : [
+              { x: outflowX0, y: outflowY0 },
+              { x: outflowX0, y: outflowY1 },
+            ],
+      joint: { x: outflowX0, y: outflowY0 },
+      meter: outflowMeter,
+    },
+    port: {
+      x: outflowEndX,
+      y: outflowSvgTop + outflowY1,
+      side: portSide(outflowSign, "bottom"),
+      pipeOd,
+    },
+  };
+}
+
+/** Dose valve centerline beside a lid fill nozzle (clear of its run and flowmeter). */
+export function doseTipXBesideFill(fillCenterX: number, fillPipeOd: number): number {
+  const doseClearFromFill = 24;
+  return fillCenterX + fillPipeOd / 2 + doseClearFromFill + 10;
+}
+
+/**
+ * Lid injection valve with a short drip tip into the headspace; the inlet
+ * nipple faces right for the plant dose pipe. Coordinates are in the parent
+ * drawing's space.
+ */
+export function buildLidDoseValve({
+  tipX,
+  lidY,
+  tipAbsY,
+  dripTravel,
+}: {
+  /** Valve / drip centerline X. */
+  tipX: number;
+  /** Y where the neck passes through the outer lid. */
+  lidY: number;
+  /** Y of the drip tip (in the headspace). */
+  tipAbsY: number;
+  dripTravel: number;
+}): { dose: BioreactorLayout["dose"]; port: PipePort } {
+  const doseValveAboveLid = 36;
+  const doseSvgPad = 18;
+  const doseInletLen = 28;
+  const doseSvgTop = lidY - doseValveAboveLid - doseSvgPad;
+  const doseSvgBottom = Math.max(tipAbsY + 24, lidY + 40);
+  const doseSvgHeight = doseSvgBottom - doseSvgTop;
+  const doseSvgWidth = doseInletLen + doseSvgPad * 2 + 24;
+  const doseSvgLeft = tipX - doseSvgPad - 8;
+  const doseLocalCx = tipX - doseSvgLeft;
+  const doseValveY = doseSvgPad + 18;
+  const doseInletY = doseValveY;
+  const doseInletX = doseLocalCx + 10 + doseInletLen;
+  return {
+    dose: {
+      tipX,
+      centerX: doseLocalCx,
+      tipY: tipAbsY - doseSvgTop,
+      lidY: lidY - doseSvgTop,
+      valveY: doseValveY,
+      inletX: doseInletX,
+      inletY: doseInletY,
+      svgLeft: doseSvgLeft,
+      svgTop: doseSvgTop,
+      svgWidth: doseSvgWidth,
+      svgHeight: doseSvgHeight,
+      viewBox: `0 0 ${doseSvgWidth} ${doseSvgHeight}`,
+      dripTravel,
+    },
+    port: {
+      x: doseSvgLeft + doseInletX,
+      y: doseSvgTop + doseInletY,
+      side: "right",
+      pipeOd: DOSE_PIPE_OD,
+    },
+  };
+}
+
 /**
  * Vessel layout for a silhouette preset. Volume is data-only and does not
  * affect drawing — pass `vessel_shape` and `piping` from device config.
@@ -358,42 +625,13 @@ export function layoutFromGeometry(
   const sensorsMinFillPercent = Math.ceil(sensorTipFrac * 100);
 
   // Bottom drain: fixed drop, then the run leaves the elbow per `piping.outlet`.
-  const outflowDrop = 100;
-  const outflowSign = runSign(piping.outlet);
-  const outflowRun = 110 * Math.abs(outflowSign);
-  const outflowPipeOd = pipeSizeDrawOd(
-    piping.standard,
-    piping.outletSize,
-    OUTFLOW_PIPE_OD
-  );
-  const outflowPad = Math.max(28, Math.ceil(outflowPipeOd / 2 + 12));
-  const outflowEndX = vesselCenterX + outflowSign * outflowRun;
-  const outflowSvgLeft = Math.min(vesselCenterX, outflowEndX) - outflowPad;
-  const outflowSvgTop = vessel.bottom - 4;
-  const outflowX0 = vesselCenterX - outflowSvgLeft;
-  const outflowX1 = outflowEndX - outflowSvgLeft;
-  const outflowY0 = 4;
-  const outflowY1 = outflowY0 + outflowDrop;
-  const outflowCenterline = [
-    `M ${outflowX0} ${outflowY0}`,
-    `L ${outflowX0} ${outflowY1}`,
-    ...(outflowRun > 0 ? [`L ${outflowX1} ${outflowY1}`] : []),
-  ].join(" ");
-  // Flowmeter rides the run; on a straight drain it sits on the drop, head to the right.
-  const outflowMeter: PipeMeterPlacement =
-    outflowRun > 0
-      ? {
-          x: outflowX0 + (outflowX1 - outflowX0) * 0.62,
-          y: outflowY1,
-          rotate: 0,
-          distance: outflowDrop + outflowRun * 0.62,
-        }
-      : {
-          x: outflowX0,
-          y: outflowY0 + outflowDrop * 0.62,
-          rotate: 90,
-          distance: outflowDrop * 0.62,
-        };
+  const drain = buildBottomOutflow({
+    centerX: vesselCenterX,
+    vesselBottom: vessel.bottom,
+    direction: piping.outlet,
+    pipeOd: pipeSizeDrawOd(piping.standard, piping.outletSize, OUTFLOW_PIPE_OD),
+    columnHeight: waterH,
+  });
 
   const spargerWidth = clamp(innerW * 0.55, 80, 220);
   const spargerFromBottomFrac = 0.1;
@@ -422,69 +660,29 @@ export function layoutFromGeometry(
   const fillGapFromShaft = 8;
   const fillCenterX =
     vesselCenterX + shaftHalf + fillGapFromShaft + fillPipeOd / 2;
-  const fillLidY = chamberTop;
-  // Stop the nozzle at the inner lid face — do not poke a metal tip into the water body.
-  const fillTipY = waterTop + 2;
-  // Tall vertical riser above the lid so the flowmeter sits clear of the
-  // dose injection valve beside the nozzle (elbow / straight share this).
-  const fillElbowY = chamberTop - 96;
+  const fill = buildLidFillInlet({
+    centerX: fillCenterX,
+    lidY: chamberTop,
+    // Stop the nozzle at the inner lid face — do not poke a metal tip into the water body.
+    tipY: waterTop + 2,
+    // Tall vertical riser above the lid so the flowmeter sits clear of the
+    // dose injection valve beside the nozzle (elbow / straight share this).
+    elbowY: chamberTop - FILL_RISER_ABOVE_LID,
+    direction: piping.inlet,
+    pipeOd: fillPipeOd,
+    columnHeight: waterH,
+  });
 
   // Lid injection valve to the RIGHT of the fill nozzle so a left-side fill
   // run never crosses it; inlet faces outward (right) for plant pipe join.
-  const doseValveAboveLid = 36;
-  const doseSvgPad = 18;
-  const doseInletLen = 28;
-  const doseClearFromFill = 24;
-  const doseTipX =
-    fillCenterX + fillPipeOd / 2 + doseClearFromFill + 10;
-  const doseSvgTop = chamberTop - doseValveAboveLid - doseSvgPad;
-  // Keep the drip tip in the headspace so it stays above a high fill and
-  // the fall-to-surface animation can actually run.
-  const doseTipAbsY = waterTop + 8;
-  const doseSvgBottom = Math.max(doseTipAbsY + 24, chamberTop + 40);
-  const doseSvgHeight = doseSvgBottom - doseSvgTop;
-  const doseSvgWidth = doseInletLen + doseSvgPad * 2 + 24;
-  const doseSvgLeft = doseTipX - doseSvgPad - 8;
-  const doseLocalCx = doseTipX - doseSvgLeft;
-  const doseValveY = doseSvgPad + 18;
-  const doseInletY = doseValveY;
-  const doseInletX = doseLocalCx + 10 + doseInletLen;
-  const doseTipY = doseTipAbsY - doseSvgTop;
-  const dripTravel = waterH * 0.95;
-  // Straight inlets keep only the vertical leg, ending at the elbow height.
-  const fillSign = runSign(piping.inlet);
-  const fillHoriz = 72 * Math.abs(fillSign);
-  const fillRunEndX = fillCenterX + fillSign * fillHoriz;
-  const fillPad = Math.max(20, Math.ceil(fillPipeOd / 2 + 10));
-  const fillSvgLeft = Math.min(fillCenterX, fillRunEndX) - fillPad;
-  const fillSvgTop = fillElbowY - fillPad;
-  const fillSvgW = fillHoriz + fillPad * 2 + fillPipeOd;
-  const fillSvgH = fillTipY - fillElbowY + fillPad * 2;
-  const fillLocalX = fillCenterX - fillSvgLeft;
-  const fillLocalElbowY = fillPad;
-  const fillLocalLidY = fillLidY - fillSvgTop;
-  const fillLocalTipY = fillTipY - fillSvgTop;
-  const fillLocalRunEndX = fillRunEndX - fillSvgLeft;
-  const fillVert = fillTipY - fillElbowY;
-  const fillPipePathLength = fillHoriz + fillVert;
-  // Open end → elbow → tip (matches inlet fill advance direction).
-  const fillCenterline = [
-    `M ${fillLocalRunEndX} ${fillLocalElbowY}`,
-    ...(fillHoriz > 0 ? [`L ${fillLocalX} ${fillLocalElbowY}`] : []),
-    `L ${fillLocalX} ${fillLocalTipY}`,
-  ].join(" ");
-  // Flowmeter high on the vertical riser (just under the elbow / top of a
-  // straight drop) so it does not collide with the dose valve on the lid.
-  const fillMeterAlongVert = Math.max(
-    14,
-    (fillLidY - fillElbowY) * 0.18
-  );
-  const fillMeter: PipeMeterPlacement = {
-    x: fillLocalX,
-    y: fillLocalElbowY + fillMeterAlongVert,
-    rotate: 90,
-    distance: fillHoriz + fillMeterAlongVert,
-  };
+  const doseValve = buildLidDoseValve({
+    tipX: doseTipXBesideFill(fillCenterX, fillPipeOd),
+    lidY: chamberTop,
+    // Keep the drip tip in the headspace so it stays above a high fill and
+    // the fall-to-surface animation can actually run.
+    tipAbsY: waterTop + 8,
+    dripTravel: waterH * 0.95,
+  });
 
   const wrapperMarginTop = 200;
   const wrapperMarginLeft = 175;
@@ -495,7 +693,7 @@ export function layoutFromGeometry(
     wrapperMarginTop +
       wrapperHeight +
       Math.max(0, chamberTop + outerH - wrapperHeight) +
-      outflowDrop +
+      drain.outflow.drop +
       40,
   );
 
@@ -540,14 +738,14 @@ export function layoutFromGeometry(
     "--br-aerator-top": `${aeratorSvgTop}px`,
     "--br-aerator-w": `${jacketSvgW * 0.7}px`,
     "--br-aerator-h": `${aeratorSvgH}px`,
-    "--br-dose-left": `${doseSvgLeft}px`,
-    "--br-dose-top": `${doseSvgTop}px`,
-    "--br-dose-w": `${doseSvgWidth}px`,
-    "--br-dose-h": `${doseSvgHeight}px`,
-    "--br-fill-left": `${fillSvgLeft}px`,
-    "--br-fill-top": `${fillSvgTop}px`,
-    "--br-fill-w": `${fillSvgW}px`,
-    "--br-fill-h": `${fillSvgH}px`,
+    "--br-dose-left": `${doseValve.dose.svgLeft}px`,
+    "--br-dose-top": `${doseValve.dose.svgTop}px`,
+    "--br-dose-w": `${doseValve.dose.svgWidth}px`,
+    "--br-dose-h": `${doseValve.dose.svgHeight}px`,
+    "--br-fill-left": `${fill.fillInlet.svgLeft}px`,
+    "--br-fill-top": `${fill.fillInlet.svgTop}px`,
+    "--br-fill-w": `${fill.fillInlet.svgWidth}px`,
+    "--br-fill-h": `${fill.fillInlet.svgHeight}px`,
   };
 
   return {
@@ -614,34 +812,7 @@ export function layoutFromGeometry(
       pressureTop,
       minFillPercent: sensorsMinFillPercent,
     },
-    outflow: {
-      direction: piping.outlet,
-      centerX: vesselCenterX,
-      vesselBottom: vessel.bottom,
-      drop: outflowDrop,
-      run: outflowRun,
-      pipeOd: outflowPipeOd,
-      pipePathLength: outflowDrop + outflowRun,
-      columnHeight: waterH,
-      svgLeft: outflowSvgLeft,
-      svgTop: outflowSvgTop,
-      svgWidth: outflowRun + outflowPad * 2 + 8,
-      svgHeight: outflowDrop + 48,
-      centerline: outflowCenterline,
-      points:
-        outflowRun > 0
-          ? [
-              { x: outflowX0, y: outflowY0 },
-              { x: outflowX0, y: outflowY1 },
-              { x: outflowX1, y: outflowY1 },
-            ]
-          : [
-              { x: outflowX0, y: outflowY0 },
-              { x: outflowX0, y: outflowY1 },
-            ],
-      joint: { x: outflowX0, y: outflowY0 },
-      meter: outflowMeter,
-    },
+    outflow: drain.outflow,
     aerator: {
       spargerWidth,
       spargerY: spargerAbsY,
@@ -658,64 +829,11 @@ export function layoutFromGeometry(
       spawnBottomPctAtFull,
       minFillPercent: aeratorMinFillPercent,
     },
-    dose: {
-      tipX: doseTipX,
-      centerX: doseLocalCx,
-      tipY: doseTipY,
-      lidY: chamberTop - doseSvgTop,
-      valveY: doseValveY,
-      inletX: doseInletX,
-      inletY: doseInletY,
-      svgLeft: doseSvgLeft,
-      svgTop: doseSvgTop,
-      svgWidth: doseSvgWidth,
-      svgHeight: doseSvgHeight,
-      viewBox: `0 0 ${doseSvgWidth} ${doseSvgHeight}`,
-      dripTravel,
-    },
-    fillInlet: {
-      direction: piping.inlet,
-      centerX: fillCenterX,
-      lidY: fillLidY,
-      tipY: fillTipY,
-      elbowY: fillElbowY,
-      runEndX: fillRunEndX,
-      pipeOd: fillPipeOd,
-      pipePathLength: fillPipePathLength,
-      columnHeight: waterH,
-      svgLeft: fillSvgLeft,
-      svgTop: fillSvgTop,
-      svgWidth: fillSvgW,
-      svgHeight: fillSvgH,
-      viewBox: `0 0 ${fillSvgW} ${fillSvgH}`,
-      centerline: fillCenterline,
-      points:
-        fillHoriz > 0
-          ? [
-              { x: fillLocalRunEndX, y: fillLocalElbowY },
-              { x: fillLocalX, y: fillLocalElbowY },
-              { x: fillLocalX, y: fillLocalTipY },
-            ]
-          : [
-              { x: fillLocalX, y: fillLocalElbowY },
-              { x: fillLocalX, y: fillLocalTipY },
-            ],
-      joint: { x: fillLocalX, y: fillLocalLidY },
-      meter: fillMeter,
-    },
+    dose: doseValve.dose,
+    fillInlet: fill.fillInlet,
     ports: {
-      inlet: {
-        x: fillRunEndX,
-        y: fillElbowY,
-        side: portSide(fillSign, "top"),
-        pipeOd: fillPipeOd,
-      },
-      outlet: {
-        x: outflowEndX,
-        y: outflowSvgTop + outflowY1,
-        side: portSide(outflowSign, "bottom"),
-        pipeOd: outflowPipeOd,
-      },
+      inlet: fill.port,
+      outlet: drain.port,
       jacket_in: {
         x: gradX0 + 20,
         y: jacketPipeY,
@@ -734,12 +852,7 @@ export function layoutFromGeometry(
         side: "left",
         pipeOd: AIR_PIPE_OD,
       },
-      dose: {
-        x: doseSvgLeft + doseInletX,
-        y: doseSvgTop + doseInletY,
-        side: "right",
-        pipeOd: DOSE_PIPE_OD,
-      },
+      dose: doseValve.port,
     },
     cssVars,
   };

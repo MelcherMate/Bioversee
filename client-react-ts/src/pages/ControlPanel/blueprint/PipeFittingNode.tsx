@@ -77,10 +77,7 @@ import {
   type PipeFittingRotation,
 } from "../../../lib/pipeFittings";
 import {
-  AIR_FLOW_WIDTH,
-  AIR_PIPE_OD,
   DOSE_PIPE_OD,
-  PIPE_MEDIA_PAINT,
   THERMAL_FLOW_CYCLE,
   THERMAL_FLOW_CYCLE_SECONDS,
   THERMAL_FLOW_DASH,
@@ -101,7 +98,6 @@ import { useBlueprint } from "./BlueprintContext";
 import { REACTOR_SCALE } from "./ReactorNode";
 import { useDoseSkidSequence } from "./useDoseSkidSequence";
 import { usePlantFlowVisual } from "./usePlantFlowVisual";
-import { useUtilityPipeContent } from "./useUtilityPipeContent";
 import "./PipeFittingNode.css";
 
 export type PipeFittingNodeData = { device: AccessibleDevice };
@@ -733,13 +729,8 @@ function FittingDrawing({
       : doseMode === "base"
         ? ("dose_base" as const)
         : null;
-  const airDutyMedia = airActive ? ("air" as const) : null;
   const doseSeq = useDoseSkidSequence(
     isDoseUtilityKind(config.kind) ? doseMode : "idle"
-  );
-  const airStub = useUtilityPipeContent(
-    airDutyMedia,
-    config.kind === "air_compressor"
   );
   // Drop shadow on the metal only. A CSS shadow on the whole drawing also
   // shadowed the water stubs and laid a dark band over the plant pipe's
@@ -861,10 +852,7 @@ function FittingDrawing({
                   />
                 ) : null}
                 {config.kind === "air_compressor" ? (
-                  <AirCompressorGlyph
-                    running={airActive}
-                    pipeOd={AIR_PIPE_OD}
-                  />
+                  <AirCompressorGlyph running={airActive} />
                 ) : null}
                 {isJacketUtilityKind(config.kind) ? (
                   <JacketUtilityGlyph
@@ -897,17 +885,6 @@ function FittingDrawing({
                 ) : null}
               </g>
               {waterElements}
-              {/* Utility fluid / compressed air strictly inside the exposed pipe/hose stubs. */}
-              {airStub.paintMedia && airStub.head - airStub.tail > 0.01 ? (
-                <FittingWaterStroke
-                  d={`M ${cx + 60} ${cy} H ${size}`}
-                  head01={airStub.head}
-                  tail01={airStub.tail}
-                  waterW={AIR_FLOW_WIDTH}
-                  linecap="butt"
-                  color={PIPE_MEDIA_PAINT.air.liquid}
-                />
-              ) : null}
               {/* Repaint closed globe / pump casing above the water line so only stubs show fluid */}
               {config.kind === "valve" ? (
                 <g

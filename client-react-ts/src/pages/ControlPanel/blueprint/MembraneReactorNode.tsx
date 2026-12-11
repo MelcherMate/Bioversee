@@ -188,6 +188,9 @@ export default function MembraneReactorNode({
         {controller ? (
           <MembraneReactorCard
             {...controller.vesselProps}
+            jacketAwaitExternal={jacketInLinked}
+            doseAwaitExternal={doseLinked}
+            airAwaitExternal={airLinked}
             translateX={-(layout.cardWidth * (1 - REACTOR_SCALE)) / 2}
             translateY={-(layout.cardHeight * (1 - REACTOR_SCALE)) / 2}
             scale={REACTOR_SCALE}

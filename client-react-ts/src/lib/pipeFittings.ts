@@ -3,6 +3,7 @@ import {
   OUTFLOW_PIPE_OD,
 } from "../components/Canvas/bioreactorLayout";
 import {
+  AIR_COMPRESSOR_OUTLET_DX,
   DOSE_OUTLET_DX,
   EQUIPMENT_DRAW_SIZE,
   HEAT_EXCHANGER_INLET_DX,
@@ -712,7 +713,8 @@ export function fittingPortSeats(config: PipeFittingConfig): FittingPortPoint[] 
       return [{ id: "outlet", x: flipX(cx + WATER_SOURCE_OUTLET_DX), y: cy }];
     }
     case "air_compressor":
-      return [{ id: "outlet", x: size, y: cy }];
+      // Seat on the discharge collar face; the plant air pipe joins there.
+      return [{ id: "outlet", x: cx + AIR_COMPRESSOR_OUTLET_DX, y: cy }];
     case "dose_utility":
     case "acid_source":
     case "base_source": {

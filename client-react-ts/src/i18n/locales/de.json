@@ -309,7 +309,7 @@
   "devices": {
     "bioreactor": "Bioreaktor",
     "pressure_vessel": "Druckbehälter",
-    "membrane_bioreactor": "Membran-MBR",
+    "membrane_bioreactor": "Membranbioreaktor",
     "water_purifier": "Wasseraufbereitung",
     "pipe_fitting": "Rohrformstück",
     "bioreactorDesc": "Kulturgefäß mit Pumpen, Rotor und Belüfter.",
@@ -633,7 +633,7 @@
     "loadingBioreactor": "Bioreaktor wird geladen…",
     "loadingWaterPurifier": "Wasseraufbereitung wird geladen…",
     "loadingPressureVessel": "Druckbehälter wird geladen…",
-    "loadingMbr": "Membran-MBR wird geladen…",
+    "loadingMbr": "Membranbioreaktor wird geladen…",
     "pumps": "Pumpen",
     "motion": "Mischen",
     "warmWater": "Warmwasser",
