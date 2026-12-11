@@ -947,18 +947,22 @@ const DOSE_VESSEL_FILL_DELAY_MS = DOSE_VESSEL_ARRIVAL_MS;
  */
 const DOSE_VESSEL_DRAIN_DELAY_MS = DOSE_VESSEL_ARRIVAL_MS;
 
-/** Drop fall speed — fixed so drips never speed up/slow down with level. */
+/**
+ * Drops fall at a fixed speed and are spaced evenly. The animation itself never
+ * depends on the water level (changing a running animation's duration makes it
+ * jump); the level only moves the line where drops disappear into the water.
+ */
 const DOSE_DRIP_SPEED = 220;
-const DOSE_DRIP_STAGGER = 0.35;
-const DOSE_DRIP_COUNT = 3;
+/** Distance between two falling drops. */
+const DOSE_DRIP_SPACING = 77;
+const DOSE_DRIP_MAX_COUNT = 10;
 /** Handwheel / stem motion while the injection valve is open. */
 const DOSE_VALVE_SPIN = `
 @keyframes dose-valve-spin { to { transform: rotate(360deg); } }
 @keyframes dose-drip-fall {
   0% { transform: translateY(0); opacity: 0; }
-  10% { opacity: 1; }
-  75% { opacity: 1; }
-  100% { transform: translateY(var(--dose-drip-fall, 60px)); opacity: 0; }
+  4% { opacity: 1; }
+  100% { transform: translateY(var(--dose-drip-fall, 60px)); opacity: 1; }
 }
 .dose-injection__wheel-spin {
   transform-origin: 0 0;
@@ -967,8 +971,6 @@ const DOSE_VALVE_SPIN = `
 .dose-injection__drip-css {
   animation: dose-drip-fall var(--dose-drip-dur, 1.2s) linear infinite;
 }
-.dose-injection__drip-css:nth-child(2) { animation-delay: -0.35s; }
-.dose-injection__drip-css:nth-child(3) { animation-delay: -0.7s; }
 `;
 
 function doseColor(mode: DoseMode) {
@@ -981,6 +983,13 @@ function doseColor(mode: DoseMode) {
 type DoseValveLayout = Pick<BioreactorLayout, "dose"> & {
   waterClip: Pick<BioreactorLayout["waterClip"], "top" | "height">;
 };
+
+/** Longest possible fall: from the tip to the vessel bottom (empty vessel). */
+function doseDripMaxFallPx(layout: DoseValveLayout) {
+  const tipAbsY = layout.dose.svgTop + layout.dose.tipY;
+  const bottomAbsY = layout.waterClip.top + layout.waterClip.height;
+  return Math.max(DOSE_DRIP_SPACING, bottomAbsY - tipAbsY);
+}
 
 function doseDripFallPx(fillUnits: number, layout: DoseValveLayout) {
   const fillRatio = Math.min(1, Math.max(0, fillUnits / VESSEL_MAX_FILL_UNITS));
@@ -1079,7 +1088,14 @@ export function DoseInjectionValve({
   const dripTravelPx = Math.max(18, dripFallPx);
   const showDrips = hasSlug && atTip;
   const valveOpen = feedReady || hasSlug;
-  const dripDurSec = Math.max(0.55, dripTravelPx / DOSE_DRIP_SPEED);
+  // Fixed fall length, speed and period: evenly spaced drops that keep their
+  // pace while the level moves (only the clip below follows the surface).
+  const dripMaxFallPx = doseDripMaxFallPx(layout);
+  const dripPeriodSec = dripMaxFallPx / DOSE_DRIP_SPEED;
+  const dripCount = Math.min(
+    DOSE_DRIP_MAX_COUNT,
+    Math.max(2, Math.round(dripMaxFallPx / DOSE_DRIP_SPACING))
+  );
 
   return (
     <div className="dose-injection" aria-hidden>
@@ -1231,8 +1247,8 @@ export function DoseInjectionValve({
             className="dose-injection__drips"
             style={
               {
-                ["--dose-drip-fall" as string]: `${dripTravelPx}px`,
-                ["--dose-drip-dur" as string]: `${dripDurSec}s`,
+                ["--dose-drip-fall" as string]: `${dripMaxFallPx}px`,
+                ["--dose-drip-dur" as string]: `${dripPeriodSec}s`,
               } as CSSProperties
             }
           >
@@ -1242,13 +1258,13 @@ export function DoseInjectionValve({
                   x={centerX - 8}
                   y={tipY - 3}
                   width={16}
-                  height={dripTravelPx + 8}
+                  height={dripTravelPx + 3}
                 />
               </clipPath>
             </defs>
             <g clipPath={`url(#${prefix}-drip-clip)`}>
               <g transform={`translate(${centerX} ${tipY})`}>
-                {Array.from({ length: DOSE_DRIP_COUNT }, (_, i) => (
+                {Array.from({ length: dripCount }, (_, i) => (
                   <circle
                     key={i}
                     className="dose-injection__drip dose-injection__drip-css"
@@ -1257,7 +1273,7 @@ export function DoseInjectionValve({
                     r={2.1}
                     fill={liquidColor}
                     style={{
-                      animationDelay: `${-i * DOSE_DRIP_STAGGER}s`,
+                      animationDelay: `${(-i * dripPeriodSec) / dripCount}s`,
                     }}
                   />
                 ))}
