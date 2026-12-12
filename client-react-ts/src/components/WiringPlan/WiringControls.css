@@ -13,21 +13,9 @@
   font-size: 12px;
 }
 
-/* Number that pops when it changes */
+/* Count shown in the class pills */
 .wire-roll {
   display: inline-block;
-  animation: wire-pop 0.38s cubic-bezier(0.3, 1.6, 0.5, 1);
-}
-
-@keyframes wire-pop {
-  0% {
-    transform: scale(0.55);
-    opacity: 0.2;
-  }
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
 }
 
 /* Class pills (DO / DI / AO / AI / RTD) */
@@ -412,30 +400,17 @@
   align-items: center;
   gap: 6px;
   justify-content: flex-end;
-  animation: wire-chip-in 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.2);
 }
 
 .wire-sig__where.is-empty {
   color: var(--bv-text-secondary);
   font-size: 11.5px;
-  animation: none;
 }
 
 .wire-sig__terminal {
   padding: 3px 8px;
   border-radius: 8px;
   background: var(--bv-accent-soft);
-}
-
-@keyframes wire-chip-in {
-  0% {
-    transform: translateX(14px) scale(0.9);
-    opacity: 0;
-  }
-  100% {
-    transform: translateX(0) scale(1);
-    opacity: 1;
-  }
 }
 
 /* Channel picker in a signal row */
@@ -487,16 +462,6 @@
   color: #fff;
 }
 
-.wire-target.is-active svg {
-  animation: wire-spin 1.6s linear infinite;
-}
-
-@keyframes wire-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 .wire-sig__conflict {
   display: flex;
   flex-wrap: wrap;
@@ -507,7 +472,6 @@
   font-weight: 600;
   color: var(--bv-danger);
   cursor: default;
-  animation: wire-chip-in 0.28s ease;
 }
 
 .wire-sig__conflict button {
@@ -554,7 +518,7 @@
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-  transition: transform 0.22s cubic-bezier(0.3, 1.5, 0.5, 1);
+  transition: transform 0.15s ease;
 }
 
 .wire-tog.is-on .wire-tog__thumb {
@@ -669,15 +633,13 @@
   text-align: left;
   cursor: pointer;
   transition:
-    transform 0.15s ease,
     border-color 0.15s ease,
-    background 0.2s ease,
-    box-shadow 0.2s ease,
-    opacity 0.2s ease;
+    background 0.15s ease,
+    box-shadow 0.15s ease,
+    opacity 0.15s ease;
 }
 
 .wire-cell:hover:not(:disabled) {
-  transform: translateY(-1px);
   border-color: var(--wire-cls);
 }
 
@@ -693,7 +655,6 @@
 .wire-cell.is-clash {
   border-color: var(--bv-danger);
   background: var(--bv-danger-soft);
-  animation: wire-shake 0.5s ease;
 }
 
 .wire-board.is-picking .wire-cell:disabled {
@@ -703,30 +664,7 @@
 
 .wire-cell.is-target {
   border-color: var(--bv-accent);
-  animation: wire-glow 1.3s ease-in-out infinite;
-}
-
-@keyframes wire-glow {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--bv-accent) 40%, transparent);
-  }
-  50% {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--bv-accent) 18%, transparent);
-  }
-}
-
-@keyframes wire-shake {
-  0%,
-  100% {
-    transform: translateX(0);
-  }
-  25% {
-    transform: translateX(-2px);
-  }
-  75% {
-    transform: translateX(2px);
-  }
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--bv-accent) 25%, transparent);
 }
 
 .wire-cell__id {
@@ -751,12 +689,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .wire-roll,
-  .wire-sig__where,
-  .wire-sig__conflict,
-  .wire-cell.is-clash,
-  .wire-cell.is-target,
-  .wire-target.is-active svg,
   .wire-sig.is-flash {
     animation: none;
   }
