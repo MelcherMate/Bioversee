@@ -109,6 +109,34 @@ class CTkFont:
         pass
 
 
+class CTkCanvas(Widget):
+    """Records what is drawn; `drawn_texts` lists every text item."""
+
+    def __init__(self, master: Any = None, **options: Any) -> None:
+        super().__init__(master, **options)
+        self.items: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
+
+    def _add(self, kind: str, args: tuple[Any, ...], kw: dict[str, Any]) -> int:
+        self.items.append((kind, args, kw))
+        return len(self.items)
+
+    def create_rectangle(self, *a: Any, **k: Any) -> int:
+        return self._add("rect", a, k)
+
+    def create_oval(self, *a: Any, **k: Any) -> int:
+        return self._add("oval", a, k)
+
+    def create_line(self, *a: Any, **k: Any) -> int:
+        return self._add("line", a, k)
+
+    def create_text(self, *a: Any, **k: Any) -> int:
+        return self._add("text", a, k)
+
+    @property
+    def drawn_texts(self) -> list[str]:
+        return [str(k.get("text", "")) for kind, _a, k in self.items if kind == "text"]
+
+
 CTkFrame = Widget
 CTkLabel = Widget
 CTkButton = Widget

@@ -1,0 +1,245 @@
+/* Board drawings: the boards keep their real colours in both themes; labels
+   and the card follow the app theme. */
+
+.wire-board {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wire-board__module {
+  padding: 10px 12px 8px;
+  border-radius: 13px;
+  border: 1px solid var(--bv-line);
+  background: var(--bv-card);
+}
+
+.wire-board__module.is-extra {
+  border-style: dashed;
+}
+
+.wire-board__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+
+.wire-board__count {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--bv-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-note {
+  margin-bottom: 6px;
+}
+
+.wb-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  font-family: Inter, system-ui, sans-serif;
+}
+
+.wb-svg [data-class="do"] { --wire-cls: #0ea5e9; }
+.wb-svg [data-class="di"] { --wire-cls: #8b5cf6; }
+.wb-svg [data-class="ao"] { --wire-cls: #f59e0b; }
+.wb-svg [data-class="ai"] { --wire-cls: #22c55e; }
+.wb-svg [data-class="rtd"] { --wire-cls: #ef4444; }
+
+/* Labels */
+.wb-l1 {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+  fill: var(--bv-text);
+}
+
+.wb-l2 {
+  font-size: 10px;
+  font-weight: 600;
+  fill: var(--bv-text-secondary);
+}
+
+.wb-label--muted .wb-l1,
+.wb-label--muted .wb-l2,
+.wb-l1.wb-label--muted,
+.wb-l2.wb-label--muted {
+  fill: color-mix(in srgb, var(--bv-text-secondary) 70%, transparent);
+  font-weight: 500;
+}
+
+.wb-label--bus .wb-l1,
+.wb-l1.wb-label--bus {
+  fill: var(--bv-text);
+}
+
+.wb-label--bus .wb-l2 {
+  fill: var(--bv-text-secondary);
+}
+
+.wb-label--signal .wb-l1 {
+  font-weight: 750;
+}
+
+.wb-label--signal .wb-l2,
+.wb-l2.wb-label--signal {
+  fill: var(--wire-cls);
+  font-weight: 700;
+}
+
+.wb-label--normal .wb-l2 {
+  font-weight: 500;
+}
+
+/* Silkscreen and chip print */
+.wb-silk {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+  font-size: 8.5px;
+  font-weight: 700;
+  fill: rgba(255, 255, 255, 0.85);
+}
+
+.wb-silk--dark {
+  fill: #4b5563;
+}
+
+.wb-model {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  fill: #374151;
+}
+
+.wb-led {
+  font-size: 6px;
+  font-weight: 700;
+  fill: #4b5563;
+}
+
+.wb-chip {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  fill: #9ca3af;
+}
+
+.wb-chip-pin {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+  font-size: 7px;
+  fill: #6b7280;
+}
+
+.wb-rail-name {
+  font-size: 9px;
+  font-weight: 800;
+  fill: #e5e7eb;
+}
+
+.wb-rail-extra {
+  opacity: 0.7;
+}
+
+.wb-probe {
+  fill: #cbd5e1;
+  stroke: #64748b;
+  stroke-width: 1;
+}
+
+/* Wires and plugs */
+.wb-wire {
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.wb-wire--cls {
+  stroke: var(--wire-cls);
+}
+
+.wb-wire.is-faint {
+  opacity: 0.55;
+  stroke-width: 2.2;
+}
+
+.wb-plug {
+  fill: var(--wire-cls);
+  stroke: #0b0f17;
+  stroke-width: 1;
+}
+
+.wb-socket {
+  fill: none;
+}
+
+/* Pickable channels */
+.wire-cell {
+  cursor: pointer;
+  outline: none;
+  transition: opacity 0.15s ease;
+}
+
+.wb-hit {
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: 1.5;
+  transition:
+    fill 0.15s ease,
+    stroke 0.15s ease;
+}
+
+.wire-cell:hover .wb-hit,
+.wire-cell:focus-visible .wb-hit {
+  fill: color-mix(in srgb, var(--wire-cls) 10%, transparent);
+}
+
+.wire-cell:focus-visible .wb-hit {
+  stroke: var(--bv-accent);
+}
+
+.wire-cell.is-lit .wb-hit {
+  fill: color-mix(in srgb, var(--wire-cls) 16%, transparent);
+  stroke: var(--wire-cls);
+}
+
+.wire-cell.is-lit .wb-plug,
+.wb-aux.is-lit .wb-plug {
+  stroke: var(--bv-text);
+  stroke-width: 2;
+}
+
+.wire-cell.is-target .wb-hit {
+  fill: color-mix(in srgb, var(--bv-accent) 8%, transparent);
+  stroke: color-mix(in srgb, var(--bv-accent) 55%, transparent);
+}
+
+.wire-cell.is-clash .wb-plug,
+.wb-aux.is-clash .wb-plug {
+  fill: var(--bv-danger);
+}
+
+.wire-cell.is-clash .wb-wire--cls {
+  stroke: var(--bv-danger);
+}
+
+.wire-cell.is-clash .wb-l2 {
+  fill: var(--bv-danger);
+  font-weight: 750;
+}
+
+.wire-board.is-picking .wire-cell[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.3;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wire-cell,
+  .wb-hit {
+    transition: none;
+  }
+}

@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import TagBuilder from "../../components/TagBuilder";
+import { ModuleBoard } from "../../components/WiringPlan/BoardDrawings";
 import {
-  ModuleBoard,
   ModuleSteppers,
   PlatformPicker,
   RollNumber,
@@ -1463,6 +1463,7 @@ export default function PlcWizard({
           </p>
           <ModuleBoard
             modules={plan.modules}
+            platform={plan.platform}
             shortLabel={shortLabel}
             describe={describe}
             picking={pickingInfo}

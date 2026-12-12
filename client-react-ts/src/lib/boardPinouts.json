@@ -1,0 +1,2020 @@
+{
+ "version": 1,
+ "boards": {
+  "gpio": {
+   "style": "pi_header",
+   "board": "#1f7a4d",
+   "rows": 20,
+   "cols": 2,
+   "pins": [
+    {
+     "n": 1,
+     "row": 0,
+     "side": "L",
+     "name": "3V3",
+     "role": "3v3"
+    },
+    {
+     "n": 2,
+     "row": 0,
+     "side": "R",
+     "name": "5V",
+     "role": "5v"
+    },
+    {
+     "n": 3,
+     "row": 1,
+     "side": "L",
+     "name": "GPIO2",
+     "alt": "SDA",
+     "role": "sda"
+    },
+    {
+     "n": 4,
+     "row": 1,
+     "side": "R",
+     "name": "5V",
+     "role": "5v"
+    },
+    {
+     "n": 5,
+     "row": 2,
+     "side": "L",
+     "name": "GPIO3",
+     "alt": "SCL",
+     "role": "scl"
+    },
+    {
+     "n": 6,
+     "row": 2,
+     "side": "R",
+     "name": "GND",
+     "role": "gnd"
+    },
+    {
+     "n": 7,
+     "row": 3,
+     "side": "L",
+     "name": "GPIO4",
+     "alt": "1-Wire",
+     "role": "onewire"
+    },
+    {
+     "n": 8,
+     "row": 3,
+     "side": "R",
+     "name": "GPIO14",
+     "alt": "TXD",
+     "role": "spare"
+    },
+    {
+     "n": 9,
+     "row": 4,
+     "side": "L",
+     "name": "GND",
+     "role": "gnd"
+    },
+    {
+     "n": 10,
+     "row": 4,
+     "side": "R",
+     "name": "GPIO15",
+     "alt": "RXD",
+     "role": "spare"
+    },
+    {
+     "n": 11,
+     "row": 5,
+     "side": "L",
+     "name": "GPIO17",
+     "role": "channel",
+     "ch": "GPIO17"
+    },
+    {
+     "n": 12,
+     "row": 5,
+     "side": "R",
+     "name": "GPIO18",
+     "alt": "PWM0",
+     "role": "channel",
+     "ch": "GPIO18"
+    },
+    {
+     "n": 13,
+     "row": 6,
+     "side": "L",
+     "name": "GPIO27",
+     "role": "channel",
+     "ch": "GPIO27"
+    },
+    {
+     "n": 14,
+     "row": 6,
+     "side": "R",
+     "name": "GND",
+     "role": "gnd"
+    },
+    {
+     "n": 15,
+     "row": 7,
+     "side": "L",
+     "name": "GPIO22",
+     "role": "channel",
+     "ch": "GPIO22"
+    },
+    {
+     "n": 16,
+     "row": 7,
+     "side": "R",
+     "name": "GPIO23",
+     "role": "channel",
+     "ch": "GPIO23"
+    },
+    {
+     "n": 17,
+     "row": 8,
+     "side": "L",
+     "name": "3V3",
+     "role": "3v3"
+    },
+    {
+     "n": 18,
+     "row": 8,
+     "side": "R",
+     "name": "GPIO24",
+     "role": "channel",
+     "ch": "GPIO24"
+    },
+    {
+     "n": 19,
+     "row": 9,
+     "side": "L",
+     "name": "GPIO10",
+     "alt": "MOSI",
+     "role": "spare"
+    },
+    {
+     "n": 20,
+     "row": 9,
+     "side": "R",
+     "name": "GND",
+     "role": "gnd"
+    },
+    {
+     "n": 21,
+     "row": 10,
+     "side": "L",
+     "name": "GPIO9",
+     "alt": "MISO",
+     "role": "spare"
+    },
+    {
+     "n": 22,
+     "row": 10,
+     "side": "R",
+     "name": "GPIO25",
+     "role": "channel",
+     "ch": "GPIO25"
+    },
+    {
+     "n": 23,
+     "row": 11,
+     "side": "L",
+     "name": "GPIO11",
+     "alt": "SCLK",
+     "role": "spare"
+    },
+    {
+     "n": 24,
+     "row": 11,
+     "side": "R",
+     "name": "GPIO8",
+     "alt": "CE0",
+     "role": "spare"
+    },
+    {
+     "n": 25,
+     "row": 12,
+     "side": "L",
+     "name": "GND",
+     "role": "gnd"
+    },
+    {
+     "n": 26,
+     "row": 12,
+     "side": "R",
+     "name": "GPIO7",
+     "alt": "CE1",
+     "role": "spare"
+    },
+    {
+     "n": 27,
+     "row": 13,
+     "side": "L",
+     "name": "ID_SD",
+     "role": "reserved"
+    },
+    {
+     "n": 28,
+     "row": 13,
+     "side": "R",
+     "name": "ID_SC",
+     "role": "reserved"
+    },
+    {
+     "n": 29,
+     "row": 14,
+     "side": "L",
+     "name": "GPIO5",
+     "role": "channel",
+     "ch": "GPIO5"
+    },
+    {
+     "n": 30,
+     "row": 14,
+     "side": "R",
+     "name": "GND",
+     "role": "gnd"
+    },
+    {
+     "n": 31,
+     "row": 15,
+     "side": "L",
+     "name": "GPIO6",
+     "role": "channel",
+     "ch": "GPIO6"
+    },
+    {
+     "n": 32,
+     "row": 15,
+     "side": "R",
+     "name": "GPIO12",
+     "alt": "PWM0",
+     "role": "spare"
+    },
+    {
+     "n": 33,
+     "row": 16,
+     "side": "L",
+     "name": "GPIO13",
+     "alt": "PWM1",
+     "role": "channel",
+     "ch": "GPIO13"
+    },
+    {
+     "n": 34,
+     "row": 16,
+     "side": "R",
+     "name": "GND",
+     "role": "gnd"
+    },
+    {
+     "n": 35,
+     "row": 17,
+     "side": "L",
+     "name": "GPIO19",
+     "alt": "PWM1",
+     "role": "spare"
+    },
+    {
+     "n": 36,
+     "row": 17,
+     "side": "R",
+     "name": "GPIO16",
+     "role": "channel",
+     "ch": "GPIO16"
+    },
+    {
+     "n": 37,
+     "row": 18,
+     "side": "L",
+     "name": "GPIO26",
+     "role": "channel",
+     "ch": "GPIO26"
+    },
+    {
+     "n": 38,
+     "row": 18,
+     "side": "R",
+     "name": "GPIO20",
+     "role": "channel",
+     "ch": "GPIO20"
+    },
+    {
+     "n": 39,
+     "row": 19,
+     "side": "L",
+     "name": "GND",
+     "role": "gnd"
+    },
+    {
+     "n": 40,
+     "row": 19,
+     "side": "R",
+     "name": "GPIO21",
+     "role": "channel",
+     "ch": "GPIO21"
+    }
+   ]
+  },
+  "revpi_dio": {
+   "style": "revpi",
+   "model": "RevPi DIO",
+   "rows": 14,
+   "cols": 2,
+   "pins": [
+    {
+     "n": 1,
+     "row": 0,
+     "side": "L",
+     "role": "channel",
+     "ch": "I_1",
+     "name": "I 1"
+    },
+    {
+     "n": 2,
+     "row": 0,
+     "side": "R",
+     "role": "channel",
+     "ch": "I_2",
+     "name": "I 2"
+    },
+    {
+     "n": 3,
+     "row": 1,
+     "side": "L",
+     "role": "channel",
+     "ch": "I_3",
+     "name": "I 3"
+    },
+    {
+     "n": 4,
+     "row": 1,
+     "side": "R",
+     "role": "channel",
+     "ch": "I_4",
+     "name": "I 4"
+    },
+    {
+     "n": 5,
+     "row": 2,
+     "side": "L",
+     "role": "channel",
+     "ch": "I_5",
+     "name": "I 5"
+    },
+    {
+     "n": 6,
+     "row": 2,
+     "side": "R",
+     "role": "channel",
+     "ch": "I_6",
+     "name": "I 6"
+    },
+    {
+     "n": 7,
+     "row": 3,
+     "side": "L",
+     "role": "channel",
+     "ch": "I_7",
+     "name": "I 7"
+    },
+    {
+     "n": 8,
+     "row": 3,
+     "side": "R",
+     "role": "channel",
+     "ch": "I_8",
+     "name": "I 8"
+    },
+    {
+     "n": 9,
+     "row": 4,
+     "side": "L",
+     "role": "channel",
+     "ch": "I_9",
+     "name": "I 9"
+    },
+    {
+     "n": 10,
+     "row": 4,
+     "side": "R",
+     "role": "channel",
+     "ch": "I_10",
+     "name": "I 10"
+    },
+    {
+     "n": 11,
+     "row": 5,
+     "side": "L",
+     "role": "channel",
+     "ch": "I_11",
+     "name": "I 11"
+    },
+    {
+     "n": 12,
+     "row": 5,
+     "side": "R",
+     "role": "channel",
+     "ch": "I_12",
+     "name": "I 12"
+    },
+    {
+     "n": 13,
+     "row": 6,
+     "side": "L",
+     "role": "channel",
+     "ch": "I_13",
+     "name": "I 13"
+    },
+    {
+     "n": 14,
+     "row": 6,
+     "side": "R",
+     "role": "channel",
+     "ch": "I_14",
+     "name": "I 14"
+    },
+    {
+     "n": 15,
+     "row": 7,
+     "side": "L",
+     "role": "channel",
+     "ch": "O_1",
+     "name": "O 1"
+    },
+    {
+     "n": 16,
+     "row": 7,
+     "side": "R",
+     "role": "channel",
+     "ch": "O_2",
+     "name": "O 2"
+    },
+    {
+     "n": 17,
+     "row": 8,
+     "side": "L",
+     "role": "channel",
+     "ch": "O_3",
+     "name": "O 3"
+    },
+    {
+     "n": 18,
+     "row": 8,
+     "side": "R",
+     "role": "channel",
+     "ch": "O_4",
+     "name": "O 4"
+    },
+    {
+     "n": 19,
+     "row": 9,
+     "side": "L",
+     "role": "channel",
+     "ch": "O_5",
+     "name": "O 5"
+    },
+    {
+     "n": 20,
+     "row": 9,
+     "side": "R",
+     "role": "channel",
+     "ch": "O_6",
+     "name": "O 6"
+    },
+    {
+     "n": 21,
+     "row": 10,
+     "side": "L",
+     "role": "channel",
+     "ch": "O_7",
+     "name": "O 7"
+    },
+    {
+     "n": 22,
+     "row": 10,
+     "side": "R",
+     "role": "channel",
+     "ch": "O_8",
+     "name": "O 8"
+    },
+    {
+     "n": 23,
+     "row": 11,
+     "side": "L",
+     "role": "channel",
+     "ch": "O_9",
+     "name": "O 9"
+    },
+    {
+     "n": 24,
+     "row": 11,
+     "side": "R",
+     "role": "channel",
+     "ch": "O_10",
+     "name": "O 10"
+    },
+    {
+     "n": 25,
+     "row": 12,
+     "side": "L",
+     "role": "channel",
+     "ch": "O_11",
+     "name": "O 11"
+    },
+    {
+     "n": 26,
+     "row": 12,
+     "side": "R",
+     "role": "channel",
+     "ch": "O_12",
+     "name": "O 12"
+    },
+    {
+     "n": 27,
+     "row": 13,
+     "side": "L",
+     "role": "channel",
+     "ch": "O_13",
+     "name": "O 13"
+    },
+    {
+     "n": 28,
+     "row": 13,
+     "side": "R",
+     "role": "channel",
+     "ch": "O_14",
+     "name": "O 14"
+    }
+   ],
+   "top": {
+    "id": "X2",
+    "pins": [
+     "24V",
+     "0V",
+     "24V",
+     "0V"
+    ],
+    "note": "supply_io"
+   },
+   "bottom": {
+    "id": "X4",
+    "pins": [
+     "24V",
+     "0V",
+     "24V",
+     "0V"
+    ],
+    "note": "supply_module"
+   },
+   "leds": [
+    "POWER",
+    "IN",
+    "OUT"
+   ]
+  },
+  "revpi_di": {
+   "style": "revpi",
+   "model": "RevPi DI",
+   "rows": 14,
+   "cols": 2,
+   "pins": [
+    {
+     "n": 1,
+     "row": 0,
+     "side": "L",
+     "role": "channel",
+     "ch": "I_1",
+     "name": "I 1"
+    },
+    {
+     "n": 2,
+     "row": 0,
+     "side": "R",
+     "role": "channel",
+     "ch": "I_2",
+     "name": "I 2"
+    },
+    {
+     "n": 3,
+     "row": 1,
+     "side": "L",
+     "role": "channel",
+     "ch": "I_3",
+     "name": "I 3"
+    },
+    {
+     "n": 4,
+     "row": 1,
+     "side": "R",
+     "role": "channel",
+     "ch": "I_4",
+     "name": "I 4"
+    },
+    {
+     "n": 5,
+     "row": 2,
+     "side": "L",
+     "role": "channel",
+     "ch": "I_5",
+     "name": "I 5"
+    },
+    {
+     "n": 6,
+     "row": 2,
+     "side": "R",
+     "role": "channel",
+     "ch": "I_6",
+     "name": "I 6"
+    },
+    {
+     "n": 7,
+     "row": 3,
+     "side": "L",
+     "role": "channel",
+     "ch": "I_7",
+     "name": "I 7"
+    },
+    {
+     "n": 8,
+     "row": 3,
+     "side": "R",
+     "role": "channel",
+     "ch": "I_8",
+     "name": "I 8"
+    },
+    {
+     "n": 9,
+     "row": 4,
+     "side": "L",
+     "role": "channel",
+     "ch": "I_9",
+     "name": "I 9"
+    },
+    {
+     "n": 10,
+     "row": 4,
+     "side": "R",
+     "role": "channel",
+     "ch": "I_10",
+     "name": "I 10"
+    },
+    {
+     "n": 11,
+     "row": 5,
+     "side": "L",
+     "role": "channel",
+     "ch": "I_11",
+     "name": "I 11"
+    },
+    {
+     "n": 12,
+     "row": 5,
+     "side": "R",
+     "role": "channel",
+     "ch": "I_12",
+     "name": "I 12"
+    },
+    {
+     "n": 13,
+     "row": 6,
+     "side": "L",
+     "role": "channel",
+     "ch": "I_13",
+     "name": "I 13"
+    },
+    {
+     "n": 14,
+     "row": 6,
+     "side": "R",
+     "role": "channel",
+     "ch": "I_14",
+     "name": "I 14"
+    },
+    {
+     "n": 15,
+     "row": 7,
+     "side": "L",
+     "role": "channel",
+     "ch": "I_15",
+     "name": "I 15"
+    },
+    {
+     "n": 16,
+     "row": 7,
+     "side": "R",
+     "role": "channel",
+     "ch": "I_16",
+     "name": "I 16"
+    },
+    {
+     "n": 17,
+     "row": 8,
+     "side": "L",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 18,
+     "row": 8,
+     "side": "R",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 19,
+     "row": 9,
+     "side": "L",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 20,
+     "row": 9,
+     "side": "R",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 21,
+     "row": 10,
+     "side": "L",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 22,
+     "row": 10,
+     "side": "R",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 23,
+     "row": 11,
+     "side": "L",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 24,
+     "row": 11,
+     "side": "R",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 25,
+     "row": 12,
+     "side": "L",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 26,
+     "row": 12,
+     "side": "R",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 27,
+     "row": 13,
+     "side": "L",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 28,
+     "row": 13,
+     "side": "R",
+     "role": "unused",
+     "name": "—"
+    }
+   ],
+   "top": {
+    "id": "X2",
+    "pins": [
+     "24V",
+     "0V",
+     "24V",
+     "0V"
+    ],
+    "note": "supply_inputs"
+   },
+   "bottom": {
+    "id": "X4",
+    "pins": [
+     "24V",
+     "0V",
+     "24V",
+     "0V"
+    ],
+    "note": "supply_module"
+   },
+   "leds": [
+    "POWER",
+    "IN"
+   ]
+  },
+  "revpi_do": {
+   "style": "revpi",
+   "model": "RevPi DO",
+   "rows": 14,
+   "cols": 2,
+   "pins": [
+    {
+     "n": 1,
+     "row": 0,
+     "side": "L",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 2,
+     "row": 0,
+     "side": "R",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 3,
+     "row": 1,
+     "side": "L",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 4,
+     "row": 1,
+     "side": "R",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 5,
+     "row": 2,
+     "side": "L",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 6,
+     "row": 2,
+     "side": "R",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 7,
+     "row": 3,
+     "side": "L",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 8,
+     "row": 3,
+     "side": "R",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 9,
+     "row": 4,
+     "side": "L",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 10,
+     "row": 4,
+     "side": "R",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 11,
+     "row": 5,
+     "side": "L",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 12,
+     "row": 5,
+     "side": "R",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 13,
+     "row": 6,
+     "side": "L",
+     "role": "channel",
+     "ch": "O_1",
+     "name": "O 1"
+    },
+    {
+     "n": 14,
+     "row": 6,
+     "side": "R",
+     "role": "channel",
+     "ch": "O_2",
+     "name": "O 2"
+    },
+    {
+     "n": 15,
+     "row": 7,
+     "side": "L",
+     "role": "channel",
+     "ch": "O_3",
+     "name": "O 3"
+    },
+    {
+     "n": 16,
+     "row": 7,
+     "side": "R",
+     "role": "channel",
+     "ch": "O_4",
+     "name": "O 4"
+    },
+    {
+     "n": 17,
+     "row": 8,
+     "side": "L",
+     "role": "channel",
+     "ch": "O_5",
+     "name": "O 5"
+    },
+    {
+     "n": 18,
+     "row": 8,
+     "side": "R",
+     "role": "channel",
+     "ch": "O_6",
+     "name": "O 6"
+    },
+    {
+     "n": 19,
+     "row": 9,
+     "side": "L",
+     "role": "channel",
+     "ch": "O_7",
+     "name": "O 7"
+    },
+    {
+     "n": 20,
+     "row": 9,
+     "side": "R",
+     "role": "channel",
+     "ch": "O_8",
+     "name": "O 8"
+    },
+    {
+     "n": 21,
+     "row": 10,
+     "side": "L",
+     "role": "channel",
+     "ch": "O_9",
+     "name": "O 9"
+    },
+    {
+     "n": 22,
+     "row": 10,
+     "side": "R",
+     "role": "channel",
+     "ch": "O_10",
+     "name": "O 10"
+    },
+    {
+     "n": 23,
+     "row": 11,
+     "side": "L",
+     "role": "channel",
+     "ch": "O_11",
+     "name": "O 11"
+    },
+    {
+     "n": 24,
+     "row": 11,
+     "side": "R",
+     "role": "channel",
+     "ch": "O_12",
+     "name": "O 12"
+    },
+    {
+     "n": 25,
+     "row": 12,
+     "side": "L",
+     "role": "channel",
+     "ch": "O_13",
+     "name": "O 13"
+    },
+    {
+     "n": 26,
+     "row": 12,
+     "side": "R",
+     "role": "channel",
+     "ch": "O_14",
+     "name": "O 14"
+    },
+    {
+     "n": 27,
+     "row": 13,
+     "side": "L",
+     "role": "channel",
+     "ch": "O_15",
+     "name": "O 15"
+    },
+    {
+     "n": 28,
+     "row": 13,
+     "side": "R",
+     "role": "channel",
+     "ch": "O_16",
+     "name": "O 16"
+    }
+   ],
+   "top": {
+    "id": "X2",
+    "pins": [
+     "24V",
+     "0V",
+     "24V",
+     "0V"
+    ],
+    "note": "supply_outputs"
+   },
+   "bottom": {
+    "id": "X4",
+    "pins": [
+     "24V",
+     "0V",
+     "24V",
+     "0V"
+    ],
+    "note": "supply_module"
+   },
+   "leds": [
+    "POWER",
+    "OUT"
+   ]
+  },
+  "revpi_aio": {
+   "style": "revpi",
+   "model": "RevPi AIO",
+   "rows": 14,
+   "cols": 2,
+   "pins": [
+    {
+     "n": 1,
+     "row": 0,
+     "side": "L",
+     "role": "channel",
+     "ch": "AO1",
+     "name": "AO1 V+",
+     "part": "V+"
+    },
+    {
+     "n": 2,
+     "row": 0,
+     "side": "R",
+     "role": "channel",
+     "ch": "AO2",
+     "name": "AO2 V+",
+     "part": "V+"
+    },
+    {
+     "n": 3,
+     "row": 1,
+     "side": "L",
+     "role": "channel",
+     "ch": "AO1",
+     "name": "AO1 I+",
+     "part": "I+",
+     "main": false
+    },
+    {
+     "n": 4,
+     "row": 1,
+     "side": "R",
+     "role": "channel",
+     "ch": "AO2",
+     "name": "AO2 I+",
+     "part": "I+",
+     "main": false
+    },
+    {
+     "n": 5,
+     "row": 2,
+     "side": "L",
+     "role": "channel",
+     "ch": "AO1",
+     "name": "AO1 −",
+     "part": "-",
+     "main": false
+    },
+    {
+     "n": 6,
+     "row": 2,
+     "side": "R",
+     "role": "channel",
+     "ch": "AO2",
+     "name": "AO2 −",
+     "part": "-",
+     "main": false
+    },
+    {
+     "n": 7,
+     "row": 3,
+     "side": "L",
+     "role": "channel",
+     "ch": "AO1",
+     "name": "AO1 −",
+     "part": "-",
+     "main": false
+    },
+    {
+     "n": 8,
+     "row": 3,
+     "side": "R",
+     "role": "channel",
+     "ch": "AO2",
+     "name": "AO2 −",
+     "part": "-",
+     "main": false
+    },
+    {
+     "n": 9,
+     "row": 4,
+     "side": "L",
+     "role": "channel",
+     "ch": "RTD2",
+     "name": "RTD2 − (I)",
+     "part": "-I",
+     "main": false
+    },
+    {
+     "n": 10,
+     "row": 4,
+     "side": "R",
+     "role": "channel",
+     "ch": "RTD1",
+     "name": "RTD1 − (I)",
+     "part": "-I",
+     "main": false
+    },
+    {
+     "n": 11,
+     "row": 5,
+     "side": "L",
+     "role": "channel",
+     "ch": "AI4",
+     "name": "AI4 −",
+     "part": "-",
+     "main": false
+    },
+    {
+     "n": 12,
+     "row": 5,
+     "side": "R",
+     "role": "channel",
+     "ch": "RTD1",
+     "name": "RTD1 −",
+     "part": "-",
+     "main": false
+    },
+    {
+     "n": 13,
+     "row": 6,
+     "side": "L",
+     "role": "channel",
+     "ch": "AI4",
+     "name": "AI4 shunt",
+     "part": "shunt",
+     "main": false
+    },
+    {
+     "n": 14,
+     "row": 6,
+     "side": "R",
+     "role": "channel",
+     "ch": "RTD1",
+     "name": "RTD1 +",
+     "part": "+"
+    },
+    {
+     "n": 15,
+     "row": 7,
+     "side": "L",
+     "role": "channel",
+     "ch": "AI4",
+     "name": "AI4 +",
+     "part": "+"
+    },
+    {
+     "n": 16,
+     "row": 7,
+     "side": "R",
+     "role": "channel",
+     "ch": "RTD1",
+     "name": "RTD1 + (I)",
+     "part": "+I",
+     "main": false
+    },
+    {
+     "n": 17,
+     "row": 8,
+     "side": "L",
+     "role": "channel",
+     "ch": "AI3",
+     "name": "AI3 −",
+     "part": "-",
+     "main": false
+    },
+    {
+     "n": 18,
+     "row": 8,
+     "side": "R",
+     "role": "channel",
+     "ch": "RTD2",
+     "name": "RTD2 −",
+     "part": "-",
+     "main": false
+    },
+    {
+     "n": 19,
+     "row": 9,
+     "side": "L",
+     "role": "channel",
+     "ch": "AI3",
+     "name": "AI3 shunt",
+     "part": "shunt",
+     "main": false
+    },
+    {
+     "n": 20,
+     "row": 9,
+     "side": "R",
+     "role": "channel",
+     "ch": "RTD2",
+     "name": "RTD2 +",
+     "part": "+"
+    },
+    {
+     "n": 21,
+     "row": 10,
+     "side": "L",
+     "role": "channel",
+     "ch": "AI3",
+     "name": "AI3 +",
+     "part": "+"
+    },
+    {
+     "n": 22,
+     "row": 10,
+     "side": "R",
+     "role": "channel",
+     "ch": "RTD2",
+     "name": "RTD2 + (I)",
+     "part": "+I",
+     "main": false
+    },
+    {
+     "n": 23,
+     "row": 11,
+     "side": "L",
+     "role": "channel",
+     "ch": "AI2",
+     "name": "AI2 −",
+     "part": "-",
+     "main": false
+    },
+    {
+     "n": 24,
+     "row": 11,
+     "side": "R",
+     "role": "channel",
+     "ch": "AI1",
+     "name": "AI1 −",
+     "part": "-",
+     "main": false
+    },
+    {
+     "n": 25,
+     "row": 12,
+     "side": "L",
+     "role": "channel",
+     "ch": "AI2",
+     "name": "AI2 shunt",
+     "part": "shunt",
+     "main": false
+    },
+    {
+     "n": 26,
+     "row": 12,
+     "side": "R",
+     "role": "channel",
+     "ch": "AI1",
+     "name": "AI1 shunt",
+     "part": "shunt",
+     "main": false
+    },
+    {
+     "n": 27,
+     "row": 13,
+     "side": "L",
+     "role": "channel",
+     "ch": "AI2",
+     "name": "AI2 +",
+     "part": "+"
+    },
+    {
+     "n": 28,
+     "row": 13,
+     "side": "R",
+     "role": "channel",
+     "ch": "AI1",
+     "name": "AI1 +",
+     "part": "+"
+    }
+   ],
+   "bottom": {
+    "id": "X4",
+    "pins": [
+     "24V",
+     "0V",
+     "24V",
+     "0V"
+    ],
+    "note": "supply_module"
+   },
+   "leds": [
+    "POWER",
+    "IN",
+    "OUT"
+   ]
+  },
+  "revpi_mio": {
+   "style": "revpi",
+   "model": "RevPi MIO",
+   "rows": 14,
+   "cols": 2,
+   "pins": [
+    {
+     "n": null,
+     "row": 0,
+     "side": "L",
+     "role": "channel",
+     "ch": "AI1",
+     "name": "AI 1"
+    },
+    {
+     "n": null,
+     "row": 0,
+     "side": "R",
+     "role": "channel",
+     "ch": "AO1",
+     "name": "AO 1"
+    },
+    {
+     "n": null,
+     "row": 1,
+     "side": "L",
+     "role": "channel",
+     "ch": "AI2",
+     "name": "AI 2"
+    },
+    {
+     "n": null,
+     "row": 1,
+     "side": "R",
+     "role": "channel",
+     "ch": "AO2",
+     "name": "AO 2"
+    },
+    {
+     "n": null,
+     "row": 2,
+     "side": "L",
+     "role": "channel",
+     "ch": "AI3",
+     "name": "AI 3"
+    },
+    {
+     "n": null,
+     "row": 2,
+     "side": "R",
+     "role": "channel",
+     "ch": "AO3",
+     "name": "AO 3"
+    },
+    {
+     "n": null,
+     "row": 3,
+     "side": "L",
+     "role": "channel",
+     "ch": "AI4",
+     "name": "AI 4"
+    },
+    {
+     "n": null,
+     "row": 3,
+     "side": "R",
+     "role": "channel",
+     "ch": "AO4",
+     "name": "AO 4"
+    },
+    {
+     "n": null,
+     "row": 4,
+     "side": "L",
+     "role": "channel",
+     "ch": "AI5",
+     "name": "AI 5"
+    },
+    {
+     "n": null,
+     "row": 4,
+     "side": "R",
+     "role": "channel",
+     "ch": "AO5",
+     "name": "AO 5"
+    },
+    {
+     "n": null,
+     "row": 5,
+     "side": "L",
+     "role": "channel",
+     "ch": "AI6",
+     "name": "AI 6"
+    },
+    {
+     "n": null,
+     "row": 5,
+     "side": "R",
+     "role": "channel",
+     "ch": "AO6",
+     "name": "AO 6"
+    },
+    {
+     "n": null,
+     "row": 6,
+     "side": "L",
+     "role": "channel",
+     "ch": "AI7",
+     "name": "AI 7"
+    },
+    {
+     "n": null,
+     "row": 6,
+     "side": "R",
+     "role": "channel",
+     "ch": "AO7",
+     "name": "AO 7"
+    },
+    {
+     "n": null,
+     "row": 7,
+     "side": "L",
+     "role": "channel",
+     "ch": "AI8",
+     "name": "AI 8"
+    },
+    {
+     "n": null,
+     "row": 7,
+     "side": "R",
+     "role": "channel",
+     "ch": "AO8",
+     "name": "AO 8"
+    },
+    {
+     "n": null,
+     "row": 8,
+     "side": "L",
+     "role": "gnd",
+     "name": "GND"
+    },
+    {
+     "n": null,
+     "row": 8,
+     "side": "R",
+     "role": "gnd",
+     "name": "GND"
+    },
+    {
+     "n": null,
+     "row": 9,
+     "side": "L",
+     "role": "gnd",
+     "name": "GND"
+    },
+    {
+     "n": null,
+     "row": 9,
+     "side": "R",
+     "role": "gnd",
+     "name": "GND"
+    },
+    {
+     "n": null,
+     "row": 10,
+     "side": "L",
+     "role": "gnd",
+     "name": "GND"
+    },
+    {
+     "n": null,
+     "row": 10,
+     "side": "R",
+     "role": "gnd",
+     "name": "GND"
+    },
+    {
+     "n": null,
+     "row": 11,
+     "side": "L",
+     "role": "gnd",
+     "name": "GND"
+    },
+    {
+     "n": null,
+     "row": 11,
+     "side": "R",
+     "role": "gnd",
+     "name": "GND"
+    },
+    {
+     "n": null,
+     "row": 12,
+     "side": "L",
+     "role": "gnd",
+     "name": "GND"
+    },
+    {
+     "n": null,
+     "row": 12,
+     "side": "R",
+     "role": "gnd",
+     "name": "GND"
+    },
+    {
+     "n": null,
+     "row": 13,
+     "side": "L",
+     "role": "gnd",
+     "name": "GND"
+    },
+    {
+     "n": null,
+     "row": 13,
+     "side": "R",
+     "role": "gnd",
+     "name": "GND"
+    }
+   ],
+   "top": {
+    "id": "X2",
+    "pins": [],
+    "channels": [
+     {
+      "role": "channel",
+      "ch": "DIO1",
+      "name": "DIO 1"
+     },
+     {
+      "role": "channel",
+      "ch": "DIO2",
+      "name": "DIO 2"
+     },
+     {
+      "role": "channel",
+      "ch": "DIO3",
+      "name": "DIO 3"
+     },
+     {
+      "role": "channel",
+      "ch": "DIO4",
+      "name": "DIO 4"
+     }
+    ],
+    "note": "mio_dio"
+   },
+   "bottom": {
+    "id": "X4",
+    "pins": [
+     "24V",
+     "0V",
+     "24V",
+     "0V"
+    ],
+    "note": "supply_module"
+   },
+   "leds": [
+    "POWER",
+    "IN",
+    "OUT"
+   ],
+   "pin_numbers": false
+  },
+  "ads1115": {
+   "style": "breakout",
+   "board": "#1d4ed8",
+   "chip": "ADS1115",
+   "rows": 10,
+   "cols": 1,
+   "pins": [
+    {
+     "n": 1,
+     "row": 0,
+     "side": "R",
+     "name": "VDD",
+     "role": "3v3"
+    },
+    {
+     "n": 2,
+     "row": 1,
+     "side": "R",
+     "name": "GND",
+     "role": "gnd"
+    },
+    {
+     "n": 3,
+     "row": 2,
+     "side": "R",
+     "name": "SCL",
+     "role": "scl"
+    },
+    {
+     "n": 4,
+     "row": 3,
+     "side": "R",
+     "name": "SDA",
+     "role": "sda"
+    },
+    {
+     "n": 5,
+     "row": 4,
+     "side": "R",
+     "name": "ADDR",
+     "role": "addr"
+    },
+    {
+     "n": 6,
+     "row": 5,
+     "side": "R",
+     "name": "ALRT",
+     "role": "nc"
+    },
+    {
+     "n": 7,
+     "row": 6,
+     "side": "R",
+     "role": "channel",
+     "ch": "A0",
+     "name": "A0"
+    },
+    {
+     "n": 8,
+     "row": 7,
+     "side": "R",
+     "role": "channel",
+     "ch": "A1",
+     "name": "A1"
+    },
+    {
+     "n": 9,
+     "row": 8,
+     "side": "R",
+     "role": "channel",
+     "ch": "A2",
+     "name": "A2"
+    },
+    {
+     "n": 10,
+     "row": 9,
+     "side": "R",
+     "role": "channel",
+     "ch": "A3",
+     "name": "A3"
+    }
+   ]
+  },
+  "mcp4728": {
+   "style": "breakout",
+   "board": "#6d28d9",
+   "chip": "MCP4728",
+   "rows": 10,
+   "cols": 1,
+   "pins": [
+    {
+     "n": 1,
+     "row": 0,
+     "side": "R",
+     "name": "VCC",
+     "role": "3v3"
+    },
+    {
+     "n": 2,
+     "row": 1,
+     "side": "R",
+     "name": "GND",
+     "role": "gnd"
+    },
+    {
+     "n": 3,
+     "row": 2,
+     "side": "R",
+     "name": "SCL",
+     "role": "scl"
+    },
+    {
+     "n": 4,
+     "row": 3,
+     "side": "R",
+     "name": "SDA",
+     "role": "sda"
+    },
+    {
+     "n": 5,
+     "row": 4,
+     "side": "R",
+     "name": "LDAC",
+     "role": "ldac"
+    },
+    {
+     "n": 6,
+     "row": 5,
+     "side": "R",
+     "name": "RDY",
+     "role": "nc"
+    },
+    {
+     "n": 7,
+     "row": 6,
+     "side": "R",
+     "role": "channel",
+     "ch": "CHA",
+     "name": "VA"
+    },
+    {
+     "n": 8,
+     "row": 7,
+     "side": "R",
+     "role": "channel",
+     "ch": "CHB",
+     "name": "VB"
+    },
+    {
+     "n": 9,
+     "row": 8,
+     "side": "R",
+     "role": "channel",
+     "ch": "CHC",
+     "name": "VC"
+    },
+    {
+     "n": 10,
+     "row": 9,
+     "side": "R",
+     "role": "channel",
+     "ch": "CHD",
+     "name": "VD"
+    }
+   ]
+  },
+  "mcp23017": {
+   "style": "dip",
+   "chip": "MCP23017",
+   "rows": 14,
+   "cols": 2,
+   "pins": [
+    {
+     "n": 1,
+     "row": 0,
+     "side": "L",
+     "role": "channel",
+     "ch": "GPB0",
+     "name": "GPB0"
+    },
+    {
+     "n": 2,
+     "row": 1,
+     "side": "L",
+     "role": "channel",
+     "ch": "GPB1",
+     "name": "GPB1"
+    },
+    {
+     "n": 3,
+     "row": 2,
+     "side": "L",
+     "role": "channel",
+     "ch": "GPB2",
+     "name": "GPB2"
+    },
+    {
+     "n": 4,
+     "row": 3,
+     "side": "L",
+     "role": "channel",
+     "ch": "GPB3",
+     "name": "GPB3"
+    },
+    {
+     "n": 5,
+     "row": 4,
+     "side": "L",
+     "role": "channel",
+     "ch": "GPB4",
+     "name": "GPB4"
+    },
+    {
+     "n": 6,
+     "row": 5,
+     "side": "L",
+     "role": "channel",
+     "ch": "GPB5",
+     "name": "GPB5"
+    },
+    {
+     "n": 7,
+     "row": 6,
+     "side": "L",
+     "role": "channel",
+     "ch": "GPB6",
+     "name": "GPB6"
+    },
+    {
+     "n": 8,
+     "row": 7,
+     "side": "L",
+     "role": "channel",
+     "ch": "GPB7",
+     "name": "GPB7"
+    },
+    {
+     "n": 9,
+     "row": 8,
+     "side": "L",
+     "name": "VDD",
+     "role": "3v3"
+    },
+    {
+     "n": 10,
+     "row": 9,
+     "side": "L",
+     "name": "VSS",
+     "role": "gnd"
+    },
+    {
+     "n": 11,
+     "row": 10,
+     "side": "L",
+     "name": "NC",
+     "role": "nc"
+    },
+    {
+     "n": 12,
+     "row": 11,
+     "side": "L",
+     "name": "SCL",
+     "role": "scl"
+    },
+    {
+     "n": 13,
+     "row": 12,
+     "side": "L",
+     "name": "SDA",
+     "role": "sda"
+    },
+    {
+     "n": 14,
+     "row": 13,
+     "side": "L",
+     "name": "NC",
+     "role": "nc"
+    },
+    {
+     "n": 15,
+     "row": 13,
+     "side": "R",
+     "name": "A0",
+     "role": "addr",
+     "bit": 0
+    },
+    {
+     "n": 16,
+     "row": 12,
+     "side": "R",
+     "name": "A1",
+     "role": "addr",
+     "bit": 1
+    },
+    {
+     "n": 17,
+     "row": 11,
+     "side": "R",
+     "name": "A2",
+     "role": "addr",
+     "bit": 2
+    },
+    {
+     "n": 18,
+     "row": 10,
+     "side": "R",
+     "name": "RESET",
+     "role": "reset"
+    },
+    {
+     "n": 19,
+     "row": 9,
+     "side": "R",
+     "name": "INTB",
+     "role": "nc"
+    },
+    {
+     "n": 20,
+     "row": 8,
+     "side": "R",
+     "name": "INTA",
+     "role": "nc"
+    },
+    {
+     "n": 21,
+     "row": 7,
+     "side": "R",
+     "role": "channel",
+     "ch": "GPA0",
+     "name": "GPA0"
+    },
+    {
+     "n": 22,
+     "row": 6,
+     "side": "R",
+     "role": "channel",
+     "ch": "GPA1",
+     "name": "GPA1"
+    },
+    {
+     "n": 23,
+     "row": 5,
+     "side": "R",
+     "role": "channel",
+     "ch": "GPA2",
+     "name": "GPA2"
+    },
+    {
+     "n": 24,
+     "row": 4,
+     "side": "R",
+     "role": "channel",
+     "ch": "GPA3",
+     "name": "GPA3"
+    },
+    {
+     "n": 25,
+     "row": 3,
+     "side": "R",
+     "role": "channel",
+     "ch": "GPA4",
+     "name": "GPA4"
+    },
+    {
+     "n": 26,
+     "row": 2,
+     "side": "R",
+     "role": "channel",
+     "ch": "GPA5",
+     "name": "GPA5"
+    },
+    {
+     "n": 27,
+     "row": 1,
+     "side": "R",
+     "role": "channel",
+     "ch": "GPA6",
+     "name": "GPA6"
+    },
+    {
+     "n": 28,
+     "row": 0,
+     "side": "R",
+     "role": "channel",
+     "ch": "GPA7",
+     "name": "GPA7"
+    }
+   ]
+  },
+  "onewire": {
+   "style": "probe",
+   "chip": "DS18B20",
+   "rows": 0,
+   "cols": 1,
+   "pins": []
+  }
+ }
+}

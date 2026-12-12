@@ -17,7 +17,7 @@ from typing import Any, Awaitable, Callable
 
 from bioversee_pi import plan_edit
 from bioversee_pi.plan_edit import PlanError
-from bioversee_pi.wizard import services
+from bioversee_pi.wizard import board_draw, services
 from bioversee_pi.wizard.gui import (
     _ACCENT,
     _ACCENT_HOVER,
@@ -387,6 +387,60 @@ class PlanSheet:
             card.pack(fill="x", padx=2, pady=(0, 10))
             for item in unwired:
                 self._unwired_row(card, plan, item)
+        self._render_boards(plan)
+
+    def _render_boards(self, plan: dict[str, Any]) -> None:
+        """Every module drawn as the real board, with the wires this plan needs."""
+        ctk = self.ctk
+        boards = board_draw.plan_boards(plan)
+        if not boards:
+            return
+        ctk.CTkLabel(
+            self.body,
+            text=self.tr("pw_board_heading"),
+            font=ctk.CTkFont(size=14, weight="bold"),
+            text_color=_TEXT,
+        ).pack(anchor="w", padx=4, pady=(8, 0))
+        hint = self.tr("pw_board_hint")
+        if str(plan.get("platform") or "").startswith("revpi"):
+            hint = f"{hint} {self.tr('pw_board_piBridge')}"
+        ctk.CTkLabel(
+            self.body, text=hint, text_color=_MUTED, anchor="w", justify="left", wraplength=640
+        ).pack(anchor="w", padx=4, pady=(0, 6))
+
+        def tr(key: str, **kwargs: object) -> str:
+            return self.tr(key, **kwargs)
+
+        canvas_cls = getattr(ctk, "CTkCanvas", None)
+        if canvas_cls is None:  # pragma: no cover - every customtkinter has it
+            import tkinter
+
+            canvas_cls = tkinter.Canvas
+        for board in boards:
+            card = ctk.CTkFrame(self.body, fg_color=_CARD, corner_radius=12, border_width=1, border_color=_LINE)
+            card.pack(fill="x", padx=2, pady=(0, 10))
+            used = sum(1 for c in board.channels.values() if c.used)
+            title = board.label + (f"  ·  I²C {board.address}" if board.address else "")
+            ctk.CTkLabel(
+                card,
+                text=f"{title}  ·  {used}/{len(board.channels)}",
+                font=ctk.CTkFont(size=12, weight="bold"),
+                text_color=_MUTED,
+                anchor="w",
+            ).pack(fill="x", padx=12, pady=(8, 2))
+            if board.type == "mcp4728" and board_draw.module_index(board.key) > 1:
+                ctk.CTkLabel(
+                    card,
+                    text=self.tr("pw_board_dacAddress", addr=board.address or ""),
+                    text_color=_WARN_FG,
+                    anchor="w",
+                    justify="left",
+                    wraplength=600,
+                ).pack(fill="x", padx=12)
+            height = board_draw.measure_module(board, tr=tr, modules=boards)
+            canvas = canvas_cls(card, width=board_draw.W, height=height, bg=_CARD, highlightthickness=0)
+            canvas.pack(anchor="w", padx=8, pady=(0, 8))
+            board_draw.draw_module(board_draw.TkPainter(canvas), board, tr=tr, modules=boards)
 
     def _wired_row(self, card: Any, plan: dict[str, Any], row: dict[str, Any]) -> None:
         ctk = self.ctk
