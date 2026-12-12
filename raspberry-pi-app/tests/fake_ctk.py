@@ -31,6 +31,21 @@ class Widget:
     def pack_forget(self) -> None:
         self.mapped = False
 
+    def grid(self, **_kw: Any) -> None:
+        self.mapped = True
+
+    def grid_columnconfigure(self, *_a: Any, **_k: Any) -> None:
+        pass
+
+    def grid_rowconfigure(self, *_a: Any, **_k: Any) -> None:
+        pass
+
+    def winfo_width(self) -> int:
+        return 1280
+
+    def winfo_screenwidth(self) -> int:
+        return 1280
+
     def lift(self) -> None:
         pass
 

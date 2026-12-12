@@ -909,6 +909,10 @@ class WizardApp:
         self._update_sidebar_account()
         self.finish_btn.configure(text=self._tr("finish_setup"))
         current = self.step
+        old_plan = getattr(self, "_plan_embed", None)
+        if old_plan is not None:
+            old_plan.stop()
+            self._plan_embed = None
         for frame in self.frames.values():
             frame.destroy()
         self.frames["boot"] = self._frame_boot()
@@ -2388,7 +2392,43 @@ class WizardApp:
         ctk = self.ctk
         f = ctk.CTkFrame(self.content, fg_color="transparent")
 
-        legend = ctk.CTkFrame(f, fg_color="transparent")
+        # Two views: the website's wiring plan (synced) and the manual pin mapping.
+        tabs = ctk.CTkFrame(f, fg_color=_SUBCARD, corner_radius=10)
+        tabs.pack(fill="x", pady=(0, 8))
+        self._wiring_tabs: dict[str, Any] = {}
+        for key, text in (("plan", self._tr("pw_title")), ("manual", self._tr("manual_wiring"))):
+            btn = ctk.CTkButton(
+                tabs,
+                text=text,
+                height=32,
+                corner_radius=8,
+                fg_color="transparent",
+                text_color=_MUTED,
+                hover_color=_ACCENT_SOFT,
+                font=ctk.CTkFont(size=12, weight="bold"),
+                command=lambda k=key: self._show_wiring_tab(k),
+            )
+            btn.pack(side="left", padx=4, pady=4)
+            self._wiring_tabs[key] = btn
+
+        self.plan_host = ctk.CTkFrame(f, fg_color="transparent")
+        self.plan_hint_lbl = ctk.CTkLabel(
+            self.plan_host,
+            text=self._tr("pw_embedded_hint"),
+            text_color=_MUTED,
+            font=ctk.CTkFont(size=12),
+            anchor="w",
+            justify="left",
+            wraplength=900,
+        )
+        self.plan_hint_lbl.pack(fill="x", padx=4, pady=(0, 2))
+        self.plan_view = ctk.CTkFrame(self.plan_host, fg_color="transparent")
+        self.plan_view.pack(fill="both", expand=True)
+
+        manual = ctk.CTkFrame(f, fg_color="transparent")
+        self.manual_box = manual
+
+        legend = ctk.CTkFrame(manual, fg_color="transparent")
         legend.pack(fill="x", pady=(0, 8))
         for label_key, color in (
             ("pin_used", _CONFIRMED),
@@ -2407,7 +2447,7 @@ class WizardApp:
             chip.pack(side="left", padx=(0, 6))
 
         header_card = ctk.CTkFrame(
-            f, fg_color=_SUBCARD, corner_radius=12, border_width=1, border_color=_LINE
+            manual, fg_color=_SUBCARD, corner_radius=12, border_width=1, border_color=_LINE
         )
         header_card.pack(fill="x", pady=(0, 10))
         hdr_top = ctk.CTkFrame(header_card, fg_color="transparent")
@@ -2436,7 +2476,7 @@ class WizardApp:
         )
         self.pin_inspector_lbl.pack(fill="x", padx=12, pady=(0, 8))
 
-        sensors = ctk.CTkFrame(f, fg_color="transparent")
+        sensors = ctk.CTkFrame(manual, fg_color="transparent")
         sensors.pack(fill="both", expand=True)
         conf_head = ctk.CTkFrame(sensors, fg_color="transparent")
         conf_head.pack(fill="x")
@@ -2460,20 +2500,6 @@ class WizardApp:
             command=self._clear_confirmed,
         )
         self.clear_confirmed_btn.pack(side="right")
-        self.plant_wiring_btn = ctk.CTkButton(
-            conf_head,
-            text=self._tr("pw_open"),
-            width=118,
-            height=28,
-            fg_color=_ACCENT_SOFT,
-            border_width=1,
-            border_color=_ACCENT,
-            text_color=_ACCENT_HOVER,
-            hover_color="#D4EDE9",
-            font=ctk.CTkFont(size=11, weight="bold"),
-            command=self._open_plan_sheet,
-        )
-        self.plant_wiring_btn.pack(side="right", padx=(0, 8))
 
         add_row = ctk.CTkFrame(sensors, fg_color="transparent")
         add_row.pack(fill="x", pady=(6, 8))
@@ -3064,6 +3090,45 @@ class WizardApp:
         self._build_header_board()
         self._show("wiring")
         self._refresh_wiring_view()
+        self._start_plan_view()
+
+    def _start_plan_view(self) -> None:
+        """The website's wiring of this controller, synced both ways, inside the Wiring step."""
+        from bioversee_pi.wizard.plan_sheet import PlanSheet
+
+        old = getattr(self, "_plan_embed", None)
+        if old is not None:
+            old.stop()
+        for child in self.plan_view.winfo_children():
+            child.destroy()
+        self._plan_tab_chosen = getattr(self, "_plan_tab_chosen", None)
+        self._plan_embed = PlanSheet(
+            self, self.plan_view, embedded=True, on_plan=self._on_plan_known
+        )
+        self._show_wiring_tab(
+            self._plan_tab_chosen or "plan", remember=self._plan_tab_chosen is not None
+        )
+
+    def _on_plan_known(self, has_plan: bool) -> None:
+        """First load: without a website wiring, open the manual view unless the user picked a tab."""
+        if self._plan_tab_chosen is None and not has_plan:
+            self._show_wiring_tab("manual", remember=False)
+
+    def _show_wiring_tab(self, key: str, *, remember: bool = True) -> None:
+        if remember:
+            self._plan_tab_chosen = key
+        for name, btn in self._wiring_tabs.items():
+            on = name == key
+            btn.configure(
+                fg_color=_CARD if on else "transparent",
+                text_color=_TEXT if on else _MUTED,
+            )
+        if key == "plan":
+            self.manual_box.pack_forget()
+            self.plan_host.pack(fill="both", expand=True)
+        else:
+            self.plan_host.pack_forget()
+            self.manual_box.pack(fill="both", expand=True)
 
     def _pin_chip_text(self, pin: dict[str, Any]) -> str:
         physical = int(pin["physical"])

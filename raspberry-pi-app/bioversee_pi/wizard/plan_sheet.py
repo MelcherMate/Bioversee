@@ -41,6 +41,15 @@ from bioversee_pi.wizard.gui import (
 )
 
 POLL_MS = 4000
+MENU_W = 176
+# Class pill colours, the same as on the website (light background, dark text).
+CLASS_PILL = {
+    "do": ("#DBF0FB", "#0369A1"),
+    "di": ("#EDE7FD", "#6D28D9"),
+    "ao": ("#FDF0D5", "#B45309"),
+    "ai": ("#DCF5E4", "#15803D"),
+    "rtd": ("#FDE2E2", "#B91C1C"),
+}
 LoadFn = Callable[[], Awaitable[dict[str, Any] | None]]
 SaveFn = Callable[[dict[str, Any], int], Awaitable[dict[str, Any]]]
 
@@ -56,8 +65,14 @@ class PlanSheet:
         load: LoadFn = services.plan_load,
         save: SaveFn = services.plan_save,
         poll_ms: int = POLL_MS,
+        embedded: bool = False,
+        on_plan: Callable[[bool], None] | None = None,
     ) -> None:
         self.app = app
+        # Embedded: drawn inside the Wiring step (no own title / close button).
+        self.embedded = embedded
+        self._on_plan = on_plan  # told once whether this controller has a wiring plan
+        self._plan_reported = False
         self.ctk = app.ctk
         self.root = app.root
         self.sheet = sheet
@@ -99,41 +114,55 @@ class PlanSheet:
 
     def _build(self) -> None:
         ctk = self.ctk
+        pad = 4 if self.embedded else 22
         head = ctk.CTkFrame(self.sheet, fg_color="transparent")
-        head.pack(fill="x", padx=22, pady=(18, 4))
+        head.pack(fill="x", padx=pad, pady=(4 if self.embedded else 18, 4))
         titles = ctk.CTkFrame(head, fg_color="transparent")
         titles.pack(side="left", fill="x", expand=True)
-        ctk.CTkLabel(
-            titles,
-            text=self.tr("pw_title"),
-            font=ctk.CTkFont(size=18, weight="bold"),
-            text_color=_TEXT,
-            anchor="w",
-        ).pack(fill="x")
+        if not self.embedded:
+            ctk.CTkLabel(
+                titles,
+                text=self.tr("pw_title"),
+                font=ctk.CTkFont(size=18, weight="bold"),
+                text_color=_TEXT,
+                anchor="w",
+            ).pack(fill="x")
         self.status_lbl = ctk.CTkLabel(
             titles, text=self.tr("pw_loading"), text_color=_MUTED, anchor="w", justify="left"
         )
         self.status_lbl.pack(fill="x", pady=(2, 0))
-        ctk.CTkButton(
-            head,
-            text=self.tr("pw_close"),
-            width=84,
-            height=32,
-            fg_color="transparent",
-            border_width=1,
-            border_color=_LINE,
-            text_color=_TEXT,
-            hover_color=_SUBCARD,
-            command=self.close,
-        ).pack(side="right")
+        if not self.embedded:
+            ctk.CTkButton(
+                head,
+                text=self.tr("pw_close"),
+                width=84,
+                height=32,
+                fg_color="transparent",
+                border_width=1,
+                border_color=_LINE,
+                text_color=_TEXT,
+                hover_color=_SUBCARD,
+                command=self.close,
+            ).pack(side="right")
 
         self.banner = ctk.CTkFrame(self.sheet, fg_color=_WARN_BG, corner_radius=10)
         self.note = ctk.CTkLabel(
             self.sheet, text="", anchor="w", justify="left", corner_radius=8, wraplength=720
         )
 
-        self.body = ctk.CTkScrollableFrame(self.sheet, fg_color="transparent")
-        self.body.pack(fill="both", expand=True, padx=18, pady=(4, 6))
+        # Signals on the left, the boards on the right (like the website).
+        self.columns = ctk.CTkFrame(self.sheet, fg_color="transparent")
+        self.columns.pack(fill="both", expand=True, padx=pad - 4 if self.embedded else 18, pady=(4, 6))
+        self.columns.grid_columnconfigure(0, weight=1)
+        self.columns.grid_columnconfigure(1, weight=0)
+        self.columns.grid_rowconfigure(0, weight=1)
+        self.body = ctk.CTkScrollableFrame(self.columns, fg_color="transparent")
+        self.body.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+        self.board_w = self._board_width()
+        self.boards_box = ctk.CTkScrollableFrame(
+            self.columns, fg_color="transparent", width=self.board_w + 24
+        )
+        self.boards_box.grid(row=0, column=1, sticky="nsew")
 
         foot = ctk.CTkFrame(self.sheet, fg_color=_SUBCARD, corner_radius=0)
         foot.pack(fill="x", side="bottom")
@@ -170,6 +199,10 @@ class PlanSheet:
             return
         self._closed = True
         self.app._dismiss_sheet()  # noqa: SLF001
+
+    def stop(self) -> None:
+        """Stop syncing (the Wiring step was rebuilt or left the window)."""
+        self._closed = True
 
     def _confirm_leave(self) -> bool:
         try:
@@ -251,6 +284,12 @@ class PlanSheet:
     # --- rendering -------------------------------------------------------------
 
     def render(self) -> None:
+        if self._on_plan is not None and not self._plan_reported:
+            self._plan_reported = True
+            try:
+                self._on_plan(self.base is not None)
+            except Exception:  # noqa: BLE001 - the host screen may be gone
+                pass
         self._render_status()
         self._render_banner()
         self._render_note()
@@ -283,7 +322,7 @@ class PlanSheet:
         if self.incoming is None:
             self.banner.pack_forget()
             return
-        self.banner.pack(fill="x", padx=22, pady=(4, 4), before=self.body)
+        self.banner.pack(fill="x", padx=4 if self.embedded else 22, pady=(4, 4), before=self.columns)
         ctk.CTkLabel(
             self.banner,
             text=self.tr("pw_incoming"),
@@ -334,7 +373,7 @@ class PlanSheet:
         }
         bg, fg = colors.get(kind, colors["info"])
         self.note.configure(text=f"  {text}  ", fg_color=bg, text_color=fg)
-        self.note.pack(fill="x", padx=22, pady=(2, 4), before=self.body)
+        self.note.pack(fill="x", padx=4 if self.embedded else 22, pady=(2, 4), before=self.columns)
 
     def _render_footer(self) -> None:
         edits = len(plan_edit.diff_plans(self.base, self.draft)) if self.base and self.draft else 0
@@ -349,6 +388,7 @@ class PlanSheet:
             child.destroy()
         self._menus.clear()
         plan = self.draft
+        self._render_boards(None)
         if plan is None:
             ctk.CTkLabel(
                 self.body, text=self.tr("pw_no_plan"), text_color=_MUTED, wraplength=640, justify="left"
@@ -360,43 +400,72 @@ class PlanSheet:
             ).pack(anchor="w", padx=6, pady=20)
             return
 
+        # One card per device, wired and unwired signals together (as on the website).
+        groups: dict[str, dict[str, list[dict[str, Any]]]] = {}
+        for row in plan_edit._rows(plan):  # noqa: SLF001
+            groups.setdefault(str(row.get("tag") or ""), {"wired": [], "unwired": []})["wired"].append(row)
+        for item in plan_edit._skipped(plan):  # noqa: SLF001
+            groups.setdefault(str(item.get("tag") or ""), {"wired": [], "unwired": []})["unwired"].append(item)
         ctk.CTkLabel(
             self.body, text=self.tr("pw_wired"), font=ctk.CTkFont(size=14, weight="bold"), text_color=_TEXT
         ).pack(anchor="w", padx=4, pady=(4, 6))
-        for module_label, rows in plan_edit.group_by_module(plan):
+        for tag in sorted(groups, key=_natural_key):
+            group = groups[tag]
+            total = len(group["wired"]) + len(group["unwired"])
             card = ctk.CTkFrame(self.body, fg_color=_CARD, corner_radius=12, border_width=1, border_color=_LINE)
             card.pack(fill="x", padx=2, pady=(0, 10))
+            head = ctk.CTkFrame(card, fg_color="transparent")
+            head.pack(fill="x", padx=12, pady=(8, 2))
             ctk.CTkLabel(
-                card,
-                text=module_label,
-                font=ctk.CTkFont(size=12, weight="bold"),
-                text_color=_MUTED,
-                anchor="w",
-            ).pack(fill="x", padx=12, pady=(8, 2))
-            for row in rows:
-                self._wired_row(card, plan, row)
-        unwired = plan_edit._skipped(plan)  # noqa: SLF001
-        if unwired:
-            ctk.CTkLabel(
-                self.body,
-                text=self.tr("pw_unwired"),
-                font=ctk.CTkFont(size=14, weight="bold"),
+                head,
+                text=tag or "—",
+                font=ctk.CTkFont(family="Courier", size=13, weight="bold"),
                 text_color=_TEXT,
-            ).pack(anchor="w", padx=4, pady=(8, 6))
-            card = ctk.CTkFrame(self.body, fg_color=_CARD, corner_radius=12, border_width=1, border_color=_LINE)
-            card.pack(fill="x", padx=2, pady=(0, 10))
-            for item in unwired:
-                self._unwired_row(card, plan, item)
+                anchor="w",
+            ).pack(side="left")
+            ctk.CTkLabel(
+                head,
+                text=self.tr("pw_group_count", wired=len(group["wired"]), total=total),
+                text_color=_MUTED,
+                font=ctk.CTkFont(size=11),
+            ).pack(side="right")
+            for row in group["wired"]:
+                self._wired_row(card, plan, row)
+            if group["unwired"]:
+                ctk.CTkLabel(
+                    card,
+                    text=self.tr("pw_unwired"),
+                    text_color=_MUTED,
+                    font=ctk.CTkFont(size=11, weight="bold"),
+                    anchor="w",
+                ).pack(fill="x", padx=12, pady=(4, 0))
+                for item in group["unwired"]:
+                    self._unwired_row(card, plan, item)
         self._render_boards(plan)
 
-    def _render_boards(self, plan: dict[str, Any]) -> None:
+    def _board_width(self) -> int:
+        """Width of the board column: the full drawing on a wide window, smaller on a small screen."""
+        try:
+            width = int(self.root.winfo_width())
+        except Exception:  # noqa: BLE001
+            width = 0
+        if width < 200:  # not laid out yet
+            try:
+                width = int(self.root.winfo_screenwidth())
+            except Exception:  # noqa: BLE001
+                width = 1280
+        return int(max(330, min(board_draw.W, width * 0.42)))
+
+    def _render_boards(self, plan: dict[str, Any] | None) -> None:
         """Every module drawn as the real board, with the wires this plan needs."""
         ctk = self.ctk
-        boards = board_draw.plan_boards(plan)
+        for child in self.boards_box.winfo_children():
+            child.destroy()
+        boards = board_draw.plan_boards(plan) if plan else []
         if not boards:
             return
         ctk.CTkLabel(
-            self.body,
+            self.boards_box,
             text=self.tr("pw_board_heading"),
             font=ctk.CTkFont(size=14, weight="bold"),
             text_color=_TEXT,
@@ -405,7 +474,8 @@ class PlanSheet:
         if str(plan.get("platform") or "").startswith("revpi"):
             hint = f"{hint} {self.tr('pw_board_piBridge')}"
         ctk.CTkLabel(
-            self.body, text=hint, text_color=_MUTED, anchor="w", justify="left", wraplength=640
+            self.boards_box, text=hint, text_color=_MUTED, anchor="w", justify="left",
+            wraplength=self.board_w,
         ).pack(anchor="w", padx=4, pady=(0, 6))
 
         def tr(key: str, **kwargs: object) -> str:
@@ -417,7 +487,7 @@ class PlanSheet:
 
             canvas_cls = tkinter.Canvas
         for board in boards:
-            card = ctk.CTkFrame(self.body, fg_color=_CARD, corner_radius=12, border_width=1, border_color=_LINE)
+            card = ctk.CTkFrame(self.boards_box, fg_color=_CARD, corner_radius=12, border_width=1, border_color=_LINE)
             card.pack(fill="x", padx=2, pady=(0, 10))
             used = sum(1 for c in board.channels.values() if c.used)
             title = board.label + (f"  ·  I²C {board.address}" if board.address else "")
@@ -435,12 +505,15 @@ class PlanSheet:
                     text_color=_WARN_FG,
                     anchor="w",
                     justify="left",
-                    wraplength=600,
+                    wraplength=self.board_w,
                 ).pack(fill="x", padx=12)
+            scale = self.board_w / board_draw.W
             height = board_draw.measure_module(board, tr=tr, modules=boards)
-            canvas = canvas_cls(card, width=board_draw.W, height=height, bg=_CARD, highlightthickness=0)
+            canvas = canvas_cls(
+                card, width=self.board_w, height=int(height * scale) + 2, bg=_CARD, highlightthickness=0
+            )
             canvas.pack(anchor="w", padx=8, pady=(0, 8))
-            board_draw.draw_module(board_draw.TkPainter(canvas), board, tr=tr, modules=boards)
+            board_draw.draw_module(board_draw.TkPainter(canvas, scale), board, tr=tr, modules=boards)
 
     def _wired_row(self, card: Any, plan: dict[str, Any], row: dict[str, Any]) -> None:
         ctk = self.ctk
@@ -454,24 +527,17 @@ class PlanSheet:
         changed = base_pin != plan_edit.pin_of(row)
         ctk.CTkLabel(
             line,
-            text=str(row.get("tag") or ""),
-            width=84,
-            anchor="w",
-            font=ctk.CTkFont(family="Courier", size=12, weight="bold"),
-            text_color=_TEXT,
-        ).pack(side="left")
-        ctk.CTkLabel(
-            line,
             text=str(row.get("label") or row.get("key") or ""),
             anchor="w",
             text_color=_TEXT,
         ).pack(side="left", fill="x", expand=True)
+        bg, fg = CLASS_PILL.get(str(row.get("cls") or ""), (_ACCENT_SOFT, _ACCENT_HOVER))
         ctk.CTkLabel(
             line,
             text=f" {str(row.get('cls') or '').upper()} ",
             corner_radius=6,
-            fg_color=_ACCENT_SOFT,
-            text_color=_ACCENT_HOVER,
+            fg_color=bg,
+            text_color=fg,
             font=ctk.CTkFont(size=11, weight="bold"),
         ).pack(side="left", padx=(6, 8))
         if not plan_edit.movable(plan, sid):
@@ -479,7 +545,7 @@ class PlanSheet:
                 line,
                 text=plan_edit.terminal_of(plan, plan_edit.pin_of(row)) + " · " + self.tr("pw_fixed"),
                 text_color=_MUTED,
-                width=220,
+                width=MENU_W,
                 anchor="e",
             ).pack(side="left")
         else:
@@ -488,7 +554,7 @@ class PlanSheet:
             menu = ctk.CTkOptionMenu(
                 line,
                 values=list(labels.keys()),
-                width=220,
+                width=MENU_W,
                 height=30,
                 fg_color=_ACCENT_SOFT if not changed else _WARN_BG,
                 button_color=_ACCENT,
@@ -520,14 +586,6 @@ class PlanSheet:
         line = ctk.CTkFrame(card, fg_color="transparent")
         line.pack(fill="x", padx=10, pady=3)
         ctk.CTkLabel(
-            line,
-            text=str(item.get("tag") or ""),
-            width=84,
-            anchor="w",
-            font=ctk.CTkFont(family="Courier", size=12, weight="bold"),
-            text_color=_MUTED,
-        ).pack(side="left")
-        ctk.CTkLabel(
             line, text=str(item.get("label") or item.get("key") or ""), anchor="w", text_color=_MUTED
         ).pack(side="left", fill="x", expand=True)
         ctk.CTkLabel(
@@ -550,7 +608,7 @@ class PlanSheet:
         menu = ctk.CTkOptionMenu(
             line,
             values=list(labels.keys()),
-            width=220,
+            width=MENU_W,
             height=30,
             fg_color=_SUBCARD,
             button_color=_ACCENT,
@@ -749,3 +807,10 @@ def _fmt_time(raw: Any) -> str:
         return datetime.fromisoformat(str(raw).replace("Z", "+00:00")).astimezone().strftime("%H:%M:%S")
     except ValueError:
         return "–"
+
+
+def _natural_key(text: str) -> list[Any]:
+    """`BR-2` before `BR-10`."""
+    import re
+
+    return [int(part) if part.isdigit() else part.lower() for part in re.split(r"(\d+)", text)]

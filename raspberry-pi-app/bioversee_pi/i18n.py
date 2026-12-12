@@ -737,6 +737,9 @@ def normalize_language(value: str | None) -> AppLanguage:
 _PLAN_STRINGS: dict[AppLanguage, dict[str, str]] = {
     "en": {
         "pw_open": "Plant wiring",
+        "pw_group_count": "wired {wired}/{total}",
+        "pw_embedded_hint": "The same wiring as on the website (Controllers → Wiring). Changes here are saved for the website after a review.",
+        "manual_wiring": "Manual wiring (used while the website wiring is off)",
         "pw_title": "Plant wiring",
         "pw_loading": "Loading the wiring…",
         "pw_close": "Close",
@@ -775,6 +778,9 @@ _PLAN_STRINGS: dict[AppLanguage, dict[str, str]] = {
     },
     "de": {
         "pw_open": "Anlagenverdrahtung",
+        "pw_group_count": "verdrahtet {wired}/{total}",
+        "pw_embedded_hint": "Dieselbe Verdrahtung wie auf der Website (Controller → Verdrahtung). Änderungen hier werden nach einer Prüfung für die Website gespeichert.",
+        "manual_wiring": "Manuelle Verdrahtung (gilt, solange die Website-Verdrahtung aus ist)",
         "pw_title": "Anlagenverdrahtung",
         "pw_loading": "Verdrahtung wird geladen…",
         "pw_close": "Schließen",
@@ -813,6 +819,9 @@ _PLAN_STRINGS: dict[AppLanguage, dict[str, str]] = {
     },
     "hu": {
         "pw_open": "Üzemi bekötés",
+        "pw_group_count": "bekötve {wired}/{total}",
+        "pw_embedded_hint": "Ugyanaz a bekötés, mint a weboldalon (Vezérlők → Bekötés). Az itteni módosítások ellenőrzés után a weboldalra is mentődnek.",
+        "manual_wiring": "Kézi bekötés (akkor él, ha a weboldali bekötés ki van kapcsolva)",
         "pw_title": "Üzemi bekötés",
         "pw_loading": "A bekötés betöltése…",
         "pw_close": "Bezárás",
