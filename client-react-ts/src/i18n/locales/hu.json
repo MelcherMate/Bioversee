@@ -821,7 +821,12 @@
       "runFb": "Futás visszajelzés",
       "open": "Nyitás parancs",
       "openFb": "Nyitás visszajelzés",
-      "enable": "Engedélyezés"
+      "enable": "Engedélyezés",
+      "circPump": "Keringető szivattyú",
+      "heating": "Fűtés",
+      "cooling": "Hűtés",
+      "doseAcid": "Savadagolás",
+      "doseBase": "Lúgadagolás"
     },
     "active": "A vezérlő ezt a tervet futtatja",
     "activeHint": "Amíg ez be van kapcsolva, a vezérlő az egész üzem minden csatornáját vezérli e terv szerint. Hagyd kikapcsolva, amíg a bekötést nem ellenőrizted.",

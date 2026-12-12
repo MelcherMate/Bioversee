@@ -821,7 +821,12 @@
       "runFb": "Rückmeldung läuft",
       "open": "Öffnen-Befehl",
       "openFb": "Rückmeldung offen",
-      "enable": "Freigabe"
+      "enable": "Freigabe",
+      "circPump": "Umwälzpumpe",
+      "heating": "Heizen",
+      "cooling": "Kühlen",
+      "doseAcid": "Säuredosierung",
+      "doseBase": "Laugendosierung"
     },
     "active": "Steuerung führt diesen Plan aus",
     "activeHint": "Solange das an ist, steuert die Steuerung alle Kanäle dieses Plans für die ganze Anlage. Lass es aus, bis die Verdrahtung geprüft ist.",

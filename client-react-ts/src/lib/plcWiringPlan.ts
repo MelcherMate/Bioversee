@@ -105,24 +105,17 @@ function tagSymbol(tag: string, fallback: string): string {
   return cleaned || fallback.replace(/[^A-Za-z0-9]+/g, "").slice(0, 8) || "DEV";
 }
 
+/**
+ * Signals per device. Reactors only carry their own motors and probes: the
+ * jacket is heated / cooled by the Heat exchanger unit and acid / base come
+ * from the Dosing pump unit, so those outputs belong to the units.
+ */
 function signalDefsFor(device: AccessibleDevice): SignalDef[] {
   if (device.type === "bioreactor") {
     const eq = parseBioreactorConfig(device.config).equipment;
     return [
       ...(eq.stirrer ? [def("rotor", "ao", "rotor")] : []),
       ...(eq.aerator ? [def("aerator", "ao", "aerator")] : []),
-      ...(eq.thermal_jacket
-        ? [
-            def("warmPump", "do", "switchWarmWaterPump"),
-            def("coldPump", "do", "switchColdWaterPump"),
-          ]
-        : []),
-      ...(eq.dosing
-        ? [
-            def("acidPump", "do", "switchAcidPump"),
-            def("basePump", "do", "switchBasePump"),
-          ]
-        : []),
       ...(eq.sensor_temperature ? [def("temperature", "rtd", "temperature")] : []),
       ...(eq.sensor_ph ? [def("ph", "ai", "ph")] : []),
       ...(eq.sensor_pressure ? [def("pressure", "ai", "pressure")] : []),
@@ -139,18 +132,6 @@ function signalDefsFor(device: AccessibleDevice): SignalDef[] {
       ...(eq.backwash_valve ? [def("backwashValve", "do", "backwashValve")] : []),
       ...(eq.stirrer ? [def("rotor", "ao", "rotor")] : []),
       ...(eq.aerator ? [def("aerator", "ao", "aerator")] : []),
-      ...(eq.thermal_jacket
-        ? [
-            def("warmPump", "do", "switchWarmWaterPump"),
-            def("coldPump", "do", "switchColdWaterPump"),
-          ]
-        : []),
-      ...(eq.dosing
-        ? [
-            def("acidPump", "do", "switchAcidPump"),
-            def("basePump", "do", "switchBasePump"),
-          ]
-        : []),
       ...(eq.sensor_temperature ? [def("temperature", "rtd", "temperature")] : []),
       ...(eq.sensor_ph ? [def("ph", "ai", "ph")] : []),
       ...(eq.sensor_tmp ? [def("tmp", "ai", "tmp")] : []),
@@ -180,8 +161,15 @@ function signalDefsFor(device: AccessibleDevice): SignalDef[] {
     if (kind === "water_source" || kind === "membrane_cell") {
       return [def("open", "do", "open"), def("openFb", "di", "openFeedback", true)];
     }
-    if (isJacketUtilityKind(kind) || isDoseUtilityKind(kind)) {
-      return [def("enable", "do", "enable")];
+    if (isJacketUtilityKind(kind)) {
+      return [
+        def("circPump", "do", "jacketCirculation"),
+        def("heating", "do", "jacketHeating"),
+        def("cooling", "do", "jacketCooling"),
+      ];
+    }
+    if (isDoseUtilityKind(kind)) {
+      return [def("doseAcid", "do", "doseAcid"), def("doseBase", "do", "doseBase")];
     }
   }
   return [];

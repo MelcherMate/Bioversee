@@ -38,6 +38,9 @@ DOSE_KINDS = ("dose_utility", "acid_source", "base_source")
 PASS_THROUGH_KINDS = ("cross", "fork2", "fork3", "reducer", "valve")
 
 # Reactor outputs that must stop when the tank is nearly empty.
+# warmPump / coldPump / acidPump / basePump are legacy reactor rows from plans
+# made before heating, cooling and dosing moved to the Heat exchanger and
+# Dosing pump units; they keep working until the plan is rewired.
 DRY_TANK_KEYS = (
     "uvLamp",
     "uvIntensity",
@@ -46,6 +49,24 @@ DRY_TANK_KEYS = (
     "warmPump",
     "coldPump",
 )
+
+# Unit signal -> reactor demand that switches it on. "enable" is the single
+# output older plans used for both units.
+JACKET_UNIT_DUTY: dict[str, tuple[str, ...]] = {
+    "circPump": ("warm", "cold"),
+    "heating": ("warm",),
+    "cooling": ("cold",),
+    "enable": ("warm", "cold"),
+}
+DOSE_UNIT_DUTY: dict[str, tuple[str, ...]] = {
+    "doseAcid": ("acid",),
+    "doseBase": ("base",),
+    "enable": ("acid", "base"),
+}
+
+# Jacket handles on a reactor, and the dose port.
+JACKET_HANDLES = ("jacket_in", "jacket_out")
+DOSE_HANDLES = ("dose",)
 
 
 @dataclass(frozen=True)
@@ -179,12 +200,18 @@ def reactor_duty(
     if jacket_on:
         temp = readings.get((device_id, "temperature"))
         setpoint = _num(sl.get("temperature_setpoint"), DEFAULT_TEMP_SETPOINT_C)
+        water_pct = _num(sl.get("water_level"))
         if temp is None:
             duty.notes["jacket"] = "no_temperature"
+        elif water_pct is not None and water_pct <= MIN_SAFE_WATER_PCT:
+            duty.notes["jacket"] = "dry_tank"
         else:
             assert setpoint is not None
             if temp < setpoint - JACKET_DEADBAND_C:
-                duty.warm = True
+                if temp >= MAX_SAFE_TEMP_C:
+                    duty.notes["jacket"] = "overheat"
+                else:
+                    duty.warm = True
             elif temp > setpoint + JACKET_DEADBAND_C:
                 duty.cold = True
 
@@ -346,6 +373,14 @@ def compute_outputs(
                 return True
         return False
 
+    def held_back(device_id: str, handles: tuple[str, ...], topic: str) -> str | None:
+        """Why a connected reactor asks for nothing (no probe, overheat, dry tank)."""
+        for rid in connected_reactors(device_id, adjacency, devices, handles):
+            duty = duties.get(rid)
+            if duty and duty.notes.get(topic):
+                return duty.notes[topic]
+        return None
+
     out = Desired()
     for point in points:
         if not point.is_output:
@@ -377,14 +412,20 @@ def compute_outputs(
                     )
                 elif kind in ("water_source", "membrane_cell") and point.key == "open":
                     value = _flag(cfg, "open")
-                elif kind in JACKET_KINDS and point.key == "enable":
+                elif kind in JACKET_KINDS and point.key in JACKET_UNIT_DUTY:
+                    # Heat exchanger: circulation runs while a reactor needs heat
+                    # or cold; heating / cooling follow the reactor's demand.
                     value = _flag(cfg, "open") and demand(
-                        point.device_id, ("jacket_in", "jacket_out"), ("warm", "cold")
+                        point.device_id, JACKET_HANDLES, JACKET_UNIT_DUTY[point.key]
                     )
-                elif kind in DOSE_KINDS and point.key == "enable":
+                    if not value:
+                        note = held_back(point.device_id, JACKET_HANDLES, "jacket")
+                elif kind in DOSE_KINDS and point.key in DOSE_UNIT_DUTY:
                     value = _flag(cfg, "open") and demand(
-                        point.device_id, ("dose",), ("acid", "base")
+                        point.device_id, DOSE_HANDLES, DOSE_UNIT_DUTY[point.key]
                     )
+                    if not value:
+                        note = held_back(point.device_id, DOSE_HANDLES, "dose")
                 else:
                     note = "unknown_signal"
         if point.cls == "do":

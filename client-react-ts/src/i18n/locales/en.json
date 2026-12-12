@@ -821,7 +821,12 @@
       "runFb": "Running feedback",
       "open": "Open command",
       "openFb": "Open feedback",
-      "enable": "Enable"
+      "enable": "Enable",
+      "circPump": "Circulation pump",
+      "heating": "Heating",
+      "cooling": "Cooling",
+      "doseAcid": "Acid dosing",
+      "doseBase": "Base dosing"
     },
     "active": "Controller runs this plan",
     "activeHint": "While this is on, the controller drives every channel of this plan for the whole plant. Leave it off until the wiring is checked.",

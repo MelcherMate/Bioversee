@@ -14,6 +14,7 @@ from bioversee_pi.agent.drivers import (
     read_sensor,
     set_actuator,
 )
+from bioversee_pi.agent.plant_control import reactor_duty
 from bioversee_pi.agent.plant_runner import PlantModeFlag, run_plant_loop
 from bioversee_pi.agent.realtime_bridge import PlcRealtimeBridge
 from bioversee_pi.agent.remote_shell import LivePtySession, RemoteShellManager
@@ -83,6 +84,9 @@ def evaluate_safety_interlocks(
             "permeatePump",
             "recircPump",
             "switchJacketPump",
+            "jacketCirculation",
+            "jacketHeating",
+            "jacketCooling",
             "rotor",
         ):
             if desired_on or (desired_level is not None and desired_level > 0):
@@ -96,12 +100,50 @@ def evaluate_safety_interlocks(
     if (
         temp is not None
         and temp >= MAX_SAFE_TEMP_C
-        and name in ("switchJacketPump", "switchWarmWaterPump")
+        and name in ("switchJacketPump", "switchWarmWaterPump", "jacketHeating")
         and desired_on
     ):
         return False, None, "overheat"
 
     return desired_on, desired_level, None
+
+
+# Heat exchanger / Dosing pump outputs the agent switches itself in manual
+# wiring: the website only stores the jacket and dose controls and setpoints.
+# switchWarmWaterPump / switchColdWaterPump are the names older wirings used.
+DERIVED_SWITCHES = (
+    "jacketCirculation",
+    "jacketHeating",
+    "jacketCooling",
+    "doseAcid",
+    "doseBase",
+    "switchWarmWaterPump",
+    "switchColdWaterPump",
+)
+
+
+def derived_unit_switches(
+    switches: dict[str, bool],
+    sliders: dict[str, float],
+    readings: dict[str, float],
+) -> dict[str, bool]:
+    """Heat / cool and acid / base outputs from the reactor's controls and probes."""
+    me = "self"
+    duty = reactor_duty(
+        me,
+        {me: switches},
+        {me: sliders},
+        {(me, k): v for k, v in readings.items()},
+    )
+    return {
+        "jacketCirculation": duty.warm or duty.cold,
+        "jacketHeating": duty.warm,
+        "jacketCooling": duty.cold,
+        "doseAcid": duty.acid,
+        "doseBase": duty.base,
+        "switchWarmWaterPump": duty.warm,
+        "switchColdWaterPump": duty.cold,
+    }
 
 
 def _apply_safety_interlocks(
@@ -350,11 +392,12 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
         next_interlocks: dict[str, str] = {}
 
         # 1. Switches (both wired hardware & logical controller channels)
+        derived = derived_unit_switches(desired_switches, desired_sliders, latest_readings)
         all_switch_names = set(desired_switches.keys()) | {
             n for n, w in wire_by_name.items() if w.driver != "digital_pwm" and "aio" not in w.driver.lower() and n in desired_switches
-        }
+        } | {n for n in DERIVED_SWITCHES if n in wire_by_name}
         for name in all_switch_names:
-            want = bool(desired_switches.get(name, False))
+            want = derived[name] if name in derived else bool(desired_switches.get(name, False))
             safe_on, _, reason = evaluate_safety_interlocks(
                 name, want, None, latest_readings
             )
