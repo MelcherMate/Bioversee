@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import TagBuilder from "../../components/TagBuilder";
@@ -256,6 +256,9 @@ export default function PlcWizard({
   const [cloud, setCloud] = useState<CloudPlan | null>(null);
   // True after "Re-assign all channels": the draft knowingly re-packs every signal.
   const [repack, setRepack] = useState(false);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const [fitHeight, setFitHeight] = useState<number | null>(null);
   const [report, setReport] = useState<PlantIoReport | null>(null);
   const [testedSymbol, setTestedSymbol] = useState<string | null>(null);
   const [picking, setPicking] = useState<string | null>(null);
@@ -656,6 +659,46 @@ export default function PlcWizard({
       window.clearInterval(timer);
     };
   }, [open, step, anchorId, manage]);
+
+  // Every step except the wiring gets the height its content needs; the
+  // wiring step keeps the large fixed size for the signal list and board.
+  useLayoutEffect(() => {
+    if (!open || step === 2) {
+      setFitHeight(null);
+      return;
+    }
+    const dialog = dialogRef.current;
+    const stage = stageRef.current;
+    const body = stage?.firstElementChild as HTMLElement | null;
+    if (!dialog || !stage || !body) return;
+    const measure = () => {
+      const top = body.getBoundingClientRect().top;
+      let bottom = 0;
+      for (const child of Array.from(body.children)) {
+        bottom = Math.max(bottom, child.getBoundingClientRect().bottom - top + body.scrollTop);
+      }
+      const padBottom = parseFloat(getComputedStyle(body).paddingBottom) || 0;
+      const chrome = dialog.getBoundingClientRect().height - stage.getBoundingClientRect().height;
+      const next = Math.max(360, Math.ceil(chrome + bottom + padBottom));
+      setFitHeight((prev) => (prev !== null && Math.abs(prev - next) < 2 ? prev : next));
+    };
+    const sizes = new ResizeObserver(measure);
+    const watch = () => {
+      sizes.disconnect();
+      for (const child of Array.from(body.children)) sizes.observe(child);
+    };
+    const added = new MutationObserver(() => {
+      watch();
+      measure();
+    });
+    watch();
+    added.observe(body, { childList: true });
+    measure();
+    return () => {
+      sizes.disconnect();
+      added.disconnect();
+    };
+  }, [open, step]);
 
   if (!open) return null;
 
@@ -2120,7 +2163,9 @@ export default function PlcWizard({
         onClick={requestClose}
       />
       <div
-        className={`ctrl-modal__dialog plc-wiz${step >= 2 ? " is-wide" : ""}`}
+        ref={dialogRef}
+        className={`ctrl-modal__dialog plc-wiz${step === 2 ? " is-wide" : step > 2 ? " is-mid" : ""}`}
+        style={fitHeight !== null ? { height: fitHeight } : undefined}
         role="dialog"
         aria-modal="true"
         aria-label={title}
@@ -2174,7 +2219,7 @@ export default function PlcWizard({
           </button>
         </div>
 
-        <div key={step} className="plc-wiz__stage">
+        <div key={step} ref={stageRef} className="plc-wiz__stage">
           {step === 1
             ? stepController
             : step === 2

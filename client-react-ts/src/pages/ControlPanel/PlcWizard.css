@@ -10,10 +10,15 @@
     height 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-/* From the wiring step on the dialog grows to fit the signal list and board. */
+/* The wiring step grows to fit the signal list and board. The other steps
+   get the height their content needs (set inline from PlcWizard.tsx). */
 .ctrl-modal__dialog.plc-wiz.is-wide {
   width: min(1360px, calc(100vw - 40px));
   height: min(920px, calc(100vh - 40px));
+}
+/* Install and Send wiring: room for the command and the loop-check table. */
+.ctrl-modal__dialog.plc-wiz.is-mid {
+  width: min(1040px, calc(100vw - 40px));
 }
 
 .plc-wiz__head {
