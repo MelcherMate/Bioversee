@@ -128,7 +128,8 @@ class PlanSheet:
                 anchor="w",
             ).pack(fill="x")
         self.status_lbl = ctk.CTkLabel(
-            titles, text=self.tr("pw_loading"), text_color=_MUTED, anchor="w", justify="left"
+            titles, text=self.tr("pw_loading"), text_color=_MUTED, anchor="w", justify="left",
+            wraplength=860,
         )
         self.status_lbl.pack(fill="x", pady=(2, 0))
         if not self.embedded:
