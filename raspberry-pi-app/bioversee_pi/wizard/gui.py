@@ -396,8 +396,14 @@ class WizardApp:
         sidebar_outer.grid(row=0, column=0, sticky="nsew")
         sidebar_outer.grid_propagate(False)
 
-        sidebar = ctk.CTkFrame(sidebar_outer, fg_color="transparent")
-        sidebar.pack(fill="both", expand=True, padx=16, pady=18)
+        # Brand and steps scroll on short screens; the dock below stays put.
+        sidebar = ctk.CTkScrollableFrame(
+            sidebar_outer,
+            fg_color="transparent",
+            scrollbar_button_color=_LINE,
+            scrollbar_button_hover_color=_MUTED,
+        )
+        self.sidebar_scroll = sidebar  # packed below, after the dock
 
         # Brand Header
         brand_row = ctk.CTkFrame(sidebar, fg_color="transparent")
@@ -512,8 +518,9 @@ class WizardApp:
             }
 
         # Sidebar bottom dock
-        dock = ctk.CTkFrame(sidebar, fg_color="transparent")
-        dock.pack(side="bottom", fill="x", pady=(10, 0))
+        dock = ctk.CTkFrame(sidebar_outer, fg_color="transparent")
+        dock.pack(side="bottom", fill="x", padx=16, pady=(8, 16))
+        sidebar.pack(fill="both", expand=True, padx=(10, 2), pady=(14, 0))
 
         self.bridge_chip_frame = ctk.CTkFrame(
             dock, fg_color=_SUBCARD, corner_radius=10, border_width=1, border_color=_LINE
