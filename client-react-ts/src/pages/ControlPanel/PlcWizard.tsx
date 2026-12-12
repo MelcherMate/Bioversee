@@ -30,32 +30,15 @@ import {
   type EdgeControllerConfig,
   type RevPiModuleId,
 } from "../../lib/edgeController";
-import { usePlcLive } from "../../lib/plcLive";
+import { canAdminPlant, type Plant } from "../../lib/plants";
 import {
-  ELECTRICAL_CLASSES,
-  PLAN_REVPI_MODULES,
-  buildPlanFromSetup,
-  cloudPlanSignature,
-  collectPlanSignals,
-  diffCloudPlans,
-  setupDataFromCloudPlan,
-  defaultModuleCounts,
-  emptySetupData,
-  isPlanPlatform,
-  isSignalWired,
-  moduleCountsFromList,
-  moduleListFromCounts,
-  planToCloud,
-  planToCsv,
-  setupSignature,
-  type CloudPlan,
-  type PlanChange,
-  type PlanConflict,
-  type PlanModuleType,
-  type PlanPlatform,
-  type PlantIoReport,
-  type WiringSetupData,
-} from "../../lib/plcWiringPlan";
+  parsePlantTag,
+  tagDraftFrom,
+  tagFromDraft,
+  tagFromString,
+  type PlantDeviceTag,
+  type TagDraft,
+} from "../../lib/plantTags";
 import {
   PLC_SETUP_SQL,
   createInstallToken,
@@ -75,15 +58,7 @@ import {
   type InstallTokenStatus,
   type WiringSetup,
 } from "../../lib/plantWiringCloud";
-import { canAdminPlant, type Plant } from "../../lib/plants";
-import {
-  parsePlantTag,
-  tagDraftFrom,
-  tagFromDraft,
-  tagFromString,
-  type PlantDeviceTag,
-  type TagDraft,
-} from "../../lib/plantTags";
+import { usePlcLive } from "../../lib/plcLive";
 import {
   PLC_TAG_PRESETS,
   findPlcIdOwner,
@@ -91,18 +66,45 @@ import {
   nextPlcNumber,
   type PlantControllerIds,
 } from "../../lib/plcTags";
-import { ONLINE_MS } from "./dashboardMetrics";
+import {
+  ELECTRICAL_CLASSES,
+  PLAN_REVPI_MODULES,
+  buildPlanFromSetup,
+  cloudPlanSignature,
+  collectPlanSignals,
+  defaultModuleCounts,
+  diffCloudPlans,
+  emptySetupData,
+  isPlanPlatform,
+  isSignalWired,
+  moduleCountsFromList,
+  moduleListFromCounts,
+  planRowPin,
+  planToCloud,
+  planToCsv,
+  setupDataFromCloudPlan,
+  setupSignature,
+  type CloudPlan,
+  type PlanChange,
+  type PlanConflict,
+  type PlanModuleType,
+  type PlanPlatform,
+  type PlantIoReport,
+  type WiringSetupData,
+} from "../../lib/plcWiringPlan";
 import "./ControllerSpecModal.css";
+import { ONLINE_MS } from "./dashboardMetrics";
 import "./PlcWizard.css";
 
 type Step = 1 | 2 | 3 | 4;
 
-const STEPS: { n: Step; key: "controller" | "wiring" | "install" | "send" }[] = [
-  { n: 1, key: "controller" },
-  { n: 2, key: "wiring" },
-  { n: 3, key: "install" },
-  { n: 4, key: "send" },
-];
+const STEPS: { n: Step; key: "controller" | "wiring" | "install" | "send" }[] =
+  [
+    { n: 1, key: "controller" },
+    { n: 2, key: "wiring" },
+    { n: 3, key: "install" },
+    { n: 4, key: "send" },
+  ];
 
 const SETUP_SCRIPT_PATH = "/downloads/bioversee-pi-setup.sh";
 const POLL_MS = 3000;
@@ -139,7 +141,10 @@ function toggleId(list: string[], id: string, on: boolean): string[] {
   return on ? [...next, id] : next;
 }
 
-function omitKey(record: Record<string, string>, key: string): Record<string, string> {
+function omitKey(
+  record: Record<string, string>,
+  key: string,
+): Record<string, string> {
   if (!(key in record)) return record;
   const next = { ...record };
   delete next[key];
@@ -150,7 +155,9 @@ function escapeHtml(text: string): string {
   return text.replace(
     /[&<>"']/g,
     (c) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ] ?? c,
   );
 }
 
@@ -174,7 +181,14 @@ function controllerTagRecord(tag: PlantDeviceTag): PlantDeviceTag {
   };
 }
 
-const EMPTY_TAG: TagDraft = { area: "", type: "PLC", number: "", suffix: "", service: "", auto: true };
+const EMPTY_TAG: TagDraft = {
+  area: "",
+  type: "PLC",
+  number: "",
+  suffix: "",
+  service: "",
+  auto: true,
+};
 
 /** The user's choices only; automatic channel assignments don't count as edits. */
 function choiceSignature(platform: string, data: WiringSetupData): string {
@@ -183,7 +197,10 @@ function choiceSignature(platform: string, data: WiringSetupData): string {
 
 function sortSetups(list: WiringSetup[]): WiringSetup[] {
   return [...list].sort((a, b) =>
-    a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" })
+    a.name.localeCompare(b.name, undefined, {
+      numeric: true,
+      sensitivity: "base",
+    }),
   );
 }
 
@@ -204,17 +221,24 @@ export default function PlcWizard({
   /** Plan another side saved while this draft has unsent edits. */
   const [incoming, setIncoming] = useState<CloudPlan | null>(null);
   /** The "are you sure" review of what a send changes on the controller. */
-  const [review, setReview] = useState<{ next: CloudPlan; changes: PlanChange[] } | null>(null);
+  const [review, setReview] = useState<{
+    next: CloudPlan;
+    changes: PlanChange[];
+  } | null>(null);
   const [maxStep, setMaxStep] = useState<Step>(1);
-  const [ctrl, setCtrl] = useState<EdgeControllerConfig>(() => defaultControllerConfig());
+  const [ctrl, setCtrl] = useState<EdgeControllerConfig>(() =>
+    defaultControllerConfig(),
+  );
   /** The PLC ID as P&ID tag parts (class, number, area, suffix, description). */
   const [idTag, setIdTag] = useState<TagDraft>(EMPTY_TAG);
   const [pollText, setPollText] = useState("2500");
-  const [data, setData] = useState<WiringSetupData>(() => emptySetupData("raspberry_pi"));
-  const [setups, setSetups] = useState<WiringSetup[]>([]);
-  const [setupsState, setSetupsState] = useState<"loading" | "ready" | "missing" | "error">(
-    "loading"
+  const [data, setData] = useState<WiringSetupData>(() =>
+    emptySetupData("raspberry_pi"),
   );
+  const [setups, setSetups] = useState<WiringSetup[]>([]);
+  const [setupsState, setSetupsState] = useState<
+    "loading" | "ready" | "missing" | "error"
+  >("loading");
   const [setupsError, setSetupsError] = useState<string | null>(null);
   const [setupId, setSetupId] = useState<string | null>(null);
   /** Name field of "Save as new" (null while closed). */
@@ -223,11 +247,15 @@ export default function PlcWizard({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [token, setToken] = useState<InstallToken | null>(null);
-  const [tokenStatus, setTokenStatus] = useState<InstallTokenStatus | null>(null);
+  const [tokenStatus, setTokenStatus] = useState<InstallTokenStatus | null>(
+    null,
+  );
   const [tokenError, setTokenError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [reinstall, setReinstall] = useState(false);
   const [cloud, setCloud] = useState<CloudPlan | null>(null);
+  // True after "Re-assign all channels": the draft knowingly re-packs every signal.
+  const [repack, setRepack] = useState(false);
   const [report, setReport] = useState<PlantIoReport | null>(null);
   const [testedSymbol, setTestedSymbol] = useState<string | null>(null);
   const [picking, setPicking] = useState<string | null>(null);
@@ -261,7 +289,7 @@ export default function PlcWizard({
         ? (plantDevices.find((d) => d.id === anchorId) ??
           (anchorId === deviceId ? device : null))
         : null,
-    [anchorId, plantDevices, deviceId, device]
+    [anchorId, plantDevices, deviceId, device],
   );
   const anchorElsewhere =
     !deviceId &&
@@ -270,15 +298,21 @@ export default function PlcWizard({
     tokenStatus?.devicePlantId !== plant.id;
   const live = usePlcLive(open ? anchorId : null);
   const anchorCreds = credentials.filter((c) => c.device_id === anchorId);
-  const anchorPaired = Boolean(anchorId) && (anchorCreds.length > 0 || Boolean(pairedId));
+  const anchorPaired =
+    Boolean(anchorId) && (anchorCreds.length > 0 || Boolean(pairedId));
   const anchorOnline =
     Boolean(live?.online) ||
     anchorCreds.some(
-      (c) => c.last_used_at && Date.now() - Date.parse(c.last_used_at) < ONLINE_MS
+      (c) =>
+        c.last_used_at && Date.now() - Date.parse(c.last_used_at) < ONLINE_MS,
     );
 
-  const canEdit = device ? canAdminDevice(device.role) : canAdminPlant(plant.role);
-  const canEditAnchor = anchorDevice ? canAdminDevice(anchorDevice.role) : false;
+  const canEdit = device
+    ? canAdminDevice(device.role)
+    : canAdminPlant(plant.role);
+  const canEditAnchor = anchorDevice
+    ? canAdminDevice(anchorDevice.role)
+    : false;
   const platformMeta = CONTROLLER_PLATFORM_BY_ID[ctrl.platform];
   const planPlatform: PlanPlatform | null = isPlanPlatform(ctrl.platform)
     ? ctrl.platform
@@ -286,8 +320,12 @@ export default function PlcWizard({
   const idTagValue = tagFromDraft(idTag);
   const unitId = idTagValue ? normalizePlcUnitId(idTagValue.full) : "";
   const plcId = unitId || "PLC";
-  const idOwner = unitId ? findPlcIdOwner(controllerIds, unitId, anchorId) : null;
-  const idOwnerDevice = idOwner ? plantDevices.find((d) => d.id === idOwner.ownerId) : undefined;
+  const idOwner = unitId
+    ? findPlcIdOwner(controllerIds, unitId, anchorId)
+    : null;
+  const idOwnerDevice = idOwner
+    ? plantDevices.find((d) => d.id === idOwner.ownerId)
+    : undefined;
   const idConflict = idOwner
     ? t("plcWizard.idTaken", {
         id: unitId,
@@ -317,7 +355,10 @@ export default function PlcWizard({
     setIdTag(
       initialTag
         ? tagDraftFrom(initialTag, !parsed.unit_id)
-        : { ...EMPTY_TAG, number: nextPlcNumber(ids, "PLC", "", fresh?.id ?? null) }
+        : {
+            ...EMPTY_TAG,
+            number: nextPlcNumber(ids, "PLC", "", fresh?.id ?? null),
+          },
     );
     setPollText(String(parsed.poll_ms ?? 2500));
 
@@ -330,15 +371,26 @@ export default function PlcWizard({
       // Suggested setup: everything another controller doesn't serve yet.
       const claimed = new Set<string>();
       for (const d of others) {
-        for (const r of readDevicePlan(d.config)?.rows ?? []) claimed.add(r.signal_id);
+        for (const r of readDevicePlan(d.config)?.rows ?? [])
+          claimed.add(r.signal_id);
       }
-      initial = { ...emptySetupData(platform ?? "raspberry_pi"), disabled: [...claimed] };
+      initial = {
+        ...emptySetupData(platform ?? "raspberry_pi"),
+        disabled: [...claimed],
+      };
     }
-    if (platform && platform !== "raspberry_pi" && fresh && "controller" in fresh.config) {
+    if (
+      platform &&
+      platform !== "raspberry_pi" &&
+      fresh &&
+      "controller" in fresh.config
+    ) {
       const counts = moduleCountsFromList(parsed.modules);
-      if (Object.keys(counts).length > 0) initial = { ...initial, moduleCounts: counts };
+      if (Object.keys(counts).length > 0)
+        initial = { ...initial, moduleCounts: counts };
     }
     setData(initial);
+    setRepack(false);
     setBaseline(choiceSignature(parsed.platform, initial));
     setSetupId(sent?.setup_id ?? null);
     const connected = Boolean(fresh && ids.byDevice.get(fresh.id)?.bound);
@@ -420,46 +472,71 @@ export default function PlcWizard({
 
   const signals = useMemo(
     () => (open ? collectPlanSignals(plantDevices) : []),
-    [open, plantDevices]
+    [open, plantDevices],
   );
-  const signalById = useMemo(() => new Map(signals.map((s) => [s.id, s])), [signals]);
+  const signalById = useMemo(
+    () => new Map(signals.map((s) => [s.id, s])),
+    [signals],
+  );
   const describe = useCallback(
     (id: string) => {
       const s = signalById.get(id);
       return s ? `${s.tag} · ${t(s.labelKey)}` : id;
     },
-    [signalById, t]
+    [signalById, t],
   );
   const shortLabel = useCallback(
     (id: string) => {
       const s = signalById.get(id);
       return s ? `${s.tag} ${t(s.labelKey)}` : id;
     },
-    [signalById, t]
+    [signalById, t],
   );
 
-  const plan = useMemo(
-    () => (open && planPlatform ? buildPlanFromSetup(signals, planPlatform, data) : null),
-    [open, signals, planPlatform, data]
-  );
+  const plan = useMemo(() => {
+    if (!open || !planPlatform) return null;
+    // Signals already wired on this controller keep the channel they are wired
+    // to. Only a channel picked by hand (overrides win over everything) or
+    // "Re-assign all channels" moves them; an automatic channel never does.
+    const sentPins: Record<string, string> = {};
+    if (cloud && cloud.platform === planPlatform && !repack) {
+      for (const row of cloud.rows) sentPins[row.signal_id] = planRowPin(row);
+    }
+    const setup = Object.keys(sentPins).length
+      ? { ...data, assignments: { ...data.assignments, ...sentPins } }
+      : data;
+    return buildPlanFromSetup(signals, planPlatform, setup);
+  }, [open, signals, planPlatform, data, cloud, repack]);
 
   // Remember every assigned channel so wired channels never move.
+  // Only a plan built from the current draft may write here (a plan from the
+  // render before the wizard loaded its device would overwrite the sent
+  // channels), and channels are only added or updated, never forgotten: a
+  // signal missing from one rebuild (a device briefly absent while the plant
+  // reloads) keeps its channel for when it comes back.
   const planAssignments = plan ? JSON.stringify(plan.assignments) : null;
   useEffect(() => {
     if (!open || planAssignments === null || signals.length === 0) return;
-    setData((prev) =>
-      JSON.stringify(prev.assignments) === planAssignments
+    const builtFrom = data;
+    const next = JSON.parse(planAssignments) as Record<string, string>;
+    setData((prev) => {
+      if (prev !== builtFrom) return prev;
+      const merged = { ...prev.assignments, ...next };
+      return JSON.stringify(merged) === JSON.stringify(prev.assignments)
         ? prev
-        : { ...prev, assignments: JSON.parse(planAssignments) as Record<string, string> }
-    );
-  }, [open, planAssignments, signals.length]);
+        : { ...prev, assignments: merged };
+    });
+  }, [open, planAssignments, signals.length, data]);
 
-  const includeFeedback = useMemo(() => new Set(data.feedback), [data.feedback]);
+  const includeFeedback = useMemo(
+    () => new Set(data.feedback),
+    [data.feedback],
+  );
   const disabledSet = useMemo(() => new Set(data.disabled), [data.disabled]);
   const analogTemp = useMemo(() => new Set(data.analogTemp), [data.analogTemp]);
   const rowBySignal = useMemo(
     () => new Map((plan?.rows ?? []).map((r) => [r.signal.id, r])),
-    [plan]
+    [plan],
   );
   const conflictsBySignal = useMemo(() => {
     const map = new Map<string, PlanConflict[]>();
@@ -472,7 +549,8 @@ export default function PlcWizard({
     const seen = new Set<string>();
     const out: PlanConflict[] = [];
     for (const c of plan?.conflicts ?? []) {
-      const key = c.kind === "taken" ? `taken:${c.pin}` : `${c.kind}:${c.signalId}`;
+      const key =
+        c.kind === "taken" ? `taken:${c.pin}` : `${c.kind}:${c.signalId}`;
       if (seen.has(key)) continue;
       seen.add(key);
       out.push(c);
@@ -487,12 +565,16 @@ export default function PlcWizard({
       if (d.id === anchorId) continue;
       const sent = readDevicePlan(d.config);
       if (!sent) continue;
-      const label = controllerIds.byDevice.get(d.id)?.id ?? (parsePlantTag(d.config)?.full || d.name);
+      const label =
+        controllerIds.byDevice.get(d.id)?.id ??
+        (parsePlantTag(d.config)?.full || d.name);
       for (const r of sent.rows) if (r.signal_id) map.set(r.signal_id, label);
     }
     return map;
   }, [plantDevices, anchorId, controllerIds]);
-  const claimedCount = (plan?.rows ?? []).filter((r) => claimedBy.has(r.signal.id)).length;
+  const claimedCount = (plan?.rows ?? []).filter((r) =>
+    claimedBy.has(r.signal.id),
+  ).length;
 
   const selectedSetup = setups.find((s) => s.id === setupId) ?? null;
   const dirty = selectedSetup
@@ -503,14 +585,21 @@ export default function PlcWizard({
     () =>
       selectedSetup
         ? plantDevices
-            .filter((d) => readDevicePlan(d.config)?.setup_id === selectedSetup.id)
-            .map((d) => controllerIds.byDevice.get(d.id)?.id ?? (parsePlantTag(d.config)?.full || d.name))
+            .filter(
+              (d) => readDevicePlan(d.config)?.setup_id === selectedSetup.id,
+            )
+            .map(
+              (d) =>
+                controllerIds.byDevice.get(d.id)?.id ??
+                (parsePlantTag(d.config)?.full || d.name),
+            )
         : [],
-    [plantDevices, selectedSetup, controllerIds]
+    [plantDevices, selectedSetup, controllerIds],
   );
 
   const pickingRow = picking ? rowBySignal.get(picking) : undefined;
-  const pickingInfo = picking && pickingRow ? { signalId: picking, cls: pickingRow.cls } : null;
+  const pickingInfo =
+    picking && pickingRow ? { signalId: picking, cls: pickingRow.cls } : null;
 
   // --- Install token ------------------------------------------------------
 
@@ -585,17 +674,23 @@ export default function PlcWizard({
 
   const processTag = device ? parsePlantTag(device.config) : null;
   const processLabel =
-    processTag?.full || processTag?.service || device?.name || t("controllerPanel.processUnit");
+    processTag?.full ||
+    processTag?.service ||
+    device?.name ||
+    t("controllerPanel.processUnit");
 
   const hardwareConfig = (): EdgeControllerConfig => {
     const poll = Number.parseInt(pollText, 10);
     const keep = ctrl.modules.filter(
-      (m) => !PLAN_REVPI_MODULES.includes(m as PlanModuleType)
+      (m) => !PLAN_REVPI_MODULES.includes(m as PlanModuleType),
     );
     let modules: RevPiModuleId[] =
       platformMeta.family === "revpi" && planPlatform
         ? [
-            ...(moduleListFromCounts(planPlatform, data.moduleCounts) as RevPiModuleId[]),
+            ...(moduleListFromCounts(
+              planPlatform,
+              data.moduleCounts,
+            ) as RevPiModuleId[]),
             ...keep.filter((m) => m !== "gpio_40pin" && m !== "modbus_io"),
           ]
         : ctrl.modules;
@@ -613,7 +708,9 @@ export default function PlcWizard({
   };
 
   const storageError = (err: unknown) =>
-    isMissingPlcSetupStorage(err) ? t("plcWizard.setupsMissing", { file: PLC_SETUP_SQL }) : errorText(err);
+    isMissingPlcSetupStorage(err)
+      ? t("plcWizard.setupsMissing", { file: PLC_SETUP_SQL })
+      : errorText(err);
 
   const flashRow = (signalId: string) => {
     const el = document.getElementById(`wire-sig-${signalId}`);
@@ -689,7 +786,7 @@ export default function PlcWizard({
         poll_ms: hw.poll_ms,
         ...(deviceId ? { device_id: deviceId } : {}),
         // Reinstall / Hardware redo → Pi replaces the previous controller key.
-        ...((reinstall || Boolean(deviceId)) ? { replace: true } : {}),
+        ...(reinstall || Boolean(deviceId) ? { replace: true } : {}),
       });
       setToken(next);
       setTokenStatus(null);
@@ -725,7 +822,9 @@ export default function PlcWizard({
   const pinSignal = (signalId: string, pin: string | null) =>
     setData((prev) => ({
       ...prev,
-      overrides: pin ? { ...prev.overrides, [signalId]: pin } : omitKey(prev.overrides, signalId),
+      overrides: pin
+        ? { ...prev.overrides, [signalId]: pin }
+        : omitKey(prev.overrides, signalId),
       assignments: omitKey(prev.assignments, signalId),
     }));
 
@@ -741,7 +840,8 @@ export default function PlcWizard({
       const def = defaultControllerConfig(s.platform);
       setCtrl((prev) => {
         const sameModules =
-          CONTROLLER_PLATFORM_BY_ID[prev.platform].defaultModules.join() === def.modules.join();
+          CONTROLLER_PLATFORM_BY_ID[prev.platform].defaultModules.join() ===
+          def.modules.join();
         return {
           ...prev,
           platform: s.platform,
@@ -752,7 +852,7 @@ export default function PlcWizard({
       setNotice(
         t("plcWizard.setupPlatformSwitched", {
           platform: CONTROLLER_PLATFORM_BY_ID[s.platform].shortLabel,
-        })
+        }),
       );
     }
     setData(s.data);
@@ -779,8 +879,13 @@ export default function PlcWizard({
     setBusy(true);
     setError(null);
     try {
-      const saved = await updateWiringSetup(selectedSetup.id, { platform: planPlatform, data });
-      setSetups((prev) => sortSetups(prev.map((s) => (s.id === saved.id ? saved : s))));
+      const saved = await updateWiringSetup(selectedSetup.id, {
+        platform: planPlatform,
+        data,
+      });
+      setSetups((prev) =>
+        sortSetups(prev.map((s) => (s.id === saved.id ? saved : s))),
+      );
       setBaseline(choiceSignature(planPlatform, data));
       setNotice(t("plcWizard.setupSavedNotice", { name: saved.name }));
     } catch (err) {
@@ -800,7 +905,12 @@ export default function PlcWizard({
     setBusy(true);
     setError(null);
     try {
-      const created = await createWiringSetup(plant.id, name, planPlatform, data);
+      const created = await createWiringSetup(
+        plant.id,
+        name,
+        planPlatform,
+        data,
+      );
       setSetups((prev) => sortSetups([...prev, created]));
       setBaseline(choiceSignature(planPlatform, data));
       setSetupId(created.id);
@@ -815,7 +925,12 @@ export default function PlcWizard({
 
   const removeSetup = async () => {
     if (!selectedSetup || busy) return;
-    if (!window.confirm(t("plcWizard.setupDeleteConfirm", { name: selectedSetup.name }))) return;
+    if (
+      !window.confirm(
+        t("plcWizard.setupDeleteConfirm", { name: selectedSetup.name }),
+      )
+    )
+      return;
     setBusy(true);
     setError(null);
     try {
@@ -831,7 +946,9 @@ export default function PlcWizard({
 
   const downloadCsv = () => {
     if (!plan) return;
-    const blob = new Blob([planToCsv(plan)], { type: "text/csv;charset=utf-8" });
+    const blob = new Blob([planToCsv(plan)], {
+      type: "text/csv;charset=utf-8",
+    });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -863,8 +980,8 @@ export default function PlcWizard({
           .map(
             (r) =>
               `<tr><td>${escapeHtml(r.terminal)}</td><td>${escapeHtml(r.signal.tag)}</td><td>${escapeHtml(
-                t(r.signal.labelKey)
-              )}</td><td>${r.cls.toUpperCase()}</td><td>${escapeHtml(r.signal.symbol)}</td></tr>`
+                t(r.signal.labelKey),
+              )}</td><td>${r.cls.toUpperCase()}</td><td>${escapeHtml(r.signal.symbol)}</td></tr>`,
           )
           .join("");
         const address = m.address
@@ -885,7 +1002,7 @@ export default function PlcWizard({
         "td{font-family:ui-monospace,Menlo,monospace;font-size:12px}small{color:#666;font-weight:400}" +
         "h2,table{break-inside:avoid}</style></head><body>" +
         `<h1>${escapeHtml(title)}</h1>${modules}<h2>${escapeHtml(t("wiring.parts"))}</h2><ul>${parts}</ul>` +
-        "</body></html>"
+        "</body></html>",
     );
     w.document.close();
     w.focus();
@@ -895,7 +1012,9 @@ export default function PlcWizard({
   const installCommand = token
     ? `curl -fsSL ${publicSetupOrigin()}${SETUP_SCRIPT_PATH} | sudo bash -s -- --token ${token.token}`
     : "";
-  const tokenExpired = token ? Date.parse(token.expiresAt) < Date.now() && !tokenUsed : false;
+  const tokenExpired = token
+    ? Date.parse(token.expiresAt) < Date.now() && !tokenUsed
+    : false;
 
   const copyCommand = async () => {
     if (!installCommand) return;
@@ -908,28 +1027,39 @@ export default function PlcWizard({
     }
   };
 
-  const currentCloud = plan && anchorId ? planToCloud(plan, anchorId, false) : null;
+  const currentCloud =
+    plan && anchorId ? planToCloud(plan, anchorId, false) : null;
   const planChanged =
     cloud !== null &&
     currentCloud !== null &&
     (cloudPlanSignature(cloud.rows) !== cloudPlanSignature(currentCloud.rows) ||
       cloud.platform !== planPlatform);
-  const reportAgeS = report?.at ? (Date.now() - new Date(report.at).getTime()) / 1000 : null;
+  const reportAgeS = report?.at
+    ? (Date.now() - new Date(report.at).getTime()) / 1000
+    : null;
   const reportOnline = reportAgeS !== null && reportAgeS < 30;
-  const ctrlState: "notSent" | "changed" | "running" | "waiting" | "sentOff" = !cloud
-    ? "notSent"
-    : planChanged
-      ? "changed"
-      : cloud.active
-        ? reportOnline
-          ? "running"
-          : "waiting"
-        : "sentOff";
+  const ctrlState: "notSent" | "changed" | "running" | "waiting" | "sentOff" =
+    !cloud
+      ? "notSent"
+      : planChanged
+        ? "changed"
+        : cloud.active
+          ? reportOnline
+            ? "running"
+            : "waiting"
+          : "sentOff";
 
   /** English signal names for the Pi, whatever language the website is in. */
-  const labelSignal = (signal: { tag: string; labelKey: string; key: string }) => {
+  const labelSignal = (signal: {
+    tag: string;
+    labelKey: string;
+    key: string;
+  }) => {
     const en = i18n.getFixedT("en");
-    return { tag: signal.tag, label: en(signal.labelKey, { defaultValue: signal.key }) };
+    return {
+      tag: signal.tag,
+      label: en(signal.labelKey, { defaultValue: signal.key }),
+    };
   };
 
   /** The plan this draft would send. */
@@ -939,14 +1069,25 @@ export default function PlcWizard({
       plan,
       anchorId,
       cloud?.active ?? false,
-      { id: selectedSetup?.id ?? null, name: selectedSetup?.name ?? null, data },
-      labelSignal
+      {
+        id: selectedSetup?.id ?? null,
+        name: selectedSetup?.name ?? null,
+        data,
+      },
+      labelSignal,
     );
   };
 
   /** Step 1 of a send: show what changes on the controller and ask. */
   const requestSend = () => {
-    if (!plan || !planPlatform || !anchorId || busy || plan.conflicts.length > 0) return;
+    if (
+      !plan ||
+      !planPlatform ||
+      !anchorId ||
+      busy ||
+      plan.conflicts.length > 0
+    )
+      return;
     const next = buildNextPlan();
     if (!next) return;
     const changes = cloud ? diffCloudPlans(cloud, next) : [];
@@ -971,6 +1112,7 @@ export default function PlcWizard({
       holdPollUntilRef.current = Date.now() + 3500;
       lastSentRef.current = saved.updated_at;
       setCloud(saved);
+      setRepack(false);
       setIncoming(null);
       setReview(null);
       setBaseline(choiceSignature(planPlatform, data));
@@ -997,6 +1139,7 @@ export default function PlcWizard({
     const previous = cloud;
     const adopted = setupDataFromCloudPlan(remote);
     setData(adopted);
+    setRepack(false);
     setBaseline(choiceSignature(remote.platform, adopted));
     setSetupId(remote.setup_id);
     setCloud(remote);
@@ -1006,9 +1149,14 @@ export default function PlcWizard({
     if (announce) {
       const changes = previous ? diffCloudPlans(previous, remote) : [];
       setNotice(
-        t(remote.updated_by === "pi" ? "plcWizard.updatedFromPi" : "plcWizard.updatedElsewhere", {
-          count: changes.length,
-        })
+        t(
+          remote.updated_by === "pi"
+            ? "plcWizard.updatedFromPi"
+            : "plcWizard.updatedElsewhere",
+          {
+            count: changes.length,
+          },
+        ),
       );
     }
     if (anchorId) notifyDeviceUpdated(anchorId);
@@ -1021,7 +1169,9 @@ export default function PlcWizard({
     if (draftIsClean && !review) {
       adoptRemote(remote, true);
     } else {
-      setIncoming((prev) => (prev && prev.revision >= remote.revision ? prev : remote));
+      setIncoming((prev) =>
+        prev && prev.revision >= remote.revision ? prev : remote,
+      );
       setNotice(null);
     }
   };
@@ -1072,7 +1222,9 @@ export default function PlcWizard({
 
   const stepController = (
     <div className="plc-wiz__body plc-wiz__body--form">
-      {!canEdit ? <p className="plc-wiz__callout">{t("plcWizard.readOnly")}</p> : null}
+      {!canEdit ? (
+        <p className="plc-wiz__callout">{t("plcWizard.readOnly")}</p>
+      ) : null}
       <section className="plc-wiz__card plc-wiz__id-card">
         <TagBuilder
           idPrefix="plc-wiz-tag"
@@ -1082,7 +1234,9 @@ export default function PlcWizard({
             setError(null);
           }}
           presets={PLC_TAG_PRESETS}
-          nextNumber={(type, area) => nextPlcNumber(controllerIds, type, area, anchorId)}
+          nextNumber={(type, area) =>
+            nextPlcNumber(controllerIds, type, area, anchorId)
+          }
           conflict={idConflict}
           disabled={!canEdit || busy}
           label={t("controllerPanel.plcIdLabel")}
@@ -1098,7 +1252,9 @@ export default function PlcWizard({
       </section>
 
       <section className="plc-wiz__card">
-        <p className="ctrl-modal__label">{t("controllerPanel.platformLabel")}</p>
+        <p className="ctrl-modal__label">
+          {t("controllerPanel.platformLabel")}
+        </p>
         <PlatformPicker
           platforms={CONTROLLER_PLATFORMS.map((p) => p.id)}
           value={ctrl.platform}
@@ -1114,12 +1270,16 @@ export default function PlcWizard({
             counts={data.moduleCounts}
             disabled={!canEdit || busy}
             onChange={(type, count) =>
-              patchData({ moduleCounts: { ...data.moduleCounts, [type]: count } })
+              patchData({
+                moduleCounts: { ...data.moduleCounts, [type]: count },
+              })
             }
           />
         ) : (
           <p className="wire-hint">
-            {platformMeta.family === "rpi" ? t("plcWizard.modulesPi") : t("plcWizard.modulesPlc")}
+            {platformMeta.family === "rpi"
+              ? t("plcWizard.modulesPi")
+              : t("plcWizard.modulesPlc")}
           </p>
         )}
       </section>
@@ -1128,13 +1288,18 @@ export default function PlcWizard({
         <summary>{t("plcWizard.advanced")}</summary>
         <div className="ctrl-modal__row2">
           <label className="ctrl-modal__field">
-            <span className="ctrl-modal__label">{t("controllerPanel.protocolLabel")}</span>
+            <span className="ctrl-modal__label">
+              {t("controllerPanel.protocolLabel")}
+            </span>
             <select
               className="ctrl-modal__input"
               value={ctrl.protocol}
               disabled={!canEdit || busy}
               onChange={(e) =>
-                setCtrl((prev) => ({ ...prev, protocol: e.target.value as ControllerProtocol }))
+                setCtrl((prev) => ({
+                  ...prev,
+                  protocol: e.target.value as ControllerProtocol,
+                }))
               }
             >
               {CONTROLLER_PROTOCOLS.map((proto) => (
@@ -1145,17 +1310,27 @@ export default function PlcWizard({
             </select>
           </label>
           <label className="ctrl-modal__field">
-            <span className="ctrl-modal__label">{t("controllerPanel.hostLabel")}</span>
+            <span className="ctrl-modal__label">
+              {t("controllerPanel.hostLabel")}
+            </span>
             <input
               className="ctrl-modal__input ctrl-modal__input--mono"
               value={ctrl.host ?? ""}
-              placeholder={platformMeta.family === "rpi" ? "rpi-reactor01.local" : "revpi-mbr01.local"}
+              placeholder={
+                platformMeta.family === "rpi"
+                  ? "rpi-reactor01.local"
+                  : "revpi-mbr01.local"
+              }
               disabled={!canEdit || busy}
-              onChange={(e) => setCtrl((prev) => ({ ...prev, host: e.target.value }))}
+              onChange={(e) =>
+                setCtrl((prev) => ({ ...prev, host: e.target.value }))
+              }
             />
           </label>
           <label className="ctrl-modal__field">
-            <span className="ctrl-modal__label">{t("controllerPanel.pollLabel")}</span>
+            <span className="ctrl-modal__label">
+              {t("controllerPanel.pollLabel")}
+            </span>
             <input
               className="ctrl-modal__input ctrl-modal__input--mono"
               type="number"
@@ -1212,10 +1387,18 @@ export default function PlcWizard({
               }
             }}
           />
-          <button type="submit" className="plc-wiz__btn plc-wiz__btn--accent" disabled={busy || !newName.trim()}>
+          <button
+            type="submit"
+            className="plc-wiz__btn plc-wiz__btn--accent"
+            disabled={busy || !newName.trim()}
+          >
             {t("plcWizard.setupCreate")}
           </button>
-          <button type="button" className="plc-wiz__btn" onClick={() => setNewName(null)}>
+          <button
+            type="button"
+            className="plc-wiz__btn"
+            onClick={() => setNewName(null)}
+          >
             {t("common.cancel")}
           </button>
         </form>
@@ -1224,7 +1407,12 @@ export default function PlcWizard({
           <button
             type="button"
             className="plc-wiz__btn plc-wiz__btn--accent"
-            disabled={!canEdit || busy || setupsState !== "ready" || (Boolean(selectedSetup) && !dirty)}
+            disabled={
+              !canEdit ||
+              busy ||
+              setupsState !== "ready" ||
+              (Boolean(selectedSetup) && !dirty)
+            }
             onClick={() => void saveSetup()}
           >
             {t("plcWizard.setupSave")}
@@ -1274,75 +1462,85 @@ export default function PlcWizard({
     </div>
   );
 
-  const unsentCount = cloud && plan && anchorId
-    ? diffCloudPlans(cloud, planToCloud(plan, anchorId, cloud.active)).length
-    : 0;
-  const lastEditor = cloud?.updated_by === "pi" ? t("plcWizard.byPi") : t("plcWizard.byWeb");
+  const unsentCount =
+    cloud && plan && anchorId
+      ? diffCloudPlans(cloud, planToCloud(plan, anchorId, cloud.active)).length
+      : 0;
+  const lastEditor =
+    cloud?.updated_by === "pi" ? t("plcWizard.byPi") : t("plcWizard.byWeb");
   /** Nothing to send: the controller already runs exactly this wiring. */
   const nothingToSend = cloud !== null && unsentCount === 0 && !planChanged;
-  const syncBar =
-    manage ? (
-      <div className="plc-wiz__sync">
-        {incoming ? (
-          <div className="plc-wiz__incoming" role="status">
-            <div>
-              <strong>
-                {t(incoming.updated_by === "pi" ? "plcWizard.incomingPi" : "plcWizard.incomingWeb", {
+  const syncBar = manage ? (
+    <div className="plc-wiz__sync">
+      {incoming ? (
+        <div className="plc-wiz__incoming" role="status">
+          <div>
+            <strong>
+              {t(
+                incoming.updated_by === "pi"
+                  ? "plcWizard.incomingPi"
+                  : "plcWizard.incomingWeb",
+                {
                   plc: plcId,
-                })}
-              </strong>
-              <span>{t("plcWizard.incomingHint")}</span>
-            </div>
-            <div className="plc-wiz__incoming-actions">
-              <button
-                type="button"
-                className="plc-wiz__btn plc-wiz__btn--accent"
-                onClick={() => adoptRemote(incoming, true)}
-              >
-                {t("plcWizard.loadTheirs")}
-              </button>
-              <button type="button" className="plc-wiz__btn" onClick={keepMine}>
-                {t("plcWizard.keepMine")}
-              </button>
-            </div>
+                },
+              )}
+            </strong>
+            <span>{t("plcWizard.incomingHint")}</span>
           </div>
-        ) : null}
-        <div className="plc-wiz__sync-row">
-          <span className={`plc-wiz__state is-${ctrlState}`}>{t(`wiring.state.${ctrlState}`)}</span>
-          {cloud ? (
-            <span className="wire-hint">
-              {t("plcWizard.revision", { rev: cloud.revision || 1 })}
-              {" · "}
-              {t("plcWizard.lastChange", {
-                who: lastEditor,
-                time: cloud.updated_at ? new Date(cloud.updated_at).toLocaleTimeString() : "–",
-              })}
-            </span>
-          ) : null}
-          <span className="plc-wiz__sync-spacer" />
-          {unsentCount > 0 ? (
-            <span className="plc-wiz__unsent">
-              {t("plcWizard.unsent", { count: unsentCount })}
-            </span>
-          ) : null}
-          <button
-            type="button"
-            className="plc-wiz__btn plc-wiz__btn--accent"
-            disabled={
-              busy ||
-              !canEditAnchor ||
-              !plan ||
-              plan.conflicts.length > 0 ||
-              plan.rows.length === 0 ||
-              nothingToSend
-            }
-            onClick={requestSend}
-          >
-            {t("plcWizard.sendToController")}
-          </button>
+          <div className="plc-wiz__incoming-actions">
+            <button
+              type="button"
+              className="plc-wiz__btn plc-wiz__btn--accent"
+              onClick={() => adoptRemote(incoming, true)}
+            >
+              {t("plcWizard.loadTheirs")}
+            </button>
+            <button type="button" className="plc-wiz__btn" onClick={keepMine}>
+              {t("plcWizard.keepMine")}
+            </button>
+          </div>
         </div>
+      ) : null}
+      <div className="plc-wiz__sync-row">
+        <span className={`plc-wiz__state is-${ctrlState}`}>
+          {t(`wiring.state.${ctrlState}`)}
+        </span>
+        {cloud ? (
+          <span className="wire-hint">
+            {t("plcWizard.revision", { rev: cloud.revision || 1 })}
+            {" · "}
+            {t("plcWizard.lastChange", {
+              who: lastEditor,
+              time: cloud.updated_at
+                ? new Date(cloud.updated_at).toLocaleTimeString()
+                : "–",
+            })}
+          </span>
+        ) : null}
+        <span className="plc-wiz__sync-spacer" />
+        {unsentCount > 0 ? (
+          <span className="plc-wiz__unsent">
+            {t("plcWizard.unsent", { count: unsentCount })}
+          </span>
+        ) : null}
+        <button
+          type="button"
+          className="plc-wiz__btn plc-wiz__btn--accent"
+          disabled={
+            busy ||
+            !canEditAnchor ||
+            !plan ||
+            plan.conflicts.length > 0 ||
+            plan.rows.length === 0 ||
+            nothingToSend
+          }
+          onClick={requestSend}
+        >
+          {t("plcWizard.sendToController")}
+        </button>
       </div>
-    ) : null;
+    </div>
+  ) : null;
 
   const stepWiring = !planPlatform ? (
     <div className="plc-wiz__body plc-wiz__body--form">
@@ -1366,7 +1564,12 @@ export default function PlcWizard({
             <strong>{t("plcWizard.signals")}</strong>
             <div className="plc-wiz__pills">
               {ELECTRICAL_CLASSES.map((cls) => (
-                <span key={cls} className="wire-pill" data-class={cls} title={t(`wiring.class.${cls}`)}>
+                <span
+                  key={cls}
+                  className="wire-pill"
+                  data-class={cls}
+                  title={t(`wiring.class.${cls}`)}
+                >
                   <strong>
                     <RollNumber value={plan.counts[cls]} />
                   </strong>{" "}
@@ -1378,7 +1581,9 @@ export default function PlcWizard({
           <p className="wire-hint">{t("plcWizard.signalsHint")}</p>
           <SignalList
             signals={signals}
-            isWired={(sig) => isSignalWired(sig, { includeFeedback, disabled: disabledSet })}
+            isWired={(sig) =>
+              isSignalWired(sig, { includeFeedback, disabled: disabledSet })
+            }
             rowBySignal={rowBySignal}
             analogTemp={analogTemp}
             platform={planPlatform}
@@ -1418,7 +1623,9 @@ export default function PlcWizard({
         <div className="plc-wiz__pane plc-wiz__pane--board">
           {issues.length > 0 ? (
             <section className="plc-wiz__issues is-bad" aria-live="polite">
-              <strong>{t("plcWizard.conflicts", { count: issues.length })}</strong>
+              <strong>
+                {t("plcWizard.conflicts", { count: issues.length })}
+              </strong>
               <ul>
                 {issues.map((c) => (
                   <li key={`${c.kind}:${c.pin}:${c.signalId}`}>
@@ -1427,7 +1634,9 @@ export default function PlcWizard({
                         ? `${c.terminal ?? c.pin}: ${[c.signalId, ...c.others].map(describe).join(" ↔ ")}`
                         : `${describe(c.signalId)}: ${
                             c.kind === "wrong_type"
-                              ? t("plcWizard.conflict.wrongType", { terminal: c.terminal ?? c.pin })
+                              ? t("plcWizard.conflict.wrongType", {
+                                  terminal: c.terminal ?? c.pin,
+                                })
                               : t("plcWizard.conflict.missingModule")
                           }`}
                     </button>
@@ -1445,7 +1654,9 @@ export default function PlcWizard({
             </section>
           )}
           {claimedCount > 0 ? (
-            <p className="plc-wiz__callout">{t("plcWizard.claimedCount", { count: claimedCount })}</p>
+            <p className="plc-wiz__callout">
+              {t("plcWizard.claimedCount", { count: claimedCount })}
+            </p>
           ) : null}
           {plan.warnings.map((w) => (
             <p key={w} className="plc-wiz__callout">
@@ -1458,7 +1669,9 @@ export default function PlcWizard({
           </div>
           <p className="wire-hint">
             {pickingInfo
-              ? t("plcWizard.pickHint", { signal: describe(pickingInfo.signalId) })
+              ? t("plcWizard.pickHint", {
+                  signal: describe(pickingInfo.signalId),
+                })
               : t("plcWizard.boardHint")}
           </p>
           <ModuleBoard
@@ -1486,7 +1699,9 @@ export default function PlcWizard({
                 <li key={part.name}>
                   <span className="plc-wiz__qty">{part.qty}×</span> {part.name}
                   {part.add > 0 ? (
-                    <span className="wire-tag wire-tag--add">{t("wiring.partsAdd", { n: part.add })}</span>
+                    <span className="wire-tag wire-tag--add">
+                      {t("wiring.partsAdd", { n: part.add })}
+                    </span>
                   ) : null}
                 </li>
               ))}
@@ -1496,7 +1711,11 @@ export default function PlcWizard({
             <button type="button" className="plc-wiz__btn" onClick={printSheet}>
               {t("plcWizard.print")}
             </button>
-            <button type="button" className="plc-wiz__btn" onClick={downloadCsv}>
+            <button
+              type="button"
+              className="plc-wiz__btn"
+              onClick={downloadCsv}
+            >
               {t("wiring.csv")}
             </button>
             <button
@@ -1506,6 +1725,7 @@ export default function PlcWizard({
               onClick={() => {
                 if (window.confirm(t("plcWizard.reassignConfirm"))) {
                   patchData({ overrides: {}, assignments: {} });
+                  setRepack(true);
                 }
               }}
             >
@@ -1521,16 +1741,29 @@ export default function PlcWizard({
     ? parsePlantTag(anchorDevice.config)?.full || anchorDevice.name
     : (tokenStatus?.deviceName ?? "");
 
-  const timeline: { key: string; label: string; state: "done" | "active" | "todo" }[] = [
+  const timeline: {
+    key: string;
+    label: string;
+    state: "done" | "active" | "todo";
+  }[] = [
     {
       key: "created",
       label: t("plcWizard.status.created"),
-      state: token ? "done" : tokenError || !canAdminPlant(plant.role) ? "todo" : "active",
+      state: token
+        ? "done"
+        : tokenError || !canAdminPlant(plant.role)
+          ? "todo"
+          : "active",
     },
     {
       key: "signedIn",
       label: t("plcWizard.status.signedIn"),
-      state: tokenStatus?.lastSeenAt || tokenUsed ? "done" : token ? "active" : "todo",
+      state:
+        tokenStatus?.lastSeenAt || tokenUsed
+          ? "done"
+          : token
+            ? "active"
+            : "todo",
     },
     {
       key: "paired",
@@ -1552,12 +1785,18 @@ export default function PlcWizard({
         <section className="plc-wiz__card plc-wiz__connected">
           <span className={`plc-wiz__badge${anchorOnline ? " is-ok" : ""}`}>
             <span className="plc-wiz__dot" aria-hidden="true" />
-            {anchorOnline ? t("controllerPanel.hb.online") : t("controllerPanel.hb.offline")}
+            {anchorOnline
+              ? t("controllerPanel.hb.online")
+              : t("controllerPanel.hb.offline")}
           </span>
-          <h3 className="plc-wiz__h3">{t("plcWizard.alreadyPaired", { device: anchorName })}</h3>
+          <h3 className="plc-wiz__h3">
+            {t("plcWizard.alreadyPaired", { device: anchorName })}
+          </h3>
           <p className="wire-hint">{t("plcWizard.alreadyPairedHint")}</p>
           {live?.hostname || anchorCreds[0]?.label ? (
-            <p className="wire-mono plc-wiz__host">{live?.hostname || anchorCreds[0]?.label}</p>
+            <p className="wire-mono plc-wiz__host">
+              {live?.hostname || anchorCreds[0]?.label}
+            </p>
           ) : null}
           {canAdminPlant(plant.role) ? (
             <button
@@ -1590,11 +1829,15 @@ export default function PlcWizard({
         </section>
 
         <section className="plc-wiz__card plc-wiz__cmd-card">
-          <span className="ctrl-modal__label">{t("plcWizard.commandLabel")}</span>
+          <span className="ctrl-modal__label">
+            {t("plcWizard.commandLabel")}
+          </span>
           {!canAdminPlant(plant.role) ? (
             <p className="plc-wiz__callout">{t("plcWizard.notAdmin")}</p>
           ) : tokenError ? (
-            <p className="plc-wiz__callout plc-wiz__callout--error">{tokenError}</p>
+            <p className="plc-wiz__callout plc-wiz__callout--error">
+              {tokenError}
+            </p>
           ) : (
             <pre
               className={`plc-wiz__cmd${token ? "" : " is-loading"}${tokenExpired ? " is-expired" : ""}`}
@@ -1648,7 +1891,9 @@ export default function PlcWizard({
           </ol>
           {anchorElsewhere ? (
             <p className="plc-wiz__callout">
-              {t("plcWizard.otherPlant", { device: tokenStatus?.deviceName ?? "" })}
+              {t("plcWizard.otherPlant", {
+                device: tokenStatus?.deviceName ?? "",
+              })}
             </p>
           ) : null}
         </section>
@@ -1666,21 +1911,29 @@ export default function PlcWizard({
   ) : anchorElsewhere ? (
     <div className="plc-wiz__body plc-wiz__body--form">
       <section className="plc-wiz__card plc-wiz__empty">
-        <p>{t("plcWizard.otherPlant", { device: tokenStatus?.deviceName ?? "" })}</p>
+        <p>
+          {t("plcWizard.otherPlant", { device: tokenStatus?.deviceName ?? "" })}
+        </p>
       </section>
     </div>
   ) : !planPlatform || !plan ? (
     <div className="plc-wiz__body plc-wiz__body--form">
       <section className="plc-wiz__card plc-wiz__empty">
-        <p>{planPlatform ? t("wiring.noSignals") : t("plcWizard.noWiringPlc")}</p>
+        <p>
+          {planPlatform ? t("wiring.noSignals") : t("plcWizard.noWiringPlc")}
+        </p>
       </section>
     </div>
   ) : (
     <div className="plc-wiz__body plc-wiz__body--send">
       <section className="plc-wiz__card plc-wiz__send">
         <div className="plc-wiz__send-head">
-          <h3 className="plc-wiz__h3">{t("plcWizard.sendTitle", { plc: plcId })}</h3>
-          <span className={`plc-wiz__state is-${ctrlState}`}>{t(`wiring.state.${ctrlState}`)}</span>
+          <h3 className="plc-wiz__h3">
+            {t("plcWizard.sendTitle", { plc: plcId })}
+          </h3>
+          <span className={`plc-wiz__state is-${ctrlState}`}>
+            {t(`wiring.state.${ctrlState}`)}
+          </span>
         </div>
         <p className="wire-hint">
           {t("plcWizard.paired", { device: anchorName })} ·{" "}
@@ -1694,18 +1947,27 @@ export default function PlcWizard({
         {plan.conflicts.length > 0 ? (
           <div className="plc-wiz__callout plc-wiz__callout--error">
             <span>{t("plcWizard.conflictsBlock")}</span>{" "}
-            <button type="button" className="plc-wiz__link" onClick={() => void goTo(2)}>
+            <button
+              type="button"
+              className="plc-wiz__link"
+              onClick={() => void goTo(2)}
+            >
               {t("plcWizard.backToWiring")}
             </button>
           </div>
         ) : null}
-        {planChanged ? <p className="plc-wiz__callout">{t("wiring.changed")}</p> : null}
+        {planChanged ? (
+          <p className="plc-wiz__callout">{t("wiring.changed")}</p>
+        ) : null}
         <div className="plc-wiz__send-row">
           <button
             type="button"
             className="ctrl-modal__primary plc-wiz__send-btn"
             disabled={
-              busy || !canEditAnchor || plan.conflicts.length > 0 || plan.rows.length === 0
+              busy ||
+              !canEditAnchor ||
+              plan.conflicts.length > 0 ||
+              plan.rows.length === 0
             }
             onClick={requestSend}
           >
@@ -1714,7 +1976,9 @@ export default function PlcWizard({
           {cloud ? (
             <span className="wire-hint">
               {t("wiring.sentAt", {
-                time: cloud.updated_at ? new Date(cloud.updated_at).toLocaleString() : "–",
+                time: cloud.updated_at
+                  ? new Date(cloud.updated_at).toLocaleString()
+                  : "–",
                 count: cloud.rows.length,
               })}
             </span>
@@ -1745,9 +2009,13 @@ export default function PlcWizard({
             <span className={`wire-tag${reportOnline ? "" : " wire-tag--add"}`}>
               {reportOnline ? t("wiring.online") : t("wiring.offline")}
             </span>
-            {report?.simulated ? <span className="wire-tag">{t("wiring.simulated")}</span> : null}
+            {report?.simulated ? (
+              <span className="wire-tag">{t("wiring.simulated")}</span>
+            ) : null}
           </div>
-          {cloud.active ? null : <p className="wire-hint">{t("wiring.loopInactive")}</p>}
+          {cloud.active ? null : (
+            <p className="wire-hint">{t("wiring.loopInactive")}</p>
+          )}
           <div className="plc-wiz__table-wrap">
             <table className="plc-wiz__table">
               <thead>
@@ -1770,10 +2038,16 @@ export default function PlcWizard({
                       <td className="wire-mono">{row.terminal}</td>
                       <td className="wire-mono">{row.signal.tag}</td>
                       <td>{t(row.signal.labelKey)}</td>
-                      <td className="wire-mono">{isOutput ? formatValue(st?.o) : ""}</td>
+                      <td className="wire-mono">
+                        {isOutput ? formatValue(st?.o) : ""}
+                      </td>
                       <td className="wire-mono">{formatValue(st?.v)}</td>
                       <td>
-                        {st?.ok === true ? "✓" : st?.ok === false ? t("wiring.check") : "–"}
+                        {st?.ok === true
+                          ? "✓"
+                          : st?.ok === false
+                            ? t("wiring.check")
+                            : "–"}
                         {st?.n ? ` (${st.n})` : ""}
                       </td>
                       <td>
@@ -1782,12 +2056,19 @@ export default function PlcWizard({
                             type="button"
                             className="plc-wiz__btn plc-wiz__btn--small"
                             disabled={
-                              !cloud.active || !reportOnline || testedSymbol !== null || !canEditAnchor
+                              !cloud.active ||
+                              !reportOnline ||
+                              testedSymbol !== null ||
+                              !canEditAnchor
                             }
                             title={t("wiring.testHint")}
-                            onClick={() => void runTest(row.signal.symbol, row.cls)}
+                            onClick={() =>
+                              void runTest(row.signal.symbol, row.cls)
+                            }
                           >
-                            {testedSymbol === row.signal.symbol ? "…" : t("wiring.test")}
+                            {testedSymbol === row.signal.symbol
+                              ? "…"
+                              : t("wiring.test")}
                           </button>
                         ) : null}
                       </td>
@@ -1824,7 +2105,11 @@ export default function PlcWizard({
       <details className="plc-wiz__card plc-wiz__details">
         <summary>{t("wiring.notes")}</summary>
         <ul className="plc-wiz__notes">
-          <li>{planPlatform === "raspberry_pi" ? t("wiring.hint.pi") : t("wiring.hint.revpi")}</li>
+          <li>
+            {planPlatform === "raspberry_pi"
+              ? t("wiring.hint.pi")
+              : t("wiring.hint.revpi")}
+          </li>
           <li>{t("wiring.scaleNote")}</li>
         </ul>
       </details>
@@ -1871,7 +2156,13 @@ export default function PlcWizard({
           <ol className="plc-wiz__steps" aria-label={t("plcWizard.stepsLabel")}>
             {STEPS.map(({ n, key }) => {
               const state =
-                n < step ? "done" : n === step ? "current" : n <= maxStep ? "reached" : "todo";
+                n < step
+                  ? "done"
+                  : n === step
+                    ? "current"
+                    : n <= maxStep
+                      ? "reached"
+                      : "todo";
               return (
                 <li key={key} className={`plc-wiz__step is-${state}`}>
                   <button
@@ -1880,8 +2171,12 @@ export default function PlcWizard({
                     aria-current={n === step ? "step" : undefined}
                     onClick={() => void goTo(n)}
                   >
-                    <span className="plc-wiz__step-num">{n < step ? "✓" : n}</span>
-                    <span className="plc-wiz__step-label">{t(`plcWizard.steps.${key}`)}</span>
+                    <span className="plc-wiz__step-num">
+                      {n < step ? "✓" : n}
+                    </span>
+                    <span className="plc-wiz__step-label">
+                      {t(`plcWizard.steps.${key}`)}
+                    </span>
                   </button>
                 </li>
               );
@@ -1922,19 +2217,29 @@ export default function PlcWizard({
                 <p className="wire-hint">
                   {cloud
                     ? t("plcWizard.reviewNothing")
-                    : t("plcWizard.reviewFirst", { count: review.next.rows.length })}
+                    : t("plcWizard.reviewFirst", {
+                        count: review.next.rows.length,
+                      })}
                 </p>
               ) : (
                 <>
                   <p className="wire-hint">
-                    {t("plcWizard.reviewIntro", { count: review.changes.length })}
+                    {t("plcWizard.reviewIntro", {
+                      count: review.changes.length,
+                    })}
                   </p>
                   <ul className="plc-wiz__changes">
                     {review.changes.map((c) => (
-                      <li key={`${c.kind}-${c.row.signal_id}`} data-kind={c.kind}>
-                        <span className="plc-wiz__change-kind">{t(`plcWizard.change.${c.kind}`)}</span>
+                      <li
+                        key={`${c.kind}-${c.row.signal_id}`}
+                        data-kind={c.kind}
+                      >
+                        <span className="plc-wiz__change-kind">
+                          {t(`plcWizard.change.${c.kind}`)}
+                        </span>
                         <span className="plc-wiz__change-what">
-                          <b className="wire-mono">{c.row.tag ?? ""}</b> {c.row.label ?? c.row.key}
+                          <b className="wire-mono">{c.row.tag ?? ""}</b>{" "}
+                          {c.row.label ?? c.row.key}
                         </span>
                         <span className="wire-mono plc-wiz__change-where">
                           {c.kind === "moved"
@@ -1949,10 +2254,16 @@ export default function PlcWizard({
                 </>
               )}
               {cloud?.active && review.changes.length > 0 ? (
-                <p className="plc-wiz__callout">{t("plcWizard.reviewRunning")}</p>
+                <p className="plc-wiz__callout">
+                  {t("plcWizard.reviewRunning")}
+                </p>
               ) : null}
               <div className="plc-wiz__review-actions">
-                <button type="button" className="plc-wiz__btn" onClick={() => setReview(null)}>
+                <button
+                  type="button"
+                  className="plc-wiz__btn"
+                  onClick={() => setReview(null)}
+                >
                   {t("common.cancel")}
                 </button>
                 <button
@@ -1961,7 +2272,9 @@ export default function PlcWizard({
                   disabled={busy}
                   onClick={() => void confirmSend()}
                 >
-                  {busy ? t("deviceSettings.saving") : t("plcWizard.reviewConfirm")}
+                  {busy
+                    ? t("deviceSettings.saving")
+                    : t("plcWizard.reviewConfirm")}
                 </button>
               </div>
             </div>
@@ -1971,15 +2284,21 @@ export default function PlcWizard({
         <div className="ctrl-modal__foot">
           <div className="ctrl-modal__foot-meta">
             {error ? <p className="ctrl-modal__error">{error}</p> : null}
-            {!error && notice ? <p className="ctrl-modal__ok">{notice}</p> : null}
-            {!error && !notice && footHint ? <p className="ctrl-modal__error">{footHint}</p> : null}
+            {!error && notice ? (
+              <p className="ctrl-modal__ok">{notice}</p>
+            ) : null}
+            {!error && !notice && footHint ? (
+              <p className="ctrl-modal__error">{footHint}</p>
+            ) : null}
           </div>
           <div className="ctrl-modal__foot-actions">
             <button
               type="button"
               className="ctrl-modal__cancel"
               disabled={busy}
-              onClick={() => (step === 1 ? requestClose() : void goTo((step - 1) as Step))}
+              onClick={() =>
+                step === 1 ? requestClose() : void goTo((step - 1) as Step)
+              }
             >
               {step === 1 ? t("common.close") : t("plcWizard.back")}
             </button>
@@ -1990,7 +2309,10 @@ export default function PlcWizard({
                 disabled={busy}
                 onClick={() => void goTo(2)}
               >
-                {busy ? t("deviceSettings.saving") : t("plcWizard.continueWiring")} →
+                {busy
+                  ? t("deviceSettings.saving")
+                  : t("plcWizard.continueWiring")}{" "}
+                →
               </button>
             ) : step === 2 ? (
               manage ? (
@@ -2029,7 +2351,11 @@ export default function PlcWizard({
                 {t("plcWizard.continueSend")} →
               </button>
             ) : (
-              <button type="button" className="ctrl-modal__primary" onClick={requestClose}>
+              <button
+                type="button"
+                className="ctrl-modal__primary"
+                onClick={requestClose}
+              >
                 {t("plcWizard.done")}
               </button>
             )}
@@ -2037,6 +2363,6 @@ export default function PlcWizard({
         </div>
       </div>
     </div>,
-    document.body
+    document.body,
   );
 }
