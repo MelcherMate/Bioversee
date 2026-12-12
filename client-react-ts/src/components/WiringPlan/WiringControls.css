@@ -9,7 +9,8 @@
 }
 
 .wire-mono {
-  font-family: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+  font-family:
+    ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
   font-size: 12px;
 }
 
@@ -39,15 +40,25 @@
 }
 
 .wire-pill[data-class="do"],
-.wire-cell[data-class="do"] { --wire-cls: #0ea5e9; }
+.wire-cell[data-class="do"] {
+  --wire-cls: #0ea5e9;
+}
 .wire-pill[data-class="di"],
-.wire-cell[data-class="di"] { --wire-cls: #8b5cf6; }
+.wire-cell[data-class="di"] {
+  --wire-cls: #8b5cf6;
+}
 .wire-pill[data-class="ao"],
-.wire-cell[data-class="ao"] { --wire-cls: #f59e0b; }
+.wire-cell[data-class="ao"] {
+  --wire-cls: #f59e0b;
+}
 .wire-pill[data-class="ai"],
-.wire-cell[data-class="ai"] { --wire-cls: #22c55e; }
+.wire-cell[data-class="ai"] {
+  --wire-cls: #22c55e;
+}
 .wire-pill[data-class="rtd"],
-.wire-cell[data-class="rtd"] { --wire-cls: #ef4444; }
+.wire-cell[data-class="rtd"] {
+  --wire-cls: #ef4444;
+}
 
 .wire-pill[data-class] {
   background: color-mix(in srgb, var(--wire-cls) 18%, transparent);
@@ -361,6 +372,8 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
+  /* Same height on and off: the channel menu and target button are 26px tall. */
+  min-height: 26px;
 }
 
 .wire-sig__label {
@@ -417,7 +430,8 @@
   border-radius: 8px;
   background-color: var(--bv-input-bg);
   color: var(--bv-text);
-  font-family: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+  font-family:
+    ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
   font-size: 11.5px;
   cursor: pointer;
   transition:
@@ -664,7 +678,8 @@
 }
 
 .wire-cell__id {
-  font-family: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+  font-family:
+    ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
   font-size: 10.5px;
   font-weight: 750;
 }
