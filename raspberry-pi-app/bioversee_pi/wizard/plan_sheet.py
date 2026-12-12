@@ -228,7 +228,16 @@ class PlanSheet:
 
     def _show_error(self, exc: Exception, *, initial: bool) -> None:
         if initial:
-            self.status_lbl.configure(text=str(exc), text_color=_DANGER)
+            self.status_lbl.configure(text=self.error_text(exc), text_color=_DANGER)
+
+    def error_text(self, exc: Exception) -> str:
+        """A cloud error the user can act on (not the raw response)."""
+        raw = str(exc)
+        if "Unknown action" in raw and "plan_" in raw:
+            return self.tr("pw_cloud_outdated")
+        if "Could not find the function" in raw or "save_device_plc_plan" in raw:
+            return self.tr("pw_cloud_sql")
+        return raw
 
     def _on_remote(self, remote: dict[str, Any] | None, *, initial: bool = False) -> None:
         if remote is None:
@@ -655,7 +664,7 @@ class PlanSheet:
             self.draft = fn()
             self.message = None
         except PlanError as exc:
-            self.message = ("error", str(exc))
+            self.message = ("error", self.error_text(exc))
         self.render()
 
     def _on_pick(self, sid: str, pin: str | None) -> None:
@@ -794,7 +803,7 @@ class PlanSheet:
                     self.incoming = exc.plan
                     self.message = ("error", self.tr("pw_conflict"))
                 else:
-                    self.message = ("error", str(exc))
+                    self.message = ("error", self.error_text(exc))
                 self.render()
 
             self._ui(apply)

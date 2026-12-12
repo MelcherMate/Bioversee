@@ -280,3 +280,30 @@ class PlanSheetLogicTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CloudErrorTextTest(unittest.TestCase):
+    def test_an_outdated_cloud_function_is_explained(self) -> None:
+        from bioversee_pi.devices import DevicesError
+        from bioversee_pi.wizard.plan_sheet import PlanSheet
+
+        root = fake_ctk.Root()
+        app = types.SimpleNamespace(ctk=fake_ctk, root=root, _tr=lambda key, **kw: t(key, "en", **kw),
+                                    _dismiss_sheet=lambda: None)
+        frame = fake_ctk.Widget(root)
+
+        async def load() -> None:
+            raise DevicesError('{"ok":false,"error":"Unknown action: plan_get"}')
+
+        async def save(plan: dict[str, Any], base: int) -> dict[str, Any]:  # pragma: no cover
+            return plan
+
+        sheet = PlanSheet(app, frame, load=load, save=save, poll_ms=60_000, embedded=True)
+        end = time.monotonic() + 5
+        while "pi-ingest" not in str(sheet.status_lbl.cget("text")) and time.monotonic() < end:
+            root.update()
+            time.sleep(0.005)
+        sheet.stop()
+        self.assertIn("supabase functions deploy pi-ingest", sheet.status_lbl.cget("text"))
+        self.assertNotIn("Unknown action", sheet.status_lbl.cget("text"))
+

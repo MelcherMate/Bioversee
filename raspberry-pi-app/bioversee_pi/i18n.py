@@ -66,10 +66,7 @@ _STRINGS: dict[AppLanguage, dict[str, str]] = {
         "no_devices": "No devices yet — create one above.",
         "loading": "Loading…",
         "gpio_title": "Wiring",
-        "gpio_sub": (
-            "See which of the 40 header pins are used. "
-            "Add each sensor below and map its cables to pins."
-        ),
+        "gpio_sub": "The wiring this controller runs: the plan from the website, or the pins you map by hand.",
         "header_40": "40-pin header",
         "pin_used": "Used",
         "pin_free": "Free",
@@ -303,10 +300,7 @@ _STRINGS: dict[AppLanguage, dict[str, str]] = {
         "no_devices": "Noch keine Geräte — erstelle oben eines.",
         "loading": "Laden…",
         "gpio_title": "Verdrahtung",
-        "gpio_sub": (
-            "Sieh, welche der 40 Header-Pins belegt sind. "
-            "Füge unten jeden Sensor hinzu und ordne die Kabel den Pins zu."
-        ),
+        "gpio_sub": "Die Verdrahtung dieses Controllers: der Plan von der Website oder die Pins, die du von Hand zuordnest.",
         "header_40": "40-Pin-Header",
         "pin_used": "Belegt",
         "pin_free": "Frei",
@@ -540,10 +534,7 @@ _STRINGS: dict[AppLanguage, dict[str, str]] = {
         "no_devices": "Még nincs eszköz — hozz létre egyet fent.",
         "loading": "Betöltés…",
         "gpio_title": "Kábelezés",
-        "gpio_sub": (
-            "Nézd meg, melyik a 40 header pin használt. "
-            "Add hozzá lent a szenzorokat, és rendeld a kábeleket a pinekhez."
-        ),
+        "gpio_sub": "A vezérlő bekötése: a weboldalról érkező terv, vagy a kézzel kiosztott pinek.",
         "header_40": "40-pines header",
         "pin_used": "Használt",
         "pin_free": "Szabad",
@@ -737,6 +728,8 @@ def normalize_language(value: str | None) -> AppLanguage:
 _PLAN_STRINGS: dict[AppLanguage, dict[str, str]] = {
     "en": {
         "pw_open": "Plant wiring",
+        "pw_cloud_outdated": "The cloud function pi-ingest is older than this app, so the wiring can't be loaded yet. Deploy it once: supabase functions deploy pi-ingest --no-verify-jwt",
+        "pw_cloud_sql": "The database is missing the PLC setup. Run supabase/changes/plc_setup.sql in the Supabase SQL editor once.",
         "pw_group_count": "wired {wired}/{total}",
         "pw_embedded_hint": "The same wiring as on the website (Controllers → Wiring). Changes here are saved for the website after a review.",
         "manual_wiring": "Manual wiring (used while the website wiring is off)",
@@ -778,6 +771,8 @@ _PLAN_STRINGS: dict[AppLanguage, dict[str, str]] = {
     },
     "de": {
         "pw_open": "Anlagenverdrahtung",
+        "pw_cloud_outdated": "Die Cloud-Funktion pi-ingest ist älter als diese App, daher kann die Verdrahtung noch nicht geladen werden. Einmal bereitstellen: supabase functions deploy pi-ingest --no-verify-jwt",
+        "pw_cloud_sql": "In der Datenbank fehlt das PLC-Setup. Führe supabase/changes/plc_setup.sql einmal im Supabase-SQL-Editor aus.",
         "pw_group_count": "verdrahtet {wired}/{total}",
         "pw_embedded_hint": "Dieselbe Verdrahtung wie auf der Website (Controller → Verdrahtung). Änderungen hier werden nach einer Prüfung für die Website gespeichert.",
         "manual_wiring": "Manuelle Verdrahtung (gilt, solange die Website-Verdrahtung aus ist)",
@@ -819,6 +814,8 @@ _PLAN_STRINGS: dict[AppLanguage, dict[str, str]] = {
     },
     "hu": {
         "pw_open": "Üzemi bekötés",
+        "pw_cloud_outdated": "A pi-ingest felhőfunkció régebbi ennél az alkalmazásnál, ezért a bekötés még nem tölthető be. Telepítsd egyszer: supabase functions deploy pi-ingest --no-verify-jwt",
+        "pw_cloud_sql": "Az adatbázisból hiányzik a PLC-beállítás. Futtasd egyszer a supabase/changes/plc_setup.sql fájlt a Supabase SQL szerkesztőben.",
         "pw_group_count": "bekötve {wired}/{total}",
         "pw_embedded_hint": "Ugyanaz a bekötés, mint a weboldalon (Vezérlők → Bekötés). Az itteni módosítások ellenőrzés után a weboldalra is mentődnek.",
         "manual_wiring": "Kézi bekötés (akkor él, ha a weboldali bekötés ki van kapcsolva)",
