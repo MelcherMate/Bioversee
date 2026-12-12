@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 from typing import Any
 
 import httpx
@@ -15,6 +17,8 @@ from bioversee_pi.config import (
     read_system_hostname,
 )
 from bioversee_pi.version import display_version
+
+log = logging.getLogger("bioversee.devices")
 
 
 class DevicesError(Exception):
@@ -352,8 +356,22 @@ class PlanConflict(DevicesError):
 
 
 async def plan_get(settings: AppSettings, api_key: str) -> dict[str, Any] | None:
-    """The wiring plan of this controller as stored in the cloud (None: no plan yet)."""
-    data = await pi_ingest(settings, api_key, {"action": "plan_get"})
+    """The wiring plan of this controller as stored in the cloud (None: no plan yet).
+
+    An older pi-ingest without `plan_get` still returns the device config on
+    `actuators`; the plan is `config.plc_plan` there, so reading never depends
+    on the newest function being deployed.
+    """
+    try:
+        data = await pi_ingest(settings, api_key, {"action": "plan_get"})
+    except DevicesError as exc:
+        if "Unknown action" not in str(exc):
+            raise
+        log.info("pi-ingest has no plan_get; reading the plan from the device config")
+        data = await pi_ingest(settings, api_key, {"action": "actuators"})
+        config = data.get("config")
+        plan = config.get("plc_plan") if isinstance(config, dict) else None
+        return plan if isinstance(plan, dict) else None
     plan = data.get("plan")
     return plan if isinstance(plan, dict) else None
 
