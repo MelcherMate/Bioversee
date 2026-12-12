@@ -67,10 +67,12 @@ class PlanSheet:
         poll_ms: int = POLL_MS,
         embedded: bool = False,
         on_plan: Callable[[bool], None] | None = None,
+        target: Callable[[], dict[str, str]] | None = services.plan_target,
     ) -> None:
         self.app = app
         # Embedded: drawn inside the Wiring step (no own title / close button).
         self.embedded = embedded
+        self._target = target
         self._on_plan = on_plan  # told once whether this controller has a wiring plan
         self._plan_reported = False
         self.ctk = app.ctk
@@ -231,18 +233,31 @@ class PlanSheet:
         if initial:
             self.status_lbl.configure(text=self.error_text(exc), text_color=_DANGER)
 
+    def where(self) -> str:
+        """`Project x.supabase.co · paired device BR-101 (1a2b3c4d)`, or empty."""
+        try:
+            info = self._target() if self._target else {}
+        except Exception:  # noqa: BLE001
+            info = {}
+        if not info.get("host"):
+            return ""
+        return self.tr("pw_where", host=info["host"], device=info.get("device") or "—")
+
     def error_text(self, exc: Exception) -> str:
         """A cloud error the user can act on (not the raw response)."""
         raw = str(exc)
         if "Unknown action" in raw and "plan_" in raw:
-            return self.tr("pw_cloud_outdated")
-        if "Could not find the function" in raw or "save_device_plc_plan" in raw:
-            return self.tr("pw_cloud_sql")
-        return raw
+            text = self.tr("pw_cloud_outdated")
+        elif "Could not find the function" in raw or "save_device_plc_plan" in raw:
+            text = self.tr("pw_cloud_sql")
+        else:
+            text = raw
+        where = self.where()
+        return f"{text}\n{where}" if where else text
 
     def _on_remote(self, remote: dict[str, Any] | None, *, initial: bool = False) -> None:
         if remote is None:
-            if initial:
+            if initial or self.base is None:
                 self.base = self.draft = None
                 self.render()
             return
@@ -285,7 +300,10 @@ class PlanSheet:
                 _run_async(
                     self._load(),
                     lambda plan: self._ui(lambda: self._on_remote(plan)),
-                    lambda _exc: None,
+                    # Until a wiring loaded, keep the shown error current.
+                    lambda exc: self._ui(
+                        lambda: self._show_error(exc, initial=True) if self.base is None else None
+                    ),
                 )
             self._schedule_poll()
 
@@ -309,7 +327,9 @@ class PlanSheet:
     def _render_status(self) -> None:
         plan = self.base
         if plan is None:
-            self.status_lbl.configure(text=self.tr("pw_none"), text_color=_MUTED)
+            where = self.where()
+            text = self.tr("pw_none") + (f"\n{where}" if where else "")
+            self.status_lbl.configure(text=text, text_color=_MUTED)
             return
         state = self.tr("pw_running") if plan.get("active") else self.tr("pw_off")
         who = self.tr("pw_by_pi") if plan.get("updated_by") == "pi" else self.tr("pw_by_web")

@@ -1485,6 +1485,22 @@ def _plan_session() -> tuple[AppSettings, str]:
     return settings, cfg.api_key
 
 
+def plan_target() -> dict[str, str]:
+    """Where the wiring is loaded from: Supabase project host and the paired device (no secrets)."""
+    from urllib.parse import urlparse
+
+    try:
+        settings, _key = _plan_session()
+        cfg = load_local_config()
+    except Exception:  # noqa: BLE001 - not paired yet
+        return {}
+    host = urlparse(settings.supabase_url).netloc or settings.supabase_url
+    device = str(cfg.device_name or "").strip()
+    if cfg.device_id:
+        device = f"{device} ({cfg.device_id[:8]})" if device else cfg.device_id[:8]
+    return {"host": host, "device": device}
+
+
 async def plan_load() -> dict[str, Any] | None:
     """The wiring plan of this controller (None until the website sent one)."""
     settings, key = _plan_session()

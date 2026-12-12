@@ -728,6 +728,7 @@ def normalize_language(value: str | None) -> AppLanguage:
 _PLAN_STRINGS: dict[AppLanguage, dict[str, str]] = {
     "en": {
         "pw_open": "Plant wiring",
+        "pw_where": "Asked {host} for this Pi's device: {device}.",
         "pw_cloud_outdated": "The cloud function pi-ingest is older than this app, so the wiring can't be loaded yet. Deploy it once: supabase functions deploy pi-ingest --no-verify-jwt",
         "pw_cloud_sql": "The database is missing the PLC setup. Run supabase/changes/plc_setup.sql in the Supabase SQL editor once.",
         "pw_group_count": "wired {wired}/{total}",
@@ -750,7 +751,7 @@ _PLAN_STRINGS: dict[AppLanguage, dict[str, str]] = {
         "pw_keep_mine": "Keep my edits",
         "pw_load_new": "Load new wiring",
         "pw_updated": "Updated from {who}: {count} change(s) loaded.",
-        "pw_no_plan": "No wiring yet. Send one from the website: Controllers → Wiring.",
+        "pw_no_plan": "No wiring for this Pi's device yet. On the website open Controllers → Wiring of the PLC this Pi is paired to and press Send to controller.",
         "pw_old_plan": "This wiring was sent by an older website version. Open it on the website and press “Send to controller” once.",
         "pw_wired": "Wired signals",
         "pw_unwired": "Not wired",
@@ -771,6 +772,7 @@ _PLAN_STRINGS: dict[AppLanguage, dict[str, str]] = {
     },
     "de": {
         "pw_open": "Anlagenverdrahtung",
+        "pw_where": "Abgefragt: {host} für das Gerät dieses Pi: {device}.",
         "pw_cloud_outdated": "Die Cloud-Funktion pi-ingest ist älter als diese App, daher kann die Verdrahtung noch nicht geladen werden. Einmal bereitstellen: supabase functions deploy pi-ingest --no-verify-jwt",
         "pw_cloud_sql": "In der Datenbank fehlt das PLC-Setup. Führe supabase/changes/plc_setup.sql einmal im Supabase-SQL-Editor aus.",
         "pw_group_count": "verdrahtet {wired}/{total}",
@@ -814,6 +816,7 @@ _PLAN_STRINGS: dict[AppLanguage, dict[str, str]] = {
     },
     "hu": {
         "pw_open": "Üzemi bekötés",
+        "pw_where": "Lekérdezve: {host}, ennek a Pi-nek az eszköze: {device}.",
         "pw_cloud_outdated": "A pi-ingest felhőfunkció régebbi ennél az alkalmazásnál, ezért a bekötés még nem tölthető be. Telepítsd egyszer: supabase functions deploy pi-ingest --no-verify-jwt",
         "pw_cloud_sql": "Az adatbázisból hiányzik a PLC-beállítás. Futtasd egyszer a supabase/changes/plc_setup.sql fájlt a Supabase SQL szerkesztőben.",
         "pw_group_count": "bekötve {wired}/{total}",

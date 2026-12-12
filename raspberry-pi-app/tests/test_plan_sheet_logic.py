@@ -244,7 +244,7 @@ class PlanSheetLogicTest(unittest.TestCase):
     def test_no_wiring_yet(self) -> None:
         self.cloud.plan = None
         self.open(wait=False)
-        self.pump(lambda: "No wiring yet" in self.text())
+        self.pump(lambda: "No wiring for this Pi's device yet" in self.text())
 
     def test_a_plan_from_an_old_website(self) -> None:
         plan = sample_plan()
@@ -306,4 +306,38 @@ class CloudErrorTextTest(unittest.TestCase):
         sheet.stop()
         self.assertIn("supabase functions deploy pi-ingest", sheet.status_lbl.cget("text"))
         self.assertNotIn("Unknown action", sheet.status_lbl.cget("text"))
+
+    def test_a_first_error_is_replaced_when_the_cloud_answers(self) -> None:
+        from bioversee_pi.devices import DevicesError
+        from bioversee_pi.wizard.plan_sheet import PlanSheet
+
+        root = fake_ctk.Root()
+        app = types.SimpleNamespace(ctk=fake_ctk, root=root, _tr=lambda key, **kw: t(key, "en", **kw),
+                                    _dismiss_sheet=lambda: None)
+        frame = fake_ctk.Widget(root)
+        calls = {"n": 0}
+
+        async def load() -> None:
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise DevicesError('{"ok":false,"error":"Unknown action: plan_get"}')
+            return None  # deployed now, but nothing was sent to this device
+
+        async def save(plan: dict[str, Any], base: int) -> dict[str, Any]:  # pragma: no cover
+            return plan
+
+        sheet = PlanSheet(app, frame, load=load, save=save, poll_ms=10, embedded=True,
+                          target=lambda: {"host": "abc.supabase.co", "device": "BR-101 (1a2b3c4d)"})
+        end = time.monotonic() + 5
+        while time.monotonic() < end:
+            root.update(0.02)
+            if calls["n"] >= 2 and "older" not in str(sheet.status_lbl.cget("text")):
+                break
+            time.sleep(0.005)
+        text = str(sheet.status_lbl.cget("text"))
+        sheet.stop()
+        self.assertNotIn("older than this app", text)
+        self.assertIn("No wiring on this controller yet", text)
+        self.assertIn("abc.supabase.co", text)
+        self.assertIn("BR-101 (1a2b3c4d)", text)
 
