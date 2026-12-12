@@ -292,12 +292,10 @@
   flex-direction: column;
   gap: 6px;
   padding: 8px 12px;
-  border-left: 3px solid transparent;
   cursor: pointer;
   user-select: none;
   transition:
     background 0.2s ease,
-    border-color 0.2s ease,
     opacity 0.2s ease,
     box-shadow 0.2s ease;
 }
@@ -320,7 +318,6 @@
 }
 
 .wire-sig.is-on {
-  border-left-color: var(--bv-accent);
   background: var(--bv-card);
 }
 
@@ -342,7 +339,6 @@
 }
 
 .wire-sig.has-conflict {
-  border-left-color: var(--bv-danger);
   background: var(--bv-danger-soft);
 }
 
