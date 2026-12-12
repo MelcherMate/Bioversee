@@ -294,7 +294,6 @@
 
 .plc-wiz__setup-state {
   align-self: center;
-  margin-left: auto;
   padding: 3px 10px;
   border-radius: 999px;
   background: var(--bv-fill);
@@ -313,6 +312,19 @@
   color: color-mix(in srgb, #b45309 80%, var(--bv-text));
 }
 
+.plc-wiz__ctrl-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 10px;
+  align-self: center;
+  margin-left: auto;
+}
+.plc-wiz__ctrl-meta {
+  font-size: 12px;
+  color: var(--bv-text-secondary);
+}
 .plc-wiz__setups-msg {
   flex-basis: 100%;
 }
@@ -823,20 +835,7 @@
   gap: 8px;
 }
 
-.plc-wiz__sync-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 12px;
-  padding: 8px 12px;
-  border-radius: 13px;
-  border: 1px solid var(--bv-line);
-  background: var(--bv-card);
-}
 
-.plc-wiz__sync-spacer {
-  flex: 1;
-}
 
 .plc-wiz__unsent {
   padding: 3px 10px;

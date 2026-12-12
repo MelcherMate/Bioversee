@@ -1346,6 +1346,34 @@ export default function PlcWizard({
     </div>
   );
 
+  const unsentCount =
+    cloud && plan && anchorId
+      ? diffCloudPlans(cloud, planToCloud(plan, anchorId, cloud.active)).length
+      : 0;
+  /** Controller state of a connected PLC, shown at the right of the setup bar. */
+  const ctrlStatus = manage ? (
+    <div className="plc-wiz__ctrl-status">
+      <span className={`plc-wiz__state is-${ctrlState}`}>
+        {t(`wiring.state.${ctrlState}`)}
+      </span>
+      {cloud ? (
+        <span className="plc-wiz__ctrl-meta">
+          {t("plcWizard.revision", { rev: cloud.revision || 1 })}
+          {" · "}
+          {t("plcWizard.lastChange", {
+            who: cloud.updated_by === "pi" ? t("plcWizard.byPi") : t("plcWizard.byWeb"),
+            time: cloud.updated_at ? new Date(cloud.updated_at).toLocaleTimeString() : "–",
+          })}
+        </span>
+      ) : null}
+      {unsentCount > 0 ? (
+        <span className="plc-wiz__unsent">
+          {t("plcWizard.unsent", { count: unsentCount })}
+        </span>
+      ) : null}
+    </div>
+  ) : null;
+
   const setupsBar = (
     <div className="plc-wiz__setups">
       <label className="plc-wiz__setup-field">
@@ -1450,6 +1478,7 @@ export default function PlcWizard({
                 : t("plcWizard.setupSaved")
             : t("plcWizard.setupNotSaved")}
       </span>
+      {ctrlStatus}
       {setupsState === "missing" ? (
         <p className="plc-wiz__callout plc-wiz__setups-msg">
           {t("plcWizard.setupsMissing", { file: PLC_SETUP_SQL })}
@@ -1462,15 +1491,9 @@ export default function PlcWizard({
     </div>
   );
 
-  const unsentCount =
-    cloud && plan && anchorId
-      ? diffCloudPlans(cloud, planToCloud(plan, anchorId, cloud.active)).length
-      : 0;
-  const lastEditor =
-    cloud?.updated_by === "pi" ? t("plcWizard.byPi") : t("plcWizard.byWeb");
   /** Nothing to send: the controller already runs exactly this wiring. */
   const nothingToSend = cloud !== null && unsentCount === 0 && !planChanged;
-  const syncBar = manage ? (
+  const syncBar = manage && incoming ? (
     <div className="plc-wiz__sync">
       {incoming ? (
         <div className="plc-wiz__incoming" role="status">
@@ -1501,44 +1524,6 @@ export default function PlcWizard({
           </div>
         </div>
       ) : null}
-      <div className="plc-wiz__sync-row">
-        <span className={`plc-wiz__state is-${ctrlState}`}>
-          {t(`wiring.state.${ctrlState}`)}
-        </span>
-        {cloud ? (
-          <span className="wire-hint">
-            {t("plcWizard.revision", { rev: cloud.revision || 1 })}
-            {" · "}
-            {t("plcWizard.lastChange", {
-              who: lastEditor,
-              time: cloud.updated_at
-                ? new Date(cloud.updated_at).toLocaleTimeString()
-                : "–",
-            })}
-          </span>
-        ) : null}
-        <span className="plc-wiz__sync-spacer" />
-        {unsentCount > 0 ? (
-          <span className="plc-wiz__unsent">
-            {t("plcWizard.unsent", { count: unsentCount })}
-          </span>
-        ) : null}
-        <button
-          type="button"
-          className="plc-wiz__btn plc-wiz__btn--accent"
-          disabled={
-            busy ||
-            !canEditAnchor ||
-            !plan ||
-            plan.conflicts.length > 0 ||
-            plan.rows.length === 0 ||
-            nothingToSend
-          }
-          onClick={requestSend}
-        >
-          {t("plcWizard.sendToController")}
-        </button>
-      </div>
     </div>
   ) : null;
 
@@ -1578,7 +1563,6 @@ export default function PlcWizard({
               ))}
             </div>
           </div>
-          <p className="wire-hint">{t("plcWizard.signalsHint")}</p>
           <SignalList
             signals={signals}
             isWired={(sig) =>
@@ -1667,13 +1651,11 @@ export default function PlcWizard({
           <div className="plc-wiz__pane-head">
             <strong>{t("plcWizard.board")}</strong>
           </div>
-          <p className="wire-hint">
-            {pickingInfo
-              ? t("plcWizard.pickHint", {
-                  signal: describe(pickingInfo.signalId),
-                })
-              : t("plcWizard.boardHint")}
-          </p>
+          {pickingInfo ? (
+            <p className="wire-hint">
+              {t("plcWizard.pickHint", { signal: describe(pickingInfo.signalId) })}
+            </p>
+          ) : null}
           <ModuleBoard
             modules={plan.modules}
             platform={plan.platform}
