@@ -860,40 +860,40 @@ function AddDevicePanel({
                 onToggleKey={togglePreviewEquipKey}
                 disabled={busy}
               />
+              {/* Actions sit under the preview: no separate footer bar. */}
+              <div className="add-device__foot">
+                <div className="add-device__foot-meta">
+                  {error ? <p className="add-device__error">{error}</p> : null}
+                </div>
+                <div className="add-device__foot-actions">
+                  <button
+                    type="button"
+                    className="add-device__cancel"
+                    disabled={busy}
+                    onClick={onClose}
+                  >
+                    {t("common.close")}
+                  </button>
+                  <button
+                    type="submit"
+                    className="add-device__primary"
+                    disabled={
+                      busy ||
+                      !fullTag ||
+                      !tagType.trim() ||
+                      !tagNumber.trim() ||
+                      Boolean(duplicateOwner)
+                    }
+                  >
+                    {busy
+                      ? t("addDevice.creating")
+                      : `${t("addDevice.create")} (${fullTag || "—"})`}
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
 
-          {/* Sticky Footer */}
-          <div className="add-device__foot">
-            <div className="add-device__foot-meta">
-              {error ? <p className="add-device__error">{error}</p> : null}
-            </div>
-            <div className="add-device__foot-actions">
-              <button
-                type="button"
-                className="add-device__cancel"
-                disabled={busy}
-                onClick={onClose}
-              >
-                {t("common.close")}
-              </button>
-              <button
-                type="submit"
-                className="add-device__primary"
-                disabled={
-                  busy ||
-                  !fullTag ||
-                  !tagType.trim() ||
-                  !tagNumber.trim() ||
-                  Boolean(duplicateOwner)
-                }
-              >
-                {busy
-                  ? t("addDevice.creating")
-                  : `${t("addDevice.create")} (${fullTag || "—"})`}
-              </button>
-            </div>
-          </div>
         </form>
       </div>
     </div>,

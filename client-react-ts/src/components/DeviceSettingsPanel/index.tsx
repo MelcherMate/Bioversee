@@ -439,6 +439,69 @@ function DeviceSettingsPanel({
     ? pmrEquipOptions
     : EQUIPMENT_OPTIONS;
 
+  // Reactors: the actions sit under the live preview, so the popup has no
+  // separate bar. Other devices keep them as the bottom bar.
+  const foot = (
+    <div className="device-settings__foot">
+      <div className="device-settings__foot-meta">
+        {device.isOwner ? (
+          <button
+            type="button"
+            className="device-settings__danger"
+            disabled={busy}
+            onClick={() => onRequestDelete(device)}
+          >
+            <TrashOutline
+              color={
+                getComputedStyle(document.documentElement)
+                  .getPropertyValue("--bv-danger")
+                  .trim() || "#b42318"
+              }
+              height="15px"
+              width="15px"
+              title=""
+            />
+            {t("deviceSettings.deleteDevice")}
+          </button>
+        ) : null}
+        {!canRename ? (
+          <p className="device-settings__readonly">
+            {t("deviceSettings.geometryReadOnly")}
+          </p>
+        ) : null}
+        {error ? <p className="device-settings__error">{error}</p> : null}
+      </div>
+
+      <div className="device-settings__foot-actions">
+        <button
+          type="button"
+          className="device-settings__cancel"
+          disabled={busy}
+          onClick={onClose}
+        >
+          {t("common.close")}
+        </button>
+        {canRename ? (
+          <button
+            type="submit"
+            className="device-settings__primary"
+            disabled={
+              busy ||
+              !fullTag ||
+              !tagType.trim() ||
+              !tagNumber.trim() ||
+              Boolean(duplicateOwner)
+            }
+          >
+            {busy
+              ? t("deviceSettings.saving")
+              : `${t("common.save")} (${fullTag || "—"})`}
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+
   return createPortal(
     <div className="device-settings" role="presentation">
       <button
@@ -825,68 +888,12 @@ function DeviceSettingsPanel({
                   onToggleKey={togglePreviewEquipKey}
                   disabled={!canRename || busy}
                 />
+                {foot}
               </div>
             ) : null}
           </div>
 
-          <div className="device-settings__foot">
-            <div className="device-settings__foot-meta">
-              {device.isOwner ? (
-                <button
-                  type="button"
-                  className="device-settings__danger"
-                  disabled={busy}
-                  onClick={() => onRequestDelete(device)}
-                >
-                  <TrashOutline
-                    color={
-                      getComputedStyle(document.documentElement)
-                        .getPropertyValue("--bv-danger")
-                        .trim() || "#b42318"
-                    }
-                    height="15px"
-                    width="15px"
-                    title=""
-                  />
-                  {t("deviceSettings.deleteDevice")}
-                </button>
-              ) : null}
-              {!canRename ? (
-                <p className="device-settings__readonly">
-                  {t("deviceSettings.geometryReadOnly")}
-                </p>
-              ) : null}
-              {error ? <p className="device-settings__error">{error}</p> : null}
-            </div>
-
-            <div className="device-settings__foot-actions">
-              <button
-                type="button"
-                className="device-settings__cancel"
-                disabled={busy}
-                onClick={onClose}
-              >
-                {t("common.close")}
-              </button>
-              {canRename ? (
-                <button
-                  type="submit"
-                  className="device-settings__primary"
-                  disabled={
-                    busy ||
-                    !fullTag ||
-                    !tagType.trim() ||
-                    !tagNumber.trim() ||
-                    Boolean(duplicateOwner)
-                  }
-                >
-                  {busy
-                    ? t("deviceSettings.saving")
-                    : `${t("common.save")} (${fullTag || "—"})`}
-                </button>
-              ) : null}
-            </div>
-          </div>
+          {isReactor ? null : foot}
         </form>
       </div>
     </div>,
