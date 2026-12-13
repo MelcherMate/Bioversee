@@ -3,6 +3,7 @@ import { GridOutline } from "react-ionicons";
 import { useTranslation } from "react-i18next";
 import type { CanvasDisplayOptions } from "./BlueprintContext";
 import { CANVAS_LAYERS, type CanvasLayer } from "./canvasLayers";
+import { useDialogFit } from "../../../lib/useDialogFit";
 
 const LAYER_NAME: Record<CanvasLayer, string> = {
   water: "controlPanel.layerWater",
@@ -168,6 +169,7 @@ export default function CanvasToolbar({
   onDisplayOptionsChange,
 }: CanvasToolbarProps) {
   const { t } = useTranslation();
+  const labelsFitRef = useDialogFit();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuWrapRef = useRef<HTMLDivElement | null>(null);
 
@@ -349,7 +351,8 @@ export default function CanvasToolbar({
 
           {menuOpen ? (
             <div
-              className="bp-labels-popover"
+              className="bp-labels-popover bv-popover"
+              ref={labelsFitRef}
               role="dialog"
               aria-label={t("controlPanel.labelsMenu")}
             >

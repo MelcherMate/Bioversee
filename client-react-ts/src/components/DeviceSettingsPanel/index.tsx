@@ -60,6 +60,7 @@ import {
   membraneEquipmentOptionsForArch,
 } from "../ReactorSetupPreview/membraneEquipment";
 import "./DeviceSettingsPanel.css";
+import { useDialogFit } from "../../lib/useDialogFit";
 
 type DeviceSettingsPanelProps = {
   device: AccessibleDevice | null;
@@ -81,6 +82,7 @@ function DeviceSettingsPanel({
 }: DeviceSettingsPanelProps) {
   const { t } = useTranslation();
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const fitRef = useDialogFit({ enabled: open, ref: dialogRef });
   const numberInputRef = useRef<HTMLInputElement | null>(null);
 
   const [area, setArea] = useState("");
@@ -441,13 +443,13 @@ function DeviceSettingsPanel({
     <div className="device-settings" role="presentation">
       <button
         type="button"
-        className="device-settings__backdrop"
+        className="device-settings__backdrop bv-backdrop"
         aria-label={t("common.close")}
         onClick={onClose}
       />
       <div
-        className={`device-settings__dialog${isReactor ? "" : " device-settings__dialog--compact"}`}
-        ref={dialogRef}
+        className={`device-settings__dialog bv-dialog${isReactor ? "" : " device-settings__dialog--compact"}`}
+        ref={fitRef}
         role="dialog"
         aria-modal="true"
         aria-label={t("deviceSettings.aria")}

@@ -18,6 +18,7 @@ import {
 import { notifyDevicesChanged } from "../../lib/onboarding";
 import { APP_HOME_PATH, openSharedDeviceUrl } from "../../lib/sharing";
 import "./NotificationsPanel.css";
+import { useDialogFit } from "../../lib/useDialogFit";
 
 type NotificationsPanelProps = {
   open: boolean;
@@ -49,6 +50,7 @@ function NotificationsPanel({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const fitRef = useDialogFit({ enabled: open, ref: panelRef });
   const [items, setItems] = useState<AppNotification[]>([]);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -196,8 +198,8 @@ function NotificationsPanel({
 
   return (
     <div
-      className="notif-panel"
-      ref={panelRef}
+      className="notif-panel bv-popover"
+      ref={fitRef}
       role="dialog"
       aria-label={t("notifications.title")}
     >

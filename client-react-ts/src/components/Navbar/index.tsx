@@ -53,6 +53,7 @@ import DeviceContextMenu from "../DeviceContextMenu";
 import DeviceSettingsPanel from "../DeviceSettingsPanel";
 import NotificationsPanel from "../NotificationsPanel";
 import "./Navbar.css";
+import { useDialogFit } from "../../lib/useDialogFit";
 
 type NavbarProps = {
   user: AppUser;
@@ -64,6 +65,7 @@ function deviceHref(device: Pick<Device, "id" | "type">) {
 
 const Navbar = ({ user }: NavbarProps) => {
   const { t } = useTranslation();
+  const confirmFitRef = useDialogFit();
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -661,14 +663,15 @@ const Navbar = ({ user }: NavbarProps) => {
       {confirmDeleteAccount && (
         <div className="topbar__confirm" role="presentation">
           <div
-            className="topbar__confirm-backdrop"
+            className="topbar__confirm-backdrop bv-backdrop"
             aria-hidden="true"
             onClick={() => {
               if (!busy) setConfirmDeleteAccount(false);
             }}
           />
           <div
-            className="topbar__confirm-dialog"
+            className="topbar__confirm-dialog bv-dialog"
+            ref={confirmFitRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="delete-account-title"

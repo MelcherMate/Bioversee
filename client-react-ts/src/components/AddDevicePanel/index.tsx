@@ -56,6 +56,7 @@ import {
 import MembraneLibraryPreview from "../membrane-bioreactor/MembraneLibraryPreview";
 import BioreactorLibraryPreview from "../VesselShapeSkeleton/BioreactorLibraryPreview";
 import "./AddDevicePanel.css";
+import { useDialogFit } from "../../lib/useDialogFit";
 
 type CreatableReactorType = "bioreactor" | "membrane_bioreactor";
 
@@ -86,6 +87,7 @@ function AddDevicePanel({
 }: AddDevicePanelProps) {
   const { t } = useTranslation();
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const fitRef = useDialogFit({ enabled: open, ref: dialogRef });
   const numberInputRef = useRef<HTMLInputElement | null>(null);
 
   const isFromLibraryDrop = Boolean(
@@ -464,13 +466,13 @@ function AddDevicePanel({
     <div className="add-device" role="presentation">
       <button
         type="button"
-        className="add-device__backdrop"
+        className="add-device__backdrop bv-backdrop"
         aria-label={t("common.close")}
         onClick={onClose}
       />
       <div
-        className="add-device__dialog"
-        ref={dialogRef}
+        className="add-device__dialog bv-dialog"
+        ref={fitRef}
         role="dialog"
         aria-modal="true"
         aria-label={t("nav.addDevice")}

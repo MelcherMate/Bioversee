@@ -15,6 +15,7 @@ import {
   type ReducerType,
 } from "../../../lib/pipeStandards";
 import "./ReducerSpecModal.css";
+import { useDialogFit } from "../../../lib/useDialogFit";
 
 export type ReducerSpecValue = {
   standard: PipeStandardId;
@@ -39,6 +40,7 @@ export default function ReducerSpecModal({
   onSave,
 }: ReducerSpecModalProps) {
   const { t } = useTranslation();
+  const fitRef = useDialogFit({ enabled: open });
   const [standard, setStandard] = useState<PipeStandardId>("DIN");
   const [largeSize, setLargeSize] = useState("DN50");
   const [smallSize, setSmallSize] = useState("DN15");
@@ -106,12 +108,13 @@ export default function ReducerSpecModal({
     <div className="reducer-modal" role="presentation">
       <button
         type="button"
-        className="reducer-modal__backdrop"
+        className="reducer-modal__backdrop bv-backdrop"
         aria-label={t("common.close")}
         onClick={onClose}
       />
       <div
-        className="reducer-modal__dialog"
+        className="reducer-modal__dialog bv-dialog"
+        ref={fitRef}
         role="dialog"
         aria-modal="true"
         aria-label={t("piping.nameReducer")}

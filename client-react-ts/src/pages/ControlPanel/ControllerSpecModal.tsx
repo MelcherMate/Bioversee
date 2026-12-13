@@ -28,6 +28,7 @@ import {
 import { parsePlantTag } from "../../lib/plantTags";
 import PlcTerminal from "./PlcTerminal";
 import "./ControllerSpecModal.css";
+import { useDialogFit } from "../../lib/useDialogFit";
 
 /** Popups of a controller card. "hardware" opens the PLC setup wizard. */
 export type ControllerModalTab = "hardware" | "service" | "terminal";
@@ -50,6 +51,8 @@ export default function ControllerSpecModal({
 }: ControllerSpecModalProps) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
+  // The expanded terminal has a fixed size; every other view fits its content.
+  const fitRef = useDialogFit({ enabled: open && !(mode === "terminal" && expanded) });
   const [draft, setDraft] = useState<EdgeControllerConfig>(() =>
     defaultControllerConfig()
   );
@@ -228,12 +231,13 @@ export default function ControllerSpecModal({
     <div className="ctrl-modal" role="presentation">
       <button
         type="button"
-        className="ctrl-modal__backdrop"
+        className="ctrl-modal__backdrop bv-backdrop"
         aria-label={t("common.close")}
         onClick={onClose}
       />
       <div
-        className={`ctrl-modal__dialog${
+        ref={fitRef}
+        className={`ctrl-modal__dialog bv-dialog${
           mode === "terminal" && expanded ? " is-expanded" : ""
         }`}
         role="dialog"

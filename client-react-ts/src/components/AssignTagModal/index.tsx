@@ -12,6 +12,7 @@ import {
   type PlantDeviceTag,
 } from "../../lib/plantTags";
 import "./AssignTagModal.css";
+import { useDialogFit } from "../../lib/useDialogFit";
 
 type AssignTagModalProps = {
   device: AccessibleDevice | null;
@@ -29,6 +30,7 @@ export default function AssignTagModal({
   onSave,
 }: AssignTagModalProps) {
   const { t } = useTranslation();
+  const fitRef = useDialogFit({ enabled: open });
   const numberInputRef = useRef<HTMLInputElement | null>(null);
 
   const [area, setArea] = useState("");
@@ -163,12 +165,13 @@ export default function AssignTagModal({
     <div className="assign-tag" role="presentation">
       <button
         type="button"
-        className="assign-tag__backdrop"
+        className="assign-tag__backdrop bv-backdrop"
         aria-label={t("common.close")}
         onClick={onClose}
       />
       <div
-        className="assign-tag__dialog"
+        className="assign-tag__dialog bv-dialog"
+        ref={fitRef}
         role="dialog"
         aria-modal="true"
         aria-label={t("tagging.dialogTitle")}

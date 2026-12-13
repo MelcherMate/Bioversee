@@ -1,0 +1,59 @@
+/* One behaviour for every popup, modelled on the PLC wiring wizard:
+   a soft fade-in, a blurred backdrop that fades in with it, and a smooth glide
+   whenever the popup changes size (height from useDialogFit, width from its
+   own CSS). The classes are doubled so they win over each popup's own
+   transition / animation rules, whatever order the stylesheets load in. */
+
+:root {
+  --bv-dialog-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --bv-dialog-resize: 0.45s;
+}
+
+.bv-dialog.bv-dialog {
+  transition:
+    width var(--bv-dialog-resize) var(--bv-dialog-ease),
+    height var(--bv-dialog-resize) var(--bv-dialog-ease),
+    max-height var(--bv-dialog-resize) var(--bv-dialog-ease);
+  animation: bv-dialog-in 0.24s var(--bv-dialog-ease);
+}
+
+/* Anchored panels (notifications, settings, menus) keep their drop-in but
+   resize the same way. */
+.bv-popover.bv-popover {
+  transition:
+    width var(--bv-dialog-resize) var(--bv-dialog-ease),
+    height var(--bv-dialog-resize) var(--bv-dialog-ease);
+}
+
+.bv-backdrop.bv-backdrop {
+  animation: bv-backdrop-in 0.24s ease;
+}
+
+@keyframes bv-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes bv-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bv-dialog.bv-dialog,
+  .bv-popover.bv-popover,
+  .bv-backdrop.bv-backdrop {
+    transition: none;
+    animation: none;
+  }
+}

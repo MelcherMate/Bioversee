@@ -15,6 +15,7 @@ import { APP_HOME_PATH } from "../../lib/sharing";
 import type { AppUser } from "../../lib/user";
 import { fetchUserPreferences } from "../../lib/userSettings";
 import "./OnboardingModal.css";
+import { useDialogFit } from "../../lib/useDialogFit";
 
 type Step = "welcome" | "pickType" | "sampleData" | "working";
 
@@ -24,6 +25,7 @@ type OnboardingModalProps = {
 
 function OnboardingModal({ user }: OnboardingModalProps) {
   const { t } = useTranslation();
+  const fitRef = useDialogFit();
   const navigate = useNavigate();
   const plantCtx = useOptionalPlantContext();
   const [visible, setVisible] = useState(false);
@@ -117,9 +119,10 @@ function OnboardingModal({ user }: OnboardingModalProps) {
 
   return (
     <div className="onboarding" role="presentation">
-      <div className="onboarding__backdrop" aria-hidden="true" />
+      <div className="onboarding__backdrop bv-backdrop" aria-hidden="true" />
       <div
-        className="onboarding__dialog"
+        className="onboarding__dialog bv-dialog"
+        ref={fitRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="onboarding-title"

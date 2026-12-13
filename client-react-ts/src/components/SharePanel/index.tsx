@@ -11,6 +11,7 @@ import type { AppUser } from "../../lib/user";
 import { ToastStack, useToasts } from "../Toast";
 import PlantShareForm from "./PlantShareForm";
 import "./SharePanel.css";
+import { useDialogFit } from "../../lib/useDialogFit";
 
 type SharePanelProps = {
   user: AppUser;
@@ -33,6 +34,7 @@ function SharePanel({
   const { t } = useTranslation();
   const { toasts, push, dismiss } = useToasts();
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const fitRef = useDialogFit({ enabled: open, ref: panelRef });
 
   const [plants, setPlants] = useState<Plant[]>([]);
   const [plantId, setPlantId] = useState<string>("");
@@ -99,7 +101,7 @@ function SharePanel({
     ? plants.filter((p) => p.id === plantId)
     : plants;
 
-  const panelClass = ["share-panel", "share-panel--floating", className]
+  const panelClass = ["share-panel", "share-panel--floating", "bv-dialog", className]
     .filter(Boolean)
     .join(" ");
 
@@ -107,13 +109,13 @@ function SharePanel({
     <div className="share-panel__layer">
       <button
         type="button"
-        className="share-panel__backdrop"
+        className="share-panel__backdrop bv-backdrop"
         aria-label={t("common.close")}
         onClick={onClose}
       />
       <div
         className={panelClass}
-        ref={panelRef}
+        ref={fitRef}
         role="dialog"
         aria-modal="true"
         aria-label={t("share.teamTitle")}

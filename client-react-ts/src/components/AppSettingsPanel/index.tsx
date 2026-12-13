@@ -8,6 +8,7 @@ import {
 import { useAppearance } from "../../lib/AppearanceProvider";
 import SegmentedControl from "../SegmentedControl";
 import "./AppSettingsPanel.css";
+import { useDialogFit } from "../../lib/useDialogFit";
 
 type AppSettingsPanelProps = {
   open: boolean;
@@ -17,6 +18,7 @@ type AppSettingsPanelProps = {
 function AppSettingsPanel({ open, onClose }: AppSettingsPanelProps) {
   const { t } = useTranslation();
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const fitRef = useDialogFit({ enabled: open, ref: panelRef });
   const { settings, setTheme, setAccent, setLanguage } = useAppearance();
 
   useEffect(() => {
@@ -45,8 +47,8 @@ function AppSettingsPanel({ open, onClose }: AppSettingsPanelProps) {
 
   return (
     <div
-      className="app-settings"
-      ref={panelRef}
+      className="app-settings bv-popover"
+      ref={fitRef}
       role="dialog"
       aria-label={t("nav.settings")}
     >
