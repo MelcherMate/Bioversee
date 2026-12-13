@@ -1,20 +1,13 @@
 import {
+  memo,
   useEffect,
   useId,
   useMemo,
   useRef,
   useState,
-  memo,
   type CSSProperties,
   type ReactNode,
 } from "react";
-import { APPLE_DEPTH_COLORS } from "../pressure-vessel/apple-depth-style";
-import { VESSEL_MAX_FILL_UNITS } from "../pressure-vessel/constants";
-import { PIPE_FILL, PIPE_METAL, PIPE_OD } from "../pressure-vessel/pipe-style";
-import { useSpringFillUnits } from "../pressure-vessel/useSpringFillUnits";
-import type { InletFillVisualState } from "../pressure-vessel/useInletFillAnimation";
-import type { DrainVisualState } from "../pressure-vessel/useDrainAnimation";
-import { VesselWaterBody } from "../pressure-vessel/VesselWaterBody";
 import type {
   BioreactorEquipment,
   BioreactorGeometry,
@@ -29,9 +22,9 @@ import {
 } from "../../lib/bioreactorGeometry";
 import {
   AIR_PIPE_OD,
+  DOSE_NOZZLE_PATH_LENGTH,
   DOSE_PIPE_OD,
   DOSE_PIPE_SPEED,
-  DOSE_NOZZLE_PATH_LENGTH,
   DOSE_PLANT_EDGE_MS,
   DOSE_SKID_LEAD_MS,
   DOSE_VESSEL_ARRIVAL_MS,
@@ -45,21 +38,32 @@ import {
   thermalFlowDashDelayMs,
 } from "../../lib/pipeMedia";
 import {
+  defaultPorts,
+  equipmentFlagsFromPorts,
+  type ReactorPorts,
+} from "../../lib/reactorPorts";
+import {
   thermalFieldColorAt,
   thermalFieldColorStops,
   type ThermalLoopField,
 } from "../../lib/thermalLoopColor";
+import { APPLE_DEPTH_COLORS } from "../pressure-vessel/apple-depth-style";
+import { VESSEL_MAX_FILL_UNITS } from "../pressure-vessel/constants";
+import { PIPE_FILL, PIPE_METAL, PIPE_OD } from "../pressure-vessel/pipe-style";
+import type { DrainVisualState } from "../pressure-vessel/useDrainAnimation";
+import type { InletFillVisualState } from "../pressure-vessel/useInletFillAnimation";
+import { useSpringFillUnits } from "../pressure-vessel/useSpringFillUnits";
+import { VesselWaterBody } from "../pressure-vessel/VesselWaterBody";
+import "./Bioreactor.css";
 import {
-  layoutFromGeometry,
   layoutCssVars,
+  layoutFromGeometry,
   OUTFLOW_WATER_WIDTH,
   type BioreactorLayout,
   type VesselPipeRun,
 } from "./bioreactorLayout";
-import { StirredBubbleField } from "./StirredBubbleField";
-import "./Bioreactor.css";
 import LidPorts from "./LidPorts";
-import { defaultPorts, equipmentFlagsFromPorts, type ReactorPorts } from "../../lib/reactorPorts";
+import { StirredBubbleField } from "./StirredBubbleField";
 
 export type JacketMode = "idle" | "warm" | "cold";
 export type DoseMode = "idle" | "acid" | "base";
@@ -406,7 +410,7 @@ function useDelayedActive(
   enabled: boolean,
   fillDelayMs: number,
   drainDelayMs = 0,
-  deliverPulse = false
+  deliverPulse = false,
 ): boolean {
   const [ready, setReady] = useState(() => active && !enabled);
   const activeRef = useRef(active);
@@ -436,8 +440,8 @@ function useDelayedActive(
       80,
       Math.min(
         DOSE_NOZZLE_PATH_LENGTH / DOSE_PIPE_SPEED,
-        Math.max(onDurSec, 0.05)
-      ) * 1000
+        Math.max(onDurSec, 0.05),
+      ) * 1000,
     );
 
   useEffect(() => {
@@ -497,16 +501,16 @@ function useDelayedActive(
       }
 
       if (!on && prev) {
-        const onDurSec = Math.max(0.05, (now - (onAtRef.current || now)) / 1000);
+        const onDurSec = Math.max(
+          0.05,
+          (now - (onAtRef.current || now)) / 1000,
+        );
         const feedMs = pulseFeedMs(onDurSec);
         // Time for the plant slug to finish reaching the lid after this off.
-        const plantFilledSec = Math.max(
-          0,
-          onDurSec - DOSE_SKID_LEAD_MS / 1000
-        );
+        const plantFilledSec = Math.max(0, onDurSec - DOSE_SKID_LEAD_MS / 1000);
         const plantRemainMs = Math.max(
           0,
-          DOSE_PLANT_EDGE_MS - plantFilledSec * 1000
+          DOSE_PLANT_EDGE_MS - plantFilledSec * 1000,
         );
 
         if (readyRef.current) {
@@ -534,7 +538,11 @@ function useDelayedActive(
         onAtRef.current = 0;
       }
 
-      if (!readyRef.current && openAtRef.current > 0 && now >= openAtRef.current) {
+      if (
+        !readyRef.current &&
+        openAtRef.current > 0 &&
+        now >= openAtRef.current
+      ) {
         openAtRef.current = 0;
         readyRef.current = true;
         setReady(true);
@@ -545,7 +553,11 @@ function useDelayedActive(
         }
       }
 
-      if (readyRef.current && drainAtRef.current > 0 && now >= drainAtRef.current) {
+      if (
+        readyRef.current &&
+        drainAtRef.current > 0 &&
+        now >= drainAtRef.current
+      ) {
         drainAtRef.current = 0;
         closeAtRef.current = 0;
         openAtRef.current = 0;
@@ -553,7 +565,11 @@ function useDelayedActive(
         setReady(false);
       }
 
-      if (readyRef.current && closeAtRef.current > 0 && now >= closeAtRef.current) {
+      if (
+        readyRef.current &&
+        closeAtRef.current > 0 &&
+        now >= closeAtRef.current
+      ) {
         closeAtRef.current = 0;
         if (on) {
           // Pulse finished but duty still on — re-arm after one plant edge so
@@ -720,9 +736,7 @@ export function ThermalJacket({
     ? thermalFieldColorStops(tempField, spanStart, spanEnd, 12)
     : null;
   const fallbackColor =
-    localBlend.progress >= 0.999
-      ? localBlend.toColor
-      : localBlend.fromColor;
+    localBlend.progress >= 0.999 ? localBlend.toColor : localBlend.fromColor;
   const modeClass =
     mode === "warm"
       ? "thermal-jacket--warm"
@@ -856,11 +870,11 @@ export function ThermalJacket({
                 const next = profileStops[idx + 1]!;
                 const a = Math.max(
                   segStart,
-                  Math.min(segEnd, stop.at01 * JACKET_FLOW_PATH_LENGTH)
+                  Math.min(segEnd, stop.at01 * JACKET_FLOW_PATH_LENGTH),
                 );
                 const b = Math.max(
                   segStart,
-                  Math.min(segEnd, next.at01 * JACKET_FLOW_PATH_LENGTH)
+                  Math.min(segEnd, next.at01 * JACKET_FLOW_PATH_LENGTH),
                 );
                 const span = b - a;
                 if (span < 0.4) return null;
@@ -1034,7 +1048,7 @@ export function DoseInjectionValve({
    * out, then the new color advances from the plant inlet (matches skid/pipe).
    */
   const slugSpeciesRef = useRef<"acid" | "base">(
-    mode === "base" ? "base" : "acid"
+    mode === "base" ? "base" : "acid",
   );
   const slugFilledRef = useRef(false);
 
@@ -1062,13 +1076,9 @@ export function DoseInjectionValve({
     awaitExternal,
     DOSE_VESSEL_FILL_DELAY_MS,
     DOSE_VESSEL_DRAIN_DELAY_MS,
-    true
+    true,
   );
-  const { tail, head } = usePipeSlug(
-    feedReady,
-    pathLength,
-    DOSE_PIPE_SPEED
-  );
+  const { tail, head } = usePipeSlug(feedReady, pathLength, DOSE_PIPE_SPEED);
   const segStart = Math.max(0, tail);
   const segEnd = Math.max(segStart, head);
   const segLen = Math.max(0, Math.min(segEnd, pathLength) - segStart);
@@ -1103,7 +1113,7 @@ export function DoseInjectionValve({
   const dripPeriodSec = dripMaxFallPx / DOSE_DRIP_SPEED;
   const dripCount = Math.min(
     DOSE_DRIP_MAX_COUNT,
-    Math.max(2, Math.round(dripMaxFallPx / DOSE_DRIP_SPACING))
+    Math.max(2, Math.round(dripMaxFallPx / DOSE_DRIP_SPACING)),
   );
 
   return (
@@ -1768,8 +1778,18 @@ function VesselWeldCollar({
   const b = alongPt(at, dir, thick / 2);
   const rect =
     Math.abs(dir.x) > Math.abs(dir.y)
-      ? { x: Math.min(a.x, b.x), y: at.y - half, width: thick, height: half * 2 }
-      : { x: at.x - half, y: Math.min(a.y, b.y), width: half * 2, height: thick };
+      ? {
+          x: Math.min(a.x, b.x),
+          y: at.y - half,
+          width: thick,
+          height: half * 2,
+        }
+      : {
+          x: at.x - half,
+          y: Math.min(a.y, b.y),
+          width: half * 2,
+          height: thick,
+        };
   return (
     <rect
       {...rect}
@@ -1891,7 +1911,12 @@ export function VesselWaterPipe({
       <svg
         className={`${className}__svg`}
         viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-        style={{ left: svgLeft, top: svgTop, width: svgWidth, height: svgHeight }}
+        style={{
+          left: svgLeft,
+          top: svgTop,
+          width: svgWidth,
+          height: svgHeight,
+        }}
         overflow="visible"
       >
         <defs>
@@ -1912,11 +1937,7 @@ export function VesselWaterPipe({
           </filter>
         </defs>
         <g filter={`url(#${prefix}-metal)`}>
-          <VesselWaterPipeMetal
-            d={swept.d}
-            od={pipeOd}
-            seams={swept.seams}
-          />
+          <VesselWaterPipeMetal d={swept.d} od={pipeOd} seams={swept.seams} />
           <PipeShellJoint cx={joint.x} cy={joint.y} pipeOd={pipeOd} />
         </g>
         {segLen > 0 ? (
@@ -2499,7 +2520,14 @@ function BioreactorCard(props: BioreactorCardProps) {
         ports,
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [geometry.height_m, geometry.diameter_m, vesselShape, inletPipe, outletPipe, JSON.stringify(ports)],
+    [
+      geometry.height_m,
+      geometry.diameter_m,
+      vesselShape,
+      inletPipe,
+      outletPipe,
+      JSON.stringify(ports),
+    ],
   );
   const airActive = Boolean(equipment.aerator && aeratorVal > 0);
   const [airAtSparger, setAirAtSparger] = useState(airActive);
@@ -2510,7 +2538,8 @@ function BioreactorCard(props: BioreactorCardProps) {
 
   const drainAnim = props.drainAnim;
   const inletFill = props.inletFill;
-  const rawFillUnits = props.fillUnits ?? Math.round(VESSEL_MAX_FILL_UNITS * 0.92);
+  const rawFillUnits =
+    props.fillUnits ?? Math.round(VESSEL_MAX_FILL_UNITS * 0.92);
   const levelFillUnits =
     drainAnim?.isLevelFrozen && drainAnim.frozenFillUnits != null
       ? drainAnim.frozenFillUnits
@@ -2520,7 +2549,7 @@ function BioreactorCard(props: BioreactorCardProps) {
   // The old spring chase overshot the target then settled back.
   const levelFollowExact = Boolean(
     inletFill?.isAnimating ||
-      (drainAnim?.isAnimating && !drainAnim.isLevelFrozen),
+    (drainAnim?.isAnimating && !drainAnim.isLevelFrozen),
   );
 
   const { displayFillUnits, fillVelocity: levelVelocity } = useSpringFillUnits(
@@ -2558,8 +2587,7 @@ function BioreactorCard(props: BioreactorCardProps) {
   const inletPipeLen = layout.fillInlet.pipePathLength;
   const columnH = layout.waterClip.height;
   const surfaceYInClip = (1 - fillRatioRaw) * columnH;
-  const fillStreamX =
-    layout.fillInlet.centerX - layout.waterClip.left - 5;
+  const fillStreamX = layout.fillInlet.centerX - layout.waterClip.left - 5;
   const STREAM_W = 10;
 
   // Falling fill column — air gap only (never draw through the water body).
@@ -2612,8 +2640,16 @@ function BioreactorCard(props: BioreactorCardProps) {
 
         <FillInletPipe
           layout={layout}
-          waterTail={showInletWater && inletFill ? Math.min(inletFill.tail, inletPipeLen) : 0}
-          waterHead={showInletWater && inletFill ? Math.min(inletFill.head, inletPipeLen) : 0}
+          waterTail={
+            showInletWater && inletFill
+              ? Math.min(inletFill.tail, inletPipeLen)
+              : 0
+          }
+          waterHead={
+            showInletWater && inletFill
+              ? Math.min(inletFill.head, inletPipeLen)
+              : 0
+          }
         />
 
         {equipment.stirrer ? (
@@ -2632,6 +2668,17 @@ function BioreactorCard(props: BioreactorCardProps) {
             riseLength={drainRiseLength}
           />
         ) : null}
+
+        {/* Before the water (same z-index) so the liquid covers the immersed
+            part of every probe, like the impellers. Heads sit above the lid. */}
+        <LidPorts
+          layout={layout}
+          activePort={props.activePort ?? null}
+          alarms={{
+            temperature: Boolean(props.sensorAlarms?.temperature),
+            ph: Boolean(props.sensorAlarms?.ph),
+          }}
+        />
 
         <div className="br-water-clip">
           {fillStream ? (
@@ -2660,7 +2707,7 @@ function BioreactorCard(props: BioreactorCardProps) {
               rotorNorm={equipment.stirrer ? rotorNorm : 0}
               fillRatio={Math.min(1, displayFillUnits / VESSEL_MAX_FILL_UNITS)}
               spawnBottomPct={spargerSpawnBottomPct}
-              spawnLeftRange={[26, 74]}
+              spawnLeftRange={layout.aerator.spawnLeftRange ?? [26, 74]}
               impellerLowerFromBottom={layout.impeller.lowerFromBottom}
               impellerUpperFromBottom={layout.impeller.upperFromBottom}
               clipHeightPx={layout.impeller.clipHeight}
@@ -2672,15 +2719,6 @@ function BioreactorCard(props: BioreactorCardProps) {
           ) : null}
         </div>
 
-        {/* Above the liquid so every probe stays readable. */}
-        <LidPorts
-          layout={layout}
-          activePort={props.activePort ?? null}
-          alarms={{
-            temperature: Boolean(props.sensorAlarms?.temperature),
-            ph: Boolean(props.sensorAlarms?.ph),
-          }}
-        />
         {equipment.dosing ? (
           <DoseInjectionValve
             mode={doseMode}

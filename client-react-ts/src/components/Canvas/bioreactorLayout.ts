@@ -16,7 +16,11 @@ import {
   THERMAL_PIPE_OD,
 } from "../../lib/pipeMedia";
 import { pipeSizeDrawOd } from "../../lib/pipeStandards";
-import { defaultPorts, type PortItemKind, type ReactorPorts } from "../../lib/reactorPorts";
+import {
+  defaultPorts,
+  type PortItemKind,
+  type ReactorPorts,
+} from "../../lib/reactorPorts";
 
 /** Jacket centerline offset from the vessel wall (pipe sits against the shell). */
 export const JACKET_THICK = 18;
@@ -32,7 +36,10 @@ const MAX_AGITATOR_WIDTH = 210;
 const MIN_AGITATOR_WIDTH = 90;
 const MAX_SENSOR_WIDTH = 18;
 const MIN_SENSOR_WIDTH = 12;
-const MAX_BLADE_SPAN = 190;
+const IMPELLER_SCALE = 1.35;
+const MAX_BLADE_SPAN = Math.round(190 * IMPELLER_SCALE);
+/** Stirrer shaft width (px). */
+const SHAFT_W = 9;
 
 /** Pipe bores (px); pipes joined to these ends size their fittings from them. */
 export const FILL_PIPE_OD = 16;
@@ -227,6 +234,8 @@ export type BioreactorLayout = {
     spawnBottomPctAtFull: number;
     /** Fill % below which the sparger is uncovered. */
     minFillPercent: number;
+    /** Bubble spawn band over the sparger, as % of the water width. */
+    spawnLeftRange?: [number, number];
   };
   /**
    * Lid injection valve — compact chem valve on the flat lid with a short
@@ -505,7 +514,10 @@ export function buildBottomOutflow({
 }
 
 /** Dose valve centerline beside a lid fill nozzle (clear of its run and flowmeter). */
-export function doseTipXBesideFill(fillCenterX: number, fillPipeOd: number): number {
+export function doseTipXBesideFill(
+  fillCenterX: number,
+  fillPipeOd: number,
+): number {
   const doseClearFromFill = 18;
   return fillCenterX + fillPipeOd / 2 + doseClearFromFill + 9;
 }
@@ -571,7 +583,10 @@ export function buildLidDoseValve({
  * affect drawing — pass `vessel_shape` and `piping` from device config.
  */
 export function layoutFromGeometry(
-  _geometry: Pick<BioreactorGeometry, "height_m" | "diameter_m"> = defaultBioreactorGeometry(),
+  _geometry: Pick<
+    BioreactorGeometry,
+    "height_m" | "diameter_m"
+  > = defaultBioreactorGeometry(),
   shape: VesselShapeId = "capsule",
   piping: BioreactorPiping = defaultPiping(),
   ports: ReactorPorts = defaultPorts(),
@@ -619,11 +634,20 @@ export function layoutFromGeometry(
   const gradX1 = pathEndX + 20;
 
   const vesselCenterX = chamberLeft + outerW / 2;
-  const agitatorWidth = clamp(baseInnerW * 0.54, MIN_AGITATOR_WIDTH, MAX_AGITATOR_WIDTH);
+  const agitatorWidth = clamp(
+    baseInnerW * 0.54,
+    MIN_AGITATOR_WIDTH,
+    MAX_AGITATOR_WIDTH,
+  );
   const agitatorLeft = vesselCenterX - agitatorWidth / 2;
   const agitatorTop = chamberTop - STIRRER_SHAFT_ABOVE_LID;
-  const stageHeight = clamp(agitatorWidth * 0.34, 48, 72);
-  const stageWidth = clamp(agitatorWidth * 0.97, 80, MAX_BLADE_SPAN);
+  // Impellers are drawn 1.35× the old size so they suit the bigger tank.
+  const stageWidth = clamp(
+    agitatorWidth * 0.97 * IMPELLER_SCALE,
+    110,
+    MAX_BLADE_SPAN,
+  );
+  const stageHeight = stageWidth * 0.34;
 
   // Dual Rushton stack (legacy fractions).
   const impellerStages = 2 as const;
@@ -638,16 +662,16 @@ export function layoutFromGeometry(
   const lowerTop = lowerDiscAbsY - agitatorTop - stageHeight / 2;
   const upperTop = upperDiscAbsY - agitatorTop - stageHeight / 2;
   const shaftHeight = lowerDiscAbsY - agitatorTop + stageHeight * 0.35;
-  const agitatorHeight = Math.max(shaftHeight + 40, waterBottomAbs - agitatorTop + 20);
+  const agitatorHeight = Math.max(
+    shaftHeight + 40,
+    waterBottomAbs - agitatorTop + 20,
+  );
 
   const sensorW = clamp(baseInnerW * 0.045, MIN_SENSOR_WIDTH, MAX_SENSOR_WIDTH);
   const sensorTop = chamberTop - 40;
   // Tip ends just below the topmost impeller — short enough to clear the dish wall.
   const sensorTipY = waterBottomAbs - upperFromBottom + 28;
-  const sensorHeight = Math.max(
-    280,
-    sensorTipY - sensorTop,
-  );
+  const sensorHeight = Math.max(280, sensorTipY - sensorTop);
   const chamberRight = chamberLeft + outerW;
   const sensorRight1 = wrapperWidth - (chamberRight - innerW * 0.18);
   const sensorRight2 = wrapperWidth - (chamberRight - innerW * 0.11);
@@ -667,12 +691,31 @@ export function layoutFromGeometry(
     columnHeight: waterH,
   });
 
-  const spargerWidth = clamp(baseInnerW * 0.55, 80, 220);
   const spargerFromBottomFrac = 0.1;
   const spargerAbsY = waterBottomAbs - waterH * spargerFromBottomFrac;
-  const spargerLeft = vesselCenterX - spargerWidth / 2;
   // Riser along the left wall (same inset for all silhouettes).
   const dropX = chamberLeft + border + innerW * 0.16;
+  // Wide perforated bar: limited by the riser elbow on the left and the
+  // curved dish wall on the right (both mirrored, the bar stays centred).
+  const riseFromFloor = waterH * spargerFromBottomFrac;
+  const dishInset =
+    riseFromFloor < innerRadius
+      ? innerRadius -
+        Math.sqrt(innerRadius ** 2 - (innerRadius - riseFromFloor) ** 2)
+      : 0;
+  const spargerWidth = Math.max(
+    80,
+    Math.min(
+      innerW * 0.6,
+      2 * (vesselCenterX - dropX - 28),
+      innerW - 2 * (dishInset + 24),
+    ),
+  );
+  const spargerLeft = vesselCenterX - spargerWidth / 2;
+  const spawnLeftRange: [number, number] = [
+    Math.round(((spargerLeft + 8 - waterLeft) / waterW) * 100),
+    Math.round(((spargerLeft + spargerWidth - 8 - waterLeft) / waterW) * 100),
+  ];
   const pipeEndX = spargerLeft + 10;
   const spawnBottomPctAtFull = Math.round(spargerFromBottomFrac * 100);
   /** Minimum fill % so the sparger bar stays submerged. */
@@ -687,9 +730,9 @@ export function layoutFromGeometry(
   const fillPipeOd = pipeSizeDrawOd(
     piping.standard,
     piping.inletSize,
-    FILL_PIPE_OD
+    FILL_PIPE_OD,
   );
-  const shaftHalf = 3;
+  const shaftHalf = SHAFT_W / 2;
   const fillGapFromShaft = 29;
   const fillCenterX =
     vesselCenterX + shaftHalf + fillGapFromShaft + fillPipeOd / 2;
@@ -715,7 +758,11 @@ export function layoutFromGeometry(
     const cl = chamberLeft + radius;
     const cr = chamberRightX - radius;
     const d = x < cl ? cl - x : x > cr ? x - cr : 0;
-    return chamberTop + radius - Math.sqrt(Math.max(0, radius * radius - Math.min(d, radius) ** 2));
+    return (
+      chamberTop +
+      radius -
+      Math.sqrt(Math.max(0, radius * radius - Math.min(d, radius) ** 2))
+    );
   };
   /** Inner floor, mirrored: flat in the middle, rising at the sides. */
   const floorSurfaceY = (x: number): number => {
@@ -723,7 +770,12 @@ export function layoutFromGeometry(
     const cl = waterLeft + ir;
     const cr = waterLeft + innerW - ir;
     const d = x < cl ? cl - x : x > cr ? x - cr : 0;
-    return waterTop + innerH - ir + Math.sqrt(Math.max(0, ir * ir - Math.min(d, ir) ** 2));
+    return (
+      waterTop +
+      innerH -
+      ir +
+      Math.sqrt(Math.max(0, ir * ir - Math.min(d, ir) ** 2))
+    );
   };
   // Two free stretches of lid: between the aeration riser and the stirrer,
   // and between the inlet riser and the right wall.
@@ -754,7 +806,9 @@ export function layoutFromGeometry(
   const doseLidPort = lidPorts.find((p) => p.item === "dose");
 
   const doseValve = buildLidDoseValve({
-    tipX: doseLidPort ? doseLidPort.x : doseTipXBesideFill(fillCenterX, fillPipeOd),
+    tipX: doseLidPort
+      ? doseLidPort.x
+      : doseTipXBesideFill(fillCenterX, fillPipeOd),
     lidY: doseLidPort ? doseLidPort.lidY : chamberTop,
     // Keep the drip tip in the headspace so it stays above a high fill and
     // the fall-to-surface animation can actually run.
@@ -798,6 +852,7 @@ export function layoutFromGeometry(
     "--br-agitator-h": `${agitatorHeight}px`,
     "--br-agitator-lid-y": `${STIRRER_SHAFT_ABOVE_LID}px`,
     "--br-shaft-h": `${shaftHeight}px`,
+    "--br-shaft-w": `${SHAFT_W}px`,
     "--br-stage-w": `${stageWidth}px`,
     "--br-stage-h": `${stageHeight}px`,
     "--br-stage-upper-top": `${upperTop}px`,
@@ -915,6 +970,7 @@ export function layoutFromGeometry(
       svgHeight: aeratorSvgH,
       spawnBottomPctAtFull,
       minFillPercent: aeratorMinFillPercent,
+      spawnLeftRange,
     },
     dose: doseValve.dose,
     fillInlet: fill.fillInlet,
@@ -948,4 +1004,3 @@ export function layoutFromGeometry(
 export function layoutCssVars(layout: BioreactorLayout): CSSProperties {
   return layout.cssVars as CSSProperties;
 }
-
