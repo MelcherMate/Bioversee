@@ -57,6 +57,7 @@ import MembraneLibraryPreview from "../membrane-bioreactor/MembraneLibraryPrevie
 import BioreactorLibraryPreview from "../VesselShapeSkeleton/BioreactorLibraryPreview";
 import "./AddDevicePanel.css";
 import { useDialogFit } from "../../lib/useDialogFit";
+import PortsEditor from "../PortsEditor";
 
 type CreatableReactorType = "bioreactor" | "membrane_bioreactor";
 
@@ -113,6 +114,7 @@ function AddDevicePanel({
   const [highlightedEquipKey, setHighlightedEquipKey] = useState<string | null>(
     null
   );
+  const [activePort, setActivePort] = useState<number | null>(null);
   const [suppressedGhostKey, setSuppressedGhostKey] = useState<string | null>(
     null
   );
@@ -828,6 +830,17 @@ function AddDevicePanel({
                 )}
               </section>
 
+              {deviceType === "bioreactor" ? (
+                <section className="add-device__section">
+                  <PortsEditor
+                    value={config.ports}
+                    onChange={(ports) => setConfig((prev) => ({ ...prev, ports }))}
+                    activePort={activePort}
+                    onActivePort={setActivePort}
+                    disabled={busy}
+                  />
+                </section>
+              ) : null}
               <section className="add-device__section">
                 <ReactorPipingFields
                   value={
@@ -858,6 +871,8 @@ function AddDevicePanel({
                 suppressedGhostKey={suppressedGhostKey}
                 onHoverKey={handleHoverEquipKey}
                 onToggleKey={togglePreviewEquipKey}
+                activePort={activePort}
+                onPortClick={setActivePort}
                 disabled={busy}
               />
               {/* Actions sit under the preview: no separate footer bar. */}

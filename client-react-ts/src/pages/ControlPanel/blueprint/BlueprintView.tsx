@@ -166,6 +166,7 @@ import ReactorNode, {
 import { useEditHistory } from "./useEditHistory";
 import { usePlantFlowVisual } from "./usePlantFlowVisual";
 import "./Blueprint.css";
+import { TANK_SCALE } from "../../../components/Canvas/bioreactorLayout";
 
 function PlantFlowOverlay() {
   const snap = usePlantFlowVisual();
@@ -180,8 +181,8 @@ function PlantFlowOverlay() {
 }
 
 /** Approximate reactor node size so a drop centers the vessel on the cursor. */
-const DROP_NODE_W = LEGACY_OUTER_WIDTH_PX * REACTOR_SCALE;
-const DROP_NODE_H = LEGACY_OUTER_HEIGHT_PX * REACTOR_SCALE + 28;
+const DROP_NODE_W = LEGACY_OUTER_WIDTH_PX * TANK_SCALE * REACTOR_SCALE;
+const DROP_NODE_H = LEGACY_OUTER_HEIGHT_PX * TANK_SCALE * REACTOR_SCALE + 28;
 
 type PendingDrop =
   | { kind: "bioreactor"; vesselShape: VesselShapeId; x: number; y: number }

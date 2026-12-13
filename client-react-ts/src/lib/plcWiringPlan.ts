@@ -13,6 +13,7 @@ import {
 import { parseBioreactorConfig } from "./bioreactorGeometry";
 import { parseMembraneReactorConfig } from "./membraneReactorConfig";
 import { parsePlantTag } from "./plantTags";
+import { portSensors } from "./reactorPorts";
 
 /** Electrical class of a signal, as seen from the controller. */
 export type ElectricalClass = "do" | "di" | "ao" | "ai" | "rtd";
@@ -75,6 +76,8 @@ export type PlanSignal = {
   key: string;
   /** i18n key for the signal label. */
   labelKey: string;
+  /** Values for the label (a sensor that is on the lid more than once names its port). */
+  labelParams?: Record<string, string | number>;
   /** Name the Pi agent uses for this actuator / sensor. */
   agentName: string;
   cls: ElectricalClass;
@@ -89,6 +92,8 @@ type SignalDef = {
   agentName?: string;
   cls: ElectricalClass;
   feedback?: boolean;
+  labelKey?: string;
+  labelParams?: Record<string, string | number>;
 };
 
 function def(
@@ -112,13 +117,22 @@ function tagSymbol(tag: string, fallback: string): string {
  */
 function signalDefsFor(device: AccessibleDevice): SignalDef[] {
   if (device.type === "bioreactor") {
-    const eq = parseBioreactorConfig(device.config).equipment;
+    const cfg = parseBioreactorConfig(device.config);
+    const eq = cfg.equipment;
+    // Every sensor in a lid port is an input; the first of a kind keeps the
+    // plain name (temperature, ph, …) so existing data streams and wiring stay.
+    const sensors: SignalDef[] = portSensors(cfg.ports).map((ps) => ({
+      key: ps.key,
+      agentName: ps.key,
+      cls: ps.meta.cls ?? "ai",
+      ...(ps.repeated
+        ? { labelKey: "wiring.sig.atPort", labelParams: { kind: ps.kind, port: ps.port } }
+        : { labelKey: `wiring.sig.${ps.kind}` }),
+    }));
     return [
       ...(eq.stirrer ? [def("rotor", "ao", "rotor")] : []),
       ...(eq.aerator ? [def("aerator", "ao", "aerator")] : []),
-      ...(eq.sensor_temperature ? [def("temperature", "rtd", "temperature")] : []),
-      ...(eq.sensor_ph ? [def("ph", "ai", "ph")] : []),
-      ...(eq.sensor_pressure ? [def("pressure", "ai", "pressure")] : []),
+      ...sensors,
     ];
   }
   if (device.type === "membrane_bioreactor") {
@@ -194,7 +208,8 @@ export function collectPlanSignals(devices: AccessibleDevice[]): PlanSignal[] {
         tag: label,
         deviceName: device.name,
         key: d.key,
-        labelKey: `wiring.sig.${d.key}`,
+        labelKey: d.labelKey ?? `wiring.sig.${d.key}`,
+        ...(d.labelParams ? { labelParams: d.labelParams } : {}),
         agentName: d.agentName ?? d.key,
         cls: d.cls,
         feedback: Boolean(d.feedback),

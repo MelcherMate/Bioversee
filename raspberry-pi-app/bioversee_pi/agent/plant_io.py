@@ -38,6 +38,16 @@ SCALES: dict[str, tuple[float, float]] = {
     "uvIrradiance": (0.0, 100.0),
     "turbidity": (0.0, 100.0),
     "valvePositionFeedback": (0.0, 100.0),
+    # Lid-port sensors (website: client-react-ts/src/lib/reactorPorts.ts).
+    "dissolvedOxygen": (0.0, 20.0),  # mg/L
+    "orp": (-500.0, 500.0),  # mV
+    "conductivity": (0.0, 2000.0),  # µS/cm
+    "ammonia": (0.0, 100.0),  # mg/L NH4-N
+    "nitrate": (0.0, 100.0),  # mg/L NO3-N
+    "chlorine": (0.0, 5.0),  # mg/L
+    "cod": (0.0, 500.0),  # mg/L
+    "level": (0.0, 100.0),  # %
+    "levelHydrostatic": (0.0, 100.0),  # %
 }
 DEFAULT_SCALE = (0.0, 100.0)
 
@@ -51,7 +61,24 @@ _SIM_BASE = {
     "tmp": 15.0,
     "uvIrradiance": 18.0,
     "turbidity": 12.0,
+    "dissolvedOxygen": 7.5,
+    "orp": 150.0,
+    "conductivity": 450.0,
+    "ammonia": 2.0,
+    "nitrate": 8.0,
+    "chlorine": 0.5,
+    "cod": 40.0,
+    "level": 70.0,
+    "levelHydrostatic": 70.0,
 }
+
+
+def base_sensor(agent_name: str) -> str:
+    """`temperature_p5` (a second probe on lid port 5) -> `temperature`."""
+    head, sep, tail = agent_name.rpartition("_p")
+    return head if sep and tail.isdigit() else agent_name
+
+
 # Feedback input -> the command output of the same device it mirrors.
 _FEEDBACK_OF = {
     "valvePositionFeedback": "valvePosition",
@@ -62,7 +89,7 @@ _FEEDBACK_OF = {
 
 
 def scale_4_20(milliamps: float, name: str) -> float:
-    lo, hi = SCALES.get(name, DEFAULT_SCALE)
+    lo, hi = SCALES.get(base_sensor(name), DEFAULT_SCALE)
     frac = max(0.0, min(1.0, (milliamps - 4.0) / 16.0))
     return round(lo + frac * (hi - lo), 3)
 
@@ -339,7 +366,7 @@ class PlantIO:
             if p.cls == "di":
                 return bool(cmd)
             return float(cmd) if not isinstance(cmd, bool) else (100.0 if cmd else 0.0)
-        base = _SIM_BASE.get(p.agent_name, 1.0)
+        base = _SIM_BASE.get(base_sensor(p.agent_name), 1.0)
         wobble = math.sin(time.monotonic() * 0.3 + (hash(p.symbol) % 7)) * 0.05
         return round(base + wobble, 3)
 
@@ -349,7 +376,7 @@ class PlantIO:
             from bioversee_pi.agent.revpi import read_revpi_input
             from bioversee_pi.config import WiringEntry
 
-            lo, hi = SCALES.get(p.agent_name, DEFAULT_SCALE)
+            lo, hi = SCALES.get(base_sensor(p.agent_name), DEFAULT_SCALE)
             wire = WiringEntry(
                 role="sensor",
                 name=p.agent_name,

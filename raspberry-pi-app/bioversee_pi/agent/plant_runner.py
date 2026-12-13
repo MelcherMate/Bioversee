@@ -249,10 +249,17 @@ class PlantRunner:
     ) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []
         for p in self.points:
-            if p.is_output or p.feedback or p.cls not in ("ai", "rtd"):
+            if p.is_output or p.feedback or p.cls not in ("ai", "rtd", "di"):
                 continue
             value = inputs.get(p.symbol)
-            if value is None or isinstance(value, bool):
+            if value is None:
+                continue
+            if isinstance(value, bool):
+                # A switch on the lid (float level switch) is a 0 / 1 data stream.
+                if p.cls != "di":
+                    continue
+                value = 1.0 if value else 0.0
+            elif p.cls == "di":
                 continue
             key = (p.device_id, p.agent_name)
             last = self._pushed.get(key)

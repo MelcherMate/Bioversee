@@ -93,7 +93,8 @@ export function getDevicePortGeometry(
     const layout = layoutFromGeometry(
       defaultBioreactorGeometry(),
       cfg.vessel_shape,
-      cfg.piping
+      cfg.piping,
+      cfg.ports
     );
     const width = layout.cardWidth * REACTOR_SCALE;
     const height = layout.cardHeight * REACTOR_SCALE;

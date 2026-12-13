@@ -4,6 +4,7 @@ import {
   isPipeStandardId,
   type PipeStandardId,
 } from "./pipeStandards";
+import { defaultPorts, equipmentFlagsFromPorts, parsePorts, type ReactorPorts } from "./reactorPorts";
 
 /**
  * Bioreactor device config: working volume (data only) + optional equipment
@@ -202,6 +203,8 @@ export type BioreactorConfig = {
   equipment: BioreactorEquipment;
   fluid: BioreactorFluid;
   piping: BioreactorPiping;
+  /** Lid ports and what sits in them; `equipment` sensor / dosing flags follow these. */
+  ports: ReactorPorts;
 };
 
 export const FLUID_PRESET_OPTIONS: {
@@ -384,26 +387,6 @@ export const EQUIPMENT_OPTIONS: {
     labelKey: "equipment.aerator",
     hintKey: "equipment.aeratorHint",
   },
-  {
-    key: "dosing",
-    labelKey: "equipment.dosing",
-    hintKey: "equipment.dosingHint",
-  },
-  {
-    key: "sensor_temperature",
-    labelKey: "equipment.sensorTemperature",
-    hintKey: "equipment.sensorTemperatureHint",
-  },
-  {
-    key: "sensor_ph",
-    labelKey: "equipment.sensorPh",
-    hintKey: "equipment.sensorPhHint",
-  },
-  {
-    key: "sensor_pressure",
-    labelKey: "equipment.sensorPressure",
-    hintKey: "equipment.sensorPressureHint",
-  },
 ];
 
 export function defaultEquipment(): BioreactorEquipment {
@@ -453,6 +436,7 @@ export function defaultBioreactorConfig(): BioreactorConfig {
     equipment: defaultEquipment(),
     fluid: defaultFluid(),
     piping: defaultPiping(),
+    ports: defaultPorts(),
   };
 }
 
@@ -503,8 +487,11 @@ export function parseBioreactorConfig(raw: unknown): BioreactorConfig {
     : base.vessel_shape;
 
   const piping = parseBioreactorPiping(nested.piping);
+  // Reactors saved before ports existed get their old lid items as ports.
+  const ports = parsePorts(nested.ports, equipment);
+  Object.assign(equipment, equipmentFlagsFromPorts(ports));
 
-  return { volume_m3, volume_unit, vessel_shape, equipment, fluid, piping };
+  return { volume_m3, volume_unit, vessel_shape, equipment, fluid, piping, ports };
 }
 
 /** @deprecated Use parseBioreactorConfig — drawing always uses default capsule. */
@@ -520,7 +507,13 @@ export function parseBioreactorGeometry(raw: unknown): BioreactorGeometry {
 export function toBioreactorConfigPatch(
   config: BioreactorConfig,
 ): { bioreactor: BioreactorConfig } {
-  return { bioreactor: config };
+  // Keep the derived flags in step with the ports for older readers.
+  return {
+    bioreactor: {
+      ...config,
+      equipment: { ...config.equipment, ...equipmentFlagsFromPorts(config.ports) },
+    },
+  };
 }
 
 /** @deprecated Volume no longer resizes the vessel. */

@@ -850,6 +850,17 @@
       "temperature": "Temperature",
       "ph": "pH",
       "pressure": "Headspace pressure",
+      "dissolvedOxygen": "Dissolved oxygen",
+      "orp": "ORP / redox",
+      "conductivity": "Conductivity",
+      "ammonia": "Ammonia NH₄-N",
+      "nitrate": "Nitrate NO₃-N",
+      "chlorine": "Residual chlorine",
+      "cod": "COD / UV254",
+      "level": "Level (ultrasonic)",
+      "levelHydrostatic": "Level (hydrostatic)",
+      "floatLevel": "Float level switch",
+      "atPort": "$t(wiring.sig.{{kind}}) · N{{port}}",
       "uvLamp": "UV lamp",
       "uvIntensity": "UV intensity",
       "permeatePump": "Permeate pump",
@@ -1330,5 +1341,36 @@
     "planRunning": "running",
     "planOff": "off",
     "noPlcId": "No PLC yet"
+  },
+  "ports": {
+    "title": "Lid ports",
+    "used": "{{used}} of {{count}} used",
+    "countLabel": "Number of lid ports",
+    "fewer": "Fewer ports",
+    "more": "More ports",
+    "empty": "Empty (blind flange)",
+    "group": {
+      "probe": "Probes in the liquid",
+      "level": "Level",
+      "headspace": "Headspace",
+      "dosing": "Dosing"
+    },
+    "item": {
+      "temperature": "Temperature",
+      "ph": "pH",
+      "dissolvedOxygen": "Dissolved oxygen",
+      "orp": "ORP / redox",
+      "conductivity": "Conductivity",
+      "turbidity": "Turbidity",
+      "ammonia": "Ammonia NH₄-N",
+      "nitrate": "Nitrate NO₃-N",
+      "chlorine": "Residual chlorine",
+      "cod": "COD / UV254",
+      "pressure": "Headspace pressure",
+      "level": "Level (ultrasonic)",
+      "levelHydrostatic": "Level (hydrostatic)",
+      "floatLevel": "Float level switch",
+      "dose": "Acid / base dose valve"
+    }
   }
 }

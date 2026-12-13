@@ -13,6 +13,7 @@ import BioreactorCard, {
   type JacketMode,
 } from "./BioreactorCard";
 import "./Canvas.css";
+import type { ReactorPorts } from "../../lib/reactorPorts";
 
 interface Card {
   id: string;
@@ -34,6 +35,7 @@ type CanvasProps = {
   geometry?: BioreactorGeometry;
   vesselShape?: VesselShapeId;
   piping?: BioreactorPiping;
+  ports?: ReactorPorts;
   /** Probe lamps flash red while uncovered. */
   sensorAlarms?: {
     temperature?: boolean;
@@ -113,6 +115,7 @@ function Canvas(props: CanvasProps) {
             geometry={props.geometry}
             vesselShape={props.vesselShape}
             piping={props.piping}
+            ports={props.ports}
             sensorAlarms={props.sensorAlarms}
             translateX={card.coordinates.x}
             translateY={card.coordinates.y}

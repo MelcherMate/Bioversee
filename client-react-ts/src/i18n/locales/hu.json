@@ -850,6 +850,17 @@
       "temperature": "Hőmérséklet",
       "ph": "pH",
       "pressure": "Fejtér nyomás",
+      "dissolvedOxygen": "Oldott oxigén",
+      "orp": "Redoxpotenciál (ORP)",
+      "conductivity": "Vezetőképesség",
+      "ammonia": "Ammónium NH₄-N",
+      "nitrate": "Nitrát NO₃-N",
+      "chlorine": "Maradék klór",
+      "cod": "KOI / UV254",
+      "level": "Szint (ultrahangos)",
+      "levelHydrostatic": "Szint (hidrosztatikus)",
+      "floatLevel": "Úszókapcsoló",
+      "atPort": "$t(wiring.sig.{{kind}}) · N{{port}}",
       "uvLamp": "UV lámpa",
       "uvIntensity": "UV intenzitás",
       "permeatePump": "Permeát szivattyú",
@@ -1330,5 +1341,36 @@
     "planRunning": "fut",
     "planOff": "ki",
     "noPlcId": "Még nincs PLC"
+  },
+  "ports": {
+    "title": "Fedélcsonkok",
+    "used": "{{count}} csonkból {{used}} foglalt",
+    "countLabel": "Fedélcsonkok száma",
+    "fewer": "Kevesebb csonk",
+    "more": "Több csonk",
+    "empty": "Üres (vakkarima)",
+    "group": {
+      "probe": "Folyadékba merülő szondák",
+      "level": "Szint",
+      "headspace": "Gáztér",
+      "dosing": "Adagolás"
+    },
+    "item": {
+      "temperature": "Hőmérséklet",
+      "ph": "pH",
+      "dissolvedOxygen": "Oldott oxigén",
+      "orp": "Redoxpotenciál (ORP)",
+      "conductivity": "Vezetőképesség",
+      "turbidity": "Zavarosság",
+      "ammonia": "Ammónium NH₄-N",
+      "nitrate": "Nitrát NO₃-N",
+      "chlorine": "Maradék klór",
+      "cod": "KOI / UV254",
+      "pressure": "Gáztérnyomás",
+      "level": "Szint (ultrahangos)",
+      "levelHydrostatic": "Szint (hidrosztatikus)",
+      "floatLevel": "Úszókapcsoló",
+      "dose": "Sav/lúg adagolószelep"
+    }
   }
 }

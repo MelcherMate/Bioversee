@@ -484,14 +484,14 @@ export default function PlcWizard({
   const describe = useCallback(
     (id: string) => {
       const s = signalById.get(id);
-      return s ? `${s.tag} · ${t(s.labelKey)}` : id;
+      return s ? `${s.tag} · ${t(s.labelKey, s.labelParams)}` : id;
     },
     [signalById, t],
   );
   const shortLabel = useCallback(
     (id: string) => {
       const s = signalById.get(id);
-      return s ? `${s.tag} ${t(s.labelKey)}` : id;
+      return s ? `${s.tag} ${t(s.labelKey, s.labelParams)}` : id;
     },
     [signalById, t],
   );
@@ -1023,7 +1023,7 @@ export default function PlcWizard({
           .map(
             (r) =>
               `<tr><td>${escapeHtml(r.terminal)}</td><td>${escapeHtml(r.signal.tag)}</td><td>${escapeHtml(
-                t(r.signal.labelKey),
+                t(r.signal.labelKey, r.signal.labelParams),
               )}</td><td>${r.cls.toUpperCase()}</td><td>${escapeHtml(r.signal.symbol)}</td></tr>`,
           )
           .join("");
@@ -1097,11 +1097,12 @@ export default function PlcWizard({
     tag: string;
     labelKey: string;
     key: string;
+    labelParams?: Record<string, string | number>;
   }) => {
     const en = i18n.getFixedT("en");
     return {
       tag: signal.tag,
-      label: en(signal.labelKey, { defaultValue: signal.key }),
+      label: String(en(signal.labelKey, { ...signal.labelParams, defaultValue: signal.key })),
     };
   };
 
@@ -2062,7 +2063,7 @@ export default function PlcWizard({
                     <tr key={row.signal.id}>
                       <td className="wire-mono">{row.terminal}</td>
                       <td className="wire-mono">{row.signal.tag}</td>
-                      <td>{t(row.signal.labelKey)}</td>
+                      <td>{t(row.signal.labelKey, row.signal.labelParams)}</td>
                       <td className="wire-mono">
                         {isOutput ? formatValue(st?.o) : ""}
                       </td>

@@ -241,9 +241,10 @@ export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData
   const hasJacket = config.equipment.thermal_jacket;
   const hasAerator = config.equipment.aerator;
   const hasDosing = config.equipment.dosing;
+  const ports = config.ports;
   const layout = useMemo(
-    () => layoutFromGeometry(defaultBioreactorGeometry(), shape, piping),
-    [shape, piping]
+    () => layoutFromGeometry(defaultBioreactorGeometry(), shape, piping, ports),
+    [shape, piping, ports]
   );
   const width = layout.cardWidth * REACTOR_SCALE;
   const height = layout.cardHeight * REACTOR_SCALE;

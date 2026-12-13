@@ -74,6 +74,7 @@ import type { DoseMode, JacketMode } from "../Canvas/BioreactorCard";
 import type { InletFillVisualState } from "../pressure-vessel/useInletFillAnimation";
 import type { DrainVisualState } from "../pressure-vessel/useDrainAnimation";
 import type { AppUser } from "../../lib/user";
+import type { ReactorPorts } from "../../lib/reactorPorts";
 
 const WATER_LEVEL_KEY = "water_level";
 /** Fallback tank size when device config has no working volume. */
@@ -156,6 +157,7 @@ export type BioreactorVesselState = {
   geometry: BioreactorGeometry;
   vesselShape: VesselShapeId;
   piping: BioreactorPiping;
+  ports: ReactorPorts;
   sensorAlarms: { temperature: boolean; ph: boolean };
 };
 
@@ -1957,6 +1959,7 @@ export function useBioreactorController(
       geometry: defaultBioreactorGeometry(),
       vesselShape: config.vessel_shape,
       piping: config.piping,
+      ports: config.ports,
       sensorAlarms: {
         temperature: Boolean(eq.sensor_temperature && sensorLevelAlarm),
         ph: Boolean(eq.sensor_ph && sensorLevelAlarm),

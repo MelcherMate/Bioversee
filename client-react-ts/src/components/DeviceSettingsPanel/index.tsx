@@ -61,6 +61,7 @@ import {
 } from "../ReactorSetupPreview/membraneEquipment";
 import "./DeviceSettingsPanel.css";
 import { useDialogFit } from "../../lib/useDialogFit";
+import PortsEditor from "../PortsEditor";
 
 type DeviceSettingsPanelProps = {
   device: AccessibleDevice | null;
@@ -104,6 +105,7 @@ function DeviceSettingsPanel({
   const [highlightedEquipKey, setHighlightedEquipKey] = useState<string | null>(
     null
   );
+  const [activePort, setActivePort] = useState<number | null>(null);
   const [suppressedGhostKey, setSuppressedGhostKey] = useState<string | null>(
     null
   );
@@ -855,6 +857,17 @@ function DeviceSettingsPanel({
                     )}
                   </section>
 
+                  {isBioreactor ? (
+                    <section className="device-settings__section">
+                      <PortsEditor
+                        value={config.ports}
+                        onChange={(ports) => setConfig((prev) => ({ ...prev, ports }))}
+                        activePort={activePort}
+                        onActivePort={setActivePort}
+                        disabled={!canRename || busy}
+                      />
+                    </section>
+                  ) : null}
                   <section className="device-settings__section">
                     <ReactorPipingFields
                       value={isMembraneReactor ? pmrConfig.piping : config.piping}
@@ -886,6 +899,8 @@ function DeviceSettingsPanel({
                   suppressedGhostKey={suppressedGhostKey}
                   onHoverKey={handleHoverEquipKey}
                   onToggleKey={togglePreviewEquipKey}
+                  activePort={activePort}
+                  onPortClick={setActivePort}
                   disabled={!canRename || busy}
                 />
                 {foot}

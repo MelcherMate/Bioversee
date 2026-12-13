@@ -58,6 +58,8 @@ import {
 } from "./bioreactorLayout";
 import { StirredBubbleField } from "./StirredBubbleField";
 import "./Bioreactor.css";
+import LidPorts from "./LidPorts";
+import { defaultPorts, equipmentFlagsFromPorts, type ReactorPorts } from "../../lib/reactorPorts";
 
 export type JacketMode = "idle" | "warm" | "cold";
 export type DoseMode = "idle" | "acid" | "base";
@@ -94,6 +96,10 @@ type BioreactorCardProps = {
   /** Inlet / outlet pipe directions from device config. */
   piping?: BioreactorPiping;
   /** Probe lamps flash red while uncovered. */
+  /** Lid ports and what sits in them (defaults to the standard set). */
+  ports?: ReactorPorts;
+  /** Port highlighted while it is being set up. */
+  activePort?: number | null;
   sensorAlarms?: {
     temperature?: boolean;
     ph?: boolean;
@@ -2473,18 +2479,27 @@ function BioreactorCard(props: BioreactorCardProps) {
   const jacketAwaitExternal = Boolean(props.jacketAwaitExternal);
   const doseAwaitExternal = Boolean(props.doseAwaitExternal);
   const airAwaitExternal = Boolean(props.airAwaitExternal);
-  const equipment = { ...defaultEquipment(), ...props.equipment };
+  const ports = props.ports ?? defaultPorts();
+  // What sits in the ports decides the dose valve and the sensors.
+  const equipment = {
+    ...defaultEquipment(),
+    ...props.equipment,
+    ...equipmentFlagsFromPorts(ports),
+  };
   const geometry = props.geometry ?? defaultBioreactorGeometry();
   const vesselShape = props.vesselShape ?? "capsule";
   const inletPipe = props.piping?.inlet ?? defaultPiping().inlet;
   const outletPipe = props.piping?.outlet ?? defaultPiping().outlet;
   const layout = useMemo(
     () =>
-      layoutFromGeometry(geometry, vesselShape, {
-        inlet: inletPipe,
-        outlet: outletPipe,
-      }),
-    [geometry.height_m, geometry.diameter_m, vesselShape, inletPipe, outletPipe],
+      layoutFromGeometry(
+        geometry,
+        vesselShape,
+        { inlet: inletPipe, outlet: outletPipe },
+        ports,
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [geometry.height_m, geometry.diameter_m, vesselShape, inletPipe, outletPipe, JSON.stringify(ports)],
   );
   const airActive = Boolean(equipment.aerator && aeratorVal > 0);
   const [airAtSparger, setAirAtSparger] = useState(airActive);
@@ -2609,63 +2624,6 @@ function BioreactorCard(props: BioreactorCardProps) {
           />
         ) : null}
 
-        {equipment.sensor_temperature ? (
-          <div
-            className="sensor sensor1 sensor--temp"
-            data-equip-key="sensor_temperature"
-            aria-hidden
-          >
-            <div className="sensor__port">
-              <span
-                className={`sensor__lamp${
-                  props.sensorAlarms?.temperature
-                    ? " sensor__lamp--alarm is-flashing"
-                    : " sensor__lamp--ok"
-                }`}
-              />
-            </div>
-            <div className="sensor__collar" />
-            <div className="sensor__shaft" />
-            <div className="sensor__tip" />
-          </div>
-        ) : null}
-        {equipment.sensor_ph ? (
-          <div
-            className="sensor sensor2 sensor--ph"
-            data-equip-key="sensor_ph"
-            aria-hidden
-          >
-            <div className="sensor__port">
-              <span
-                className={`sensor__lamp${
-                  props.sensorAlarms?.ph
-                    ? " sensor__lamp--alarm is-flashing"
-                    : " sensor__lamp--ok"
-                }`}
-              />
-            </div>
-            <div className="sensor__collar" />
-            <div className="sensor__shaft" />
-            <div className="sensor__tip" />
-          </div>
-        ) : null}
-        {equipment.sensor_pressure ? (
-          <div
-            className="sensor sensor--pressure"
-            data-equip-key="sensor_pressure"
-            aria-hidden
-          >
-            <div className="sensor__tx-head">
-              <span className="sensor__tx-lamp-box">
-                <span className="sensor__lamp sensor__lamp--ok" />
-              </span>
-              <span className="sensor__tx-boss" />
-            </div>
-            <div className="sensor__tx-neck" />
-            <div className="sensor__port" />
-          </div>
-        ) : null}
-
         {equipment.outflow ? (
           <BottomOutflow
             layout={layout}
@@ -2714,6 +2672,15 @@ function BioreactorCard(props: BioreactorCardProps) {
           ) : null}
         </div>
 
+        {/* Above the liquid so every probe stays readable. */}
+        <LidPorts
+          layout={layout}
+          activePort={props.activePort ?? null}
+          alarms={{
+            temperature: Boolean(props.sensorAlarms?.temperature),
+            ph: Boolean(props.sensorAlarms?.ph),
+          }}
+        />
         {equipment.dosing ? (
           <DoseInjectionValve
             mode={doseMode}
@@ -2739,5 +2706,7 @@ function BioreactorCard(props: BioreactorCardProps) {
 BioreactorCard.displayName = "BioreactorCard";
 export default BioreactorCard;
 
-export const CARD_WIDTH = 800;
-export const CARD_HEIGHT = 933;
+/** Size of the default (capsule) card, for previews that fit it into a box. */
+const DEFAULT_LAYOUT = layoutFromGeometry();
+export const CARD_WIDTH = DEFAULT_LAYOUT.cardWidth;
+export const CARD_HEIGHT = DEFAULT_LAYOUT.cardHeight;

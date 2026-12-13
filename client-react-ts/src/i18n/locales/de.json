@@ -850,6 +850,17 @@
       "temperature": "Temperatur",
       "ph": "pH",
       "pressure": "Kopfraumdruck",
+      "dissolvedOxygen": "Gelöster Sauerstoff",
+      "orp": "Redox (ORP)",
+      "conductivity": "Leitfähigkeit",
+      "ammonia": "Ammonium NH₄-N",
+      "nitrate": "Nitrat NO₃-N",
+      "chlorine": "Restchlor",
+      "cod": "CSB / UV254",
+      "level": "Füllstand (Ultraschall)",
+      "levelHydrostatic": "Füllstand (hydrostatisch)",
+      "floatLevel": "Schwimmerschalter",
+      "atPort": "$t(wiring.sig.{{kind}}) · N{{port}}",
       "uvLamp": "UV-Lampe",
       "uvIntensity": "UV-Intensität",
       "permeatePump": "Permeatpumpe",
@@ -1330,5 +1341,36 @@
     "planRunning": "läuft",
     "planOff": "aus",
     "noPlcId": "Noch keine SPS"
+  },
+  "ports": {
+    "title": "Deckelstutzen",
+    "used": "{{used}} von {{count}} belegt",
+    "countLabel": "Anzahl Deckelstutzen",
+    "fewer": "Weniger Stutzen",
+    "more": "Mehr Stutzen",
+    "empty": "Leer (Blindflansch)",
+    "group": {
+      "probe": "Sonden in der Flüssigkeit",
+      "level": "Füllstand",
+      "headspace": "Kopfraum",
+      "dosing": "Dosierung"
+    },
+    "item": {
+      "temperature": "Temperatur",
+      "ph": "pH",
+      "dissolvedOxygen": "Gelöster Sauerstoff",
+      "orp": "Redox (ORP)",
+      "conductivity": "Leitfähigkeit",
+      "turbidity": "Trübung",
+      "ammonia": "Ammonium NH₄-N",
+      "nitrate": "Nitrat NO₃-N",
+      "chlorine": "Restchlor",
+      "cod": "CSB / UV254",
+      "pressure": "Kopfraumdruck",
+      "level": "Füllstand (Ultraschall)",
+      "levelHydrostatic": "Füllstand (hydrostatisch)",
+      "floatLevel": "Schwimmerschalter",
+      "dose": "Säure-/Lauge-Dosierventil"
+    }
   }
 }

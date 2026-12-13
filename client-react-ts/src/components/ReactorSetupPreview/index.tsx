@@ -31,6 +31,10 @@ type ReactorSetupPreviewProps = {
   onHoverKey: (key: string | null) => void;
   onToggleKey?: (key: string) => void;
   disabled?: boolean;
+  /** Lid port picked in the ports editor (highlighted in the drawing). */
+  activePort?: number | null;
+  /** A port was clicked in the drawing. */
+  onPortClick?: (index: number) => void;
 };
 
 export default function ReactorSetupPreview({
@@ -43,6 +47,8 @@ export default function ReactorSetupPreview({
   onHoverKey,
   onToggleKey,
   disabled = false,
+  activePort = null,
+  onPortClick,
 }: ReactorSetupPreviewProps) {
   const { t } = useTranslation();
   const scopeId = useId().replace(/:/g, "");
@@ -196,10 +202,11 @@ export default function ReactorSetupPreview({
   // Fit the active reactor card inside the measured viewport box.
   const cardWidth = isPmr ? PMR_CARD_WIDTH : CARD_WIDTH;
   const cardHeight = isPmr ? PMR_CARD_HEIGHT : CARD_HEIGHT;
-  const cropW = 736;
-  const cropH = isPmr ? 744 : 856;
-  const cropCx = isPmr ? 404 : 400;
-  const cropCy = isPmr ? 378 : 430;
+  // Bioreactor crop scales with the card (it was 736 × 856 of the 800 × 933 card).
+  const cropW = isPmr ? 736 : CARD_WIDTH * 0.92;
+  const cropH = isPmr ? 744 : CARD_HEIGHT * 0.917;
+  const cropCx = isPmr ? 404 : CARD_WIDTH / 2;
+  const cropCy = isPmr ? 378 : CARD_HEIGHT * 0.461;
   const scale = Math.max(
     0.22,
     Math.min(
@@ -235,7 +242,16 @@ export default function ReactorSetupPreview({
   };
 
   const handleStageClick = (event: React.MouseEvent) => {
-    if (disabled || !onToggleKey) return;
+    if (disabled) return;
+    const portEl =
+      event.target instanceof Element ? event.target.closest("[data-port]") : null;
+    if (portEl && onPortClick) {
+      event.preventDefault();
+      event.stopPropagation();
+      onPortClick(Number(portEl.getAttribute("data-port")));
+      return;
+    }
+    if (!onToggleKey) return;
     const key = resolveKeyFromTarget(event.target);
     if (!key) return;
     event.preventDefault();
@@ -349,6 +365,8 @@ export default function ReactorSetupPreview({
               vesselShape={bioreactorConfig.vessel_shape}
               equipment={effectiveBioEquipment}
               piping={bioreactorConfig.piping}
+              ports={bioreactorConfig.ports}
+              activePort={activePort}
               fillUnits={previewFillUnits}
               drainAnim={demoDrainAnim}
               rotorVal={demoRotorVal}

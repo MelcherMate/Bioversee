@@ -320,7 +320,7 @@ export function SignalList({
                         <span className="wire-tog__thumb" />
                       </span>
                       <span className="wire-sig__label">
-                        {t(s.labelKey)}
+                        {t(s.labelKey, s.labelParams)}
                         {s.feedback ? (
                           <em className="wire-sig__optional">{t("wiring.optionalTag")}</em>
                         ) : null}
@@ -374,7 +374,7 @@ export function SignalList({
                                 value={pinned ?? ""}
                                 disabled={disabled}
                                 aria-label={t("plcWizard.pinLabel", {
-                                  signal: describe?.(s.id) ?? t(s.labelKey),
+                                  signal: describe?.(s.id) ?? t(s.labelKey, s.labelParams),
                                 })}
                                 onChange={(e) => onPin?.(s.id, e.target.value || null)}
                               >

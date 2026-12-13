@@ -1,0 +1,120 @@
+.ports-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ports-editor__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ports-editor__label {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--bv-text-tertiary);
+}
+
+.ports-editor__used {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--bv-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.ports-editor__stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--bv-fill);
+}
+
+.ports-editor__stepper button {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--bv-card);
+  color: var(--bv-text);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+}
+
+.ports-editor__stepper button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.ports-editor__stepper output {
+  min-width: 20px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.ports-editor__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.ports-editor__port {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 5px 6px 5px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--bv-line);
+  background: var(--bv-card);
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+
+.ports-editor__port.is-filled {
+  border-color: var(--bv-accent-border);
+  background: var(--bv-accent-soft);
+}
+
+.ports-editor__port.is-active {
+  border-color: var(--bv-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--bv-accent) 20%, transparent);
+}
+
+.ports-editor__num {
+  flex: none;
+  min-width: 24px;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--bv-text-secondary);
+}
+
+.ports-editor__port select {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--bv-line);
+  border-radius: 7px;
+  background: var(--bv-input-bg, var(--bv-card));
+  color: var(--bv-text);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+@media (max-width: 560px) {
+  .ports-editor__grid {
+    grid-template-columns: 1fr;
+  }
+}

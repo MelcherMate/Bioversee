@@ -16,9 +16,16 @@ import {
   THERMAL_PIPE_OD,
 } from "../../lib/pipeMedia";
 import { pipeSizeDrawOd } from "../../lib/pipeStandards";
+import { defaultPorts, type PortItemKind, type ReactorPorts } from "../../lib/reactorPorts";
 
 /** Jacket centerline offset from the vessel wall (pipe sits against the shell). */
 export const JACKET_THICK = 18;
+/**
+ * The tank is drawn 1.5× its preset size so the lid has room for the ports.
+ * Instruments (probes, stirrer, sparger, valves) keep their size; only the
+ * parts that reach into the liquid get longer.
+ */
+export const TANK_SCALE = 1.5;
 
 /** Fitting size caps (px). */
 const MAX_AGITATOR_WIDTH = 210;
@@ -81,7 +88,25 @@ export type VesselPipeRun = {
   meter: PipeMeterPlacement;
 };
 
+/** One nozzle on the lid, in wrapper coordinates. */
+export type LidPort = {
+  index: number;
+  item: PortItemKind | null;
+  /** Nozzle centre. */
+  x: number;
+  /** Outer lid surface under the nozzle. */
+  lidY: number;
+  /** Inner tank floor under the nozzle (for stems that reach the bottom). */
+  floorY: number;
+};
+
 export type BioreactorLayout = {
+  /** Nozzles on the lid, left to right. */
+  lidPorts: LidPort[];
+  /** Depth the measuring probes reach: just above the upper impeller. */
+  probeTipY: number;
+  /** Top of the liquid at 100 % fill. */
+  waterTopY: number;
   /** Card host size */
   cardWidth: number;
   cardHeight: number;
@@ -549,22 +574,25 @@ export function layoutFromGeometry(
   _geometry: Pick<BioreactorGeometry, "height_m" | "diameter_m"> = defaultBioreactorGeometry(),
   shape: VesselShapeId = "capsule",
   piping: BioreactorPiping = defaultPiping(),
+  ports: ReactorPorts = defaultPorts(),
 ): BioreactorLayout {
   const preset = vesselShapePreset(shape);
-  const innerW = preset.innerW;
-  const innerH = preset.innerH;
+  // Instrument sizes follow the preset (unscaled) tank width.
+  const baseInnerW = preset.innerW;
   const border = preset.border;
-  const outerW = preset.outerW;
-  const outerH = preset.outerH;
-  const radius = preset.chamberRadius;
-  const innerRadius = preset.waterRadius;
+  const innerW = Math.round(preset.innerW * TANK_SCALE);
+  const innerH = Math.round(preset.innerH * TANK_SCALE);
+  const outerW = innerW + border * 2;
+  const outerH = innerH + border * 2;
+  const radius = Math.round(preset.chamberRadius * TANK_SCALE);
+  const innerRadius = Math.max(0, radius - border);
 
   const jacketPadX = 130;
   const jacketPadTop = 140;
   const jacketPadBottom = 40;
-  const wrapperWidth = 442;
+  const wrapperWidth = outerW + 40;
   // Keep wrapper tall enough for the chamber + headspace fittings.
-  const wrapperHeight = Math.max(521, outerH - 40);
+  const wrapperHeight = Math.max(Math.round(521 * TANK_SCALE), outerH - 40);
   const chamberLeft = 20;
   const chamberTop = -120;
 
@@ -591,7 +619,7 @@ export function layoutFromGeometry(
   const gradX1 = pathEndX + 20;
 
   const vesselCenterX = chamberLeft + outerW / 2;
-  const agitatorWidth = clamp(innerW * 0.54, MIN_AGITATOR_WIDTH, MAX_AGITATOR_WIDTH);
+  const agitatorWidth = clamp(baseInnerW * 0.54, MIN_AGITATOR_WIDTH, MAX_AGITATOR_WIDTH);
   const agitatorLeft = vesselCenterX - agitatorWidth / 2;
   const agitatorTop = chamberTop - STIRRER_SHAFT_ABOVE_LID;
   const stageHeight = clamp(agitatorWidth * 0.34, 48, 72);
@@ -612,7 +640,7 @@ export function layoutFromGeometry(
   const shaftHeight = lowerDiscAbsY - agitatorTop + stageHeight * 0.35;
   const agitatorHeight = Math.max(shaftHeight + 40, waterBottomAbs - agitatorTop + 20);
 
-  const sensorW = clamp(innerW * 0.045, MIN_SENSOR_WIDTH, MAX_SENSOR_WIDTH);
+  const sensorW = clamp(baseInnerW * 0.045, MIN_SENSOR_WIDTH, MAX_SENSOR_WIDTH);
   const sensorTop = chamberTop - 40;
   // Tip ends just below the topmost impeller — short enough to clear the dish wall.
   const sensorTipY = waterBottomAbs - upperFromBottom + 28;
@@ -639,7 +667,7 @@ export function layoutFromGeometry(
     columnHeight: waterH,
   });
 
-  const spargerWidth = clamp(innerW * 0.55, 80, 220);
+  const spargerWidth = clamp(baseInnerW * 0.55, 80, 220);
   const spargerFromBottomFrac = 0.1;
   const spargerAbsY = waterBottomAbs - waterH * spargerFromBottomFrac;
   const spargerLeft = vesselCenterX - spargerWidth / 2;
@@ -680,9 +708,54 @@ export function layoutFromGeometry(
 
   // Lid injection valve to the RIGHT of the fill nozzle so a left-side fill
   // run never crosses it; inlet faces outward (right) for plant pipe join.
+  // --- Lid ports -----------------------------------------------------------
+  const chamberRightX = chamberLeft + outerW;
+  /** Outer lid surface: flat in the middle, following the corner radius at the sides. */
+  const lidSurfaceY = (x: number): number => {
+    const cl = chamberLeft + radius;
+    const cr = chamberRightX - radius;
+    const d = x < cl ? cl - x : x > cr ? x - cr : 0;
+    return chamberTop + radius - Math.sqrt(Math.max(0, radius * radius - Math.min(d, radius) ** 2));
+  };
+  /** Inner floor, mirrored: flat in the middle, rising at the sides. */
+  const floorSurfaceY = (x: number): number => {
+    const ir = innerRadius;
+    const cl = waterLeft + ir;
+    const cr = waterLeft + innerW - ir;
+    const d = x < cl ? cl - x : x > cr ? x - cr : 0;
+    return waterTop + innerH - ir + Math.sqrt(Math.max(0, ir * ir - Math.min(d, ir) ** 2));
+  };
+  // Two free stretches of lid: between the aeration riser and the stirrer,
+  // and between the inlet riser and the right wall.
+  const zones: [number, number][] = [
+    [dropX + 30, vesselCenterX - 40],
+    [fillCenterX + fillPipeOd / 2 + 26, chamberRightX - 52],
+  ].filter(([a, b]) => b - a > 10) as [number, number][];
+  const zoneTotal = zones.reduce((n, [a, b]) => n + (b - a), 0);
+  const portXs: number[] = [];
+  for (let i = 0; i < ports.count; i += 1) {
+    // Evenly along both stretches as if they were one line.
+    let along = ((i + 0.5) / ports.count) * zoneTotal;
+    for (const [a, b] of zones) {
+      if (along <= b - a) {
+        portXs.push(a + along);
+        break;
+      }
+      along -= b - a;
+    }
+  }
+  const lidPorts: LidPort[] = portXs.map((x, index) => ({
+    index,
+    item: ports.slots[index] ?? null,
+    x: Math.round(x),
+    lidY: lidSurfaceY(x),
+    floorY: floorSurfaceY(x),
+  }));
+  const doseLidPort = lidPorts.find((p) => p.item === "dose");
+
   const doseValve = buildLidDoseValve({
-    tipX: doseTipXBesideFill(fillCenterX, fillPipeOd),
-    lidY: chamberTop,
+    tipX: doseLidPort ? doseLidPort.x : doseTipXBesideFill(fillCenterX, fillPipeOd),
+    lidY: doseLidPort ? doseLidPort.lidY : chamberTop,
     // Keep the drip tip in the headspace so it stays above a high fill and
     // the fall-to-surface animation can actually run.
     tipAbsY: waterTop + 8,
@@ -692,7 +765,8 @@ export function layoutFromGeometry(
   const wrapperMarginTop = 272;
   const wrapperMarginLeft = 175;
 
-  const cardWidth = 800;
+  // Same side margins as the original 800 px card around the wider wrapper.
+  const cardWidth = wrapperWidth + 358;
   const cardHeight = Math.max(
     750,
     wrapperMarginTop +
@@ -754,7 +828,13 @@ export function layoutFromGeometry(
     "--br-fill-h": `${fill.fillInlet.svgHeight}px`,
   };
 
+  // Probes stop just above the upper impeller so they never touch the blades.
+  const probeTipY = upperDiscAbsY - stageHeight / 2 - 14;
+
   return {
+    lidPorts,
+    probeTipY,
+    waterTopY: waterTop,
     cardWidth,
     cardHeight,
     wrapperWidth,
