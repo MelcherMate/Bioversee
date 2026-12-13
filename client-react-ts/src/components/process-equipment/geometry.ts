@@ -31,9 +31,9 @@ export const AIR_COMPRESSOR_OUTLET_DX = 60;
  * X offset (centered coords) of the water source's outer bolted flange face —
  * plant pipe joins directly into the bolted flange (no mid-air stick-out stub).
  */
-export const WATER_SOURCE_OUTLET_DX = 78;
-/** Internal manifold-to-flange water throat (centered coords: 58 → 78). */
-export const WATER_SOURCE_STUB_X = 58;
+export const WATER_SOURCE_OUTLET_DX = 56;
+/** Internal reservoir-to-flange water throat (centered coords: 26 → 56). */
+export const WATER_SOURCE_STUB_X = 26;
 export const WATER_SOURCE_STUB_LEN =
   WATER_SOURCE_OUTLET_DX - WATER_SOURCE_STUB_X;
 
@@ -41,14 +41,14 @@ export const WATER_SOURCE_STUB_LEN =
  * Geometry of the water sink's bolted inlet flange, 90° gooseneck drain spout,
  * open air-break drop, and conical tundish funnel mouth (centered coords).
  */
-export const WATER_SINK_FLANGE_X = -64;
+export const WATER_SINK_FLANGE_X = -56;
 export const WATER_SINK_INLET_DX = WATER_SINK_FLANGE_X;
-export const WATER_SINK_BEND_START_X = -16;
+export const WATER_SINK_BEND_START_X = -18;
 export const WATER_SINK_BEND_R = 22;
 export const WATER_SINK_SPOUT_X = WATER_SINK_BEND_START_X + WATER_SINK_BEND_R;
 export const WATER_SINK_SPOUT_TIP_Y = 22;
-export const WATER_SINK_FUNNEL_Y = 37;
-export const WATER_SINK_POOL_REACH_Y = 43;
+export const WATER_SINK_FUNNEL_Y = 38;
+export const WATER_SINK_POOL_REACH_Y = 44;
 
 /** Path length (authoring px) from inlet flange throat around the 90° elbow to the spout tip. */
 export const WATER_SINK_ELBOW_LEN =

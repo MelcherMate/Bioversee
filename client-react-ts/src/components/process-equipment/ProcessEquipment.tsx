@@ -1,10 +1,10 @@
 /**
  * Industrial process-equipment drawings in Bioversee's brushed pipe-metal language.
  *
- *  - <ControlValveGlyph open pipeOd />       pneumatic globe control valve
+ *  - <ControlValveGlyph open pipeOd />       smart digital linear control valve
  *  - <CentrifugalPumpGlyph running pipeOd /> horizontal end-suction pump skid
- *  - <WaterSourceGlyph open flowing pipeOd /> pressurized feed-water supply skid
- *  - <WaterSinkGlyph flowing pipeOd />       air-break drain tundish & grated sump
+ *  - <WaterSourceGlyph open flowing pipeOd /> compact feed-water reservoir
+ *  - <WaterSinkGlyph flowing pipeOd />       simple air-break drain funnel
  *  - <AirCompressorGlyph running />          skid-mounted air compressor
  *  - <JacketUtilityGlyph mode pipeOd />      tank + HX jacket utility
  *  - <DoseUtilityGlyph mode pipeOd />        dual-tank dosing skid (A/B)
@@ -34,6 +34,8 @@ import {
   WATER_SINK_FUNNEL_Y,
   WATER_SINK_SPOUT_TIP_Y,
   WATER_SINK_SPOUT_X,
+  WATER_SOURCE_OUTLET_DX,
+  WATER_SOURCE_STUB_X,
 } from "./geometry";
 
 const C = {
@@ -204,8 +206,57 @@ function Bolts({ pts, r = 2 }: { pts: [number, number][]; r?: number }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Pneumatic globe control valve                                       */
+/* Smart digital linear control valve                                  */
 /* ------------------------------------------------------------------ */
+
+/** Foremost forged body & bolted flanges of `ControlValveGlyph` (occludes pipe water). */
+export function ControlValveBodyCover({
+  pipeOd = OUTFLOW_PIPE_OD,
+}: {
+  pipeOd?: number;
+}) {
+  const flangeH = Math.max(50, pipeOd + 22);
+  const fh = flangeH / 2;
+  return (
+    <g stroke={C.line} strokeWidth={2} strokeLinejoin="round">
+      {/* Machined stainless high-Cv contoured body + coaxial brushed highlight */}
+      <path
+        d="M-50 -15H-34C-26 -15 -22 -27 0 -27C22 -27 26 -15 34 -15H50V15H34C26 15 22 25 0 25C-22 25 -26 15 -34 15H-50Z"
+        fill={C.metal}
+      />
+      <path
+        d="M-46 -5.5H-32C-24 -5.5 -20 -11 0 -11C20 -11 24 -5.5 32 -5.5H46V5.5H32C24 5.5 20 10.5 0 10.5C-20 10.5 -24 5.5 -32 5.5H-46Z"
+        fill={C.core}
+        opacity={0.56}
+        stroke="none"
+      />
+      {/* Internal angle-seat trim contour hint */}
+      <path
+        d="M-16 8C-6 8 6 -8 16 -8"
+        fill="none"
+        stroke={C.deep}
+        strokeOpacity={0.34}
+        strokeWidth={1.8}
+        strokeLinecap="round"
+      />
+
+      {/* Bolted end flanges */}
+      <rect x={-60} y={-fh} width={10} height={flangeH} rx={2} fill={C.dark} />
+      <rect x={50} y={-fh} width={10} height={flangeH} rx={2} fill={C.dark} />
+      <Bolts
+        pts={[
+          [-55, -fh + 6],
+          [-55, 0],
+          [-55, fh - 6],
+          [55, -fh + 6],
+          [55, 0],
+          [55, fh - 6],
+        ]}
+        r={1.85}
+      />
+    </g>
+  );
+}
 
 export function ControlValveGlyph({
   open,
@@ -213,7 +264,7 @@ export function ControlValveGlyph({
   pipeOd = OUTFLOW_PIPE_OD,
 }: {
   open: boolean;
-  /** Opening 0–100 %; overrides `open` for the stem travel. */
+  /** Opening 0–100 %; overrides `open` for the stem travel & digital readout. */
   position?: number;
   pipeOd?: number;
 }) {
@@ -223,116 +274,167 @@ export function ControlValveGlyph({
       : open
         ? 1
         : 0;
-  const travel = 12 - 24 * pos01;
-  const flangeH = Math.max(52, pipeOd + 24);
-  const fh = flangeH / 2;
+  const isOpen = pos01 > 0;
+  const pct = Math.round(pos01 * 100);
+  const shuttleShift = 7 - 14 * pos01;
+  const barWidth = isOpen ? Math.max(3.5, 34 * pos01) : 2.5;
+  const statusColor = isOpen ? "#3dd68c" : C.off;
+
   return (
     <g stroke={C.line} strokeWidth={2} strokeLinejoin="round">
       {/* Left & right line stubs from ±120 in to the body flanges */}
       <CoaxialStubH x={-EQUIPMENT_HALF} y={0} w={62} od={pipeOd} />
       <CoaxialStubH x={58} y={0} w={62} od={pipeOd} />
 
-      {/* Forged globe body + coaxial specular band */}
-      <path
-        d="M-50 -16C-35 -16 -34 -33 0 -33S35 -16 50 -16V16C35 16 34 33 0 33S-35 16 -50 16Z"
-        fill={C.metal}
-      />
-      <path
-        d="M-46 -6C-32 -6 -28 -14 0 -14S32 -6 46 -6V6C32 6 28 14 0 14S-32 6 -46 6Z"
+      {/* Sealed stainless neck + optical stem-travel slot */}
+      <rect x={-14} y={-62} width={28} height={30} fill={C.metal} />
+      <rect
+        x={-11.5}
+        y={-60}
+        width={6}
+        height={26}
         fill={C.core}
-        opacity={0.55}
+        opacity={0.48}
         stroke="none"
       />
-      {/* Internal seat bridge hint */}
-      <path
-        d="M-12 -18L0 -3L12 -18"
-        fill="none"
-        stroke={C.deep}
-        strokeOpacity={0.35}
-        strokeWidth={1.8}
-      />
-
-      {/* Bolted end flanges */}
-      <rect x={-61} y={-fh} width={11} height={flangeH} rx={2} fill={C.dark} />
-      <rect x={50} y={-fh} width={11} height={flangeH} rx={2} fill={C.dark} />
+      <rect x={-21} y={-33} width={42} height={7} rx={1.6} fill={C.dark} />
       <Bolts
         pts={[
-          [-55.5, -fh + 6],
-          [-55.5, 0],
-          [-55.5, fh - 6],
-          [55.5, -fh + 6],
-          [55.5, 0],
-          [55.5, fh - 6],
+          [-15.5, -29.5],
+          [15.5, -29.5],
         ]}
-        r={1.9}
+        r={1.55}
       />
 
-      {/* Bonnet + packing gland */}
-      <rect x={-12} y={-56} width={24} height={21} fill={C.metal} />
-      <rect x={-22} y={-38} width={44} height={8} rx={1.5} fill={C.dark} />
-      <Bolts
-        pts={[
-          [-16, -34],
-          [16, -34],
-        ]}
-        r={1.6}
+      {/* Recessed optical stem-position window + moving shuttle */}
+      <rect
+        x={-4.8}
+        y={-59}
+        width={9.6}
+        height={23}
+        rx={3}
+        fill="#0f172a"
+        strokeWidth={1.4}
       />
-
-      {/* Open yoke frame */}
-      <rect x={-20} y={-62} width={40} height={6} rx={1.5} fill={C.dark} />
-      <rect x={-19} y={-108} width={6} height={46} fill={C.metal} />
-      <rect x={13} y={-108} width={6} height={46} fill={C.metal} />
-      <rect x={-23} y={-114} width={46} height={6} rx={1.5} fill={C.dark} />
-
-      {/* Polished valve stem + travel scale ticks */}
-      <rect x={-2.6} y={-108} width={5.2} height={46} fill={C.steel} />
-      <path d="M-27 -98H-21M-27 -85H-21M-27 -72H-21" stroke={C.deep} strokeWidth={1.8} />
-
-      {/* Positioner mounting bracket */}
-      <rect x={19} y={-88} width={8} height={6} fill={C.dark} />
-
-      {/* Moving stem clamp + feedback linkage */}
-      <g style={{ transform: `translateY(${travel}px)`, transition: "transform .38s ease" }}>
-        <rect x={-9} y={-90} width={18} height={10} rx={1.5} fill={C.dark} />
-        <path d="M9 -85H30" stroke={C.deep} strokeWidth={2.5} strokeLinecap="round" />
+      <rect x={-1.7} y={-57.5} width={3.4} height={20} fill={C.steel} stroke="none" />
+      <g
+        style={{
+          transform: `translateY(${shuttleShift}px)`,
+          transition: "transform .32s cubic-bezier(0.22, 1, 0.36, 1)",
+        }}
+      >
+        <rect
+          x={-3.9}
+          y={-49.5}
+          width={7.8}
+          height={4}
+          rx={1.2}
+          fill={statusColor}
+          stroke="none"
+        />
       </g>
-
-      {/* Electro-pneumatic side positioner + gauge + state LED */}
-      <rect x={26} y={-102} width={27} height={32} rx={3} fill={C.metal} />
-      <circle cx={39.5} cy={-92} r={5.2} fill={C.steel} />
-      <path d="M39.5 -92L42.5 -95" stroke={C.deep} strokeWidth={1.5} strokeLinecap="round" />
-      <circle cx={39.5} cy={-78.5} r={3.4} fill={open ? C.on : C.off} />
-
-      {/* Instrument air tubing from positioner into top diaphragm casing */}
       <path
-        d="M53 -86H64Q70 -86 70 -92V-152Q70 -160 62 -160H6Q0 -160 0 -154"
-        fill="none"
+        d="M7.5 -55H11M7.5 -47.5H11M7.5 -40H11"
         stroke={C.deep}
-        strokeWidth={2.4}
+        strokeWidth={1.5}
+        strokeLinecap="round"
       />
 
-      {/* Spring-diaphragm "mushroom" actuator */}
-      <path d="M-20 -114Q-44 -116 -52 -127H52Q44 -116 20 -114Z" fill={C.metal} />
-      <rect x={-58} y={-133} width={116} height={6} rx={2} fill={C.dark} />
-      <Bolts
-        pts={[
-          [-48, -130],
-          [-24, -130],
-          [0, -130],
-          [24, -130],
-          [48, -130],
-        ]}
-        r={1.6}
+      {/* Sanitary neck-to-head coupling collar */}
+      <rect x={-20} y={-67.5} width={40} height={5.5} rx={1.8} fill={C.dark} />
+
+      {/* Dual M12 IO-Link / fieldbus connectors on side of smart head */}
+      <rect x={35} y={-102} width={6} height={8} rx={1.2} fill={C.dark} />
+      <rect x={41} y={-100.5} width={4} height={5} rx={1} fill={C.deep} stroke="none" />
+      <rect x={35} y={-87} width={6} height={8} rx={1.2} fill={C.dark} />
+      <rect x={41} y={-85.5} width={4} height={5} rx={1} fill={C.deep} stroke="none" />
+
+      {/* Integrated brushed-stainless smart digital actuator head */}
+      <rect x={-35} y={-111} width={70} height={43.5} rx={7} fill={C.metal} />
+      <rect
+        x={-31}
+        y={-107}
+        width={9}
+        height={35.5}
+        rx={3}
+        fill={C.core}
+        opacity={0.46}
+        stroke="none"
       />
-      <path d="M-52 -133C-52 -160 52 -160 52 -133Z" fill={C.metal} />
-      <path
-        d="M-38 -136C-34 -150 34 -150 38 -136"
-        fill="none"
-        stroke={C.core}
-        strokeWidth={3}
-        opacity={0.65}
+
+      {/* Top 360° optical LED status beacon cap */}
+      <rect x={-26} y={-117.5} width={52} height={6.5} rx={3.2} fill={C.dark} />
+      <rect
+        x={-18}
+        y={-115.8}
+        width={36}
+        height={3.1}
+        rx={1.55}
+        fill={statusColor}
+        stroke="none"
       />
-      <rect x={-4.5} y={-160} width={9} height={8} rx={1.5} fill={C.dark} />
+
+      {/* Recessed dark digital HMI faceplate + OLED screen */}
+      <rect
+        x={-26}
+        y={-105}
+        width={52}
+        height={31.5}
+        rx={4.2}
+        fill="#1e2530"
+        strokeWidth={1.6}
+      />
+      <rect
+        x={-22}
+        y={-101}
+        width={44}
+        height={19.5}
+        rx={2.2}
+        fill="#0b1220"
+        stroke="none"
+      />
+
+      {/* Live digital percentage readout + status dot + modulating bargraph */}
+      <text
+        x={-17.5}
+        y={-91.5}
+        fill={isOpen ? "#e0f2fe" : "#fca5a5"}
+        stroke="none"
+        fontSize={9.5}
+        fontWeight={800}
+        fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+        dominantBaseline="middle"
+      >
+        {pct}%
+      </text>
+      <circle cx={15.5} cy={-92} r={2.2} fill={statusColor} stroke="none" />
+      <rect
+        x={-17}
+        y={-86.2}
+        width={34}
+        height={3.2}
+        rx={1.6}
+        fill="#1e293b"
+        stroke="none"
+      />
+      <rect
+        x={-17}
+        y={-86.2}
+        width={barWidth}
+        height={3.2}
+        rx={1.6}
+        fill={isOpen ? "#38bdf8" : C.off}
+        stroke="none"
+        style={{ transition: "width .32s cubic-bezier(0.22, 1, 0.36, 1)" }}
+      />
+
+      {/* Local capacitive interface buttons */}
+      <circle cx={-11} cy={-77.2} r={2} fill={C.steel} stroke="none" />
+      <circle cx={0} cy={-77.2} r={2} fill={C.steel} stroke="none" />
+      <circle cx={11} cy={-77.2} r={2} fill={C.steel} stroke="none" />
+
+      {/* Forged body & end flanges */}
+      <ControlValveBodyCover pipeOd={pipeOd} />
     </g>
   );
 }
@@ -543,22 +645,21 @@ export function CentrifugalPump({
 }
 
 /* ------------------------------------------------------------------ */
-/* Pressurized feed-water supply station & conical tundish drain sump  */
+/* Simple feed-water supply reservoir & conical air-break drain funnel */
 /* ------------------------------------------------------------------ */
 
-/**Periodic wave path (period = 28 px) for smooth horizontal meniscus sliding. */
+/** Periodic wave path (period = 28 px) for smooth horizontal meniscus sliding. */
 function meniscusWavePath(x0: number, y: number, repeats: number): string {
   const segs: string[] = [`M${x0} ${y}`];
   for (let i = 0; i < repeats; i++) {
     const sx = x0 + i * 28;
-    segs.push(`Q${sx + 7} ${y - 2.2} ${sx + 14} ${y}T${sx + 28} ${y}`);
+    segs.push(`Q${sx + 7} ${y - 2} ${sx + 14} ${y}T${sx + 28} ${y}`);
   }
   segs.push(`V${y + 4}H${x0}Z`);
   return segs.join("");
 }
 
-const SOURCE_WAVE_D = meniscusWavePath(-110, -24.5, 5);
-const SINK_WAVE_D = meniscusWavePath(-64, 71, 5);
+const SOURCE_WAVE_D = meniscusWavePath(-62, -11.5, 4);
 
 /** Bolted outlet flange of `WaterSourceGlyph` — plant pipe joins directly here. */
 export function WaterSourceFlangeCover({
@@ -567,14 +668,15 @@ export function WaterSourceFlangeCover({
   pipeOd?: number;
 }) {
   const fh = Math.max(24, pipeOd / 2 + 11);
+  const fx = WATER_SOURCE_OUTLET_DX - 10;
   return (
     <g stroke={C.line} strokeWidth={2} strokeLinejoin="round">
-      <rect x={68} y={-fh} width={10} height={fh * 2} rx={2} fill={C.dark} />
+      <rect x={fx} y={-fh} width={10} height={fh * 2} rx={2} fill={C.dark} />
       <Bolts
         pts={[
-          [73, -fh + 5.5],
-          [73, 0],
-          [73, fh - 5.5],
+          [fx + 5, -fh + 5.5],
+          [fx + 5, 0],
+          [fx + 5, fh - 5.5],
         ]}
         r={1.8}
       />
@@ -583,11 +685,9 @@ export function WaterSourceFlangeCover({
 }
 
 /**
- * Pressurized process feed-water supply skid:
- * sub-floor mains riser → dished-head stainless break/feed tank with panoramic
- * water sight window → rising-stem handwheel isolation valve & bullseye flow
- * spinner → Bourdon pressure gauge → bolted outlet flange at `WATER_SOURCE_OUTLET_DX`
- * where the plant pipe bolts directly on without a stick-out stub seam.
+ * Clean, simple water supply reservoir:
+ * rounded stainless feed drum on a flat baseplate with a vertical water sight
+ * window, open/closed status LED, and bolted outlet flange at `WATER_SOURCE_OUTLET_DX`.
  */
 export function WaterSourceGlyph({
   open = true,
@@ -599,103 +699,66 @@ export function WaterSourceGlyph({
   pipeOd?: number;
 }) {
   const sightClipId = `bv-ws-sight-${useId().replace(/:/g, "")}`;
-  const wheelShift = open ? -5 : 4;
-  const manifoldOd = Math.max(28, pipeOd);
 
   return (
     <g stroke={C.line} strokeWidth={2} strokeLinejoin="round">
       <style>{SPIN_STYLE}</style>
       <defs>
         <clipPath id={sightClipId}>
-          <rect x={-73} y={-37} width={54} height={62} rx={4.5} />
+          <rect x={-26} y={-25} width={32} height={54} rx={4} />
         </clipPath>
       </defs>
 
-      {/* Sub-floor utility mains riser entering upward beneath the feed tank */}
-      <CoaxialStubV x={-46} y={70} h={24} od={22} />
-      <path
-        d="M-46 88V79M-49.5 82.5L-46 78.5L-42.5 82.5"
-        fill="none"
-        stroke={C.deep}
-        strokeWidth={1.8}
-        strokeLinecap="round"
-      />
-      <rect x={-57} y={70} width={22} height={5} fill={C.dark} />
-      <rect x={-64} y={92} width={36} height={8} rx={2} fill={C.dark} />
+      {/* Simple flat floor baseplate */}
+      <rect x={-56} y={56} width={92} height={9} rx={2} fill={C.dark} />
       <Bolts
         pts={[
-          [-57, 96],
-          [-35, 96],
+          [-44, 60.5],
+          [24, 60.5],
         ]}
-        r={1.7}
+        r={1.9}
       />
 
-      {/* Heavy steel skid baseplate + anchor bolts */}
-      <rect x={-94} y={60} width={164} height={10} rx={2} fill={C.dark} />
-      <Bolts
-        pts={[
-          [-82, 65],
-          [-10, 65],
-          [58, 65],
-        ]}
-        r={2}
+      {/* Short coaxial discharge throat behind tank wall & outlet flange */}
+      <CoaxialStubH
+        x={WATER_SOURCE_STUB_X}
+        y={0}
+        w={WATER_SOURCE_OUTLET_DX - WATER_SOURCE_STUB_X - 4}
+        od={pipeOd}
       />
 
-      {/* Welded vessel support legs & manifold pedestal */}
-      <path d="M-80 42H-66L-63 60H-83Z" fill={C.dark} />
-      <path d="M-26 42H-12L-9 60H-29Z" fill={C.dark} />
-      <rect x={17} y={20} width={10} height={40} fill={C.dark} />
-
-      {/* Pressurized stainless feed-water tank with torispherical dished heads */}
-      <path
-        d="M-88 -48C-88 -66 -68 -72 -46 -72C-24 -72 -4 -66 -4 -48V36C-4 52 -24 56 -46 56C-68 56 -88 52 -88 36Z"
-        fill={C.metal}
-      />
-      {/* Brushed cylindrical & dome specular highlights */}
+      {/* Rounded cylindrical stainless water reservoir + simple top cap */}
+      <rect x={-48} y={-56} width={76} height={112} rx={20} fill={C.metal} />
       <rect
-        x={-82}
-        y={-46}
-        width={16}
-        height={80}
-        rx={7}
+        x={-41}
+        y={-48}
+        width={13}
+        height={96}
+        rx={6}
         fill={C.core}
         opacity={0.48}
         stroke="none"
       />
-      <path
-        d="M-72 -58C-62 -66 -30 -66 -20 -58"
-        fill="none"
-        stroke={C.core}
-        strokeWidth={3}
-        opacity={0.6}
-      />
-      {/* Circumferential dished-head weld seams */}
-      <path
-        d="M-87 -48H-5M-87 36H-5"
-        stroke={C.deep}
-        strokeOpacity={0.42}
-        strokeWidth={1.6}
-      />
-      {/* Top sanitary breather / relief cap */}
-      <rect x={-53} y={-79} width={14} height={7} fill={C.dark} />
-      <rect x={-57} y={-85} width={22} height={6} rx={2.5} fill={C.steel} />
+      <rect x={-22} y={-62} width={24} height={6} rx={2.5} fill={C.dark} />
 
-      {/* Panoramic recessed borosilicate water level sight window */}
-      <rect x={-77} y={-41} width={62} height={70} rx={7} fill={C.dark} />
-      <rect x={-73} y={-37} width={54} height={62} rx={4.5} fill="#0f172a" />
-      <g clipPath={`url(#${sightClipId})`} stroke="none">
-        {/* Generous process-water reservoir column */}
-        <rect x={-74} y={-24} width={56} height={50} fill={C.water} />
+      {/* Vertical water sight window */}
+      <rect x={-29.5} y={-28.5} width={39} height={61} rx={6} fill={C.dark} />
+      <rect x={-26} y={-25} width={32} height={54} rx={4} fill="#0f172a" />
+      <g
+        clipPath={`url(#${sightClipId})`}
+        stroke="none"
+        style={{ opacity: open ? 1 : 0.42, transition: "opacity .25s ease" }}
+      >
+        <rect x={-28} y={-11} width={36} height={42} fill={C.water} />
         <rect
-          x={-74}
-          y={8}
-          width={56}
+          x={-28}
+          y={13}
+          width={36}
           height={18}
           fill={C.waterDeep}
-          opacity={0.55}
+          opacity={0.5}
         />
-        {/* Smoothly rippling or calm cyan liquid meniscus surface */}
-        {flowing ? (
+        {flowing && open ? (
           <path
             className="bv-meniscus-wave"
             d={SOURCE_WAVE_D}
@@ -704,160 +767,32 @@ export function WaterSourceGlyph({
           />
         ) : (
           <rect
-            x={-74}
-            y={-25}
-            width={56}
-            height={2.5}
+            x={-28}
+            y={-12}
+            width={36}
+            height={2.4}
             fill={C.waterCrest}
             opacity={0.92}
           />
         )}
-        {/* Rising mains supply micro-bubbles — fade smoothly instead of popping */}
-        <g
-          fill="#e0f2fe"
-          style={{
-            opacity: flowing ? 1 : 0,
-            transition: "opacity 0.28s ease",
-          }}
-        >
-          <circle className="bv-bubble" cx={-56} cy={22} r={2.2} />
-          <circle className="bv-bubble-2" cx={-41} cy={23} r={1.8} />
-          <circle className="bv-bubble-3" cx={-30} cy={21} r={2} />
-        </g>
-        {/* Vertical glass sheen */}
         <rect
-          x={-70}
-          y={-34}
-          width={7}
-          height={56}
-          rx={3.5}
+          x={-23}
+          y={-22}
+          width={5}
+          height={48}
+          rx={2.5}
           fill="#ffffff"
-          opacity={0.22}
-        />
-      </g>
-      {/* Sight glass graduation ticks */}
-      <path
-        d="M-26 -25H-21M-26 -13H-21M-26 -1H-21M-26 11H-21"
-        stroke="#e2e8f0"
-        strokeOpacity={0.62}
-        strokeWidth={1.4}
-      />
-
-      {/* Coaxial discharge header neck — fully masks connected plant-pipe tipOverlap */}
-      <CoaxialStubH x={-4} y={0} w={74} od={manifoldOd} />
-      <rect x={-6.5} y={-19} width={5} height={38} rx={1.5} fill={C.dark} />
-
-      {/* Forged inline isolation valve body & bullseye sight-flow indicator */}
-      <rect x={6} y={-20} width={32} height={40} rx={5} fill={C.metal} />
-      <circle cx={22} cy={0} r={12} fill={C.dark} />
-      <circle cx={22} cy={0} r={9} fill="#0f172a" strokeWidth={1.5} />
-      {open ? (
-        <>
-          <circle
-            cx={22}
-            cy={0}
-            r={8}
-            fill={C.water}
-            opacity={0.88}
-            stroke="none"
-          />
-          <g transform="translate(22 0)">
-            <g className={flowing ? "bv-rotor-spin" : undefined}>
-              <path
-                d="M-5.8 0H5.8M0 -5.8V5.8M-4.1 -4.1L4.1 4.1M-4.1 4.1L4.1 -4.1"
-                stroke="#f8fafc"
-                strokeWidth={1.7}
-                strokeLinecap="round"
-              />
-              <circle cx={0} cy={0} r={2.6} fill={C.steel} strokeWidth={1.2} />
-            </g>
-          </g>
-        </>
-      ) : (
-        /* Closed wedge gate visibly blocking the supply throat */
-        <g>
-          <rect
-            x={15.5}
-            y={-8}
-            width={13}
-            height={16}
-            rx={1.5}
-            fill={C.dark}
-            strokeWidth={1.5}
-          />
-          <path d="M18 -4L26 4M26 -4L18 4" stroke={C.off} strokeWidth={1.8} />
-        </g>
-      )}
-
-      {/* Stationary lower stem anchored deep inside the gland (never detaches!) */}
-      <rect x={19.4} y={-50} width={5.2} height={22} fill={C.steel} />
-      {/* Valve bonnet, packing gland & stem travel ticks */}
-      <rect x={10} y={-27} width={24} height={7} rx={1.5} fill={C.dark} />
-      <rect x={15} y={-36} width={14} height={9} fill={C.metal} />
-      <path
-        d="M10 -54H14M10 -48H14M10 -42H14"
-        stroke={C.deep}
-        strokeWidth={1.6}
-      />
-      {/* Rising upper stem + spoked handwheel (single CSS transform — no double shift) */}
-      <g
-        style={{
-          transform: `translateY(${wheelShift}px)`,
-          transition: "transform .32s cubic-bezier(0.22, 1, 0.36, 1)",
-        }}
-      >
-        <rect x={19.4} y={-58} width={5.2} height={18} fill={C.steel} />
-        <path
-          d="M9 -58L22 -52L35 -58"
-          fill="none"
-          stroke={C.dark}
-          strokeWidth={2.4}
-        />
-        <rect x={5} y={-64} width={34} height={6.5} rx={3.2} fill={C.dark} />
-        <rect
-          x={17.5}
-          y={-68}
-          width={9}
-          height={4.5}
-          rx={1.5}
-          fill={open ? C.on : C.off}
+          opacity={0.2}
         />
       </g>
 
-      {/* Downstream Bourdon supply pressure gauge & status LED */}
-      <rect x={51} y={-31} width={6} height={16} fill={C.dark} />
-      <circle cx={54} cy={-44} r={13.5} fill={C.steel} />
-      <circle cx={54} cy={-44} r={10} fill="#f8fafc" strokeWidth={1.3} />
-      <path
-        d="M47.5 -48A8 8 0 0 1 60.5 -48"
-        fill="none"
-        stroke={C.on}
-        strokeOpacity={0.38}
-        strokeWidth={2}
-      />
-      <g transform="translate(54 -44)">
-        <g
-          style={{
-            transform: `rotate(${open ? 44 : -48}deg)`,
-            transformOrigin: "0 0",
-            transition: "transform .36s cubic-bezier(0.22, 1, 0.36, 1)",
-          }}
-        >
-          <path
-            d="M0 0V-7.8"
-            stroke={open ? C.on : C.off}
-            strokeWidth={2.1}
-            strokeLinecap="round"
-          />
-        </g>
-      </g>
-      <circle cx={54} cy={-44} r={2} fill={C.deep} stroke="none" />
+      {/* Open / closed status LED */}
       <circle
-        cx={53}
-        cy={7.5}
-        r={3.2}
-        fill={open ? C.on : C.off}
-        strokeWidth={1.4}
+        cx={-10}
+        cy={-41}
+        r={3.8}
+        fill={open ? "#3dd68c" : C.off}
+        strokeWidth={1.5}
       />
 
       {/* Bolted outlet flange — plant pipe joins flush here */}
@@ -868,10 +803,8 @@ export function WaterSourceGlyph({
 
 /**
  * Foremost elements of `WaterSinkGlyph` repainted over the live water path in
- * `PipeFittingNode`: bolted inlet flange, 90° brushed-stainless gooseneck elbow,
- * discharge nozzle collar, impact splash inside the funnel mouth, and the front
- * 3D conical stainless shell of the tundish funnel (so the falling water jet
- * visibly plunges *into* the dark oval funnel mouth).
+ * `PipeFittingNode`: bolted inlet flange, 90° downturned spout, subtle ripple,
+ * and the front conical shell of the drain funnel.
  */
 export function WaterSinkForegroundCover({
   pipeOd = OUTFLOW_PIPE_OD,
@@ -881,23 +814,14 @@ export function WaterSinkForegroundCover({
   flowing?: boolean;
 }) {
   const fh = Math.max(24, pipeOd / 2 + 11);
-  const nw = pipeOd + 10;
-  const collarHalf = pipeOd / 2 + 2.8;
+  const nw = pipeOd + 6;
   const elbowD = `M${WATER_SINK_FLANGE_X + 10} 0H${WATER_SINK_BEND_START_X}A${WATER_SINK_BEND_R} ${WATER_SINK_BEND_R} 0 0 1 ${WATER_SINK_SPOUT_X} ${WATER_SINK_BEND_R}`;
+  const funnelRx = 36;
 
   return (
     <g stroke={C.line} strokeWidth={2} strokeLinejoin="round">
-      {/* Forged 90° downturned gooseneck drain elbow + tangent weld collar */}
+      {/* 90° downturned drain spout */}
       <CoaxialCurve d={elbowD} od={pipeOd} />
-      <rect
-        x={WATER_SINK_BEND_START_X - 3.5}
-        y={-collarHalf}
-        width={4}
-        height={collarHalf * 2}
-        rx={1.1}
-        fill={C.dark}
-        strokeWidth={1.4}
-      />
 
       {/* Bolted inlet flange — incoming plant pipe bolts directly here */}
       <rect
@@ -917,94 +841,72 @@ export function WaterSinkForegroundCover({
         r={1.8}
       />
 
-      {/* Machined downturned discharge nozzle collar */}
+      {/* Simple clean spout tip cuff */}
       <rect
         x={WATER_SINK_SPOUT_X - nw / 2}
-        y={WATER_SINK_SPOUT_TIP_Y - 6}
+        y={WATER_SINK_SPOUT_TIP_Y - 4.5}
         width={nw}
-        height={6.5}
-        rx={2}
+        height={4.8}
+        rx={1.5}
         fill={C.dark}
       />
-      <Bolts
-        pts={[
-          [WATER_SINK_SPOUT_X - nw / 2 + 4, WATER_SINK_SPOUT_TIP_Y - 2.75],
-          [WATER_SINK_SPOUT_X + nw / 2 - 4, WATER_SINK_SPOUT_TIP_Y - 2.75],
-        ]}
-        r={1.5}
-      />
 
-      {/* Impact splash ring & droplets inside the open oval funnel mouth */}
+      {/* Subtle ripple inside the funnel mouth when water is falling */}
       {flowing ? (
-        <g stroke="none">
-          <g transform={`translate(${WATER_SINK_SPOUT_X} ${WATER_SINK_FUNNEL_Y + 0.8})`}>
-            <ellipse
-              className="bv-sump-ripple"
-              cx={0}
-              cy={0}
-              rx={13}
-              ry={2.2}
-              fill={C.waterCrest}
-            />
-          </g>
-          <circle
-            cx={WATER_SINK_SPOUT_X - 10}
-            cy={WATER_SINK_FUNNEL_Y - 4.5}
-            r={1.9}
-            fill={C.waterCrest}
-          />
-          <circle
-            cx={WATER_SINK_SPOUT_X + 10.5}
-            cy={WATER_SINK_FUNNEL_Y - 4}
-            r={1.7}
+        <g
+          transform={`translate(${WATER_SINK_SPOUT_X} ${WATER_SINK_FUNNEL_Y + 0.8})`}
+          stroke="none"
+        >
+          <ellipse
+            className="bv-sump-ripple"
+            cx={0}
+            cy={0}
+            rx={11}
+            ry={2}
             fill={C.waterCrest}
           />
         </g>
       ) : null}
 
-      {/* Front 3D conical stainless shell of the tundish funnel (occludes jet below rim) */}
+      {/* Front conical stainless shell of the drain funnel */}
       <path
-        d={`M-38 ${WATER_SINK_FUNNEL_Y}A44 6.8 0 0 0 50 ${WATER_SINK_FUNNEL_Y}L22 53.5H-10Z`}
+        d={`M${WATER_SINK_SPOUT_X - funnelRx} ${WATER_SINK_FUNNEL_Y}A${funnelRx} 5.8 0 0 0 ${WATER_SINK_SPOUT_X + funnelRx} ${WATER_SINK_FUNNEL_Y}L${WATER_SINK_SPOUT_X + 11} 53.5H${WATER_SINK_SPOUT_X - 11}Z`}
         fill={C.metal}
       />
       <path
-        d="M-28 40.6Q-17 42.4 -6 43L-1 52.5H-8.5Z"
+        d={`M${WATER_SINK_SPOUT_X - 26} ${WATER_SINK_FUNNEL_Y + 3.2}Q${WATER_SINK_SPOUT_X - 16} ${WATER_SINK_FUNNEL_Y + 4.8} ${WATER_SINK_SPOUT_X - 6} ${WATER_SINK_FUNNEL_Y + 5.2}L${WATER_SINK_SPOUT_X - 2} 52.5H${WATER_SINK_SPOUT_X - 9}Z`}
         fill={C.core}
-        opacity={0.55}
+        opacity={0.52}
         stroke="none"
       />
       <path
-        d={`M-38 ${WATER_SINK_FUNNEL_Y}A44 6.8 0 0 0 50 ${WATER_SINK_FUNNEL_Y}`}
+        d={`M${WATER_SINK_SPOUT_X - funnelRx} ${WATER_SINK_FUNNEL_Y}A${funnelRx} 5.8 0 0 0 ${WATER_SINK_SPOUT_X + funnelRx} ${WATER_SINK_FUNNEL_Y}`}
         fill="none"
         stroke={C.dark}
-        strokeWidth={3.2}
+        strokeWidth={2.8}
       />
       <path
-        d={`M-38 ${WATER_SINK_FUNNEL_Y}A44 6.8 0 0 0 50 ${WATER_SINK_FUNNEL_Y}`}
+        d={`M${WATER_SINK_SPOUT_X - funnelRx} ${WATER_SINK_FUNNEL_Y}A${funnelRx} 5.8 0 0 0 ${WATER_SINK_SPOUT_X + funnelRx} ${WATER_SINK_FUNNEL_Y}`}
         fill="none"
         stroke={C.line}
-        strokeWidth={1.5}
+        strokeWidth={1.4}
       />
-
-      {/* Bolted funnel-to-sump throat collar */}
-      <rect x={-14} y={52.5} width={40} height={6} rx={1.8} fill={C.dark} />
-      <Bolts
-        pts={[
-          [-8, 55.5],
-          [20, 55.5],
-        ]}
-        r={1.6}
+      <rect
+        x={WATER_SINK_SPOUT_X - 13}
+        y={52}
+        width={26}
+        height={4.5}
+        rx={1.4}
+        fill={C.dark}
       />
     </g>
   );
 }
 
 /**
- * Sanitary air-break conical drain tundish & grounded effluent sump receiver:
- * bolted inlet flange at `WATER_SINK_INLET_DX` → 90° downturned brushed-stainless
- * gooseneck spout → open air-break water drop → sculpted 3D conical stainless
- * drain funnel → cylindrical stainless sump trap pot with borosilicate sight
- * glass & flow indicator → bolted floor curb & sub-floor sewer drop (`↓`).
+ * Simple air-break conical drain sink:
+ * bolted inlet flange at `WATER_SINK_INLET_DX` → 90° downturned spout → open
+ * air-break drop → conical stainless drain funnel on a flat floor flange.
  */
 export function WaterSinkGlyph({
   pipeOd = OUTFLOW_PIPE_OD,
@@ -1016,147 +918,42 @@ export function WaterSinkGlyph({
   /** Static jet shown in compact Device Library preview tiles. */
   previewFlow?: boolean;
 }) {
-  const sumpClipId = `bv-wk-sump-${useId().replace(/:/g, "")}`;
   const active = flowing || previewFlow;
   const previewJetW = Math.max(8, pipeOd * 0.44);
 
   return (
     <g stroke={C.line} strokeWidth={2} strokeLinejoin="round">
       <style>{SPIN_STYLE}</style>
-      <defs>
-        <clipPath id={sumpClipId}>
-          <rect x={-29} y={64.5} width={56} height={19} rx={3.5} />
-        </clipPath>
-      </defs>
 
-      {/* Sub-floor sewer trap discharge drop pipe & bolted floor flange */}
-      <CoaxialStubV x={6} y={97} h={17} od={22} />
-      <path
-        d="M6 103V110.5M2.8 107.3L6 111L9.2 107.3"
-        fill="none"
-        stroke={C.deep}
-        strokeWidth={1.8}
-        strokeLinecap="round"
-      />
-      <rect x={-5} y={97} width={22} height={4} fill={C.dark} />
-      <rect x={-12} y={112.5} width={36} height={6.5} rx={2} fill={C.dark} />
+      {/* Short vertical drain stem + simple flat floor flange */}
+      <CoaxialStubV x={WATER_SINK_SPOUT_X} y={53} h={13} od={20} />
+      <rect x={-26} y={65} width={60} height={9} rx={2} fill={C.dark} />
       <Bolts
         pts={[
-          [-5, 115.75],
-          [17, 115.75],
+          [-16, 69.5],
+          [24, 69.5],
         ]}
-        r={1.7}
+        r={1.8}
       />
 
-      {/* Heavy bolted floor curb plate */}
-      <rect x={-52} y={89.5} width={116} height={8.5} rx={2} fill={C.dark} />
-      <Bolts
-        pts={[
-          [-42, 93.75],
-          [54, 93.75],
-        ]}
-        r={1.9}
-      />
-
-      {/* Top-right sump shoulder air-vent breather cap */}
-      <rect x={36} y={54} width={10} height={4.5} fill={C.dark} />
-      <rect x={34} y={50} width={14} height={4.2} rx={1.8} fill={C.steel} />
-
-      {/* Symmetrical grounded stainless cylindrical sump trap pot */}
-      <rect x={-42} y={58} width={96} height={32} rx={8} fill={C.metal} />
-      <rect
-        x={-37}
-        y={61}
-        width={11}
-        height={26}
-        rx={4}
-        fill={C.core}
-        opacity={0.48}
-        stroke="none"
-      />
-
-      {/* Integrated flow sensor bezel & status LED on sump face */}
-      <circle cx={41.5} cy={74} r={6.5} fill={C.dark} strokeWidth={1.6} />
-      <circle
-        cx={41.5}
-        cy={74}
-        r={3.3}
-        fill={active ? C.on : C.idle}
-        strokeWidth={1.3}
-      />
-
-      {/* Borosilicate sump sight window with smooth water rise & meniscus wave */}
-      <rect x={-32} y={62} width={62} height={24} rx={5.5} fill={C.dark} />
-      <rect x={-29} y={64.5} width={56} height={19} rx={3.5} fill="#0f172a" />
-      <g clipPath={`url(#${sumpClipId})`} stroke="none">
-        <g
-          style={{
-            transform: `translateY(${active ? -3.5 : 0}px)`,
-            transition: "transform 0.38s ease",
-          }}
-        >
-          <rect x={-31} y={72} width={60} height={18} fill={C.water} />
-          <rect
-            x={-31}
-            y={79}
-            width={60}
-            height={11}
-            fill={C.waterDeep}
-            opacity={0.58}
-          />
-          {flowing ? (
-            <path
-              className="bv-meniscus-wave"
-              d={SINK_WAVE_D}
-              fill={C.waterCrest}
-              opacity={0.94}
-            />
-          ) : (
-            <rect
-              x={-31}
-              y={71}
-              width={60}
-              height={2.2}
-              fill={C.waterCrest}
-              opacity={0.92}
-            />
-          )}
-        </g>
-        <rect
-          x={-27}
-          y={66}
-          width={6}
-          height={16}
-          rx={2.5}
-          fill="#ffffff"
-          opacity={0.18}
-        />
-      </g>
-      <path
-        d="M20 69H24M20 74.5H24M20 80H24"
-        stroke="#e2e8f0"
-        strokeOpacity={0.58}
-        strokeWidth={1.3}
-      />
-
-      {/* Rear rim & dark open mouth of the 3D conical stainless tundish funnel */}
+      {/* Rear rim & dark open mouth of the conical drain funnel */}
       <ellipse
         cx={WATER_SINK_SPOUT_X}
         cy={WATER_SINK_FUNNEL_Y}
-        rx={44}
-        ry={6.8}
+        rx={36}
+        ry={5.8}
         fill={C.dark}
       />
       <ellipse
         cx={WATER_SINK_SPOUT_X}
         cy={WATER_SINK_FUNNEL_Y + 0.4}
-        rx={39.5}
-        ry={4.8}
+        rx={32}
+        ry={4}
         fill="#0f172a"
         stroke="none"
       />
 
-      {/* Library-tile preview jet plunging into the open oval funnel mouth */}
+      {/* Library-tile preview jet plunging into the open funnel mouth */}
       {previewFlow ? (
         <rect
           x={WATER_SINK_SPOUT_X - previewJetW / 2}
@@ -1168,7 +965,7 @@ export function WaterSinkGlyph({
         />
       ) : null}
 
-      {/* Foremost elbow, inlet flange, nozzle collar, splash & front funnel cone */}
+      {/* Foremost elbow, inlet flange, spout cuff, ripple & front funnel cone */}
       <WaterSinkForegroundCover pipeOd={pipeOd} flowing={active} />
     </g>
   );
@@ -1851,6 +1648,148 @@ export function DoseSourceGlyph({
 /* External cross-flow membrane cell                                   */
 /* ------------------------------------------------------------------ */
 
+export function MembraneCellCover({
+  open = true,
+  pipeOd = OUTFLOW_PIPE_OD,
+  catalyzed = false,
+  fouled = false,
+}: {
+  open?: boolean;
+  pipeOd?: number;
+  catalyzed?: boolean;
+  fouled?: boolean;
+}) {
+  const flangeH = Math.max(42, pipeOd + 16);
+  const fh = flangeH / 2;
+  const flangeW = Math.max(42, pipeOd + 16);
+  const fw = flangeW / 2;
+  const membraneFill = fouled ? "#eab308" : "#f8fafc";
+  const statusColor = fouled ? "#f04438" : open ? "#3dd68c" : C.idle;
+
+  return (
+    <g stroke={C.line} strokeWidth={2} strokeLinejoin="round">
+      {/* Bolted port flanges */}
+      <rect x={-70} y={-fh} width={10} height={flangeH} rx={2} fill={C.dark} />
+      <rect x={60} y={-fh} width={10} height={flangeH} rx={2} fill={C.dark} />
+      <rect x={-fw} y={-74} width={flangeW} height={10} rx={2} fill={C.dark} />
+      <Bolts
+        pts={[
+          [-65, -fh + 5.5],
+          [-65, fh - 5.5],
+          [65, -fh + 5.5],
+          [65, fh - 5.5],
+          [-fw + 5.5, -69],
+          [fw - 5.5, -69],
+        ]}
+        r={1.7}
+      />
+
+      {/* Bioreactor-matched cross-flow housing + `#c8ccd2` chamber backdrop */}
+      <rect x={-60} y={-64} width={120} height={128} rx={18} fill="#a1a1aa" />
+      <rect
+        x={-48}
+        y={-52}
+        width={96}
+        height={104}
+        rx={10}
+        fill="#c8ccd2"
+        stroke="#71717a"
+        strokeWidth={1.3}
+      />
+
+      {/* Retentate feed channel (left) & clean permeate channel (right) */}
+      <rect
+        x={-46}
+        y={-50}
+        width={39}
+        height={100}
+        rx={7}
+        fill={C.water}
+        opacity={0.88}
+        stroke="none"
+      />
+      <rect
+        x={7}
+        y={-50}
+        width={39}
+        height={100}
+        rx={7}
+        fill={C.waterCrest}
+        opacity={open ? 0.72 : 0.22}
+        stroke="none"
+      />
+
+      {/* Multi-fiber / sheet membrane barrier + stainless potting caps */}
+      <rect
+        x={-6}
+        y={-48}
+        width={12}
+        height={96}
+        rx={2}
+        fill={membraneFill}
+        strokeWidth={1.5}
+      />
+      <line
+        x1={0}
+        y1={-46}
+        x2={0}
+        y2={46}
+        stroke={open ? C.water : "#94a3b8"}
+        strokeWidth={1.4}
+        strokeDasharray="4 3"
+      />
+      {catalyzed ? (
+        <rect
+          x={-6}
+          y={-48}
+          width={4}
+          height={96}
+          fill="#a855f7"
+          opacity={0.72}
+          stroke="none"
+        />
+      ) : null}
+      <rect x={-9} y={-51} width={18} height={6} rx={1.5} fill={C.dark} strokeWidth={1.4} />
+      <rect x={-9} y={45} width={18} height={6} rx={1.5} fill={C.dark} strokeWidth={1.4} />
+
+      {/* Permeation direction chevrons across membrane */}
+      {open ? (
+        <g fill="none" stroke="#f8fafc" strokeWidth={1.8} strokeLinecap="round">
+          <path d="M-17 -22H16M11.5 -25.5L16.5 -22L11.5 -18.5" />
+          <path d="M-17 0H16M11.5 -3.5L16.5 0L11.5 3.5" />
+          <path d="M-17 22H16M11.5 18.5L16.5 22L11.5 25.5" />
+        </g>
+      ) : null}
+
+      {/* Base skid plate + corner clamping bolts */}
+      <rect x={-46} y={64} width={92} height={9} rx={2} fill={C.dark} />
+      <Bolts
+        pts={[
+          [-52, -55],
+          [52, -55],
+          [-52, 55],
+          [52, 55],
+        ]}
+        r={2}
+      />
+
+      {/* Yellow industrial TMP transmitter badge on top-right shoulder */}
+      <rect
+        x={27}
+        y={-76}
+        width={22}
+        height={14}
+        rx={3}
+        fill="#e8b923"
+        stroke="#c99212"
+        strokeWidth={1.4}
+      />
+      <rect x={31} y={-73} width={14} height={8} rx={1.5} fill="#1a1a1a" stroke="none" />
+      <circle cx={38} cy={-69} r={2.4} fill={statusColor} stroke="none" />
+    </g>
+  );
+}
+
 export function MembraneCellGlyph({
   open = true,
   pipeOd = OUTFLOW_PIPE_OD,
@@ -1862,110 +1801,17 @@ export function MembraneCellGlyph({
   catalyzed?: boolean;
   fouled?: boolean;
 }) {
-  const flangeH = Math.max(40, pipeOd + 16);
-  const fh = flangeH / 2;
-  const flangeW = Math.max(40, pipeOd + 16);
-  const fw = flangeW / 2;
-  const membraneFill = fouled ? "#eab308" : "#f8fafc";
-
   return (
     <g stroke={C.line} strokeWidth={2} strokeLinejoin="round">
       {/* Feed (left), Permeate (right), Retentate recirculation (top) */}
       <CoaxialStubH x={-EQUIPMENT_HALF} y={0} w={56} od={pipeOd} />
       <CoaxialStubH x={64} y={0} w={56} od={pipeOd} />
       <CoaxialStubV x={0} y={-EQUIPMENT_HALF} h={52} od={pipeOd} />
-
-      {/* Port flanges */}
-      <rect x={-72} y={-fh} width={10} height={flangeH} rx={2} fill={C.dark} />
-      <rect x={62} y={-fh} width={10} height={flangeH} rx={2} fill={C.dark} />
-      <rect x={-fw} y={-76} width={flangeW} height={10} rx={2} fill={C.dark} />
-
-      {/* Stainless / acrylic cross-flow module frame */}
-      <rect x={-62} y={-66} width={124} height={132} rx={10} fill={C.metal} />
-      <rect x={-52} y={-56} width={104} height={112} rx={6} fill="#0f172a" />
-
-      {/* Feed / retentate chamber (left) vs Permeate chamber (right) */}
-      <rect
-        x={-50}
-        y={-54}
-        width={44}
-        height={108}
-        rx={4}
-        fill={C.water}
-        opacity={0.85}
-        stroke="none"
-      />
-      <rect
-        x={6}
-        y={-54}
-        width={44}
-        height={108}
-        rx={4}
-        fill="#38bdf8"
-        opacity={open ? 0.78 : 0.28}
-        stroke="none"
-      />
-
-      {/* Membrane barrier + optional immobilized photocatalyst layer */}
-      <rect
-        x={-6}
-        y={-54}
-        width={12}
-        height={108}
-        rx={2}
-        fill={membraneFill}
-        strokeWidth={1.6}
-      />
-      {catalyzed ? (
-        <rect
-          x={-6}
-          y={-54}
-          width={4.5}
-          height={108}
-          fill="#a855f7"
-          opacity={0.78}
-          stroke="none"
-        />
-      ) : null}
-
-      {/* Permeation direction chevrons across membrane */}
-      {open ? (
-        <g fill="none" stroke="#e0f2fe" strokeWidth={2} strokeLinecap="round">
-          <path d="M-16 -24 H16 M11 -28 L17 -24 L11 -20" />
-          <path d="M-16 0 H16 M11 -4 L17 0 L11 4" />
-          <path d="M-16 24 H16 M11 20 L17 24 L11 28" />
-        </g>
-      ) : null}
-
-      {/* Glass specular highlight */}
-      <rect
-        x={-48}
-        y={-52}
-        width={14}
-        height={104}
-        rx={3}
-        fill="#ffffff"
-        opacity={0.14}
-        stroke="none"
-      />
-
-      {/* Bottom clamping tie-rod & status / TMP indicator */}
-      <rect x={-48} y={66} width={96} height={10} rx={2.5} fill={C.dark} />
-      <Bolts
-        pts={[
-          [-55, -58],
-          [55, -58],
-          [-55, 58],
-          [55, 58],
-        ]}
-        r={2.2}
-      />
-      <circle
-        cx={34}
-        cy={-40}
-        r={5.5}
-        fill={fouled ? C.off : open ? C.on : C.idle}
-        strokeWidth={1.4}
+      <MembraneCellCover
+        open={open}
+        pipeOd={pipeOd}
+        catalyzed={catalyzed}
+        fouled={fouled}
       />
     </g>
   );
@@ -1984,7 +1830,7 @@ export function EquipmentLibraryPreview({
 }) {
   if (kind === "valve") {
     return (
-      <svg width={height} height={height} viewBox="-126 -170 252 222" aria-hidden="true">
+      <svg width={height} height={height} viewBox="-126 -128 252 176" aria-hidden="true">
         <ControlValveGlyph open={true} pipeOd={28} />
       </svg>
     );
@@ -1998,14 +1844,14 @@ export function EquipmentLibraryPreview({
   }
   if (kind === "water_source") {
     return (
-      <svg width={height} height={height} viewBox="-102 -92 188 200" aria-hidden="true">
+      <svg width={height} height={height} viewBox="-68 -70 136 144" aria-hidden="true">
         <WaterSourceGlyph open={true} pipeOd={28} />
       </svg>
     );
   }
   if (kind === "water_sink") {
     return (
-      <svg width={height} height={height} viewBox="-74 -34 148 160" aria-hidden="true">
+      <svg width={height} height={height} viewBox="-66 -34 118 116" aria-hidden="true">
         <WaterSinkGlyph previewFlow={true} pipeOd={28} />
       </svg>
     );

@@ -133,6 +133,8 @@ export type BioreactorLayout = {
     width: number;
     height: number;
     shaftHeight: number;
+    /** Local Y of the outer vessel lid inside `.agitator` (motor mount datum). */
+    lidOffsetPx: number;
     stageWidth: number;
     stageHeight: number;
     upperTop: number;
@@ -287,8 +289,12 @@ function portSide(sign: number, straight: PipePortSide): PipePortSide {
   return sign < 0 ? "left" : "right";
 }
 
-/** Height of the fill riser's elbow above the lid. */
-export const FILL_RISER_ABOVE_LID = 96;
+/** Height of the lengthened stirrer shaft above the outer vessel lid. */
+export const STIRRER_SHAFT_ABOVE_LID = 62;
+/** Total height of the overhead stirrer motor assembly above the outer lid. */
+export const STIRRER_MOTOR_TOP_ABOVE_LID = 120;
+/** Height of the fill riser's elbow above the lid (clears the overhead stirrer motor). */
+export const FILL_RISER_ABOVE_LID = 136;
 /** Bottom drain: vertical drop below the vessel before the elbow. */
 const OUTFLOW_DROP = 100;
 
@@ -475,8 +481,8 @@ export function buildBottomOutflow({
 
 /** Dose valve centerline beside a lid fill nozzle (clear of its run and flowmeter). */
 export function doseTipXBesideFill(fillCenterX: number, fillPipeOd: number): number {
-  const doseClearFromFill = 24;
-  return fillCenterX + fillPipeOd / 2 + doseClearFromFill + 10;
+  const doseClearFromFill = 18;
+  return fillCenterX + fillPipeOd / 2 + doseClearFromFill + 9;
 }
 
 /**
@@ -500,7 +506,7 @@ export function buildLidDoseValve({
 }): { dose: BioreactorLayout["dose"]; port: PipePort } {
   const doseValveAboveLid = 36;
   const doseSvgPad = 18;
-  const doseInletLen = 28;
+  const doseInletLen = 24;
   const doseSvgTop = lidY - doseValveAboveLid - doseSvgPad;
   const doseSvgBottom = Math.max(tipAbsY + 24, lidY + 40);
   const doseSvgHeight = doseSvgBottom - doseSvgTop;
@@ -587,7 +593,7 @@ export function layoutFromGeometry(
   const vesselCenterX = chamberLeft + outerW / 2;
   const agitatorWidth = clamp(innerW * 0.54, MIN_AGITATOR_WIDTH, MAX_AGITATOR_WIDTH);
   const agitatorLeft = vesselCenterX - agitatorWidth / 2;
-  const agitatorTop = chamberTop - 40;
+  const agitatorTop = chamberTop - STIRRER_SHAFT_ABOVE_LID;
   const stageHeight = clamp(agitatorWidth * 0.34, 48, 72);
   const stageWidth = clamp(agitatorWidth * 0.97, 80, MAX_BLADE_SPAN);
 
@@ -615,10 +621,10 @@ export function layoutFromGeometry(
     sensorTipY - sensorTop,
   );
   const chamberRight = chamberLeft + outerW;
-  const sensorRight1 = wrapperWidth - (chamberRight - innerW * 0.22);
-  const sensorRight2 = wrapperWidth - (chamberRight - innerW * 0.14);
-  /** Headspace TX on the flat apex of the lid, left of the agitator. */
-  const pressureLeft = vesselCenterX - 58;
+  const sensorRight1 = wrapperWidth - (chamberRight - innerW * 0.18);
+  const sensorRight2 = wrapperWidth - (chamberRight - innerW * 0.11);
+  /** Headspace TX on the flat apex of the lid, left of the agitator lantern. */
+  const pressureLeft = vesselCenterX - 62;
   const pressureTop = chamberTop - 42;
   /** Tip height from dish floor as a fraction of the full water column. */
   const sensorTipFrac = Math.max(0, (waterBottomAbs - sensorTipY) / waterH);
@@ -649,15 +655,14 @@ export function layoutFromGeometry(
   const aeratorHorizY = aeratorSvgTop + 14;
   const aeratorSvgH = outerH + 88;
 
-  // Flat lid apex (outer + inner): x ∈ [chamberLeft+radius, chamberRight−radius]
-  // = [189, 253]. Shaft is 6px wide at vesselCenterX — place fill OD clear of it.
+  // Lid fill penetration sits clear of the overhead stirrer motor housing.
   const fillPipeOd = pipeSizeDrawOd(
     piping.standard,
     piping.inletSize,
     FILL_PIPE_OD
   );
   const shaftHalf = 3;
-  const fillGapFromShaft = 8;
+  const fillGapFromShaft = 29;
   const fillCenterX =
     vesselCenterX + shaftHalf + fillGapFromShaft + fillPipeOd / 2;
   const fill = buildLidFillInlet({
@@ -665,8 +670,8 @@ export function layoutFromGeometry(
     lidY: chamberTop,
     // Stop the nozzle at the inner lid face — do not poke a metal tip into the water body.
     tipY: waterTop + 2,
-    // Tall vertical riser above the lid so the flowmeter sits clear of the
-    // dose injection valve beside the nozzle (elbow / straight share this).
+    // Tall vertical riser above the lid so the elbow & flowmeter clear the
+    // overhead stirrer motor and dose injection valve.
     elbowY: chamberTop - FILL_RISER_ABOVE_LID,
     direction: piping.inlet,
     pipeOd: fillPipeOd,
@@ -684,7 +689,7 @@ export function layoutFromGeometry(
     dripTravel: waterH * 0.95,
   });
 
-  const wrapperMarginTop = 200;
+  const wrapperMarginTop = 272;
   const wrapperMarginLeft = 175;
 
   const cardWidth = 800;
@@ -717,6 +722,7 @@ export function layoutFromGeometry(
     "--br-agitator-top": `${agitatorTop}px`,
     "--br-agitator-w": `${agitatorWidth}px`,
     "--br-agitator-h": `${agitatorHeight}px`,
+    "--br-agitator-lid-y": `${STIRRER_SHAFT_ABOVE_LID}px`,
     "--br-shaft-h": `${shaftHeight}px`,
     "--br-stage-w": `${stageWidth}px`,
     "--br-stage-h": `${stageHeight}px`,
@@ -789,6 +795,7 @@ export function layoutFromGeometry(
       width: agitatorWidth,
       height: agitatorHeight,
       shaftHeight,
+      lidOffsetPx: STIRRER_SHAFT_ABOVE_LID,
       stageWidth,
       stageHeight,
       upperTop,

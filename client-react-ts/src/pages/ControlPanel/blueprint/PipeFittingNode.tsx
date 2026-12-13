@@ -24,11 +24,13 @@ import { PIPE_FILL, PIPE_METAL } from "../../../components/pressure-vessel/pipe-
 import {
   AirCompressorGlyph,
   CentrifugalPumpGlyph,
+  ControlValveBodyCover,
   ControlValveGlyph,
   DoseUtilityGlyph,
   type DoseUtilityMode,
   JacketUtilityGlyph,
   type JacketUtilityMode,
+  MembraneCellCover,
   MembraneCellGlyph,
   WaterSinkForegroundCover,
   WaterSinkGlyph,
@@ -890,40 +892,10 @@ function FittingDrawing({
                 ) : null}
               </g>
               {waterElements}
-              {/* Repaint closed globe / pump casing above the water line so only stubs show fluid */}
+              {/* Repaint closed valve / pump casing above the water line so only stubs show fluid */}
               {config.kind === "valve" ? (
-                <g
-                  transform={`translate(${cx} ${cy})`}
-                  stroke={PIPE_METAL.stroke}
-                  strokeWidth={2}
-                  filter={metalShadow}
-                >
-                  <path
-                    d="M-50 -16C-35 -16 -34 -33 0 -33S35 -16 50 -16V16C35 16 34 33 0 33S-35 16 -50 16Z"
-                    fill={PIPE_METAL.base}
-                  />
-                  <path
-                    d="M-46 -6C-32 -6 -28 -14 0 -14S32 -6 46 -6V6C32 6 28 14 0 14S-32 6 -46 6Z"
-                    fill={PIPE_METAL.core}
-                    opacity={0.55}
-                    stroke="none"
-                  />
-                  <rect
-                    x={-61}
-                    y={-Math.max(52, equipOd + 24) / 2}
-                    width={11}
-                    height={Math.max(52, equipOd + 24)}
-                    rx={2}
-                    fill={PIPE_METAL.flange}
-                  />
-                  <rect
-                    x={50}
-                    y={-Math.max(52, equipOd + 24) / 2}
-                    width={11}
-                    height={Math.max(52, equipOd + 24)}
-                    rx={2}
-                    fill={PIPE_METAL.flange}
-                  />
+                <g transform={`translate(${cx} ${cy})`} filter={metalShadow}>
+                  <ControlValveBodyCover pipeOd={equipOd} />
                 </g>
               ) : null}
               {config.kind === "pump" ? (
@@ -951,6 +923,14 @@ function FittingDrawing({
                   <WaterSinkForegroundCover
                     pipeOd={equipOd}
                     flowing={sinkFlowing}
+                  />
+                </g>
+              ) : null}
+              {config.kind === "membrane_cell" ? (
+                <g transform={`translate(${cx} ${cy})`} filter={metalShadow}>
+                  <MembraneCellCover
+                    open={config.open !== false}
+                    pipeOd={equipOd}
                   />
                 </g>
               ) : null}

@@ -119,8 +119,12 @@ export default function MembraneReactorNode({
     alignNode,
     openAssignTag,
     reactorUtilities,
+    thermalLoopLayout,
+    thermalLoopFields,
   } = useBlueprint();
 
+  const jacketTempField = thermalLoopFields.get(id) ?? null;
+  const jacketLoopSpan = thermalLoopLayout.reactorSpans.get(id) ?? null;
   const utilitySupply = reactorUtilities.get(id);
   const controller = useMembraneReactorController(
     data.device,
@@ -191,6 +195,8 @@ export default function MembraneReactorNode({
             jacketAwaitExternal={jacketInLinked}
             doseAwaitExternal={doseLinked}
             airAwaitExternal={airLinked}
+            jacketTempField={jacketTempField}
+            jacketLoopSpan={jacketLoopSpan}
             translateX={-(layout.cardWidth * (1 - REACTOR_SCALE)) / 2}
             translateY={-(layout.cardHeight * (1 - REACTOR_SCALE)) / 2}
             scale={REACTOR_SCALE}

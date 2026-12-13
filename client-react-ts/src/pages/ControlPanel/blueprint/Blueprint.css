@@ -86,6 +86,7 @@
   cursor: pointer;
 }
 
+.bp-reactor__stage .agitator__motor-svg,
 .bp-reactor__stage .thermal-jacket__svg,
 .bp-reactor__stage .br-fill-inlet__svg,
 .bp-reactor__stage .br-outflow__svg,
@@ -95,6 +96,7 @@
   pointer-events: none;
 }
 
+.bp-reactor__stage .agitator__motor-svg :is(path, circle, rect, ellipse),
 .bp-reactor__stage .thermal-jacket__svg :is(path, circle, rect, ellipse),
 .bp-reactor__stage .br-fill-inlet__svg :is(path, circle, rect, ellipse),
 .bp-reactor__stage .br-outflow__svg :is(path, circle, rect, ellipse),
@@ -107,6 +109,10 @@
 
 .cp-line__canvas.is-editing .bp-reactor__stage .reaction_chamber,
 .cp-line__canvas.is-editing .bp-reactor__stage .sensor,
+.cp-line__canvas.is-editing
+  .bp-reactor__stage
+  .agitator__motor-svg
+  :is(path, circle, rect, ellipse),
 .cp-line__canvas.is-editing
   .bp-reactor__stage
   .thermal-jacket__svg

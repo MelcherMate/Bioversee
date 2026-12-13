@@ -11,18 +11,20 @@ import {
   FILL_RISER_ABOVE_LID,
   JACKET_THICK,
   OUTFLOW_PIPE_OD,
+  STIRRER_SHAFT_ABOVE_LID,
   type BioreactorLayout,
   type PipePort,
   type VesselPipeRun,
 } from "../Canvas/bioreactorLayout";
 
 export const PMR_CARD_WIDTH = 800;
-export const PMR_CARD_HEIGHT = 720;
+export const PMR_CARD_HEIGHT = 768;
 
 /**
- * Membrane bioreactor drawing in card coordinates. Inlet, drain, permeate
- * line, jacket, air supply and dose valve use the bioreactor's geometry types
- * so `BioreactorCard`'s fitting components draw them.
+ * Membrane bioreactor drawing in card coordinates. Shell wall thickness,
+ * corner radii, probes, overhead stirrer drive, inlet/drain/permeate pipes,
+ * jacket, air supply and dose valve share the bioreactor's geometry and
+ * visual language.
  */
 export type MembraneReactorLayout = {
   cardWidth: number;
@@ -44,13 +46,15 @@ export type MembraneReactorLayout = {
   };
   uvZone: {
     cx: number;
-    top: number;
-    height: number;
+    lidY: number;
+    sleeveTop: number;
+    sleeveHeight: number;
   };
-  /** External UV LED bar on the left wall, kept above the jacket entry. */
+  /** External UV LED module on the left wall, kept above the jacket entry. */
   uvArray: {
     left: number;
     top: number;
+    width: number;
     height: number;
   };
   baffle: {
@@ -70,11 +74,32 @@ export type MembraneReactorLayout = {
     moduleHeight: number;
     centersX: number[];
   };
-  /** Lid probe centerlines; `top` is the probe head Y. */
+  /** Overhead stirrer + Rushton impeller geometry (bioreactor `.agitator` vars). */
+  agitator: {
+    centerX: number;
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+    shaftHeight: number;
+    lidOffsetPx: number;
+    stages: 1 | 2;
+    stageWidth: number;
+    stageHeight: number;
+    upperTop: number;
+    lowerTop: number;
+    cavitationWidth: number;
+    lowerFromBottom: number;
+    upperFromBottom: number;
+  };
+  /** Bioreactor-style dark anodized lid probe positions. */
   probes: {
     temperatureX: number;
     phX: number;
     top: number;
+    width: number;
+    tempHeight: number;
+    phHeight: number;
   };
   /** Bubble plume over the sparger (percent of the bubble canvas). */
   bubbles: {
@@ -124,18 +149,19 @@ export function layoutMembraneReactor(
   piping: BioreactorPiping
 ): MembraneReactorLayout {
   const isSlurryOnly = architecture === "slurry_photoreactor";
-  const chamberLeft = isSlurryOnly ? 210 : 185;
-  const chamberWidth = isSlurryOnly ? 380 : 430;
-  const chamberTop = 138;
-  const chamberHeight = 428;
-  const border = 18;
-  const radius = isSlurryOnly ? 160 : 28;
+  // Match Bioreactor wall thickness (20 px) and capsule / slender corner radii.
+  const border = 20;
+  const chamberWidth = isSlurryOnly ? 402 : 436;
+  const chamberLeft = Math.round((PMR_CARD_WIDTH - chamberWidth) / 2);
+  const chamberTop = 156;
+  const chamberHeight = 464;
+  const radius = isSlurryOnly ? 169 : 40;
 
   const innerLeft = chamberLeft + border;
   const innerTop = chamberTop + border;
   const innerWidth = chamberWidth - border * 2;
   const innerHeight = chamberHeight - border * 2;
-  const innerRadius = Math.max(8, radius - border);
+  const innerRadius = isSlurryOnly ? 149 : 22;
 
   const chamberRight = chamberLeft + chamberWidth;
   const chamberBottom = chamberTop + chamberHeight;
@@ -143,7 +169,12 @@ export function layoutMembraneReactor(
   const innerRight = innerLeft + innerWidth;
   const innerBottom = innerTop + innerHeight;
 
-  const outerBox = { left: chamberLeft, top: chamberTop, width: chamberWidth, radius };
+  const outerBox = {
+    left: chamberLeft,
+    top: chamberTop,
+    width: chamberWidth,
+    radius,
+  };
   const innerBox = {
     left: innerLeft,
     top: innerTop,
@@ -154,38 +185,68 @@ export function layoutMembraneReactor(
   const lidInnerY = (x: number) => roundedTopY(innerBox, x);
 
   // UV reaction zone | baffle | membrane zone | lid probes (right wall).
-  const baffleX = innerLeft + 132;
+  const baffleX = innerLeft + 150;
   const baffleWidth = 10;
-  const baffleTop = innerTop + 12;
-  const baffleHeight = innerHeight - 62;
+  const baffleTop = innerTop;
+  const baffleHeight = innerHeight - 56;
 
   const memLeft = baffleX + baffleWidth + 16;
-  const memRight = innerRight - 46;
+  const memRight = innerRight - 50;
   const moduleCount = 3;
-  const moduleWidth = architecture === "submerged_flat_sheet" ? 36 : 44;
-  const moduleHeight = 236;
-  const memTop = innerTop + 66;
-  const headerY = memTop - 16;
+  const moduleWidth = architecture === "submerged_flat_sheet" ? 38 : 42;
+  const moduleHeight = 250;
+  const memTop = innerTop + 76;
+  const headerY = memTop - 22;
   const usableW = memRight - memLeft - moduleWidth;
   const centersX = Array.from({ length: moduleCount }, (_, i) =>
     Math.round(memLeft + moduleWidth / 2 + (usableW / (moduleCount - 1)) * i)
   );
 
-  const uvCx = isSlurryOnly ? chamberCenterX : innerLeft + 66;
+  // Immersed UV quartz well sits in the reaction zone, clear of the stirrer.
+  const uvCx = isSlurryOnly ? chamberCenterX - 66 : innerLeft + 54;
+  const uvLidY = lidOuterY(uvCx);
+  const uvSleeveTop = lidInnerY(uvCx);
+  const uvSleeveHeight = innerHeight - (isSlurryOnly ? 108 : 84);
 
-  // Probes: right of the modules, or left of the slurry tank's central lamp.
-  const probes = isSlurryOnly
-    ? { temperatureX: innerLeft + 102, phX: innerLeft + 122 }
-    : { temperatureX: innerRight - 30, phX: innerRight - 13 };
+  // Overhead electric stirrer: vessel centerline on slurry reactor (dual stage),
+  // or reaction-zone mixer on submerged membrane reactors (single stage).
+  const stirrerCenterX = isSlurryOnly ? chamberCenterX : innerLeft + 102;
+  const stirrerLidY = lidOuterY(stirrerCenterX);
+  const stirrerStages: 1 | 2 = isSlurryOnly ? 2 : 1;
+  const agitatorWidth = isSlurryOnly ? 110 : 68;
+  const stageWidth = isSlurryOnly ? 104 : 62;
+  const stageHeight = isSlurryOnly ? 52 : 46;
+  const lowerFromBottom = Math.round(
+    innerHeight * (isSlurryOnly ? 0.195 : 0.24)
+  );
+  const upperFromBottom = Math.round(
+    innerHeight * (isSlurryOnly ? 0.35 : 0.24)
+  );
+  const agitatorTop = stirrerLidY - STIRRER_SHAFT_ABOVE_LID;
+  const lowerDiscAbsY = innerBottom - lowerFromBottom;
+  const upperDiscAbsY = innerBottom - upperFromBottom;
+  const lowerTop = lowerDiscAbsY - agitatorTop - stageHeight / 2;
+  const upperTop = upperDiscAbsY - agitatorTop - stageHeight / 2;
+  const shaftHeight = lowerDiscAbsY - agitatorTop + stageHeight * 0.35;
+  const agitatorHeight = Math.max(
+    shaftHeight + 40,
+    innerBottom - agitatorTop + 20
+  );
 
-  // Lid fill nozzle: reaction zone beside the baffle, or right of the slurry
-  // lamp. Same riser, elbow and flowmeter as the bioreactor fill inlet.
+  // Bioreactor-style lid probes on the right side of the lid.
+  const probesX = isSlurryOnly
+    ? { temperatureX: chamberCenterX + 124, phX: chamberCenterX + 146 }
+    : { temperatureX: innerRight - 36, phX: innerRight - 16 };
+  const probeTop = chamberTop - 40;
+  const probeWidth = 16;
+
+  // Lid fill nozzle: clear of the overhead stirrer motor housing.
   const fillPipeOd = pipeSizeDrawOd(
     piping.standard,
     piping.inletSize,
     FILL_PIPE_OD
   );
-  const fillCenterX = isSlurryOnly ? chamberCenterX + 55 : baffleX - 23;
+  const fillCenterX = isSlurryOnly ? chamberCenterX + 39 : baffleX - 12;
   const fill = buildLidFillInlet({
     centerX: fillCenterX,
     lidY: lidOuterY(fillCenterX),
@@ -196,7 +257,7 @@ export function layoutMembraneReactor(
     columnHeight: innerHeight,
   });
 
-  // Dose valve beside the fill nozzle, exactly as on the bioreactor lid.
+  // Dose valve beside the fill nozzle, matching the bioreactor lid.
   const doseX = doseTipXBesideFill(fillCenterX, fillPipeOd);
   const doseValve = buildLidDoseValve({
     tipX: doseX,
@@ -221,8 +282,8 @@ export function layoutMembraneReactor(
     FILL_PIPE_OD
   );
   const permeateX = centersX[Math.floor(centersX.length / 2)] ?? memLeft + 80;
-  const permeateFromY = headerY - 10;
-  const permeateElbowY = chamberTop - 64;
+  const permeateFromY = headerY - 8;
+  const permeateElbowY = chamberTop - 70;
   const permeatePortX = PMR_CARD_WIDTH - 56;
   const permeatePad = Math.max(20, Math.ceil(permeateOd / 2 + 10));
   const permeateSvgLeft = permeateX - permeatePad;
@@ -233,7 +294,7 @@ export function layoutMembraneReactor(
     x: x - permeateSvgLeft,
     y: y - permeateSvgTop,
   });
-  const permeateMeterX = permeateX + permeateRun * 0.38;
+  const permeateMeterX = permeateX + permeateRun * 0.36;
   const permeate: VesselPipeRun = {
     pipeOd: permeateOd,
     pipePathLength: permeateRise + permeateRun,
@@ -254,13 +315,11 @@ export function layoutMembraneReactor(
     },
   };
   const tmpGauge = permeateLocal(
-    permeateX + permeateRun * 0.76,
+    permeateX + permeateRun * 0.74,
     permeateElbowY
   );
 
-  // Thermal jacket U around the shell, ports out on both sides (bioreactor
-  // geometry). The entry sits below the external UV bar on the left wall and
-  // above the start of the bottom corner arcs.
+  // Thermal jacket U around the shell, ports out on both sides (bioreactor).
   const vessel = {
     left: chamberLeft,
     right: chamberRight,
@@ -268,21 +327,22 @@ export function layoutMembraneReactor(
     bottom: chamberBottom,
     radius,
   };
-  const jacketPipeY = chamberTop + (isSlurryOnly ? 242 : 265);
+  const jacketPipeY = chamberTop + (isSlurryOnly ? 248 : 276);
   const jacketPadX = 130;
   const jacketSvgLeft = chamberLeft - jacketPadX;
   const jacketSvgTop = chamberTop - 20;
   const jacketSvgW = chamberWidth + jacketPadX * 2 + 40;
   const jacketSvgH = chamberHeight + 190;
   const jacketPathEndX = chamberRight + jacketPadX - 20;
-  const uvArrayTop = chamberTop + 64;
+  const uvArrayTop = chamberTop + 58;
+  const uvArrayWidth = 28;
 
   // Air: in from the left above the lid, down the reaction-zone wall, then
   // along the floor into the sparger under the modules (bioreactor riser).
-  const spargerLeft = isSlurryOnly ? chamberCenterX - 84 : memLeft - 2;
-  const spargerWidth = isSlurryOnly ? 168 : memRight - memLeft + 4;
-  const spargerY = innerBottom - (isSlurryOnly ? 36 : 29);
-  const dropX = isSlurryOnly ? innerLeft + 70 : innerLeft + 18;
+  const spargerLeft = isSlurryOnly ? chamberCenterX - 88 : memLeft - 2;
+  const spargerWidth = isSlurryOnly ? 176 : memRight - memLeft + 4;
+  const spargerY = innerBottom - (isSlurryOnly ? 40 : 28);
+  const dropX = isSlurryOnly ? innerLeft + 54 : innerLeft + 16;
   const aeratorSvgLeft = jacketSvgLeft;
   const aeratorSvgTop = chamberTop - 48;
   const aeratorSvgW = spargerLeft + spargerWidth + 24 - aeratorSvgLeft;
@@ -312,13 +372,15 @@ export function layoutMembraneReactor(
     },
     uvZone: {
       cx: uvCx,
-      top: innerTop + 6,
-      height: innerHeight - 92,
+      lidY: uvLidY,
+      sleeveTop: uvSleeveTop,
+      sleeveHeight: uvSleeveHeight,
     },
     uvArray: {
-      left: chamberLeft - 20,
+      left: chamberLeft - uvArrayWidth + 2,
       top: uvArrayTop,
-      height: jacketPipeY - 56 - uvArrayTop,
+      width: uvArrayWidth,
+      height: Math.max(96, jacketPipeY - 58 - uvArrayTop),
     },
     baffle: {
       x: baffleX,
@@ -337,7 +399,30 @@ export function layoutMembraneReactor(
       moduleHeight,
       centersX,
     },
-    probes: { ...probes, top: chamberTop - 16 },
+    agitator: {
+      centerX: stirrerCenterX,
+      left: stirrerCenterX - agitatorWidth / 2,
+      top: agitatorTop,
+      width: agitatorWidth,
+      height: agitatorHeight,
+      shaftHeight,
+      lidOffsetPx: STIRRER_SHAFT_ABOVE_LID,
+      stages: stirrerStages,
+      stageWidth,
+      stageHeight,
+      upperTop,
+      lowerTop,
+      cavitationWidth: stageWidth + 20,
+      lowerFromBottom,
+      upperFromBottom,
+    },
+    probes: {
+      ...probesX,
+      top: probeTop,
+      width: probeWidth,
+      tempHeight: isSlurryOnly ? 278 : 302,
+      phHeight: isSlurryOnly ? 268 : 316,
+    },
     bubbles: {
       spawnLeftRange: [
         bubblePct(spargerLeft + 8),

@@ -46,6 +46,7 @@ export function MembraneModules() {
             height: `${MBR_MODULE_HEIGHT}px`,
           }}
         >
+          <div className="mbr-module-riser" />
           <div className="mbr-module-cap mbr-module-cap-top" />
           <div className="mbr-module-fibers">
             {Array.from({ length: FIBER_COUNT }, (_, f) => (
@@ -70,9 +71,9 @@ export function MembraneModules() {
           position: absolute;
           height: 12px;
           border-radius: 4px;
-          background: linear-gradient(to bottom, #e4e4e7, #a1a1aa);
-          border: 1.5px solid #52525b;
-          box-shadow: 1px 2px 4px rgba(0, 0, 0, 0.2);
+          background: linear-gradient(to bottom, #c2c7d2 0%, #9fa5b2 55%, #848b99 100%);
+          border: 1.5px solid #474c57;
+          box-shadow: 1px 2px 4px rgba(0, 0, 0, 0.18);
           z-index: 4;
         }
         .mbr-module {
@@ -80,12 +81,24 @@ export function MembraneModules() {
           display: flex;
           flex-direction: column;
         }
+        .mbr-module-riser {
+          position: absolute;
+          left: 50%;
+          top: -11px;
+          width: 8px;
+          height: 12px;
+          margin-left: -4px;
+          background: #9fa5b2;
+          border-left: 1.5px solid #474c57;
+          border-right: 1.5px solid #474c57;
+          z-index: 1;
+        }
         .mbr-module-cap {
           height: 12px;
           border-radius: 3px;
-          background: linear-gradient(to bottom, #d4d4d8, #a1a1aa);
-          border: 1.5px solid #52525b;
-          box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4);
+          background: linear-gradient(to bottom, #9fa5b2, #848b99);
+          border: 1.5px solid #474c57;
+          box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
           z-index: 2;
         }
         .mbr-module-fibers {
@@ -93,27 +106,19 @@ export function MembraneModules() {
           flex: 1;
           display: flex;
           justify-content: space-between;
-          padding: 0 3px;
+          padding: 0 4px;
           margin: -2px 0;
-          border-left: 1.5px solid rgba(82, 82, 91, 0.35);
-          border-right: 1.5px solid rgba(82, 82, 91, 0.35);
-          background: linear-gradient(
-            to right,
-            rgba(228, 228, 231, 0.55),
-            rgba(212, 212, 216, 0.35)
-          );
+          border-left: 1.8px solid #474c57;
+          border-right: 1.8px solid #474c57;
+          background: rgba(226, 232, 240, 0.22);
         }
         .mbr-fiber {
           width: 2px;
           height: 100%;
-          background: linear-gradient(
-            to bottom,
-            #d4d4d8 0%,
-            #a1a1aa 50%,
-            #d4d4d8 100%
-          );
+          background: #f8fafc;
+          box-shadow: 0 0 0 0.5px rgba(51, 65, 85, 0.4);
           border-radius: 1px;
-          opacity: 0.85;
+          opacity: 0.92;
         }
       `}</style>
     </div>

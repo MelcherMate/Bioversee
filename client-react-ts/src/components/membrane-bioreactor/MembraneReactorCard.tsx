@@ -1,4 +1,11 @@
-import { memo, useEffect, useMemo, useState } from "react";
+import {
+  memo,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+  type CSSProperties,
+} from "react";
 import type {
   BioreactorPiping,
   FluidMotionFactors,
@@ -10,24 +17,31 @@ import {
   type MembraneReactorEquipment,
   type UvSourcePlacement,
 } from "../../lib/membraneReactorConfig";
+import type { ThermalLoopField } from "../../lib/thermalLoopColor";
 import {
   AeratorSupply,
   DoseInjectionValve,
+  ROTOR_MAX_RPM,
+  SpinningAgitator,
   ThermalJacket,
   VesselWaterPipe,
   type DoseMode,
   type JacketMode,
 } from "../Canvas/BioreactorCard";
+import "../Canvas/Bioreactor.css";
 import { waterWidthForOd } from "../Canvas/bioreactorLayout";
 import { StirredBubbleField } from "../Canvas/StirredBubbleField";
 import { APPLE_DEPTH_COLORS } from "../pressure-vessel/apple-depth-style";
 import { VESSEL_MAX_FILL_UNITS } from "../pressure-vessel/constants";
-import { PIPE_METAL } from "../pressure-vessel/pipe-style";
+import { PIPE_FILL, PIPE_METAL } from "../pressure-vessel/pipe-style";
 import { useSpringFillUnits } from "../pressure-vessel/useSpringFillUnits";
 import { VesselWaterBody } from "../pressure-vessel/VesselWaterBody";
 import type { InletFillVisualState } from "../pressure-vessel/useInletFillAnimation";
 import type { DrainVisualState } from "../pressure-vessel/useDrainAnimation";
-import { layoutMembraneReactor } from "./membraneReactorLayout";
+import {
+  layoutMembraneReactor,
+  type MembraneReactorLayout,
+} from "./membraneReactorLayout";
 import "./MembraneReactor.css";
 
 export type MembraneReactorCardProps = {
@@ -55,6 +69,8 @@ export type MembraneReactorCardProps = {
   jacketAwaitExternal?: boolean;
   doseAwaitExternal?: boolean;
   airAwaitExternal?: boolean;
+  jacketTempField?: ThermalLoopField | null;
+  jacketLoopSpan?: { start01: number; end01: number } | null;
   fluidMotion?: FluidMotionFactors;
   sensorAlarms?: {
     temperature?: boolean;
@@ -67,90 +83,732 @@ export type MembraneReactorCardProps = {
   onMouseDown?: (event: React.MouseEvent) => void;
 };
 
-const SLURRY_PARTICLES = Array.from({ length: 22 }, (_, i) => ({
-  leftPct: 10 + ((i * 37) % 78),
-  topPct: 24 + ((i * 53) % 66),
+const SLURRY_PARTICLES = Array.from({ length: 24 }, (_, i) => ({
+  leftPct: 9 + ((i * 37) % 80),
+  topPct: 20 + ((i * 53) % 70),
   delaySec: ((i * 0.33) % 3.5).toFixed(2),
 }));
 
-/** Transmembrane-pressure gauge standing on the permeate run. */
-function TmpGauge({
+const HOLLOW_FIBER_FRACS = [0.16, 0.27, 0.38, 0.5, 0.62, 0.73, 0.84];
+
+/**
+ * Transmembrane-pressure transmitter on the permeate suction line — uses the
+ * bioreactor's yellow industrial TX housing, open-bore saddle clamp, dark
+ * lamp bezel, and cable gland boss.
+ */
+function TmpTransmitter({
   x,
   y,
   pipeOd,
   alarm,
+  active,
 }: {
   x: number;
   y: number;
   pipeOd: number;
   alarm: boolean;
+  active: boolean;
 }) {
+  const headY = -pipeOd / 2 - 38;
+  const boreHalf = Math.max(3, (pipeOd - 6) / 2 + 0.5);
+  const jawOuter = pipeOd / 2 + 2;
+  const jawHeight = Math.max(2.5, jawOuter - boreHalf);
+  const lampColor = alarm ? "#f04438" : active ? "#3dd68c" : "#64748b";
+
   return (
-    <g transform={`translate(${x} ${y})`}>
-      <line
-        x1="0"
-        y1={-pipeOd / 2}
-        x2="0"
-        y2="-28"
+    <g className="br-flowmeter" transform={`translate(${x} ${y})`}>
+      {/* Top / bottom saddle clamps — open bore so permeate stream passes cleanly */}
+      <rect
+        x={-7.5}
+        y={-jawOuter}
+        width={15}
+        height={jawHeight}
+        rx={2}
+        fill={PIPE_FILL}
         stroke={PIPE_METAL.stroke}
-        strokeWidth="4"
+        strokeWidth={1.2}
+      />
+      <rect
+        x={-7.5}
+        y={boreHalf}
+        width={15}
+        height={jawHeight}
+        rx={2}
+        fill={PIPE_FILL}
+        stroke={PIPE_METAL.stroke}
+        strokeWidth={1.2}
+      />
+      {/* Stainless impulse stem */}
+      <rect
+        x={-4.5}
+        y={-pipeOd / 2 - 18}
+        width={9}
+        height={16}
+        rx={1}
+        fill="#e8e8e8"
+        stroke="#9a9a9a"
+        strokeWidth={0.8}
+      />
+      {/* Yellow industrial pressure TX housing (matches `.sensor--pressure`) */}
+      <rect
+        x={-13}
+        y={headY}
+        width={26}
+        height={20}
+        rx={4}
+        fill={alarm ? "#fef2f2" : "#e8b923"}
+        stroke={alarm ? "#dc2626" : "#c99212"}
+        strokeWidth={1}
+      />
+      {/* Right cable gland boss */}
+      <rect x={13} y={headY + 6} width={6.5} height={8.5} rx={1.2} fill="#2a2a2a" />
+      {/* Dark lamp & pressure bar bezel */}
+      <rect
+        x={-9.5}
+        y={headY + 4}
+        width={19}
+        height={12}
+        rx={2}
+        fill="#1a1a1a"
+        stroke="#0a0a0a"
+        strokeWidth={0.6}
       />
       <circle
-        cx="0"
-        cy="-44"
-        r="18"
-        fill="#f8fafc"
-        stroke={alarm ? "#ef4444" : PIPE_METAL.stroke}
-        strokeWidth="2.5"
+        cx={-3.5}
+        cy={headY + 10}
+        r={3}
+        fill={lampColor}
+        style={
+          alarm || active
+            ? {
+                filter: `drop-shadow(0 0 3px color-mix(in srgb, ${lampColor} 75%, transparent))`,
+              }
+            : undefined
+        }
       />
-      <text
-        x="0"
-        y="-40"
-        textAnchor="middle"
-        fontSize="11"
-        fontWeight="800"
-        fill={alarm ? "#dc2626" : "#1e293b"}
-      >
-        TMP
-      </text>
-      <circle cx="13" cy="-56" r="4.5" fill={alarm ? "#ef4444" : "#22a05b"} />
+      {/* Miniature TMP bar scale inside bezel */}
+      <path
+        d={`M2.5 ${headY + 7.5}H7M2.5 ${headY + 10}H6.2M2.5 ${headY + 12.5}H7`}
+        stroke={alarm ? "#fca5a5" : "#94a3b8"}
+        strokeWidth={1.2}
+        strokeLinecap="round"
+      />
     </g>
   );
 }
 
-/** Top-mounted lid probe with its status lamp. */
-function LidProbe({
-  x,
-  top,
-  length,
-  alarm,
+/**
+ * Above-lid sanitary mounting flange + dark anodized connector head for the
+ * immersed UV quartz lamp (matches `.sensor__port` & `PipeShellJoint`).
+ */
+function ImmersedUvHead({
+  cx,
+  lidY,
+  active,
 }: {
-  x: number;
-  top: number;
-  length: number;
-  alarm: boolean;
+  cx: number;
+  lidY: number;
+  active: boolean;
 }) {
+  const lampColor = active ? "#c084fc" : "#64748b";
   return (
-    <g transform={`translate(${x} ${top})`}>
+    <g transform={`translate(${cx} ${lidY})`}>
+      {/* Sanitary lid flange + seal collar */}
       <rect
-        x="-5"
-        y="0"
-        width="10"
-        height={length}
-        rx="3"
-        fill={PIPE_METAL.base}
+        x={-17}
+        y={-3.5}
+        width={34}
+        height={7}
+        rx={1.6}
+        fill={PIPE_METAL.flange}
         stroke={PIPE_METAL.stroke}
-        strokeWidth="1.5"
+        strokeWidth={1.5}
       />
-      <circle
-        cx="0"
-        cy="-6"
-        r="6"
-        fill={alarm ? "#ef4444" : "#22a05b"}
+      <circle cx={-12} cy={0} r={1.4} fill={PIPE_METAL.bolt} />
+      <circle cx={12} cy={0} r={1.4} fill={PIPE_METAL.bolt} />
+      <rect
+        x={-11}
+        y={-10}
+        width={22}
+        height={6.5}
+        rx={1.2}
+        fill={PIPE_FILL}
         stroke={PIPE_METAL.stroke}
-        strokeWidth="1.5"
+        strokeWidth={1.4}
+      />
+      {/* Dark anodized power connector cap (matches bioreactor probe ports) */}
+      <rect
+        x={-12}
+        y={-30}
+        width={24}
+        height={20}
+        rx={3}
+        fill="#262626"
+        stroke="#141414"
+        strokeWidth={1.4}
+      />
+      <rect
+        x={-10}
+        y={-28}
+        width={5}
+        height={16}
+        rx={1.5}
+        fill="#52525b"
+        opacity={0.45}
+      />
+      {/* Power cord boss */}
+      <rect
+        x={-17.5}
+        y={-24}
+        width={5.5}
+        height={8}
+        rx={1.2}
+        fill="#1a1a1a"
+        stroke="#0a0a0a"
+        strokeWidth={0.8}
+      />
+      {/* UV status lamp */}
+      <circle
+        cx={1.5}
+        cy={-20}
+        r={3.4}
+        fill={lampColor}
+        stroke="#0a0a0a"
+        strokeWidth={0.9}
+        style={
+          active
+            ? {
+                filter:
+                  "drop-shadow(0 0 5px color-mix(in srgb, #a855f7 85%, transparent))",
+              }
+            : undefined
+        }
       />
     </g>
+  );
+}
+
+/**
+ * Submerged quartz immersion thimble + internal UV arc filament (drawn inside
+ * the vessel behind the translucent liquid surface).
+ */
+function ImmersedUvQuartzWell({
+  cx,
+  top,
+  height,
+  active,
+  strength,
+}: {
+  cx: number;
+  top: number;
+  height: number;
+  active: boolean;
+  strength: number;
+}) {
+  const gradId = `pmr-uv-arc-${useId().replace(/:/g, "")}`;
+  return (
+    <g transform={`translate(${cx} ${top})`}>
+      <defs>
+        <linearGradient id={gradId} x1="-6" y1="0" x2="6" y2="0" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor={active ? "#7c3aed" : "#475569"} />
+          <stop offset="50%" stopColor={active ? "#f5f3ff" : "#94a3b8"} />
+          <stop offset="100%" stopColor={active ? "#7c3aed" : "#475569"} />
+        </linearGradient>
+      </defs>
+      {/* Top inner ceiling ceramic/stainless collar */}
+      <rect
+        x={-13}
+        y={-2}
+        width={26}
+        height={10}
+        rx={2}
+        fill={PIPE_METAL.flange}
+        stroke={PIPE_METAL.stroke}
+        strokeWidth={1.4}
+      />
+      {/* Double-walled quartz immersion sleeve */}
+      <rect
+        x={-11.5}
+        y={6}
+        width={23}
+        height={height - 14}
+        rx={11.5}
+        fill="rgba(241, 245, 249, 0.46)"
+        stroke="#64748b"
+        strokeWidth={1.5}
+      />
+      {/* UV arc filament tube */}
+      <rect
+        x={-5}
+        y={18}
+        width={10}
+        height={height - 40}
+        rx={5}
+        fill={`url(#${gradId})`}
+        opacity={active ? 0.65 + strength * 0.35 : 0.55}
+        style={
+          active
+            ? {
+                filter: `drop-shadow(0 0 ${8 + strength * 10}px rgba(139, 92, 246, 0.85))`,
+              }
+            : undefined
+        }
+      />
+      {/* Top & bottom ceramic electrode pinch caps */}
+      <rect x={-6.5} y={13} width={13} height={6} rx={1.5} fill={PIPE_METAL.light} stroke={PIPE_METAL.stroke} strokeWidth={1} />
+      <rect x={-6.5} y={height - 25} width={13} height={6} rx={1.5} fill={PIPE_METAL.light} stroke={PIPE_METAL.stroke} strokeWidth={1} />
+      {/* Quartz glass vertical specular highlight */}
+      <rect
+        x={-8.2}
+        y={14}
+        width={3.2}
+        height={height - 34}
+        rx={1.6}
+        fill="#ffffff"
+        opacity={0.52}
+      />
+      {/* Stainless bottom thimble end-cap */}
+      <path
+        d={`M-11.5 ${height - 14}H11.5V${height - 9}A11.5 9 0 0 1 -11.5 ${height - 9}Z`}
+        fill={PIPE_METAL.flange}
+        stroke={PIPE_METAL.stroke}
+        strokeWidth={1.4}
+      />
+    </g>
+  );
+}
+
+/**
+ * Side-wall external UV-LED heatsink & optical emitter array in `PIPE_METAL`.
+ */
+function ExternalUvArray({
+  uvArray,
+  active,
+}: {
+  uvArray: MembraneReactorLayout["uvArray"];
+  active: boolean;
+}) {
+  const { left, top, width, height } = uvArray;
+  const finCount = Math.max(4, Math.floor((height - 28) / 14));
+  const fins = Array.from({ length: finCount }, (_, i) => {
+    const fy = 16 + i * ((height - 32) / Math.max(1, finCount - 1));
+    return `M5 ${fy.toFixed(1)}H${width - 8}`;
+  }).join("");
+
+  return (
+    <g transform={`translate(${left} ${top})`}>
+      {/* Top & bottom bolted shell-mounting brackets */}
+      <rect
+        x={width - 8}
+        y={-6}
+        width={10}
+        height={8}
+        rx={1.5}
+        fill={PIPE_METAL.flange}
+        stroke={PIPE_METAL.stroke}
+        strokeWidth={1.4}
+      />
+      <rect
+        x={width - 8}
+        y={height - 2}
+        width={10}
+        height={8}
+        rx={1.5}
+        fill={PIPE_METAL.flange}
+        stroke={PIPE_METAL.stroke}
+        strokeWidth={1.4}
+      />
+      {/* Brushed-stainless finned heatsink body */}
+      <rect
+        x={2}
+        y={0}
+        width={width - 4}
+        height={height}
+        rx={4}
+        fill={PIPE_FILL}
+        stroke={PIPE_METAL.stroke}
+        strokeWidth={1.8}
+      />
+      <rect
+        x={4.5}
+        y={4}
+        width={5}
+        height={height - 8}
+        rx={2}
+        fill={PIPE_METAL.core}
+        opacity={0.5}
+      />
+      <path
+        d={fins}
+        stroke={PIPE_METAL.bolt}
+        strokeOpacity={0.55}
+        strokeWidth={1.6}
+        strokeLinecap="round"
+      />
+      {/* Side dark anodized LED driver box + status lamp */}
+      <rect
+        x={-7}
+        y={height / 2 - 15}
+        width={9}
+        height={30}
+        rx={2}
+        fill="#262626"
+        stroke="#141414"
+        strokeWidth={1.3}
+      />
+      <circle
+        cx={-2.5}
+        cy={height / 2}
+        r={2.8}
+        fill={active ? "#c084fc" : "#858b97"}
+        style={
+          active
+            ? {
+                filter:
+                  "drop-shadow(0 0 4px color-mix(in srgb, #a855f7 85%, transparent))",
+              }
+            : undefined
+        }
+      />
+      {/* Optical quartz emitter strip flush against the vessel wall */}
+      <rect
+        x={width - 4}
+        y={8}
+        width={4.5}
+        height={height - 16}
+        rx={1.5}
+        fill={active ? "#a855f7" : "#475569"}
+        stroke={PIPE_METAL.stroke}
+        strokeWidth={1}
+        style={
+          active
+            ? {
+                filter: "drop-shadow(3px 0 8px rgba(168, 85, 247, 0.75))",
+              }
+            : undefined
+        }
+      />
+    </g>
+  );
+}
+
+/**
+ * Submerged hollow-fiber or flat-sheet membrane cassettes + coaxial stainless
+ * permeate collection manifold with individual cassette suction risers.
+ */
+function SubmergedMembraneAssembly({
+  layout,
+  isFlatSheet,
+  catalyzed,
+  uvActive,
+  fiberStroke,
+  permeateWater,
+}: {
+  layout: MembraneReactorLayout;
+  isFlatSheet: boolean;
+  catalyzed: boolean;
+  uvActive: boolean;
+  fiberStroke: string;
+  permeateWater: boolean;
+}) {
+  const { inner, membraneZone } = layout;
+  const headerX = membraneZone.left - inner.left - 4;
+  const headerW = membraneZone.right - membraneZone.left + 8;
+  const headerCenterY = membraneZone.headerY - inner.top;
+  const headerOd = 13;
+  const midCx =
+    (membraneZone.centersX[Math.floor(membraneZone.centersX.length / 2)] ??
+      (membraneZone.left + membraneZone.right) / 2) - inner.left;
+
+  return (
+    <svg
+      style={{
+        position: "absolute",
+        inset: 0,
+        zIndex: 3,
+        pointerEvents: "none",
+      }}
+      width={inner.width}
+      height={inner.height}
+      viewBox={`0 0 ${inner.width} ${inner.height}`}
+    >
+      {/* Individual stainless suction stubs joining each cassette up into the manifold */}
+      {membraneZone.centersX.map((cx, i) => {
+        const lx = cx - inner.left;
+        const modTopY = membraneZone.top - inner.top;
+        return (
+          <g key={`stub-${i}`}>
+            <line
+              x1={lx}
+              y1={headerCenterY}
+              x2={lx}
+              y2={modTopY + 3}
+              stroke={PIPE_METAL.stroke}
+              strokeWidth={11}
+            />
+            <line
+              x1={lx}
+              y1={headerCenterY}
+              x2={lx}
+              y2={modTopY + 3}
+              stroke={PIPE_FILL}
+              strokeWidth={8}
+            />
+            {permeateWater ? (
+              <line
+                x1={lx}
+                y1={headerCenterY}
+                x2={lx}
+                y2={modTopY + 2}
+                stroke={APPLE_DEPTH_COLORS.blue}
+                strokeWidth={4}
+              />
+            ) : null}
+            <rect
+              x={lx - 7}
+              y={modTopY - 4.5}
+              width={14}
+              height={4.5}
+              rx={1.2}
+              fill={PIPE_METAL.flange}
+              stroke={PIPE_METAL.stroke}
+              strokeWidth={1.2}
+            />
+          </g>
+        );
+      })}
+
+      {/* Coaxial brushed-stainless permeate collection manifold */}
+      <rect
+        x={headerX}
+        y={headerCenterY - (headerOd + 3) / 2}
+        width={headerW}
+        height={headerOd + 3}
+        rx={4}
+        fill={PIPE_METAL.stroke}
+      />
+      <rect
+        x={headerX + 1.5}
+        y={headerCenterY - headerOd / 2}
+        width={headerW - 3}
+        height={headerOd}
+        rx={3}
+        fill={PIPE_FILL}
+      />
+      <rect
+        x={headerX + 4}
+        y={headerCenterY - 2.4}
+        width={headerW - 8}
+        height={4.2}
+        rx={2}
+        fill={PIPE_METAL.core}
+        opacity={0.75}
+      />
+      {/* End caps + central permeate riser tee collar */}
+      <rect
+        x={headerX - 1}
+        y={headerCenterY - 8.5}
+        width={5}
+        height={17}
+        rx={1.4}
+        fill={PIPE_METAL.flange}
+        stroke={PIPE_METAL.stroke}
+        strokeWidth={1.3}
+      />
+      <rect
+        x={headerX + headerW - 4}
+        y={headerCenterY - 8.5}
+        width={5}
+        height={17}
+        rx={1.4}
+        fill={PIPE_METAL.flange}
+        stroke={PIPE_METAL.stroke}
+        strokeWidth={1.3}
+      />
+      <rect
+        x={midCx - 11}
+        y={headerCenterY - 9.5}
+        width={22}
+        height={19}
+        rx={2.5}
+        fill={PIPE_METAL.flange}
+        stroke={PIPE_METAL.stroke}
+        strokeWidth={1.4}
+      />
+
+      {/* Three submerged membrane cassettes */}
+      {membraneZone.centersX.map((cx, i) => {
+        const localX = cx - inner.left - membraneZone.moduleWidth / 2;
+        const localY = membraneZone.top - inner.top;
+        const w = membraneZone.moduleWidth;
+        const h = membraneZone.moduleHeight;
+        const capH = 13;
+
+        return (
+          <g key={`mod-${i}`}>
+            {isFlatSheet ? (
+              /* Flat-sheet cassette rack: stainless side rails + multi-plate envelope panels */
+              <g>
+                <rect
+                  x={localX + 1.5}
+                  y={localY + capH - 1}
+                  width={3.5}
+                  height={h - capH * 2 + 2}
+                  fill={PIPE_METAL.mid}
+                  stroke={PIPE_METAL.stroke}
+                  strokeWidth={1.1}
+                />
+                <rect
+                  x={localX + w - 5}
+                  y={localY + capH - 1}
+                  width={3.5}
+                  height={h - capH * 2 + 2}
+                  fill={PIPE_METAL.mid}
+                  stroke={PIPE_METAL.stroke}
+                  strokeWidth={1.1}
+                />
+                {[0, 1, 2].map((plateIdx) => {
+                  const plateW = (w - 15) / 3;
+                  const px = localX + 6.5 + plateIdx * (plateW + 1);
+                  return (
+                    <g key={plateIdx}>
+                      <rect
+                        x={px}
+                        y={localY + capH}
+                        width={plateW}
+                        height={h - capH * 2}
+                        rx={1.5}
+                        fill={fiberStroke}
+                        fillOpacity={0.9}
+                        stroke={PIPE_METAL.stroke}
+                        strokeWidth={1.1}
+                      />
+                      {catalyzed ? (
+                        <rect
+                          x={px}
+                          y={localY + capH}
+                          width={plateW}
+                          height={h - capH * 2}
+                          rx={1.5}
+                          fill="#a855f7"
+                          fillOpacity={uvActive ? 0.34 : 0.15}
+                        />
+                      ) : null}
+                      <line
+                        x1={px + plateW / 2}
+                        y1={localY + capH + 4}
+                        x2={px + plateW / 2}
+                        y2={localY + h - capH - 4}
+                        stroke={permeateWater ? APPLE_DEPTH_COLORS.blue : "#94a3b8"}
+                        strokeOpacity={0.65}
+                        strokeWidth={1.1}
+                      />
+                    </g>
+                  );
+                })}
+              </g>
+            ) : (
+              /* Hollow-fiber cassette: side tie-rods + dense capillary fiber bundle */
+              <g>
+                <rect
+                  x={localX + 3}
+                  y={localY + capH}
+                  width={w - 6}
+                  height={h - capH * 2}
+                  fill="rgba(226, 232, 240, 0.2)"
+                />
+                <line
+                  x1={localX + 2.5}
+                  y1={localY + capH}
+                  x2={localX + 2.5}
+                  y2={localY + h - capH}
+                  stroke={PIPE_METAL.stroke}
+                  strokeWidth={2}
+                />
+                <line
+                  x1={localX + w - 2.5}
+                  y1={localY + capH}
+                  x2={localX + w - 2.5}
+                  y2={localY + h - capH}
+                  stroke={PIPE_METAL.stroke}
+                  strokeWidth={2}
+                />
+                {HOLLOW_FIBER_FRACS.map((frac, fIdx) => {
+                  const fx = localX + w * frac;
+                  const activeStroke =
+                    catalyzed && uvActive ? "#e9d5ff" : fiberStroke;
+                  return (
+                    <g key={fIdx}>
+                      <line
+                        x1={fx}
+                        y1={localY + capH}
+                        x2={fx}
+                        y2={localY + h - capH}
+                        stroke="rgba(51, 65, 85, 0.42)"
+                        strokeWidth={3.1}
+                      />
+                      <line
+                        x1={fx}
+                        y1={localY + capH}
+                        x2={fx}
+                        y2={localY + h - capH}
+                        stroke={activeStroke}
+                        strokeWidth={2.1}
+                      />
+                    </g>
+                  );
+                })}
+              </g>
+            )}
+
+            {/* Machined stainless top & bottom potting headers */}
+            <rect
+              x={localX}
+              y={localY}
+              width={w}
+              height={capH}
+              rx={2.5}
+              fill={PIPE_METAL.flange}
+              stroke={PIPE_METAL.stroke}
+              strokeWidth={1.5}
+            />
+            <rect
+              x={localX + 3}
+              y={localY + 2.5}
+              width={w - 6}
+              height={3.2}
+              rx={1.2}
+              fill={PIPE_METAL.core}
+              opacity={0.55}
+            />
+            <circle cx={localX + 5.5} cy={localY + capH / 2} r={1.3} fill={PIPE_METAL.bolt} />
+            <circle cx={localX + w - 5.5} cy={localY + capH / 2} r={1.3} fill={PIPE_METAL.bolt} />
+
+            <rect
+              x={localX}
+              y={localY + h - capH}
+              width={w}
+              height={capH}
+              rx={2.5}
+              fill={PIPE_METAL.flange}
+              stroke={PIPE_METAL.stroke}
+              strokeWidth={1.5}
+            />
+            <rect
+              x={localX + 3}
+              y={localY + h - capH + 2.5}
+              width={w - 6}
+              height={3.2}
+              rx={1.2}
+              fill={PIPE_METAL.core}
+              opacity={0.55}
+            />
+            <circle cx={localX + 5.5} cy={localY + h - capH / 2} r={1.3} fill={PIPE_METAL.bolt} />
+            <circle cx={localX + w - 5.5} cy={localY + h - capH / 2} r={1.3} fill={PIPE_METAL.bolt} />
+          </g>
+        );
+      })}
+    </svg>
   );
 }
 
@@ -189,7 +847,7 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
 
   const aeratorVal = props.equipment.aerator ? props.aeratorVal ?? 0 : 0;
   const rotorVal = props.equipment.stirrer ? props.rotorVal ?? 0 : 0;
-  const rotorNorm = Math.min(1, Math.max(0, rotorVal / 300));
+  const rotorNorm = Math.min(1, Math.max(0, rotorVal / ROTOR_MAX_RPM));
   // Bubbles start once the supply riser has carried air to the sparger.
   const airActive = aeratorVal > 0;
   const [airAtSparger, setAirAtSparger] = useState(airActive);
@@ -199,10 +857,13 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
   const bubbleAeratorVal = airActive && airAtSparger ? aeratorVal : 0;
   const waveVelocity =
     fillVelocity + (bubbleAeratorVal / 100) * 28 + rotorNorm * 18;
-  const fillRatio = Math.max(
-    0,
-    Math.min(1, displayFillUnits / VESSEL_MAX_FILL_UNITS)
-  );
+  const fillRatioRaw = displayFillUnits / VESSEL_MAX_FILL_UNITS;
+  const fillRatio = Math.max(0, Math.min(1, fillRatioRaw));
+  const waterPct = fillRatio * 100;
+  const cavitationStrength =
+    waterPct >= 40 && rotorNorm > 0.5
+      ? Math.min(1, (rotorNorm - 0.5) / 0.5)
+      : 0;
   // The bubble canvas only spans the filled column: express the fixed sparger
   // height as a share of it (same as the bioreactor).
   const spargerSpawnBottomPct = Math.min(
@@ -210,7 +871,7 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
     Math.max(2, layout.aerator.spawnBottomPctAtFull / Math.max(0.05, fillRatio))
   );
 
-  // Inlet / drain slugs in pipe px, same mapping as the bioreactor.
+  // Inlet / drain slugs in pipe px, plus falling headspace stream (bioreactor).
   const inletPipeLen = layout.fillInlet.pipePathLength;
   const showInletWater = Boolean(inletFill && inletFill.head > inletFill.tail);
   const inletTail =
@@ -221,6 +882,24 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
   const drainRiseLength =
     Math.min(1, Math.max(0, levelFillUnits / VESSEL_MAX_FILL_UNITS)) *
     layout.outflow.columnHeight;
+
+  let fillStream: { top: number; height: number } | null = null;
+  if (showInletWater && inletFill) {
+    const surfaceYInClip = (1 - fillRatioRaw) * layout.inner.height;
+    const fallTail = Math.max(inletPipeLen, inletFill.tail);
+    const streamTop = Math.max(
+      0,
+      layout.fillInlet.tipY - layout.inner.top + (fallTail - inletPipeLen)
+    );
+    const leadingFall = inletFill.head - fallTail;
+    const airGap = surfaceYInClip - streamTop;
+    const streamHeight = inletFill.connectedToSurface
+      ? Math.max(0, airGap)
+      : Math.min(leadingFall, Math.max(0, airGap));
+    if (inletFill.head > inletPipeLen && streamHeight >= 2 && airGap > 1) {
+      fillStream = { top: streamTop, height: streamHeight };
+    }
+  }
 
   const uvActive =
     props.equipment.uv_lamp &&
@@ -247,6 +926,24 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
     Boolean(props.backwashOn);
   const permeateWater = permeateActive || backwashActive;
 
+  const agitatorStyle = useMemo(
+    () =>
+      ({
+        "--br-agitator-left": `${layout.agitator.left}px`,
+        "--br-agitator-top": `${layout.agitator.top}px`,
+        "--br-agitator-w": `${layout.agitator.width}px`,
+        "--br-agitator-h": `${layout.agitator.height}px`,
+        "--br-agitator-lid-y": `${layout.agitator.lidOffsetPx}px`,
+        "--br-shaft-h": `${layout.agitator.shaftHeight}px`,
+        "--br-stage-w": `${layout.agitator.stageWidth}px`,
+        "--br-stage-h": `${layout.agitator.stageHeight}px`,
+        "--br-stage-upper-top": `${layout.agitator.upperTop}px`,
+        "--br-stage-lower-top": `${layout.agitator.lowerTop}px`,
+        "--br-cavitation-w": `${layout.agitator.cavitationWidth}px`,
+      }) as CSSProperties,
+    [layout.agitator]
+  );
+
   return (
     <div
       className="pmr-card"
@@ -258,7 +955,7 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
       }}
       onMouseDown={props.onMouseDown}
     >
-      {/* Main Glass & Steel Reaction Chamber */}
+      {/* Reaction Chamber — same brushed-grey shell language as Bioreactor */}
       <div
         className="reaction_chamber"
         style={{
@@ -266,6 +963,7 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
           top: layout.chamber.top,
           width: layout.chamber.width,
           height: layout.chamber.height,
+          borderWidth: layout.chamber.border,
           borderRadius: layout.chamber.radius,
         }}
       />
@@ -275,6 +973,8 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
           mode={props.jacketMode ?? "idle"}
           layout={layout}
           awaitExternal={Boolean(props.jacketAwaitExternal)}
+          tempField={props.jacketTempField}
+          loopSpan={props.jacketLoopSpan}
         />
       ) : null}
 
@@ -287,6 +987,142 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
         waterHead={Math.max(inletTail, inletHead)}
       />
 
+      {/* Overhead electric stirrer drive + lengthened shaft + Rushton turbine(s) */}
+      {props.equipment.stirrer ? (
+        <SpinningAgitator
+          rotorNorm={rotorNorm}
+          cavitationStrength={cavitationStrength}
+          stages={layout.agitator.stages}
+          style={agitatorStyle}
+        />
+      ) : null}
+
+      {/* Bioreactor-style dark anodized temperature & pH lid probes */}
+      {props.equipment.sensor_temperature ? (
+        <div
+          className="sensor sensor--temp"
+          style={{
+            left: layout.probes.temperatureX - layout.probes.width / 2,
+            right: "auto",
+            top: layout.probes.top,
+            width: layout.probes.width,
+            height: layout.probes.tempHeight,
+          }}
+          aria-hidden
+        >
+          <div className="sensor__port">
+            <span
+              className={`sensor__lamp${
+                props.sensorAlarms?.temperature
+                  ? " sensor__lamp--alarm is-flashing"
+                  : " sensor__lamp--ok"
+              }`}
+            />
+          </div>
+          <div className="sensor__collar" />
+          <div className="sensor__shaft" />
+          <div className="sensor__tip" />
+        </div>
+      ) : null}
+      {props.equipment.sensor_ph ? (
+        <div
+          className="sensor sensor--ph"
+          style={{
+            left: layout.probes.phX - layout.probes.width / 2,
+            right: "auto",
+            top: layout.probes.top,
+            width: layout.probes.width,
+            height: layout.probes.phHeight,
+          }}
+          aria-hidden
+        >
+          <div className="sensor__port">
+            <span
+              className={`sensor__lamp${
+                props.sensorAlarms?.ph
+                  ? " sensor__lamp--alarm is-flashing"
+                  : " sensor__lamp--ok"
+              }`}
+            />
+          </div>
+          <div className="sensor__collar" />
+          <div className="sensor__shaft" />
+          <div className="sensor__tip" />
+        </div>
+      ) : null}
+
+      {props.equipment.outflow ? (
+        <VesselWaterPipe
+          run={layout.outflow}
+          className="br-outflow"
+          waterColor={APPLE_DEPTH_COLORS.blue}
+          waterWidth={waterWidthForOd(layout.outflow.pipeOd)}
+          waterTail={
+            showDrainWater && drainAnim
+              ? Math.max(drainRiseLength, drainAnim.tail) - drainRiseLength
+              : 0
+          }
+          waterHead={
+            showDrainWater && drainAnim ? drainAnim.head - drainRiseLength : 0
+          }
+        />
+      ) : null}
+
+      {/* Submerged internals behind the water body (quartz well & stainless baffle) */}
+      {(props.equipment.uv_lamp && props.uvPlacement === "immersed_quartz") ||
+      (hasInternalMembrane && props.equipment.uv_shield_baffle) ? (
+        <svg
+          className="pmr-internals-svg"
+          viewBox={`0 0 ${layout.cardWidth} ${layout.cardHeight}`}
+          width={layout.cardWidth}
+          height={layout.cardHeight}
+          aria-hidden
+        >
+          {props.equipment.uv_lamp && props.uvPlacement === "immersed_quartz" ? (
+            <ImmersedUvQuartzWell
+              cx={layout.uvZone.cx}
+              top={layout.uvZone.sleeveTop}
+              height={layout.uvZone.sleeveHeight}
+              active={uvActive}
+              strength={uvStrength}
+            />
+          ) : null}
+          {hasInternalMembrane && props.equipment.uv_shield_baffle ? (
+            <g>
+              <rect
+                x={layout.baffle.x - 5}
+                y={layout.baffle.top - 2}
+                width={layout.baffle.width + 10}
+                height={6}
+                rx={1.5}
+                fill={PIPE_METAL.flange}
+                stroke={PIPE_METAL.stroke}
+                strokeWidth={1.4}
+              />
+              <rect
+                x={layout.baffle.x}
+                y={layout.baffle.top + 3}
+                width={layout.baffle.width}
+                height={layout.baffle.height - 3}
+                rx={2.5}
+                fill={PIPE_FILL}
+                stroke={PIPE_METAL.stroke}
+                strokeWidth={1.6}
+              />
+              <rect
+                x={layout.baffle.x + 2}
+                y={layout.baffle.top + 8}
+                width={2.6}
+                height={layout.baffle.height - 14}
+                rx={1.3}
+                fill={PIPE_METAL.core}
+                opacity={0.58}
+              />
+            </g>
+          ) : null}
+        </svg>
+      ) : null}
+
       {/* Clipped Interior: Water, UV Halo, Catalyst Slurry, Membrane Modules, Bubbles */}
       <div
         className="pmr-water-clip"
@@ -298,6 +1134,19 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
           borderRadius: layout.inner.radius,
         }}
       >
+        {fillStream ? (
+          <div
+            className="br-fill-stream"
+            style={{
+              left: layout.fillInlet.centerX - layout.inner.left - 5,
+              top: fillStream.top,
+              width: 10,
+              height: fillStream.height,
+            }}
+            aria-hidden
+          />
+        ) : null}
+
         <VesselWaterBody
           fillUnits={displayFillUnits}
           fillVelocity={waveVelocity}
@@ -310,13 +1159,23 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
         {uvActive ? (
           <div
             className="pmr-uv-halo"
-            style={{
-              left: layout.uvZone.cx - layout.inner.left - 130,
-              top: 26,
-              width: 260,
-              height: layout.inner.height - 40,
-              opacity: 0.25 + uvStrength * 0.72,
-            }}
+            style={
+              props.uvPlacement === "external_array"
+                ? {
+                    left: -40,
+                    top: layout.uvArray.top - layout.inner.top - 24,
+                    width: 220,
+                    height: layout.uvArray.height + 48,
+                    opacity: 0.24 + uvStrength * 0.64,
+                  }
+                : {
+                    left: layout.uvZone.cx - layout.inner.left - 115,
+                    top: 16,
+                    width: 230,
+                    height: layout.inner.height - 32,
+                    opacity: 0.24 + uvStrength * 0.68,
+                  }
+            }
           />
         ) : null}
 
@@ -336,120 +1195,18 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
           </div>
         ) : null}
 
-        {/* Submerged Membrane Cassettes + Header */}
         {hasInternalMembrane ? (
-          <svg
-            style={{
-              position: "absolute",
-              inset: 0,
-              zIndex: 3,
-              pointerEvents: "none",
-            }}
-            width={layout.inner.width}
-            height={layout.inner.height}
-            viewBox={`0 0 ${layout.inner.width} ${layout.inner.height}`}
-          >
-            {/* Permeate header manifold */}
-            <rect
-              x={layout.membraneZone.left - layout.inner.left}
-              y={layout.membraneZone.headerY - layout.inner.top - 10}
-              width={layout.membraneZone.right - layout.membraneZone.left}
-              height={14}
-              rx={4}
-              fill={PIPE_METAL.base}
-              stroke={PIPE_METAL.stroke}
-              strokeWidth={1.6}
-            />
-            {layout.membraneZone.centersX.map((cx, i) => {
-              const localX =
-                cx - layout.inner.left - layout.membraneZone.moduleWidth / 2;
-              const localY = layout.membraneZone.top - layout.inner.top;
-              const w = layout.membraneZone.moduleWidth;
-              const h = layout.membraneZone.moduleHeight;
-              return (
-                <g key={i}>
-                  <rect
-                    x={localX}
-                    y={localY}
-                    width={w}
-                    height={12}
-                    rx={3}
-                    fill={PIPE_METAL.flange}
-                    stroke={PIPE_METAL.stroke}
-                    strokeWidth={1.4}
-                  />
-                  {isFlatSheet ? (
-                    <g>
-                      <rect
-                        x={localX + 6}
-                        y={localY + 12}
-                        width={w - 12}
-                        height={h - 24}
-                        rx={3}
-                        fill={fiberStroke}
-                        fillOpacity={0.85}
-                        stroke={PIPE_METAL.stroke}
-                        strokeWidth={1.4}
-                      />
-                      {props.catalystMode === "immobilized_membrane" ? (
-                        <rect
-                          x={localX + 6}
-                          y={localY + 12}
-                          width={w - 12}
-                          height={h - 24}
-                          rx={3}
-                          fill="#a855f7"
-                          fillOpacity={uvActive ? 0.36 : 0.14}
-                        />
-                      ) : null}
-                    </g>
-                  ) : (
-                    <g>
-                      <rect
-                        x={localX + 2}
-                        y={localY + 12}
-                        width={w - 4}
-                        height={h - 24}
-                        fill="rgba(226, 232, 240, 0.22)"
-                        stroke="rgba(71, 85, 105, 0.35)"
-                        strokeWidth={1}
-                      />
-                      {[0.2, 0.35, 0.5, 0.65, 0.8].map((frac, fIdx) => (
-                        <line
-                          key={fIdx}
-                          x1={localX + w * frac}
-                          y1={localY + 12}
-                          x2={localX + w * frac}
-                          y2={localY + h - 12}
-                          stroke={
-                            props.catalystMode === "immobilized_membrane" &&
-                            uvActive
-                              ? "#d8b4fe"
-                              : fiberStroke
-                          }
-                          strokeWidth={2.4}
-                          strokeLinecap="round"
-                        />
-                      ))}
-                    </g>
-                  )}
-                  <rect
-                    x={localX}
-                    y={localY + h - 12}
-                    width={w}
-                    height={12}
-                    rx={3}
-                    fill={PIPE_METAL.flange}
-                    stroke={PIPE_METAL.stroke}
-                    strokeWidth={1.4}
-                  />
-                </g>
-              );
-            })}
-          </svg>
+          <SubmergedMembraneAssembly
+            layout={layout}
+            isFlatSheet={isFlatSheet}
+            catalyzed={props.catalystMode === "immobilized_membrane"}
+            uvActive={uvActive}
+            fiberStroke={fiberStroke}
+            permeateWater={permeateWater}
+          />
         ) : null}
 
-        {/* Air Scouring Bubble Plume */}
+        {/* Air Scouring / Stirred Bubble Plume */}
         {props.equipment.aerator || props.equipment.stirrer ? (
           <StirredBubbleField
             aeratorVal={bubbleAeratorVal}
@@ -457,8 +1214,8 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
             fillRatio={fillRatio}
             spawnBottomPct={spargerSpawnBottomPct}
             spawnLeftRange={layout.bubbles.spawnLeftRange}
-            impellerLowerFromBottom={80}
-            impellerUpperFromBottom={180}
+            impellerLowerFromBottom={layout.agitator.lowerFromBottom}
+            impellerUpperFromBottom={layout.agitator.upperFromBottom}
             clipHeightPx={layout.inner.height}
             bubbleSpeed={props.fluidMotion?.bubbleSpeed ?? 1}
             bubbleWander={props.fluidMotion?.bubbleWander ?? 1}
@@ -468,24 +1225,7 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
         ) : null}
       </div>
 
-      {props.equipment.outflow ? (
-        <VesselWaterPipe
-          run={layout.outflow}
-          className="br-outflow"
-          waterColor={APPLE_DEPTH_COLORS.blue}
-          waterWidth={waterWidthForOd(layout.outflow.pipeOd)}
-          waterTail={
-            showDrainWater && drainAnim
-              ? Math.max(drainRiseLength, drainAnim.tail) - drainRiseLength
-              : 0
-          }
-          waterHead={
-            showDrainWater && drainAnim ? drainAnim.head - drainRiseLength : 0
-          }
-        />
-      ) : null}
-
-      {/* Permeate suction line with its flowmeter and TMP transmitter */}
+      {/* Permeate suction line with its flowmeter and yellow industrial TMP TX */}
       {hasInternalMembrane && props.equipment.permeate_pump ? (
         <VesselWaterPipe
           run={layout.permeate}
@@ -496,11 +1236,12 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
           waterHead={permeateWater ? layout.permeate.pipePathLength : 0}
         >
           {props.equipment.sensor_tmp ? (
-            <TmpGauge
+            <TmpTransmitter
               x={layout.tmpGauge.x}
               y={layout.tmpGauge.y}
               pipeOd={layout.permeate.pipeOd}
               alarm={tmpAlarm}
+              active={permeateWater}
             />
           ) : null}
         </VesselWaterPipe>
@@ -524,64 +1265,10 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
         />
       ) : null}
 
-      {/* UV Immersion Quartz Lamp */}
-      {props.equipment.uv_lamp && props.uvPlacement === "immersed_quartz" ? (
-        <div
-          className="pmr-uv-lamp"
-          style={{
-            left: layout.uvZone.cx - 15,
-            top: layout.uvZone.top - 10,
-            height: layout.uvZone.height,
-          }}
-        >
-          <div className="pmr-uv-cap" />
-          <div className="pmr-uv-sleeve">
-            <div
-              className="pmr-uv-core"
-              style={{
-                background: uvActive
-                  ? "linear-gradient(to right, #7c3aed, #ede9fe, #7c3aed)"
-                  : "#64748b",
-                opacity: uvActive ? 0.55 + uvStrength * 0.45 : 0.45,
-                boxShadow: uvActive
-                  ? `0 0 ${14 + uvStrength * 18}px rgba(139, 92, 246, 0.9)`
-                  : "none",
-              }}
-            />
-          </div>
-        </div>
-      ) : null}
-
-      {/* External UV LED Array Housing (Side Wall) */}
-      {props.equipment.uv_lamp && props.uvPlacement === "external_array" ? (
-        <div
-          className="pmr-uv-external"
-          style={{
-            left: layout.uvArray.left,
-            top: layout.uvArray.top,
-            height: layout.uvArray.height,
-            boxShadow: uvActive
-              ? "8px 0 24px rgba(139, 92, 246, 0.7)"
-              : "none",
-          }}
-        />
-      ) : null}
-
-      {/* UV Shield Baffle separating Reaction Zone from Polymeric Membrane */}
-      {hasInternalMembrane && props.equipment.uv_shield_baffle ? (
-        <div
-          className="pmr-baffle"
-          style={{
-            left: layout.baffle.x,
-            top: layout.baffle.top,
-            width: layout.baffle.width,
-            height: layout.baffle.height,
-          }}
-        />
-      ) : null}
-
-      {/* Top-mounted temperature / pH probes */}
-      {props.equipment.sensor_temperature || props.equipment.sensor_ph ? (
+      {/* Exterior UV hardware: above-lid quartz lamp head or side-wall UV-LED array */}
+      {props.equipment.uv_lamp &&
+      (props.uvPlacement === "immersed_quartz" ||
+        props.uvPlacement === "external_array") ? (
         <svg
           className="pmr-pipes-svg"
           viewBox={`0 0 ${layout.cardWidth} ${layout.cardHeight}`}
@@ -589,22 +1276,15 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
           height={layout.cardHeight}
           aria-hidden
         >
-          {props.equipment.sensor_temperature ? (
-            <LidProbe
-              x={layout.probes.temperatureX}
-              top={layout.probes.top}
-              length={118}
-              alarm={Boolean(props.sensorAlarms?.temperature)}
+          {props.uvPlacement === "immersed_quartz" ? (
+            <ImmersedUvHead
+              cx={layout.uvZone.cx}
+              lidY={layout.uvZone.lidY}
+              active={uvActive}
             />
-          ) : null}
-          {props.equipment.sensor_ph ? (
-            <LidProbe
-              x={layout.probes.phX}
-              top={layout.probes.top}
-              length={134}
-              alarm={Boolean(props.sensorAlarms?.ph)}
-            />
-          ) : null}
+          ) : (
+            <ExternalUvArray uvArray={layout.uvArray} active={uvActive} />
+          )}
         </svg>
       ) : null}
     </div>

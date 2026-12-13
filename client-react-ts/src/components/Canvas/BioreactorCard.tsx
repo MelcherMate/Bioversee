@@ -2096,19 +2096,279 @@ const ImpellerRotorSvg = memo(function ImpellerRotorSvg({
   );
 });
 
+const STIRRER_COUPLING_STRIPES = Array.from(
+  { length: 10 },
+  (_, i) => `M${-18 + i * 5} -46V-22`,
+).join("");
+
+/**
+ * Overhead electric stirrer motor, coupling lantern, and sanitary lid seal.
+ * Local `(0, 0)` sits at `(shaftCenterX, outerLidY)`.
+ */
+export function StirrerMotorDrive({
+  running,
+  style,
+}: {
+  running: boolean;
+  style?: CSSProperties;
+}) {
+  const prefix = useId().replace(/:/g, "");
+  const clipId = `${prefix}-stirrer-hub`;
+
+  return (
+    <svg
+      className="agitator__motor-svg"
+      viewBox="-44 -126 88 134"
+      width={88}
+      height={134}
+      style={style}
+      overflow="visible"
+      aria-hidden
+    >
+      <defs>
+        <filter
+          id={`${prefix}-metal`}
+          x="-30%"
+          y="-30%"
+          width="160%"
+          height="160%"
+        >
+          <feDropShadow
+            dx="1"
+            dy="2"
+            stdDeviation="1.2"
+            floodColor="#000"
+            floodOpacity="0.18"
+          />
+        </filter>
+        <clipPath id={clipId}>
+          <rect x={-6.8} y={-45} width={13.6} height={9.5} rx={1.6} />
+          <rect x={-6.8} y={-32.5} width={13.6} height={9.5} rx={1.6} />
+        </clipPath>
+      </defs>
+
+      <g filter={`url(#${prefix}-metal)`}>
+        {/* Sanitary lid mechanical-seal & bolted bearing flange at y = 0 */}
+        <rect
+          x={-15}
+          y={-3.5}
+          width={30}
+          height={7}
+          rx={1.6}
+          fill={PIPE_METAL.flange}
+          stroke={PIPE_METAL.stroke}
+          strokeWidth={1.6}
+        />
+        <circle cx={-10.5} cy={0} r={1.4} fill={PIPE_METAL.bolt} />
+        <circle cx={10.5} cy={0} r={1.4} fill={PIPE_METAL.bolt} />
+        <rect
+          x={-9}
+          y={-13}
+          width={18}
+          height={9.5}
+          rx={1.4}
+          fill={PIPE_FILL}
+          stroke={PIPE_METAL.stroke}
+          strokeWidth={1.5}
+        />
+        <rect
+          x={-6.5}
+          y={-11.5}
+          width={4}
+          height={6.5}
+          rx={1}
+          fill={PIPE_METAL.core}
+          opacity={0.6}
+        />
+
+        {/* Open coupling lantern yoke framing the lengthened drive shaft */}
+        <rect
+          x={-13}
+          y={-54}
+          width={4.6}
+          height={41}
+          rx={1}
+          fill={PIPE_FILL}
+          stroke={PIPE_METAL.stroke}
+          strokeWidth={1.4}
+        />
+        <rect
+          x={8.4}
+          y={-54}
+          width={4.6}
+          height={41}
+          rx={1}
+          fill={PIPE_FILL}
+          stroke={PIPE_METAL.stroke}
+          strokeWidth={1.4}
+        />
+        <rect
+          x={-16}
+          y={-59}
+          width={32}
+          height={5.2}
+          rx={1.5}
+          fill={PIPE_METAL.flange}
+          stroke={PIPE_METAL.stroke}
+          strokeWidth={1.5}
+        />
+
+        {/* Split flexible shaft coupling (animates while stirrer is running) */}
+        <rect
+          x={-6.8}
+          y={-45}
+          width={13.6}
+          height={9.5}
+          rx={1.6}
+          fill={PIPE_METAL.flange}
+          stroke={PIPE_METAL.stroke}
+          strokeWidth={1.4}
+        />
+        <rect
+          x={-5.6}
+          y={-35.5}
+          width={11.2}
+          height={3}
+          fill="#1e293b"
+          stroke={PIPE_METAL.stroke}
+          strokeWidth={1}
+        />
+        <rect
+          x={-6.8}
+          y={-32.5}
+          width={13.6}
+          height={9.5}
+          rx={1.6}
+          fill={PIPE_METAL.flange}
+          stroke={PIPE_METAL.stroke}
+          strokeWidth={1.4}
+        />
+        <g clipPath={`url(#${clipId})`}>
+          <g className={running ? "agitator__coupling-spin" : undefined}>
+            <path
+              d={STIRRER_COUPLING_STRIPES}
+              stroke={PIPE_METAL.bolt}
+              strokeOpacity={0.68}
+              strokeWidth={1.6}
+            />
+          </g>
+        </g>
+
+        {/* Side electrical terminal box + cable gland + status LED */}
+        <rect
+          x={-30}
+          y={-98}
+          width={9}
+          height={22}
+          rx={2}
+          fill={PIPE_FILL}
+          stroke={PIPE_METAL.stroke}
+          strokeWidth={1.6}
+        />
+        <rect
+          x={-28}
+          y={-76}
+          width={5}
+          height={4.5}
+          rx={1}
+          fill="#2a2a2a"
+          stroke={PIPE_METAL.stroke}
+          strokeWidth={1}
+        />
+
+        {/* Vertical finned TEFC electric drive motor + bottom mounting flange */}
+        <rect
+          x={-23}
+          y={-65}
+          width={46}
+          height={6}
+          rx={2}
+          fill={PIPE_METAL.flange}
+          stroke={PIPE_METAL.stroke}
+          strokeWidth={1.6}
+        />
+        <circle cx={-17.5} cy={-62} r={1.5} fill={PIPE_METAL.bolt} />
+        <circle cx={17.5} cy={-62} r={1.5} fill={PIPE_METAL.bolt} />
+        <rect
+          x={-21}
+          y={-107}
+          width={42}
+          height={42}
+          rx={3.5}
+          fill={PIPE_FILL}
+          stroke={PIPE_METAL.stroke}
+          strokeWidth={1.8}
+        />
+        <rect
+          x={-17}
+          y={-104}
+          width={8}
+          height={36}
+          rx={2}
+          fill={PIPE_METAL.core}
+          opacity={0.5}
+        />
+        <path
+          d="M-13 -102V-70M-6.5 -102V-70M0 -102V-70M6.5 -102V-70M13 -102V-70"
+          stroke={PIPE_METAL.bolt}
+          strokeOpacity={0.55}
+          strokeWidth={1.7}
+          strokeLinecap="round"
+        />
+
+        {/* Tapered top cast fan cowl / cooling shroud */}
+        <path
+          d="M-21 -107L-18 -116Q-16 -120 -8 -120H8Q16 -120 18 -116L21 -107Z"
+          fill={PIPE_METAL.flange}
+          stroke={PIPE_METAL.stroke}
+          strokeWidth={1.8}
+          strokeLinejoin="round"
+        />
+        <path
+          d="M-11 -113H11M-8 -116.5H8"
+          stroke={PIPE_METAL.bolt}
+          strokeOpacity={0.65}
+          strokeWidth={1.5}
+          strokeLinecap="round"
+        />
+      </g>
+
+      {/* Run status LED on terminal box (unfiltered so glow stays crisp) */}
+      <circle
+        cx={-25.5}
+        cy={-87}
+        r={2.8}
+        fill={running ? "#3dd68c" : "#858b97"}
+        stroke={PIPE_METAL.stroke}
+        strokeWidth={1}
+        style={
+          running
+            ? {
+                filter:
+                  "drop-shadow(0 0 3px color-mix(in srgb, #3dd68c 75%, transparent))",
+              }
+            : undefined
+        }
+      />
+    </svg>
+  );
+}
+
 /**
  * Owns the impeller rAF loop. Updates SVG attributes directly — no setState.
  */
-function SpinningAgitator({
+export function SpinningAgitator({
   rotorNorm,
   cavitationStrength,
   stages = 2,
+  style,
 }: {
   rotorNorm: number;
   /** 0–1 foam intensity on the discs (≥40% fill & high RPM). */
   cavitationStrength: number;
-  /** Compact vessels use a single Rushton disc. */
+  /** Compact / single-zone vessels can use a single Rushton disc. */
   stages?: 1 | 2;
+  style?: CSSProperties;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const angleRef = useRef(0.35);
@@ -2148,8 +2408,9 @@ function SpinningAgitator({
   const cavitationPeriod = `${(0.28 - cavitationStrength * 0.2).toFixed(3)}s`;
 
   return (
-    <div className="agitator" aria-hidden ref={rootRef}>
+    <div className="agitator" style={style} aria-hidden ref={rootRef}>
       <div className="agitator__shaft" />
+      <StirrerMotorDrive running={rotorNorm > 0} />
       {dual ? (
         <div className="agitator__stage agitator__stage--upper">
           <ImpellerRotorSvg />
@@ -2454,4 +2715,4 @@ BioreactorCard.displayName = "BioreactorCard";
 export default BioreactorCard;
 
 export const CARD_WIDTH = 800;
-export const CARD_HEIGHT = 750;
+export const CARD_HEIGHT = 933;

@@ -1,7 +1,7 @@
 .wrapper {
   display: block;
   position: relative;
-  margin-top: var(--br-wrapper-mt, 200px);
+  margin-top: var(--br-wrapper-mt, 272px);
   margin-left: var(--br-wrapper-ml, 175px);
   width: var(--br-wrapper-w, 442px);
   height: var(--br-wrapper-h, 521px);
@@ -351,15 +351,42 @@
     0 0 0 1px rgba(0, 0, 0, 0.35);
 }
 
-/* AGITATOR — side-view Rushton turbines (disc + vertical blades) */
+/* AGITATOR — overhead electric drive motor + lengthened shaft + Rushton turbines */
 .agitator {
   position: absolute;
-  top: var(--br-agitator-top, -160px);
+  top: var(--br-agitator-top, -182px);
   left: var(--br-agitator-left, 124px);
   width: var(--br-agitator-w, 195px);
-  height: var(--br-agitator-h, 600px);
+  height: var(--br-agitator-h, 622px);
   z-index: 1;
   pointer-events: none;
+}
+
+.agitator__motor-svg {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--br-agitator-lid-y, 62px) - 126px);
+  width: 88px;
+  height: 134px;
+  margin-left: -44px;
+  overflow: visible;
+  z-index: 3;
+}
+
+@keyframes agitator-coupling-spin {
+  to {
+    transform: translateX(5px);
+  }
+}
+
+.agitator__coupling-spin {
+  animation: agitator-coupling-spin 0.18s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agitator__coupling-spin {
+    animation: none;
+  }
 }
 
 .agitator__shaft {

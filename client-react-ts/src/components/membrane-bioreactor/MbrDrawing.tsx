@@ -254,13 +254,13 @@ export function MbrDrawing({ fillUnits, flow, isAerationOn, aerationLevel }: Mbr
         .mbr-wall {
           position: absolute;
           inset: 0;
-          border: ${MBR_WALL}px solid #b8bcc2;
-          border-top-color: #cfd3d8;
-          border-radius: 14px;
-          background: linear-gradient(to bottom, #eceef1, #dfe2e6);
+          border: ${MBR_WALL}px solid #a1a1aa;
+          border-radius: 18px;
+          background: #c8ccd2;
           box-shadow:
-            inset 0 2px 4px rgba(255, 255, 255, 0.6),
-            0 6px 18px rgba(0, 0, 0, 0.12);
+            inset 0 0 0 1px #71717a,
+            inset 0 1px 0 rgba(255, 255, 255, 0.28),
+            0 0 0 1px #52525b;
         }
         .mbr-composite {
           position: absolute;
@@ -269,8 +269,8 @@ export function MbrDrawing({ fillUnits, flow, isAerationOn, aerationLevel }: Mbr
           width: ${MBR_INNER_WIDTH}px;
           height: ${MBR_INNER_HEIGHT}px;
           overflow: hidden;
-          border-radius: 6px;
-          background: linear-gradient(to bottom, #f2f4f6, #e6e9ec);
+          border-radius: 8px;
+          background: #c8ccd2;
           isolation: isolate;
         }
         .mbr-baffle {
@@ -279,11 +279,11 @@ export function MbrDrawing({ fillUnits, flow, isAerationOn, aerationLevel }: Mbr
           top: 0;
           width: ${MBR_BAFFLE_THICKNESS}px;
           height: ${BAFFLE_HEIGHT}px;
-          background: linear-gradient(to right, #cfd3d8, #b8bcc2);
-          border: 1.5px solid #9aa0a8;
+          background: linear-gradient(to right, #9fa5b2, #c2c7d2 45%, #848b99);
+          border: 1.5px solid #474c57;
           border-top: none;
           border-radius: 0 0 3px 3px;
-          box-shadow: 1px 0 3px rgba(0, 0, 0, 0.12);
+          box-shadow: 1px 0 3px rgba(0, 0, 0, 0.14);
           z-index: 3;
         }
         .mbr-diffuser {
