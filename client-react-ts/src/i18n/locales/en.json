@@ -215,7 +215,12 @@
     "creating": "Creating…",
     "create": "Create device",
     "emailAlreadyListed": "That email is already on the list",
-    "couldNotCreate": "Could not create device"
+    "couldNotCreate": "Could not create device",
+    "livePreview": "Live preview",
+    "previewInteractiveHint": "Hover switches or click parts on the reactor to toggle equipment",
+    "previewEnabled": "Installed",
+    "previewDisabledGhost": "Off — click to add",
+    "equippedCount": "{{enabled}}/{{total}} fitted"
   },
   "deviceSettings": {
     "eyebrow": "Settings",

@@ -11,15 +11,17 @@ import {
 import { DEVICE_TYPE_META } from "../../lib/deviceIcons";
 import {
   defaultBioreactorConfig,
+  EQUIPMENT_OPTIONS,
   formatVolume,
   parseBioreactorConfig,
   parseVolumeInput,
   toBioreactorConfigPatch,
+  VESSEL_SHAPE_OPTIONS,
   vesselShapePreset,
   type BioreactorConfig,
   type BioreactorEquipment,
-  type BioreactorFluid,
   type BioreactorPiping,
+  type VesselShapeId,
   type VolumeUnit,
 } from "../../lib/bioreactorGeometry";
 import {
@@ -27,7 +29,6 @@ import {
   defaultMembraneReactorConfig,
   MEMBRANE_ARCHITECTURE_OPTIONS,
   MEMBRANE_ARCHITECTURE_PRESETS,
-  MEMBRANE_EQUIPMENT_OPTIONS,
   parseMembraneReactorConfig,
   toMembraneReactorConfigPatch,
   UV_PLACEMENT_OPTIONS,
@@ -49,11 +50,15 @@ import {
   type PlantDeviceTag,
 } from "../../lib/plantTags";
 import { notifyDeviceUpdated } from "../../lib/deviceEvents";
-import EquipmentChecklist from "../EquipmentChecklist";
-import FluidPropertiesFields from "../FluidPropertiesFields";
+import EquipmentChecklist, {
+  type EquipmentChecklistOption,
+} from "../EquipmentChecklist";
 import ReactorPipingFields from "../ReactorPipingFields";
-import MembraneLibraryPreview from "../membrane-bioreactor/MembraneLibraryPreview";
-import BioreactorLibraryPreview from "../VesselShapeSkeleton/BioreactorLibraryPreview";
+import ReactorSetupPreview from "../ReactorSetupPreview";
+import {
+  applyMembraneEquipmentUpdate,
+  membraneEquipmentOptionsForArch,
+} from "../ReactorSetupPreview/membraneEquipment";
 import "./DeviceSettingsPanel.css";
 
 type DeviceSettingsPanelProps = {
@@ -94,10 +99,18 @@ function DeviceSettingsPanel({
     defaultMembraneReactorConfig()
   );
   const [volumeText, setVolumeText] = useState("");
+  const [highlightedEquipKey, setHighlightedEquipKey] = useState<string | null>(
+    null
+  );
+  const [suppressedGhostKey, setSuppressedGhostKey] = useState<string | null>(
+    null
+  );
 
   useEffect(() => {
     if (!open || !device) return;
     setError(null);
+    setHighlightedEquipKey(null);
+    setSuppressedGhostKey(null);
 
     const parsedTag = parsePlantTag(device.config);
     if (parsedTag && parsedTag.type && parsedTag.number) {
@@ -287,20 +300,35 @@ function DeviceSettingsPanel({
     }
   };
 
+  const handleHoverEquipKey = (key: string | null) => {
+    setHighlightedEquipKey(key);
+    if (key !== suppressedGhostKey) {
+      setSuppressedGhostKey(null);
+    }
+  };
+
   const setEquipment = (equipment: BioreactorEquipment) => {
+    if (
+      highlightedEquipKey &&
+      config.equipment[highlightedEquipKey as keyof BioreactorEquipment] &&
+      !equipment[highlightedEquipKey as keyof BioreactorEquipment]
+    ) {
+      setSuppressedGhostKey(highlightedEquipKey);
+    }
     setConfig((prev) => ({ ...prev, equipment }));
   };
 
   const setPmrEquipment = (equipment: MembraneReactorEquipment) => {
-    setPmrConfig((prev) => ({ ...prev, equipment }));
-  };
-
-  const setFluid = (fluid: BioreactorFluid) => {
-    if (isMembraneReactor) {
-      setPmrConfig((prev) => ({ ...prev, fluid }));
-    } else {
-      setConfig((prev) => ({ ...prev, fluid }));
+    if (
+      highlightedEquipKey &&
+      pmrConfig.equipment[
+        highlightedEquipKey as keyof MembraneReactorEquipment
+      ] &&
+      !equipment[highlightedEquipKey as keyof MembraneReactorEquipment]
+    ) {
+      setSuppressedGhostKey(highlightedEquipKey);
     }
+    setPmrConfig((prev) => applyMembraneEquipmentUpdate(prev, equipment));
   };
 
   const setPiping = (piping: BioreactorPiping) => {
@@ -309,6 +337,41 @@ function DeviceSettingsPanel({
     } else {
       setConfig((prev) => ({ ...prev, piping }));
     }
+  };
+
+  const togglePreviewEquipKey = (key: string) => {
+    if (!canRename || busy) return;
+    if (isMembraneReactor) {
+      const k = key as keyof MembraneReactorEquipment;
+      if (!(k in pmrConfig.equipment)) return;
+      const nextVal = !pmrConfig.equipment[k];
+      if (!nextVal) {
+        setSuppressedGhostKey(key);
+        setHighlightedEquipKey(null);
+      }
+      setPmrConfig((prev) =>
+        applyMembraneEquipmentUpdate(prev, {
+          ...prev.equipment,
+          [k]: nextVal,
+        })
+      );
+      return;
+    }
+
+    const k = key as keyof BioreactorEquipment;
+    if (!(k in config.equipment)) return;
+    const nextVal = !config.equipment[k];
+    if (!nextVal) {
+      setSuppressedGhostKey(key);
+      setHighlightedEquipKey(null);
+    }
+    setConfig((prev) => ({
+      ...prev,
+      equipment: {
+        ...prev.equipment,
+        [k]: nextVal,
+      },
+    }));
   };
 
   const onSelectPreset = (preset: string) => {
@@ -367,6 +430,13 @@ function DeviceSettingsPanel({
     }
   };
 
+  const pmrEquipOptions = membraneEquipmentOptionsForArch(
+    pmrConfig.architecture
+  );
+  const previewOptions: EquipmentChecklistOption[] = isMembraneReactor
+    ? pmrEquipOptions
+    : EQUIPMENT_OPTIONS;
+
   return createPortal(
     <div className="device-settings" role="presentation">
       <button
@@ -385,21 +455,6 @@ function DeviceSettingsPanel({
         <form className="device-settings__form" onSubmit={onSubmit}>
           <div className="device-settings__head">
             <div className="device-settings__head-left">
-              {isReactor ? (
-                <span className="device-settings__head-preview">
-                  {isMembraneReactor ? (
-                    <MembraneLibraryPreview
-                      architecture={pmrConfig.architecture}
-                      height={34}
-                    />
-                  ) : (
-                    <BioreactorLibraryPreview
-                      shape={config.vessel_shape}
-                      height={34}
-                    />
-                  )}
-                </span>
-              ) : null}
               <div>
                 <p className="device-settings__eyebrow">
                   {t("deviceSettings.eyebrow")}
@@ -423,9 +478,28 @@ function DeviceSettingsPanel({
             <div className="device-settings__col">
               <section className="device-settings__section">
                 <div className="device-settings__tag-top">
-                  <p className="device-settings__label">
-                    {t("tagging.previewLabel")}
-                  </p>
+                  <div className="device-settings__tag-top-left">
+                    <p className="device-settings__label">
+                      {t("tagging.previewLabel")}
+                    </p>
+                    <div
+                      className="device-settings__presets"
+                      role="group"
+                      aria-label={t("tagging.classPresets")}
+                    >
+                      {tagPresets.map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          className={`device-settings__preset${tagType.toUpperCase() === preset ? " is-active" : ""}`}
+                          disabled={!canRename || busy}
+                          onClick={() => onSelectPreset(preset)}
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   <span
                     className={`device-settings__tag-plate${duplicateOwner ? " is-conflict" : ""}`}
                   >
@@ -433,28 +507,7 @@ function DeviceSettingsPanel({
                   </span>
                 </div>
 
-                <div
-                  className="device-settings__presets"
-                  role="group"
-                  aria-label={t("tagging.classPresets")}
-                >
-                  {tagPresets.map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      className={`device-settings__preset${tagType.toUpperCase() === preset ? " is-active" : ""}`}
-                      disabled={!canRename || busy}
-                      onClick={() => onSelectPreset(preset)}
-                    >
-                      {preset}
-                    </button>
-                  ))}
-                </div>
-
-                <div
-                  className="device-settings__tag-grid"
-                  style={{ marginTop: 8 }}
-                >
+                <div className="device-settings__tag-grid">
                   <label className="device-settings__tag-field">
                     <span>{t("tagging.area")}</span>
                     <input
@@ -505,17 +558,78 @@ function DeviceSettingsPanel({
                   </label>
                 </div>
 
-                <label className="device-settings__tag-service">
-                  <span>{t("tagging.service")}</span>
-                  <input
-                    className="device-settings__input"
-                    value={service}
-                    placeholder={t("tagging.servicePlaceholder")}
-                    maxLength={64}
-                    disabled={!canRename || busy}
-                    onChange={(e) => setService(e.target.value)}
-                  />
-                </label>
+                {isReactor ? (
+                  <div className="device-settings__service-vol-row">
+                    <label className="device-settings__tag-service">
+                      <span>{t("tagging.service")}</span>
+                      <input
+                        className="device-settings__input"
+                        value={service}
+                        placeholder={t("tagging.servicePlaceholder")}
+                        maxLength={64}
+                        disabled={!canRename || busy}
+                        onChange={(e) => setService(e.target.value)}
+                      />
+                    </label>
+
+                    <div className="device-settings__volume-field">
+                      <div className="device-settings__volume-head">
+                        <label htmlFor="geo-volume">
+                          {t("deviceSettings.volume")}
+                        </label>
+                        <div
+                          className="device-settings__unit-toggle"
+                          role="group"
+                        >
+                          <button
+                            type="button"
+                            className={
+                              activeUnit === "L" ? "is-active" : undefined
+                            }
+                            disabled={!canRename || busy}
+                            onClick={() => setVolumeUnit("L")}
+                          >
+                            L
+                          </button>
+                          <button
+                            type="button"
+                            className={
+                              activeUnit === "m3" ? "is-active" : undefined
+                            }
+                            disabled={!canRename || busy}
+                            onClick={() => setVolumeUnit("m3")}
+                          >
+                            m³
+                          </button>
+                        </div>
+                      </div>
+                      <input
+                        id="geo-volume"
+                        className="device-settings__input"
+                        type="text"
+                        inputMode="decimal"
+                        value={volumeText}
+                        placeholder={volumePlaceholder}
+                        disabled={!canRename || busy}
+                        onChange={(event) =>
+                          onVolumeTextChange(event.target.value)
+                        }
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <label className="device-settings__tag-service device-settings__tag-service--standalone">
+                    <span>{t("tagging.service")}</span>
+                    <input
+                      className="device-settings__input"
+                      value={service}
+                      placeholder={t("tagging.servicePlaceholder")}
+                      maxLength={64}
+                      disabled={!canRename || busy}
+                      onChange={(e) => setService(e.target.value)}
+                    />
+                  </label>
+                )}
 
                 {duplicateOwner ? (
                   <div className="device-settings__tag-warn">
@@ -540,6 +654,32 @@ function DeviceSettingsPanel({
                 ) : null}
               </section>
 
+              {isBioreactor ? (
+                <section className="device-settings__section">
+                  <p className="device-settings__label">
+                    {t("vesselShape.title")}
+                  </p>
+                  <div className="device-settings__chip-group">
+                    {VESSEL_SHAPE_OPTIONS.map((shapeId) => (
+                      <button
+                        key={shapeId}
+                        type="button"
+                        className={`device-settings__chip${config.vessel_shape === shapeId ? " is-active" : ""}`}
+                        disabled={!canRename || busy}
+                        onClick={() =>
+                          setConfig((prev) => ({
+                            ...prev,
+                            vessel_shape: shapeId as VesselShapeId,
+                          }))
+                        }
+                      >
+                        {t(vesselShapePreset(shapeId).labelKey)}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              ) : null}
+
               {isMembraneReactor ? (
                 <>
                   <section className="device-settings__section">
@@ -553,12 +693,14 @@ function DeviceSettingsPanel({
                           type="button"
                           className={`device-settings__chip${pmrConfig.architecture === archId ? " is-active" : ""}`}
                           disabled={!canRename || busy}
-                          onClick={() =>
+                          onClick={() => {
+                            setHighlightedEquipKey(null);
+                            setSuppressedGhostKey(null);
                             setPmrConfig((prev) => ({
                               ...prev,
                               architecture: archId as MembraneArchitecture,
-                            }))
-                          }
+                            }));
+                          }}
                         >
                           {t(MEMBRANE_ARCHITECTURE_PRESETS[archId].labelKey)}
                         </button>
@@ -623,86 +765,68 @@ function DeviceSettingsPanel({
               ) : null}
 
               {isReactor ? (
-                <section className="device-settings__section">
-                  <div className="device-settings__volume-row">
-                    <label className="device-settings__label" htmlFor="geo-volume">
-                      {t("deviceSettings.volume")}
-                    </label>
-                    <div className="device-settings__unit-toggle" role="group">
-                      <button
-                        type="button"
-                        className={activeUnit === "L" ? "is-active" : undefined}
+                <>
+                  <section className="device-settings__section device-settings__equip-section">
+                    <p className="device-settings__label">
+                      {t("equipment.title")}
+                    </p>
+                    {isMembraneReactor ? (
+                      <EquipmentChecklist
+                        value={pmrConfig.equipment}
+                        options={pmrEquipOptions}
+                        onChange={setPmrEquipment}
+                        highlightedKey={highlightedEquipKey}
+                        onHoverKey={handleHoverEquipKey}
                         disabled={!canRename || busy}
-                        onClick={() => setVolumeUnit("L")}
-                      >
-                        L
-                      </button>
-                      <button
-                        type="button"
-                        className={activeUnit === "m3" ? "is-active" : undefined}
+                      />
+                    ) : (
+                      <EquipmentChecklist
+                        value={config.equipment}
+                        onChange={setEquipment}
+                        highlightedKey={highlightedEquipKey}
+                        onHoverKey={handleHoverEquipKey}
                         disabled={!canRename || busy}
-                        onClick={() => setVolumeUnit("m3")}
-                      >
-                        m³
-                      </button>
-                    </div>
-                  </div>
-                  <input
-                    id="geo-volume"
-                    className="device-settings__input"
-                    type="text"
-                    inputMode="decimal"
-                    value={volumeText}
-                    placeholder={volumePlaceholder}
-                    disabled={!canRename || busy}
-                    onChange={(event) => onVolumeTextChange(event.target.value)}
-                  />
-                  <div className="device-settings__fluid-wrap">
-                    <FluidPropertiesFields
-                      value={isMembraneReactor ? pmrConfig.fluid : config.fluid}
-                      onChange={setFluid}
+                      />
+                    )}
+                  </section>
+
+                  <section className="device-settings__section">
+                    <ReactorPipingFields
+                      value={isMembraneReactor ? pmrConfig.piping : config.piping}
+                      onChange={setPiping}
+                      isMembraneReactor={isMembraneReactor}
+                      showPermeate={
+                        isMembraneReactor &&
+                        MEMBRANE_ARCHITECTURE_PRESETS[pmrConfig.architecture]
+                          .hasInternalMembrane
+                      }
                       disabled={!canRename || busy}
-                      variant="add"
+                      compact
                     />
-                  </div>
-                </section>
+                  </section>
+                </>
               ) : null}
             </div>
 
             {isReactor ? (
-              <div className="device-settings__col">
-                <section className="device-settings__section device-settings__equip-section">
-                  <p className="device-settings__label">{t("equipment.title")}</p>
-                  {isMembraneReactor ? (
-                    <EquipmentChecklist
-                      value={pmrConfig.equipment}
-                      options={MEMBRANE_EQUIPMENT_OPTIONS}
-                      onChange={setPmrEquipment}
-                      disabled={!canRename || busy}
-                    />
-                  ) : (
-                    <EquipmentChecklist
-                      value={config.equipment}
-                      onChange={setEquipment}
-                      disabled={!canRename || busy}
-                    />
-                  )}
-                </section>
-
-                <section className="device-settings__section">
-                  <ReactorPipingFields
-                    value={isMembraneReactor ? pmrConfig.piping : config.piping}
-                    onChange={setPiping}
-                    isMembraneReactor={isMembraneReactor}
-                    showPermeate={
-                      isMembraneReactor &&
-                      MEMBRANE_ARCHITECTURE_PRESETS[pmrConfig.architecture]
-                        .hasInternalMembrane
-                    }
-                    disabled={!canRename || busy}
-                    compact
-                  />
-                </section>
+              <div className="device-settings__col device-settings__col--preview">
+                <ReactorSetupPreview
+                  deviceType={
+                    isMembraneReactor ? "membrane_bioreactor" : "bioreactor"
+                  }
+                  bioreactorConfig={config}
+                  pmrConfig={pmrConfig}
+                  options={previewOptions}
+                  highlightedKey={highlightedEquipKey}
+                  suppressedGhostKey={suppressedGhostKey}
+                  onHoverKey={handleHoverEquipKey}
+                  onToggleKey={togglePreviewEquipKey}
+                  onPipingChange={setPiping}
+                  fullTag={fullTag}
+                  service={service}
+                  tagConflict={Boolean(duplicateOwner)}
+                  disabled={!canRename || busy}
+                />
               </div>
             ) : null}
           </div>

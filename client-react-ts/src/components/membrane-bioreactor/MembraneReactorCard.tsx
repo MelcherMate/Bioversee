@@ -116,7 +116,18 @@ function TmpTransmitter({
   const lampColor = alarm ? "#f04438" : active ? "#3dd68c" : "#64748b";
 
   return (
-    <g className="br-flowmeter" transform={`translate(${x} ${y})`}>
+    <g
+      className="br-flowmeter"
+      data-equip-key="sensor_tmp"
+      transform={`translate(${x} ${y})`}
+    >
+      <rect
+        x={-16}
+        y={headY - 4}
+        width={38}
+        height={jawOuter - headY + 8}
+        fill="transparent"
+      />
       {/* Top / bottom saddle clamps — open bore so permeate stream passes cleanly */}
       <rect
         x={-7.5}
@@ -198,6 +209,273 @@ function TmpTransmitter({
 }
 
 /**
+ * Compact digital backwash solenoid tee on the permeate suction line — open-bore
+ * forged stainless saddle + lower backwash stub + dark digital solenoid head.
+ */
+function BackwashValveUnit({
+  x,
+  y,
+  pipeOd,
+  active,
+}: {
+  x: number;
+  y: number;
+  pipeOd: number;
+  active: boolean;
+}) {
+  const headY = -pipeOd / 2 - 34;
+  const boreHalf = Math.max(3, (pipeOd - 6) / 2 + 0.5);
+  const jawOuter = pipeOd / 2 + 2.2;
+  const jawHeight = Math.max(2.5, jawOuter - boreHalf);
+  const lampColor = active ? "#38bdf8" : "#3dd68c";
+
+  return (
+    <g
+      className="br-flowmeter"
+      data-equip-key="backwash_valve"
+      transform={`translate(${x} ${y})`}
+    >
+      <rect
+        x={-15}
+        y={headY - 4}
+        width={30}
+        height={jawOuter + 14 - headY + 6}
+        fill="transparent"
+      />
+      {/* Open-bore forged tee collars so permeate water passes continuously */}
+      <rect
+        x={-8.5}
+        y={-jawOuter}
+        width={17}
+        height={jawHeight}
+        rx={2}
+        fill={PIPE_METAL.flange}
+        stroke={PIPE_METAL.stroke}
+        strokeWidth={1.2}
+      />
+      <rect
+        x={-8.5}
+        y={boreHalf}
+        width={17}
+        height={jawHeight}
+        rx={2}
+        fill={PIPE_METAL.flange}
+        stroke={PIPE_METAL.stroke}
+        strokeWidth={1.2}
+      />
+      {/* Lower backwash flush check-port stub + sanitary cap */}
+      <rect
+        x={-4.5}
+        y={jawOuter - 0.5}
+        width={9}
+        height={7}
+        rx={1.2}
+        fill={PIPE_FILL}
+        stroke={PIPE_METAL.stroke}
+        strokeWidth={1.1}
+      />
+      <rect
+        x={-6.5}
+        y={jawOuter + 6}
+        width={13}
+        height={3.6}
+        rx={1.2}
+        fill={PIPE_METAL.flange}
+        stroke={PIPE_METAL.stroke}
+        strokeWidth={1.1}
+      />
+      {/* Stainless actuator bonnet stem */}
+      <rect
+        x={-4}
+        y={-pipeOd / 2 - 16}
+        width={8}
+        height={14}
+        rx={1}
+        fill={PIPE_FILL}
+        stroke={PIPE_METAL.stroke}
+        strokeWidth={1}
+      />
+      {/* Modern digital solenoid actuator housing */}
+      <rect
+        x={-11.5}
+        y={headY}
+        width={23}
+        height={18}
+        rx={3.5}
+        fill="#27272a"
+        stroke="#141414"
+        strokeWidth={1.2}
+      />
+      <rect
+        x={-9.5}
+        y={headY + 2}
+        width={19}
+        height={3}
+        rx={1}
+        fill="#52525b"
+        opacity={0.45}
+      />
+      {/* OLED status window + reverse-pulse chevron + LED */}
+      <rect
+        x={-8.5}
+        y={headY + 6}
+        width={17}
+        height={9}
+        rx={1.6}
+        fill="#0f172a"
+        stroke="#090d16"
+        strokeWidth={0.7}
+      />
+      <circle
+        cx={-3.8}
+        cy={headY + 10.5}
+        r={2.5}
+        fill={lampColor}
+        style={{
+          filter: `drop-shadow(0 0 3px color-mix(in srgb, ${lampColor} 75%, transparent))`,
+        }}
+      />
+      <path
+        d={`M4.8 ${headY + 8.3}L2 ${headY + 10.5}L4.8 ${headY + 12.7}M6.4 ${headY + 10.5}H2.4`}
+        fill="none"
+        stroke={active ? "#7dd3fc" : "#94a3b8"}
+        strokeWidth={1.2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </g>
+  );
+}
+
+/**
+ * Side-wall sanitary optical sensor port + dark anodized transmitter housing
+ * for UV irradiance (left reaction wall) and turbidity/UV254 (right wall).
+ */
+function WallOpticalSensor({
+  x,
+  y,
+  wallThickness,
+  side,
+  kind,
+  uvActive,
+}: {
+  x: number;
+  y: number;
+  wallThickness: number;
+  side: "left" | "right";
+  kind: "uv" | "turbidity";
+  uvActive: boolean;
+}) {
+  const equipKey =
+    kind === "uv" ? "sensor_uv_irradiance" : "sensor_turbidity";
+  const dir = side === "left" ? 1 : -1;
+  const lampColor =
+    kind === "uv" ? (uvActive ? "#c084fc" : "#3dd68c") : "#3dd68c";
+  const lensFill =
+    kind === "uv"
+      ? uvActive
+        ? "#d8b4fe"
+        : "#cbd5e1"
+      : "#7dd3fc";
+
+  return (
+    <g
+      data-equip-key={equipKey}
+      transform={`translate(${x} ${y}) scale(${dir} 1)`}
+    >
+      <rect
+        x={-30}
+        y={-18}
+        width={wallThickness + 42}
+        height={36}
+        fill="transparent"
+      />
+      {/* Outer sanitary weld ferrule + clamp flange on exterior vessel wall */}
+      <rect
+        x={-4.5}
+        y={-11}
+        width={5.5}
+        height={22}
+        rx={1.5}
+        fill={PIPE_METAL.flange}
+        stroke={PIPE_METAL.stroke}
+        strokeWidth={1.3}
+      />
+      <circle cx={-1.8} cy={-7.5} r={1.2} fill={PIPE_METAL.bolt} />
+      <circle cx={-1.8} cy={7.5} r={1.2} fill={PIPE_METAL.bolt} />
+      {/* Stainless optical barrel penetrating the 20 px vessel shell */}
+      <rect
+        x={0}
+        y={-5.5}
+        width={wallThickness + 2}
+        height={11}
+        rx={1.2}
+        fill={PIPE_FILL}
+        stroke={PIPE_METAL.stroke}
+        strokeWidth={1.2}
+      />
+      {/* Wetted sapphire/quartz optical window protruding into the chamber */}
+      <path
+        d={`M${wallThickness + 1.5} -4.5H${wallThickness + 5.5}A3.5 4.5 0 0 1 ${wallThickness + 5.5} 4.5H${wallThickness + 1.5}Z`}
+        fill={lensFill}
+        stroke={PIPE_METAL.stroke}
+        strokeWidth={1.1}
+        style={
+          kind === "uv" && uvActive
+            ? {
+                filter: "drop-shadow(2px 0 5px rgba(168, 85, 247, 0.8))",
+              }
+            : undefined
+        }
+      />
+      {/* Dark anodized optical transmitter housing (matches bioreactor `.sensor__port`) */}
+      <rect
+        x={-23}
+        y={-12}
+        width={18.5}
+        height={24}
+        rx={3}
+        fill="#262626"
+        stroke="#141414"
+        strokeWidth={1.3}
+      />
+      <rect
+        x={-21}
+        y={-9.5}
+        width={4}
+        height={19}
+        rx={1.2}
+        fill="#52525b"
+        opacity={0.45}
+      />
+      {/* Exterior cable gland boss */}
+      <rect
+        x={-27.5}
+        y={-4}
+        width={4.5}
+        height={8}
+        rx={1.1}
+        fill="#18181b"
+        stroke="#0a0a0a"
+        strokeWidth={0.8}
+      />
+      {/* Status LED */}
+      <circle
+        cx={-11.5}
+        cy={0}
+        r={3}
+        fill={lampColor}
+        stroke="#0a0a0a"
+        strokeWidth={0.8}
+        style={{
+          filter: `drop-shadow(0 0 4px color-mix(in srgb, ${lampColor} 75%, transparent))`,
+        }}
+      />
+    </g>
+  );
+}
+
+/**
  * Above-lid sanitary mounting flange + dark anodized connector head for the
  * immersed UV quartz lamp (matches `.sensor__port` & `PipeShellJoint`).
  */
@@ -212,7 +490,8 @@ function ImmersedUvHead({
 }) {
   const lampColor = active ? "#c084fc" : "#64748b";
   return (
-    <g transform={`translate(${cx} ${lidY})`}>
+    <g data-equip-key="uv_lamp" transform={`translate(${cx} ${lidY})`}>
+      <rect x={-20} y={-34} width={40} height={42} fill="transparent" />
       {/* Sanitary lid flange + seal collar */}
       <rect
         x={-17}
@@ -307,7 +586,8 @@ function ImmersedUvQuartzWell({
 }) {
   const gradId = `pmr-uv-arc-${useId().replace(/:/g, "")}`;
   return (
-    <g transform={`translate(${cx} ${top})`}>
+    <g data-equip-key="uv_lamp" transform={`translate(${cx} ${top})`}>
+      <rect x={-16} y={-4} width={32} height={height + 6} fill="transparent" />
       <defs>
         <linearGradient id={gradId} x1="-6" y1="0" x2="6" y2="0" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor={active ? "#7c3aed" : "#475569"} />
@@ -396,7 +676,14 @@ function ExternalUvArray({
   }).join("");
 
   return (
-    <g transform={`translate(${left} ${top})`}>
+    <g data-equip-key="uv_lamp" transform={`translate(${left} ${top})`}>
+      <rect
+        x={-10}
+        y={-8}
+        width={width + 14}
+        height={height + 16}
+        fill="transparent"
+      />
       {/* Top & bottom bolted shell-mounting brackets */}
       <rect
         x={width - 8}
@@ -1001,6 +1288,7 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
       {props.equipment.sensor_temperature ? (
         <div
           className="sensor sensor--temp"
+          data-equip-key="sensor_temperature"
           style={{
             left: layout.probes.temperatureX - layout.probes.width / 2,
             right: "auto",
@@ -1027,6 +1315,7 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
       {props.equipment.sensor_ph ? (
         <div
           className="sensor sensor--ph"
+          data-equip-key="sensor_ph"
           style={{
             left: layout.probes.phX - layout.probes.width / 2,
             right: "auto",
@@ -1055,6 +1344,7 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
         <VesselWaterPipe
           run={layout.outflow}
           className="br-outflow"
+          equipKey="outflow"
           waterColor={APPLE_DEPTH_COLORS.blue}
           waterWidth={waterWidthForOd(layout.outflow.pipeOd)}
           waterTail={
@@ -1088,7 +1378,14 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
             />
           ) : null}
           {hasInternalMembrane && props.equipment.uv_shield_baffle ? (
-            <g>
+            <g data-equip-key="uv_shield_baffle">
+              <rect
+                x={layout.baffle.x - 8}
+                y={layout.baffle.top - 4}
+                width={layout.baffle.width + 16}
+                height={layout.baffle.height + 8}
+                fill="transparent"
+              />
               <rect
                 x={layout.baffle.x - 5}
                 y={layout.baffle.top - 2}
@@ -1225,16 +1522,27 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
         ) : null}
       </div>
 
-      {/* Permeate suction line with its flowmeter and yellow industrial TMP TX */}
+      {/* Permeate suction line with its flowmeter, backwash solenoid tee, and TMP TX */}
       {hasInternalMembrane && props.equipment.permeate_pump ? (
         <VesselWaterPipe
           run={layout.permeate}
           className="br-outflow"
-          waterColor={APPLE_DEPTH_COLORS.blue}
+          equipKey="permeate_pump"
+          waterColor={
+            backwashActive ? APPLE_DEPTH_COLORS.cyan : APPLE_DEPTH_COLORS.blue
+          }
           waterWidth={waterWidthForOd(layout.permeate.pipeOd)}
           waterTail={0}
           waterHead={permeateWater ? layout.permeate.pipePathLength : 0}
         >
+          {props.equipment.backwash_valve ? (
+            <BackwashValveUnit
+              x={layout.backwashValve.x}
+              y={layout.backwashValve.y}
+              pipeOd={layout.permeate.pipeOd}
+              active={backwashActive}
+            />
+          ) : null}
           {props.equipment.sensor_tmp ? (
             <TmpTransmitter
               x={layout.tmpGauge.x}
@@ -1265,10 +1573,12 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
         />
       ) : null}
 
-      {/* Exterior UV hardware: above-lid quartz lamp head or side-wall UV-LED array */}
-      {props.equipment.uv_lamp &&
-      (props.uvPlacement === "immersed_quartz" ||
-        props.uvPlacement === "external_array") ? (
+      {/* Exterior UV hardware & side-wall optical sensors */}
+      {(props.equipment.uv_lamp &&
+        (props.uvPlacement === "immersed_quartz" ||
+          props.uvPlacement === "external_array")) ||
+      props.equipment.sensor_uv_irradiance ||
+      props.equipment.sensor_turbidity ? (
         <svg
           className="pmr-pipes-svg"
           viewBox={`0 0 ${layout.cardWidth} ${layout.cardHeight}`}
@@ -1276,15 +1586,37 @@ export const MembraneReactorCard = memo(function MembraneReactorCard(
           height={layout.cardHeight}
           aria-hidden
         >
-          {props.uvPlacement === "immersed_quartz" ? (
+          {props.equipment.uv_lamp &&
+          props.uvPlacement === "immersed_quartz" ? (
             <ImmersedUvHead
               cx={layout.uvZone.cx}
               lidY={layout.uvZone.lidY}
               active={uvActive}
             />
-          ) : (
+          ) : props.equipment.uv_lamp &&
+            props.uvPlacement === "external_array" ? (
             <ExternalUvArray uvArray={layout.uvArray} active={uvActive} />
-          )}
+          ) : null}
+          {props.equipment.sensor_uv_irradiance ? (
+            <WallOpticalSensor
+              x={layout.wallSensors.leftX}
+              y={layout.wallSensors.y}
+              wallThickness={layout.wallSensors.wallThickness}
+              side="left"
+              kind="uv"
+              uvActive={uvActive}
+            />
+          ) : null}
+          {props.equipment.sensor_turbidity ? (
+            <WallOpticalSensor
+              x={layout.wallSensors.rightX}
+              y={layout.wallSensors.y}
+              wallThickness={layout.wallSensors.wallThickness}
+              side="right"
+              kind="turbidity"
+              uvActive={uvActive}
+            />
+          ) : null}
         </svg>
       ) : null}
     </div>

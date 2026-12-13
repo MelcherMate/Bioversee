@@ -15,6 +15,8 @@ type EquipmentChecklistProps<T extends Record<string, boolean>> = {
   onChange: (next: T) => void;
   options?: EquipmentChecklistOption<Extract<keyof T, string>>[];
   disabled?: boolean;
+  highlightedKey?: string | null;
+  onHoverKey?: (key: Extract<keyof T, string> | null) => void;
 };
 
 function EquipmentChecklist<T extends Record<string, boolean>>({
@@ -22,6 +24,8 @@ function EquipmentChecklist<T extends Record<string, boolean>>({
   onChange,
   options,
   disabled = false,
+  highlightedKey = null,
+  onHoverKey,
 }: EquipmentChecklistProps<T>) {
   const { t } = useTranslation();
   const list = (options ?? EQUIPMENT_OPTIONS) as EquipmentChecklistOption<
@@ -37,18 +41,23 @@ function EquipmentChecklist<T extends Record<string, boolean>>({
     <ul className="equip-list">
       {list.map((option) => {
         const on = Boolean(value[option.key]);
+        const highlighted = highlightedKey === option.key;
         return (
           <li key={option.key}>
             <label
               className={`equip-item${on ? " is-on" : ""}${
-                disabled ? " is-disabled" : ""
-              }`}
+                highlighted ? " is-highlighted" : ""
+              }${disabled ? " is-disabled" : ""}`}
+              onMouseEnter={() => onHoverKey?.(option.key)}
+              onMouseLeave={() => onHoverKey?.(null)}
             >
               <input
                 type="checkbox"
                 className="equip-item__input"
                 checked={on}
                 disabled={disabled}
+                onFocus={() => onHoverKey?.(option.key)}
+                onBlur={() => onHoverKey?.(null)}
                 onChange={() => toggle(option.key)}
               />
               <span className="equip-item__track" aria-hidden="true">

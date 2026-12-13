@@ -773,7 +773,10 @@ export function ThermalJacket({
   const inletMeterY = layout.jacketPipeY;
 
   return (
-    <div className={`thermal-jacket ${modeClass}`}>
+    <div
+      className={`thermal-jacket ${modeClass}`}
+      data-equip-key="thermal_jacket"
+    >
       <svg
         className="thermal-jacket__svg"
         viewBox={viewBox}
@@ -1098,7 +1101,7 @@ export function DoseInjectionValve({
   );
 
   return (
-    <div className="dose-injection" aria-hidden>
+    <div className="dose-injection" data-equip-key="dosing" aria-hidden>
       <svg
         className="dose-injection__svg"
         viewBox={viewBox}
@@ -1403,7 +1406,7 @@ export function AeratorSupply({
   );
 
   return (
-    <div className="aerator-supply">
+    <div className="aerator-supply" data-equip-key="aerator">
       <svg
         className="aerator-supply__pipe"
         viewBox={viewBox}
@@ -1836,6 +1839,7 @@ function pipeFlowAtSensor(tail: number, head: number, sensorDist: number) {
 export function VesselWaterPipe({
   run,
   className,
+  equipKey,
   waterColor,
   waterWidth,
   waterTail = 0,
@@ -1845,6 +1849,8 @@ export function VesselWaterPipe({
   run: VesselPipeRun;
   /** Root class; the SVG gets `${className}__svg` (canvas layer + hit-test CSS). */
   className: string;
+  /** Optional equipment key for interactive setup preview spotlighting. */
+  equipKey?: string;
   waterColor: string;
   waterWidth: number;
   /** Water slug ends along the centerline, measured from where water enters. */
@@ -1875,7 +1881,7 @@ export function VesselWaterPipe({
   const flowLit = pipeFlowAtSensor(waterTail, waterHead, meter.distance);
 
   return (
-    <div className={className} aria-hidden>
+    <div className={className} data-equip-key={equipKey} aria-hidden>
       <svg
         className={`${className}__svg`}
         viewBox={`0 0 ${svgWidth} ${svgHeight}`}
@@ -1976,6 +1982,7 @@ function BottomOutflow({
     <VesselWaterPipe
       run={layout.outflow}
       className="br-outflow"
+      equipKey="outflow"
       waterColor={APPLE_DEPTH_COLORS.blue}
       waterWidth={OUTFLOW_WATER_WIDTH}
       waterTail={Math.max(riseLength, waterTail) - riseLength}
@@ -2408,7 +2415,13 @@ export function SpinningAgitator({
   const cavitationPeriod = `${(0.28 - cavitationStrength * 0.2).toFixed(3)}s`;
 
   return (
-    <div className="agitator" style={style} aria-hidden ref={rootRef}>
+    <div
+      className="agitator"
+      data-equip-key="stirrer"
+      style={style}
+      aria-hidden
+      ref={rootRef}
+    >
       <div className="agitator__shaft" />
       <StirrerMotorDrive running={rotorNorm > 0} />
       {dual ? (
@@ -2597,7 +2610,11 @@ function BioreactorCard(props: BioreactorCardProps) {
         ) : null}
 
         {equipment.sensor_temperature ? (
-          <div className="sensor sensor1 sensor--temp" aria-hidden>
+          <div
+            className="sensor sensor1 sensor--temp"
+            data-equip-key="sensor_temperature"
+            aria-hidden
+          >
             <div className="sensor__port">
               <span
                 className={`sensor__lamp${
@@ -2613,7 +2630,11 @@ function BioreactorCard(props: BioreactorCardProps) {
           </div>
         ) : null}
         {equipment.sensor_ph ? (
-          <div className="sensor sensor2 sensor--ph" aria-hidden>
+          <div
+            className="sensor sensor2 sensor--ph"
+            data-equip-key="sensor_ph"
+            aria-hidden
+          >
             <div className="sensor__port">
               <span
                 className={`sensor__lamp${
@@ -2629,7 +2650,11 @@ function BioreactorCard(props: BioreactorCardProps) {
           </div>
         ) : null}
         {equipment.sensor_pressure ? (
-          <div className="sensor sensor--pressure" aria-hidden>
+          <div
+            className="sensor sensor--pressure"
+            data-equip-key="sensor_pressure"
+            aria-hidden
+          >
             <div className="sensor__tx-head">
               <span className="sensor__tx-lamp-box">
                 <span className="sensor__lamp sensor__lamp--ok" />

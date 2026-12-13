@@ -215,7 +215,12 @@
     "creating": "Wird erstellt…",
     "create": "Gerät erstellen",
     "emailAlreadyListed": "Diese E-Mail steht bereits auf der Liste",
-    "couldNotCreate": "Gerät konnte nicht erstellt werden"
+    "couldNotCreate": "Gerät konnte nicht erstellt werden",
+    "livePreview": "Live-Vorschau",
+    "previewInteractiveHint": "Schalter überfahren oder Teile am Reaktor anklicken, um Armaturen umzuschalten",
+    "previewEnabled": "Aktiv",
+    "previewDisabledGhost": "Aus — zum Hinzufügen klicken",
+    "equippedCount": "{{enabled}}/{{total}} montiert"
   },
   "deviceSettings": {
     "eyebrow": "Einstellungen",

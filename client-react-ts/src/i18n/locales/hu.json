@@ -215,7 +215,12 @@
     "creating": "Létrehozás…",
     "create": "Eszköz létrehozása",
     "emailAlreadyListed": "Ez az e-mail már a listán van",
-    "couldNotCreate": "Nem sikerült létrehozni az eszközt"
+    "couldNotCreate": "Nem sikerült létrehozni az eszközt",
+    "livePreview": "Élő előnézet",
+    "previewInteractiveHint": "Vidd az egeret a kapcsolókra, vagy kattints a reaktor elemeire a ki-/bekapcsoláshoz",
+    "previewEnabled": "Felszerelve",
+    "previewDisabledGhost": "Ki — kattints a hozzáadáshoz",
+    "equippedCount": "{{enabled}}/{{total}} felszerelve"
   },
   "deviceSettings": {
     "eyebrow": "Beállítások",

@@ -109,8 +109,17 @@ export type MembraneReactorLayout = {
   outflow: BioreactorLayout["outflow"];
   /** Permeate suction line: header → up through the lid → right to its port. */
   permeate: VesselPipeRun;
+  /** Backwash solenoid valve tee on the permeate run, in permeate SVG coords. */
+  backwashValve: { x: number; y: number };
   /** TMP transmitter seat on the permeate run, in the permeate SVG's coords. */
   tmpGauge: { x: number; y: number };
+  /** Side-wall optical ports (UV irradiance on left, turbidity on right). */
+  wallSensors: {
+    leftX: number;
+    rightX: number;
+    y: number;
+    wallThickness: number;
+  };
   dose: BioreactorLayout["dose"];
   aerator: BioreactorLayout["aerator"];
   vessel: BioreactorLayout["vessel"];
@@ -314,8 +323,12 @@ export function layoutMembraneReactor(
       distance: permeateRise + (permeateMeterX - permeateX),
     },
   };
+  const backwashValve = permeateLocal(
+    permeateX + permeateRun * 0.56,
+    permeateElbowY
+  );
   const tmpGauge = permeateLocal(
-    permeateX + permeateRun * 0.74,
+    permeateX + permeateRun * 0.76,
     permeateElbowY
   );
 
@@ -334,8 +347,9 @@ export function layoutMembraneReactor(
   const jacketSvgW = chamberWidth + jacketPadX * 2 + 40;
   const jacketSvgH = chamberHeight + 190;
   const jacketPathEndX = chamberRight + jacketPadX - 20;
-  const uvArrayTop = chamberTop + 58;
+  const uvArrayTop = chamberTop + 56;
   const uvArrayWidth = 28;
+  const wallSensorY = chamberTop + 200;
 
   // Air: in from the left above the lid, down the reaction-zone wall, then
   // along the floor into the sparger under the modules (bioreactor riser).
@@ -380,7 +394,7 @@ export function layoutMembraneReactor(
       left: chamberLeft - uvArrayWidth + 2,
       top: uvArrayTop,
       width: uvArrayWidth,
-      height: Math.max(96, jacketPipeY - 58 - uvArrayTop),
+      height: Math.min(112, Math.max(96, jacketPipeY - 58 - uvArrayTop)),
     },
     baffle: {
       x: baffleX,
@@ -432,7 +446,14 @@ export function layoutMembraneReactor(
     fillInlet: fill.fillInlet,
     outflow: drain.outflow,
     permeate,
+    backwashValve,
     tmpGauge,
+    wallSensors: {
+      leftX: chamberLeft,
+      rightX: chamberRight,
+      y: wallSensorY,
+      wallThickness: border,
+    },
     dose: doseValve.dose,
     aerator: {
       spargerWidth,

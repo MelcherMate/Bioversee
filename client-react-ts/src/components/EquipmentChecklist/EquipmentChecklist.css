@@ -18,11 +18,20 @@
   border: 1px solid transparent;
   cursor: pointer;
   user-select: none;
+  transition:
+    border-color 0.16s ease,
+    box-shadow 0.16s ease,
+    background 0.16s ease;
 }
 
 .equip-item.is-on {
   background: var(--bv-accent-soft);
   border-color: var(--bv-accent-border);
+}
+
+.equip-item.is-highlighted {
+  border-color: var(--bv-accent) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--bv-accent) 24%, transparent);
 }
 
 .equip-item.is-disabled {
