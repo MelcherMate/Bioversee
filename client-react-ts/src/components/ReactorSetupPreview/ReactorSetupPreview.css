@@ -1,7 +1,7 @@
 .reactor-preview {
   display: flex;
   flex-direction: column;
-  min-height: 450px;
+  min-height: 400px;
   height: 100%;
   border-radius: 14px;
   border: 1px solid var(--bv-line);
@@ -55,7 +55,7 @@
 .reactor-preview__viewport {
   position: relative;
   flex: 1 1 auto;
-  min-height: 360px;
+  min-height: 320px;
   overflow: hidden;
   background-color: color-mix(in srgb, var(--bv-card) 86%, #f1f5f9);
   background-image: radial-gradient(

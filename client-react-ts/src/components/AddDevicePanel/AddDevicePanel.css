@@ -117,13 +117,15 @@
 /* Side-by-side 2-column workspace: controls on left, live preview on right */
 .add-device__body {
   display: grid;
-  grid-template-columns: minmax(0, 1.12fr) minmax(350px, 0.88fr);
+  /* Both columns share one height: the preview grows to the form, the dialog
+     to the content, so neither side leaves empty space. */
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   gap: 14px;
   padding: 12px 18px;
   overflow-y: auto;
   min-height: 0;
-  flex: 1;
-  align-items: start;
+  flex: 0 1 auto;
+  align-items: stretch;
 }
 
 .add-device__col {
@@ -134,9 +136,7 @@
 }
 
 .add-device__col--preview {
-  position: sticky;
-  top: 0;
-  height: clamp(460px, calc(min(92vh, 800px) - 150px), 620px);
+  min-height: 400px;
 }
 
 .add-device__section {
