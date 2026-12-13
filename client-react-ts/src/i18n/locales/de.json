@@ -543,6 +543,8 @@
     "redoAction": "Vorwärts: {{action}}",
     "undoRedoFailed": "Verlaufsschritt fehlgeschlagen",
     "labelsShort": "Ebenen",
+    "tooltipsShort": "Tooltips",
+    "tooltipsToggle": "Sensor-Tooltips beim Überfahren anzeigen",
     "labelsMenu": "Canvas-Ebenen & Tags",
     "labelsMenuTitle": "Auf dem Canvas sichtbar",
     "toggleShowTags": "Zugewiesene R&I-Tags",
@@ -1371,6 +1373,8 @@
       "levelHydrostatic": "Füllstand (hydrostatisch)",
       "floatLevel": "Schwimmerschalter",
       "dose": "Säure-/Lauge-Dosierventil"
-    }
+    },
+    "tooltipPort": "Deckelstutzen N{{port}}",
+    "tooltipFree": "Freier Deckelstutzen"
   }
 }

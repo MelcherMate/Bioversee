@@ -543,6 +543,8 @@
     "redoAction": "Előre: {{action}}",
     "undoRedoFailed": "Nem sikerült végrehajtani a lépést",
     "labelsShort": "Rétegek",
+    "tooltipsShort": "Súgók",
+    "tooltipsToggle": "Szenzor súgók megjelenítése rámutatáskor",
     "labelsMenu": "Vászon rétegek és címkék",
     "labelsMenuTitle": "Látható a vásznon",
     "toggleShowTags": "P&ID pozíciószámok (Tag)",
@@ -1371,6 +1373,8 @@
       "levelHydrostatic": "Szint (hidrosztatikus)",
       "floatLevel": "Úszókapcsoló",
       "dose": "Sav/lúg adagolószelep"
-    }
+    },
+    "tooltipPort": "N{{port}} fedélcsonk",
+    "tooltipFree": "Szabad fedélcsonk"
   }
 }

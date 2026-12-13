@@ -1,4 +1,22 @@
 import {
+  Background,
+  ConnectionMode,
+  ReactFlow,
+  ReactFlowProvider,
+  SelectionMode,
+  useEdgesState,
+  useNodesState,
+  useReactFlow,
+  ViewportPortal,
+  type IsValidConnection,
+  type Node,
+  type NodeProps,
+  type OnConnect,
+  type OnNodeDrag,
+  type OnSelectionChangeFunc,
+} from "@xyflow/react";
+import "@xyflow/react/dist/style.css";
+import {
   useCallback,
   useEffect,
   useMemo,
@@ -9,50 +27,19 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import {
-  Background,
-  ConnectionMode,
-  ReactFlow,
-  ReactFlowProvider,
-  SelectionMode,
-  ViewportPortal,
-  useEdgesState,
-  useNodesState,
-  useReactFlow,
-  type IsValidConnection,
-  type Node,
-  type NodeProps,
-  type OnConnect,
-  type OnNodeDrag,
-  type OnSelectionChangeFunc,
-} from "@xyflow/react";
-import "@xyflow/react/dist/style.css";
 import AddDevicePanel from "../../../components/AddDevicePanel";
 import AssignTagModal from "../../../components/AssignTagModal";
-import DeviceContextMenu from "../../../components/DeviceContextMenu";
-import DeviceSettingsPanel from "../../../components/DeviceSettingsPanel";
-import { ToastStack, useToasts } from "../../../components/Toast";
+import { hasBioreactorCharts } from "../../../components/bioreactor/BioreactorCharts";
 import type {
   DoseMode,
   JacketMode,
 } from "../../../components/Canvas/BioreactorCard";
-import { hasBioreactorCharts } from "../../../components/bioreactor/BioreactorCharts";
+import { TANK_SCALE } from "../../../components/Canvas/bioreactorLayout";
+import DeviceContextMenu from "../../../components/DeviceContextMenu";
+import DeviceSettingsPanel from "../../../components/DeviceSettingsPanel";
 import { hasMembraneReactorCharts } from "../../../components/membrane-bioreactor/MembraneReactorCharts";
-import {
-  isMembraneArchitecture,
-  parseMembraneReactorConfig,
-  toMembraneReactorConfigPatch,
-  type MembraneArchitecture,
-} from "../../../lib/membraneReactorConfig";
-import {
-  canAdminDevice,
-  createMyDevice,
-  deleteMyDevice,
-  listAccessibleDevicesInPlant,
-  updateMyDeviceConfig,
-  type AccessibleDevice,
-  type DeviceType,
-} from "../../../lib/devices";
+import { VESSEL_MAX_FILL_UNITS } from "../../../components/pressure-vessel/constants";
+import { ToastStack, useToasts } from "../../../components/Toast";
 import {
   isVesselShapeId,
   LEGACY_OUTER_HEIGHT_PX,
@@ -63,21 +50,26 @@ import {
   type BioreactorPiping,
   type VesselShapeId,
 } from "../../../lib/bioreactorGeometry";
-import { VESSEL_MAX_FILL_UNITS } from "../../../components/pressure-vessel/constants";
 import { notifyDeviceUpdated } from "../../../lib/deviceEvents";
+import {
+  canAdminDevice,
+  createMyDevice,
+  deleteMyDevice,
+  listAccessibleDevicesInPlant,
+  updateMyDeviceConfig,
+  type AccessibleDevice,
+  type DeviceType,
+} from "../../../lib/devices";
+import {
+  isMembraneArchitecture,
+  parseMembraneReactorConfig,
+  toMembraneReactorConfigPatch,
+  type MembraneArchitecture,
+} from "../../../lib/membraneReactorConfig";
 import {
   DEVICES_CHANGED_EVENT,
   notifyDevicesChanged,
 } from "../../../lib/onboarding";
-import { useOptionalPlantContext } from "../../../lib/PlantContext";
-import { leavePlant } from "../../../lib/sharing";
-import {
-  createPlantConnection,
-  deletePlantConnection,
-  listPlantConnections,
-  listPlantLayouts,
-  upsertPlantLayout,
-} from "../../../lib/plantGraph";
 import {
   defaultPipeFittingConfig,
   fittingDisplayNameKey,
@@ -103,15 +95,15 @@ import {
   type NetworkDevice,
   type NetworkEdge,
 } from "../../../lib/pipeNetwork";
+import { useOptionalPlantContext } from "../../../lib/PlantContext";
+import type { FlowGraph, VesselHydraulicState } from "../../../lib/plantFlow";
 import {
-  airCompressorsLinkedToReactor,
-  buildReactorUtilityMap,
-  doseUtilitiesLinkedToReactor,
-  jacketUtilitiesLinkedToReactor,
-} from "../../../lib/reactorUtilitySupply";
-import { buildThermalLoopLayout } from "../../../lib/thermalLoopTopology";
-import { useThermalLoopFields } from "./useThermalLoopFields";
-import type { ThermalLoopDrive } from "../../../lib/thermalLoopColor";
+  createPlantConnection,
+  deletePlantConnection,
+  listPlantConnections,
+  listPlantLayouts,
+  upsertPlantLayout,
+} from "../../../lib/plantGraph";
 import {
   parsePlantTag,
   toPlantTagPatch,
@@ -121,25 +113,35 @@ import {
   probePlantLevelUnits,
   registerPlantFlowGraph,
 } from "../../../lib/plantTransferJobs";
-import type { FlowGraph, VesselHydraulicState } from "../../../lib/plantFlow";
+import {
+  airCompressorsLinkedToReactor,
+  buildReactorUtilityMap,
+  doseUtilitiesLinkedToReactor,
+  jacketUtilitiesLinkedToReactor,
+} from "../../../lib/reactorUtilitySupply";
+import { leavePlant } from "../../../lib/sharing";
+import type { ThermalLoopDrive } from "../../../lib/thermalLoopColor";
+import { buildThermalLoopLayout } from "../../../lib/thermalLoopTopology";
 import type { AppUser } from "../../../lib/user";
 import DeviceTypeGlyph from "../DeviceTypeGlyph";
+import "./Blueprint.css";
 import {
   BlueprintContext,
   useBlueprint,
   type BlueprintContextValue,
   type CanvasDisplayOptions,
 } from "./BlueprintContext";
-import CanvasToolbar, { CANVAS_GRID_GAP } from "./CanvasToolbar";
 import {
   ALL_LAYERS_VISIBLE,
   hiddenLayerClasses,
   layerForFittingKind,
 } from "./canvasLayers";
+import CanvasToolbar, { CANVAS_GRID_GAP } from "./CanvasToolbar";
 import DeviceLibrary, {
   DEVICE_LIBRARY_MIME,
   type DeviceLibraryPayload,
 } from "./DeviceLibrary";
+import MembraneReactorNode from "./MembraneReactorNode";
 import {
   alignAllPipelines,
   alignNodeToUpstream,
@@ -152,21 +154,17 @@ import PipeEdge, {
   pipeRouteBetween,
   type PipeEdgeType,
 } from "./PipeEdge";
-import PipeFittingNode, {
-  type PipeFittingNodeData,
-} from "./PipeFittingNode";
+import PipeFittingNode, { type PipeFittingNodeData } from "./PipeFittingNode";
 import PipeSprinkle from "./PipeSprinkle";
-import MembraneReactorNode from "./MembraneReactorNode";
-import ReducerSpecModal, { type ReducerSpecValue } from "./ReducerSpecModal";
 import ReactorNode, {
   REACTOR_DRAG_HANDLE,
   REACTOR_SCALE,
   type ReactorNodeData,
 } from "./ReactorNode";
+import ReducerSpecModal, { type ReducerSpecValue } from "./ReducerSpecModal";
 import { useEditHistory } from "./useEditHistory";
 import { usePlantFlowVisual } from "./usePlantFlowVisual";
-import "./Blueprint.css";
-import { TANK_SCALE } from "../../../components/Canvas/bioreactorLayout";
+import { useThermalLoopFields } from "./useThermalLoopFields";
 
 function PlantFlowOverlay() {
   const snap = usePlantFlowVisual();
@@ -252,13 +250,13 @@ function canBePipeTarget(device: AccessibleDevice): boolean {
 function handleBusy(
   edges: PipeEdgeType[],
   nodeId: string,
-  handleId: string | null | undefined
+  handleId: string | null | undefined,
 ): boolean {
   if (!handleId) return true;
   return edges.some(
     (e) =>
       (e.source === nodeId && e.sourceHandle === handleId) ||
-      (e.target === nodeId && e.targetHandle === handleId)
+      (e.target === nodeId && e.targetHandle === handleId),
   );
 }
 
@@ -271,7 +269,7 @@ function normalizePipeConnection(
   target: string,
   sourceHandle: string,
   targetHandle: string,
-  getDevice: (id: string) => AccessibleDevice | undefined
+  getDevice: (id: string) => AccessibleDevice | undefined,
 ): {
   source: string;
   target: string;
@@ -300,15 +298,11 @@ function normalizePipeConnection(
     if (sh !== "outlet" && sh !== "jacket_out") return null;
   }
   if (sDev.type === "membrane_bioreactor") {
-    if (sh !== "outlet" && sh !== "permeate" && sh !== "jacket_out") return null;
+    if (sh !== "outlet" && sh !== "permeate" && sh !== "jacket_out")
+      return null;
   }
   if (tDev.type === "bioreactor" || tDev.type === "membrane_bioreactor") {
-    if (
-      th !== "inlet" &&
-      th !== "jacket_in" &&
-      th !== "air" &&
-      th !== "dose"
-    ) {
+    if (th !== "inlet" && th !== "jacket_in" && th !== "air" && th !== "dose") {
       return null;
     }
   }
@@ -336,7 +330,7 @@ function deviceHasCharts(device: AccessibleDevice): boolean {
   }
   if (device.type === "membrane_bioreactor") {
     return hasMembraneReactorCharts(
-      parseMembraneReactorConfig(device.config).equipment
+      parseMembraneReactorConfig(device.config).equipment,
     );
   }
   return false;
@@ -378,7 +372,7 @@ function toPipeEdge(
   target: string,
   sourceHandle = "outlet",
   targetHandle = "inlet",
-  createdAt: string = new Date().toISOString()
+  createdAt: string = new Date().toISOString(),
 ): PipeEdgeType {
   return {
     id,
@@ -422,7 +416,7 @@ type BlueprintNodeData = ReactorNodeData | DeviceNodeData | PipeFittingNodeData;
 
 function toNode(
   device: AccessibleDevice,
-  position: { x: number; y: number }
+  position: { x: number; y: number },
 ): Node<BlueprintNodeData> {
   const type = isInlineFittingDevice(device)
     ? "fitting"
@@ -496,7 +490,7 @@ function BlueprintInner({
     push(
       "error",
       t("controlPanel.undoRedoFailed"),
-      err instanceof Error ? err.message : String(err)
+      err instanceof Error ? err.message : String(err),
     );
   });
   const historyRecordRef = useRef(history.record);
@@ -526,26 +520,33 @@ function BlueprintInner({
       /* ignore quota / private mode */
     }
   }, []);
-  const [displayOptions, setDisplayOptions] = useState<CanvasDisplayOptions>(() => {
-    try {
-      const raw = localStorage.getItem("bv.canvas.displayOptions");
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<CanvasDisplayOptions>;
-        const layers = parsed.layers ?? ALL_LAYERS_VISIBLE;
-        return {
-          showTags: parsed.showTags !== false,
-          layers: {
-            water: layers.water !== false,
-            air: layers.air !== false,
-            thermal: layers.thermal !== false,
-          },
-        };
+  const [displayOptions, setDisplayOptions] = useState<CanvasDisplayOptions>(
+    () => {
+      try {
+        const raw = localStorage.getItem("bv.canvas.displayOptions");
+        if (raw) {
+          const parsed = JSON.parse(raw) as Partial<CanvasDisplayOptions>;
+          const layers = parsed.layers ?? ALL_LAYERS_VISIBLE;
+          return {
+            showTags: parsed.showTags !== false,
+            layers: {
+              water: layers.water !== false,
+              air: layers.air !== false,
+              thermal: layers.thermal !== false,
+            },
+            showTooltips: parsed.showTooltips !== false,
+          };
+        }
+      } catch {
+        /* ignore */
       }
-    } catch {
-      /* ignore */
-    }
-    return { showTags: true, layers: { ...ALL_LAYERS_VISIBLE } };
-  });
+      return {
+        showTags: true,
+        layers: { ...ALL_LAYERS_VISIBLE },
+        showTooltips: true,
+      };
+    },
+  );
   const onDisplayOptionsChange = useCallback((next: CanvasDisplayOptions) => {
     setDisplayOptions(next);
     try {
@@ -570,18 +571,18 @@ function BlueprintInner({
       setNodes((nds) => apply(nds));
       await Promise.all(
         [...resolved.entries()].map(([deviceId, pos]) =>
-          upsertPlantLayout({ plantId, deviceId, x: pos.x, y: pos.y })
-        )
+          upsertPlantLayout({ plantId, deviceId, x: pos.x, y: pos.y }),
+        ),
       );
     },
-    [plantId, resolveDeviceId, setNodes]
+    [plantId, resolveDeviceId, setNodes],
   );
 
   const applyConfigDirect = useCallback(
     async (
       rawId: string,
       fullConfig: Record<string, unknown>,
-      dbPatch: Record<string, unknown>
+      dbPatch: Record<string, unknown>,
     ) => {
       const id = resolveDeviceId(rawId);
       const apply = (nds: Node<BlueprintNodeData>[]) =>
@@ -594,14 +595,14 @@ function BlueprintInner({
                   device: { ...n.data.device, config: fullConfig },
                 },
               }
-            : n
+            : n,
         );
       nodesRef.current = apply(nodesRef.current);
       setNodes((nds) => apply(nds));
       await updateMyDeviceConfig(id, dbPatch);
       notifyDeviceUpdated(id);
     },
-    [resolveDeviceId, setNodes]
+    [resolveDeviceId, setNodes],
   );
 
   const recreatePipeDirect = useCallback(
@@ -623,12 +624,12 @@ function BlueprintInner({
           tgt,
           created.source_handle,
           created.target_handle,
-          created.created_at
+          created.created_at,
         ),
       ]);
       return created.id;
     },
-    [plantId, resolveDeviceId, setEdges]
+    [plantId, resolveDeviceId, setEdges],
   );
 
   const deletePipeDirect = useCallback(
@@ -641,7 +642,7 @@ function BlueprintInner({
       }
       await deletePlantConnection(edgeId);
     },
-    [setEdges]
+    [setEdges],
   );
 
   const [dockedId, setDockedId] = useState<string | null>(null);
@@ -668,18 +669,21 @@ function BlueprintInner({
   );
   const [tagDevice, setTagDevice] = useState<AccessibleDevice | null>(null);
   const [reactorJacketModes, setReactorJacketModes] = useState(
-    () => new Map<string, JacketMode>()
+    () => new Map<string, JacketMode>(),
   );
-  const reportJacketMode = useCallback((reactorId: string, mode: JacketMode) => {
-    setReactorJacketModes((prev) => {
-      if (prev.get(reactorId) === mode) return prev;
-      const next = new Map(prev);
-      next.set(reactorId, mode);
-      return next;
-    });
-  }, []);
+  const reportJacketMode = useCallback(
+    (reactorId: string, mode: JacketMode) => {
+      setReactorJacketModes((prev) => {
+        if (prev.get(reactorId) === mode) return prev;
+        const next = new Map(prev);
+        next.set(reactorId, mode);
+        return next;
+      });
+    },
+    [],
+  );
   const [reactorJacketDrives, setReactorJacketDrives] = useState(
-    () => new Map<string, ThermalLoopDrive>()
+    () => new Map<string, ThermalLoopDrive>(),
   );
   const reportJacketThermal = useCallback(
     (reactorId: string, drive: ThermalLoopDrive) => {
@@ -698,10 +702,10 @@ function BlueprintInner({
         return next;
       });
     },
-    []
+    [],
   );
   const [reactorDoseModes, setReactorDoseModes] = useState(
-    () => new Map<string, DoseMode>()
+    () => new Map<string, DoseMode>(),
   );
   const reportDoseMode = useCallback((reactorId: string, mode: DoseMode) => {
     setReactorDoseModes((prev) => {
@@ -712,7 +716,7 @@ function BlueprintInner({
     });
   }, []);
   const [reactorAirModes, setReactorAirModes] = useState(
-    () => new Map<string, boolean>()
+    () => new Map<string, boolean>(),
   );
   const reportAirMode = useCallback((reactorId: string, active: boolean) => {
     setReactorAirModes((prev) => {
@@ -754,24 +758,30 @@ function BlueprintInner({
       ]);
 
       const layoutByDevice = new Map(
-        layouts.map((l) => [l.device_id, { x: l.x, y: l.y }])
+        layouts.map((l) => [l.device_id, { x: l.x, y: l.y }]),
       );
       const missing = devices.filter((d) => !layoutByDevice.has(d.id));
       if (missing.length > 0) {
         // Unplaced units line up to the right of what is already on the canvas.
         const placed = [...layoutByDevice.values()];
         const startX =
-          placed.length > 0 ? Math.max(...placed.map((p) => p.x)) + COLUMN_STEP : 80;
+          placed.length > 0
+            ? Math.max(...placed.map((p) => p.x)) + COLUMN_STEP
+            : 80;
         const y = placed.length > 0 ? Math.min(...placed.map((p) => p.y)) : 60;
         missing.forEach((d, index) => {
           const p = { x: startX + index * COLUMN_STEP, y };
           layoutByDevice.set(d.id, p);
-          void upsertPlantLayout({ plantId, deviceId: d.id, ...p }).catch(() => {});
+          void upsertPlantLayout({ plantId, deviceId: d.id, ...p }).catch(
+            () => {},
+          );
         });
       }
 
       setNodes(
-        devices.map((d) => toNode(d, layoutByDevice.get(d.id) ?? { x: 80, y: 60 }))
+        devices.map((d) =>
+          toNode(d, layoutByDevice.get(d.id) ?? { x: 80, y: 60 }),
+        ),
       );
 
       const byId = new Map(devices.map((d) => [d.id, d]));
@@ -789,12 +799,12 @@ function BlueprintInner({
             c.target_device_id,
             c.source_handle,
             c.target_handle,
-            c.created_at
-          )
-        )
+            c.created_at,
+          ),
+        ),
       );
       setSelectedPipeId((current) =>
-        current && !pipes.some((c) => c.id === current) ? null : current
+        current && !pipes.some((c) => c.id === current) ? null : current,
       );
 
       const ids = new Set(devices.map((d) => d.id));
@@ -805,10 +815,16 @@ function BlueprintInner({
         setSelectedId(added[0]!);
         setSelectedIds([added[0]!]);
         window.setTimeout(() => {
-          void fitViewRef.current({ padding: 0.25, maxZoom: 0.9, duration: 500 });
+          void fitViewRef.current({
+            padding: 0.25,
+            maxZoom: 0.9,
+            duration: 500,
+          });
         }, 60);
       }
-      setSelectedId((current) => (current && !ids.has(current) ? null : current));
+      setSelectedId((current) =>
+        current && !ids.has(current) ? null : current,
+      );
       setSelectedIds((current) => current.filter((id) => ids.has(id)));
       setError(null);
     } catch (err) {
@@ -849,7 +865,7 @@ function BlueprintInner({
   const reactorsNeedDragHandle = nodes.some(
     (n) =>
       (n.type === "reactor" || n.type === "membraneReactor") &&
-      n.dragHandle !== REACTOR_DRAG_HANDLE
+      n.dragHandle !== REACTOR_DRAG_HANDLE,
   );
   useEffect(() => {
     if (!reactorsNeedDragHandle) return;
@@ -858,8 +874,8 @@ function BlueprintInner({
         (n.type === "reactor" || n.type === "membraneReactor") &&
         n.dragHandle !== REACTOR_DRAG_HANDLE
           ? { ...n, dragHandle: REACTOR_DRAG_HANDLE }
-          : n
-      )
+          : n,
+      ),
     );
   }, [reactorsNeedDragHandle, setNodes]);
 
@@ -884,8 +900,7 @@ function BlueprintInner({
     (payload: DeviceLibraryPayload, flowX: number, flowY: number) => {
       if (payload.type === "pipe_fitting") {
         if (payload.kind === "reducer") {
-          const dropSpan =
-            fittingDrawSize({ kind: "reducer" }) * REACTOR_SCALE;
+          const dropSpan = fittingDrawSize({ kind: "reducer" }) * REACTOR_SCALE;
           setPendingReducer({
             x: flowX - dropSpan / 2,
             y: flowY - dropSpan / 2,
@@ -894,7 +909,8 @@ function BlueprintInner({
         }
         if (droppingFitting.current) return;
         droppingFitting.current = true;
-        const dropSpan = fittingDrawSize({ kind: payload.kind }) * REACTOR_SCALE;
+        const dropSpan =
+          fittingDrawSize({ kind: payload.kind }) * REACTOR_SCALE;
         const x = flowX - dropSpan / 2;
         const y = flowY - dropSpan / 2;
         const config = defaultPipeFittingConfig(payload.kind, payload.bore);
@@ -912,18 +928,18 @@ function BlueprintInner({
             notifyDevicesChanged();
             historyRecordRef.current({
               label: name,
-            undo: async () => {
-              const curId = resolveDeviceId(deviceId);
-              setSelectedId((c) => (c === curId ? null : c));
-              setSelectedIds((ids) => ids.filter((id) => id !== curId));
-              await deleteMyDevice(curId);
-              notifyDevicesChanged();
-            },
-            redo: async () => {
-              const newId = await createMyDevice({
-                type: "pipe_fitting",
-                name,
-                plantId,
+              undo: async () => {
+                const curId = resolveDeviceId(deviceId);
+                setSelectedId((c) => (c === curId ? null : c));
+                setSelectedIds((ids) => ids.filter((id) => id !== curId));
+                await deleteMyDevice(curId);
+                notifyDevicesChanged();
+              },
+              redo: async () => {
+                const newId = await createMyDevice({
+                  type: "pipe_fitting",
+                  name,
+                  plantId,
                 });
                 idAliasRef.current.set(deviceId, newId);
                 await updateMyDeviceConfig(newId, configPatch);
@@ -935,7 +951,7 @@ function BlueprintInner({
             push(
               "error",
               t("piping.placeFailed"),
-              err instanceof Error ? err.message : String(err)
+              err instanceof Error ? err.message : String(err),
             );
           } finally {
             droppingFitting.current = false;
@@ -961,7 +977,7 @@ function BlueprintInner({
         y: flowY - DROP_NODE_H / 2,
       });
     },
-    [plantId, push, resolveDeviceId, t]
+    [plantId, push, resolveDeviceId, t],
   );
 
   const onLibraryDrop = useCallback(
@@ -987,7 +1003,7 @@ function BlueprintInner({
       });
       placePayloadAt(payload, flow.x, flow.y);
     },
-    [editing, placePayloadAt, screenToFlowPosition]
+    [editing, placePayloadAt, screenToFlowPosition],
   );
 
   const onQuickPlacePayload = useCallback(
@@ -999,7 +1015,7 @@ function BlueprintInner({
       });
       placePayloadAt(payload, flow.x, flow.y);
     },
-    [editing, placePayloadAt, screenToFlowPosition]
+    [editing, placePayloadAt, screenToFlowPosition],
   );
 
   const onAddDeviceCreated = useCallback(
@@ -1056,7 +1072,7 @@ function BlueprintInner({
         /* ignore snapshot fetch error */
       }
     },
-    [plantId, resolveDeviceId]
+    [plantId, resolveDeviceId],
   );
 
   useEffect(() => {
@@ -1072,7 +1088,7 @@ function BlueprintInner({
 
   const onNodeDragStart: OnNodeDrag = useCallback((_event, _node, dragged) => {
     dragOriginRef.current = new Map(
-      dragged.map((n) => [n.id, { x: n.position.x, y: n.position.y }])
+      dragged.map((n) => [n.id, { x: n.position.x, y: n.position.y }]),
     );
   }, []);
 
@@ -1084,16 +1100,13 @@ function BlueprintInner({
       for (const n of dragged) {
         const start = before.get(n.id);
         const end = { x: n.position.x, y: n.position.y };
-        if (
-          start &&
-          Math.hypot(end.x - start.x, end.y - start.y) > 0.5
-        ) {
+        if (start && Math.hypot(end.x - start.x, end.y - start.y) > 0.5) {
           after.set(n.id, end);
         }
       }
       if (editingRef.current && after.size > 0) {
         const beforeMoved = new Map(
-          [...after.keys()].map((id) => [id, before.get(id)!] as const)
+          [...after.keys()].map((id) => [id, before.get(id)!] as const),
         );
         const label =
           after.size === 1
@@ -1119,7 +1132,7 @@ function BlueprintInner({
         }
       }
     },
-    [applyPositionsDirect, plantId, t]
+    [applyPositionsDirect, plantId, t],
   );
 
   const onSelectionChange: OnSelectionChangeFunc = useCallback(
@@ -1129,7 +1142,7 @@ function BlueprintInner({
       setSelectedId(ids.length > 0 ? ids[ids.length - 1]! : null);
       if (ids.length > 0) setSelectedPipeId(null);
     },
-    []
+    [],
   );
   const pipingSaves = useRef(new Map<string, number>());
 
@@ -1143,7 +1156,7 @@ function BlueprintInner({
         config: n.data.device.config ?? {},
       }));
       const live = edgesRef.current.filter(
-        (e) => e.source && e.target && !String(e.id).startsWith(PENDING_PIPE)
+        (e) => e.source && e.target && !String(e.id).startsWith(PENDING_PIPE),
       );
       const edges = live.map((e) => ({
         id: String(e.id),
@@ -1182,8 +1195,12 @@ function BlueprintInner({
           n.data.device.type === "membrane_bioreactor"
         ) {
           const isMembrane = n.data.device.type === "membrane_bioreactor";
-          const bioCfg = isMembrane ? null : parseBioreactorConfig(n.data.device.config);
-          const pmrCfg = isMembrane ? parseMembraneReactorConfig(n.data.device.config) : null;
+          const bioCfg = isMembrane
+            ? null
+            : parseBioreactorConfig(n.data.device.config);
+          const pmrCfg = isMembrane
+            ? parseMembraneReactorConfig(n.data.device.config)
+            : null;
           const volumeM3 = isMembrane ? pmrCfg!.volume_m3 : bioCfg!.volume_m3;
           const fluid = isMembrane ? pmrCfg!.fluid : bioCfg!.fluid;
           const capL = Math.max(
@@ -1193,8 +1210,8 @@ function BlueprintInner({
                 ? litersFromM3(volumeM3)
                 : isMembrane
                   ? 3
-                  : 1000
-            )
+                  : 1000,
+            ),
           );
           const probed = probePlantLevelUnits(n.id);
           const fill01 =
@@ -1215,7 +1232,7 @@ function BlueprintInner({
           getNode(e.source),
           e.sourceHandle,
           getNode(e.target),
-          e.targetHandle
+          e.targetHandle,
         );
         if (route && route.length > 0) {
           edgeLengths[String(e.id)] = route.length;
@@ -1237,13 +1254,16 @@ function BlueprintInner({
 
   const setPiping = useCallback(
     (deviceId: string, piping: BioreactorPiping) => {
-      const device = nodesRef.current.find((n) => n.id === deviceId)?.data.device;
+      const device = nodesRef.current.find((n) => n.id === deviceId)?.data
+        .device;
       if (!device) return;
       const origId = deviceId;
       const isPmr = device.type === "membrane_bioreactor";
       const beforeFull = device.config;
       const beforePatch = isPmr
-        ? toMembraneReactorConfigPatch(parseMembraneReactorConfig(device.config))
+        ? toMembraneReactorConfigPatch(
+            parseMembraneReactorConfig(device.config),
+          )
         : toBioreactorConfigPatch(parseBioreactorConfig(device.config));
       const patch = isPmr
         ? toMembraneReactorConfigPatch({
@@ -1259,9 +1279,12 @@ function BlueprintInner({
         setNodes((nds) =>
           nds.map((n) =>
             n.id === deviceId
-              ? { ...n, data: { ...n.data, device: { ...n.data.device, config } } }
-              : n
-          )
+              ? {
+                  ...n,
+                  data: { ...n.data, device: { ...n.data.device, config } },
+                }
+              : n,
+          ),
         );
       const save = (pipingSaves.current.get(deviceId) ?? 0) + 1;
       pipingSaves.current.set(deviceId, save);
@@ -1281,11 +1304,11 @@ function BlueprintInner({
           push(
             "error",
             t("controlPanel.pipingSaveFailed"),
-            err instanceof Error ? err.message : String(err)
+            err instanceof Error ? err.message : String(err),
           );
         });
     },
-    [applyConfigDirect, push, setNodes, t]
+    [applyConfigDirect, push, setNodes, t],
   );
 
   const onNodeContextMenu = useCallback(
@@ -1303,7 +1326,7 @@ function BlueprintInner({
         y: event.clientY,
       });
     },
-    [editing]
+    [editing],
   );
 
   const onDeleteDevice = useCallback(
@@ -1320,7 +1343,7 @@ function BlueprintInner({
         .filter(
           (e) =>
             !String(e.id).startsWith(PENDING_PIPE) &&
-            (e.source === origId || e.target === origId)
+            (e.source === origId || e.target === origId),
         )
         .map((e) => ({
           source: e.source,
@@ -1379,11 +1402,11 @@ function BlueprintInner({
         push(
           "error",
           t("nav.couldNotDelete"),
-          err instanceof Error ? err.message : String(err)
+          err instanceof Error ? err.message : String(err),
         );
       }
     },
-    [plantId, push, resolveDeviceId, t]
+    [plantId, push, resolveDeviceId, t],
   );
 
   const onLeaveDevice = useCallback(
@@ -1403,17 +1426,17 @@ function BlueprintInner({
         push(
           "error",
           t("nav.couldNotLeave"),
-          err instanceof Error ? err.message : String(err)
+          err instanceof Error ? err.message : String(err),
         );
       }
     },
-    [plantCtx?.plants, push, t]
+    [plantCtx?.plants, push, t],
   );
 
   const deviceByNodeId = useCallback(
     (nodeId: string) =>
       nodesRef.current.find((n) => n.id === nodeId)?.data.device,
-    []
+    [],
   );
 
   /**
@@ -1428,7 +1451,7 @@ function BlueprintInner({
       source: string,
       target: string,
       sourceHandle: string,
-      targetHandle: string
+      targetHandle: string,
     ) => {
       const devices = toNetworkDevices(nodesRef.current);
       const edges = toNetworkEdges(edgesRef.current);
@@ -1436,7 +1459,7 @@ function BlueprintInner({
         devices,
         edges,
         { deviceId: source, handleId: sourceHandle },
-        { deviceId: target, handleId: targetHandle }
+        { deviceId: target, handleId: targetHandle },
       );
       if (!check.ok) return null;
       const reversed = check.forward === false;
@@ -1445,18 +1468,22 @@ function BlueprintInner({
         reversed ? source : target,
         reversed ? targetHandle : sourceHandle,
         reversed ? sourceHandle : targetHandle,
-        deviceByNodeId
+        deviceByNodeId,
       );
       if (!normalized) return null;
       if (
-        handleBusy(edgesRef.current, normalized.source, normalized.sourceHandle) ||
+        handleBusy(
+          edgesRef.current,
+          normalized.source,
+          normalized.sourceHandle,
+        ) ||
         handleBusy(edgesRef.current, normalized.target, normalized.targetHandle)
       ) {
         return null;
       }
       return normalized;
     },
-    [deviceByNodeId]
+    [deviceByNodeId],
   );
 
   const isValidConnection: IsValidConnection<PipeEdgeType> = useCallback(
@@ -1466,7 +1493,7 @@ function BlueprintInner({
       if (!sourceHandle || !targetHandle) return false;
       return planPipe(source, target, sourceHandle, targetHandle) != null;
     },
-    [planPipe]
+    [planPipe],
   );
 
   const onConnect: OnConnect = useCallback(
@@ -1506,11 +1533,11 @@ function BlueprintInner({
               tgt,
               created.source_handle,
               created.target_handle,
-              created.created_at
+              created.created_at,
             ),
           ]);
           setSelectedPipeId((current) =>
-            current === pendingId ? created.id : current
+            current === pendingId ? created.id : current,
           );
           if (editingRef.current) {
             historyRecordRef.current({
@@ -1530,11 +1557,19 @@ function BlueprintInner({
           push(
             "error",
             t("controlPanel.pipeConnectFailed"),
-            err instanceof Error ? err.message : String(err)
+            err instanceof Error ? err.message : String(err),
           );
         });
     },
-    [deletePipeDirect, planPipe, plantId, push, recreatePipeDirect, setEdges, t]
+    [
+      deletePipeDirect,
+      planPipe,
+      plantId,
+      push,
+      recreatePipeDirect,
+      setEdges,
+      t,
+    ],
   );
 
   const removePipe = useCallback(
@@ -1573,16 +1608,16 @@ function BlueprintInner({
             handleBusy(eds, edge.source, edge.sourceHandle) ||
             handleBusy(eds, edge.target, edge.targetHandle)
               ? eds
-              : [...eds, edge]
+              : [...eds, edge],
           );
           push(
             "error",
             t("controlPanel.pipeRemoveFailed"),
-            err instanceof Error ? err.message : String(err)
+            err instanceof Error ? err.message : String(err),
           );
         });
     },
-    [deletePipeDirect, push, recreatePipeDirect, setEdges, t]
+    [deletePipeDirect, push, recreatePipeDirect, setEdges, t],
   );
 
   useEffect(() => {
@@ -1601,10 +1636,13 @@ function BlueprintInner({
       const beforeFull = device.config;
       const previous = parsePipeFittingConfig(device.config, device);
       const beforePatch = pipeFittingConfigPatch(previous);
-      const nextConfig: PipeFittingConfig = mergeFittingPatch(previous, detail.patch);
+      const nextConfig: PipeFittingConfig = mergeFittingPatch(
+        previous,
+        detail.patch,
+      );
       const applyConfig = (
         nds: Node<BlueprintNodeData>[],
-        config: Record<string, unknown>
+        config: Record<string, unknown>,
       ) =>
         nds.map((n) =>
           n.id === detail.deviceId
@@ -1615,7 +1653,7 @@ function BlueprintInner({
                   device: { ...n.data.device, config },
                 },
               }
-            : n
+            : n,
         );
       const replaceConfig = (config: Record<string, unknown>) => {
         nodesRef.current = applyConfig(nodesRef.current, config);
@@ -1638,7 +1676,7 @@ function BlueprintInner({
           push(
             "error",
             t("controlPanel.pipingSaveFailed"),
-            err instanceof Error ? err.message : String(err)
+            err instanceof Error ? err.message : String(err),
           );
         });
     };
@@ -1654,11 +1692,14 @@ function BlueprintInner({
     };
   }, [applyConfigDirect, push, setNodes, t]);
 
-  const onEdgeClick = useCallback((_event: ReactMouseEvent, edge: PipeEdgeType) => {
-    setSelectedId(null);
-    setSelectedIds([]);
-    setSelectedPipeId(edge.id);
-  }, []);
+  const onEdgeClick = useCallback(
+    (_event: ReactMouseEvent, edge: PipeEdgeType) => {
+      setSelectedId(null);
+      setSelectedIds([]);
+      setSelectedPipeId(edge.id);
+    },
+    [],
+  );
 
   // Flow direction through pipes and forks, for arrows and fork chevrons.
   // Units on a hidden layer are hidden; React Flow also hides their pipes.
@@ -1669,7 +1710,7 @@ function BlueprintInner({
       const device = node.data.device;
       if (!isInlineFittingDevice(device)) return node;
       const layer = layerForFittingKind(
-        parsePipeFittingConfig(device.config, device).kind
+        parsePipeFittingConfig(device.config, device).kind,
       );
       const hidden = layer != null && !layers[layer];
       return hidden === Boolean(node.hidden) ? node : { ...node, hidden };
@@ -1678,7 +1719,7 @@ function BlueprintInner({
 
   const pipeNetwork = useMemo(
     () => inferPipeNetwork(toNetworkDevices(nodes), toNetworkEdges(edges)),
-    [nodes, edges]
+    [nodes, edges],
   );
   const pipeNetworkRef = useRef(pipeNetwork);
   pipeNetworkRef.current = pipeNetwork;
@@ -1686,7 +1727,7 @@ function BlueprintInner({
   const reactorUtilities = useMemo(
     () =>
       buildReactorUtilityMap(toNetworkDevices(nodes), toNetworkEdges(edges)),
-    [nodes, edges]
+    [nodes, edges],
   );
 
   const jacketUtilityModes = useMemo(() => {
@@ -1697,7 +1738,7 @@ function BlueprintInner({
       for (const utilId of jacketUtilitiesLinkedToReactor(
         reactorId,
         devices,
-        netEdges
+        netEdges,
       )) {
         const prev = map.get(utilId);
         if (!prev || prev === "idle" || mode !== "idle") {
@@ -1716,7 +1757,7 @@ function BlueprintInner({
       for (const utilId of jacketUtilitiesLinkedToReactor(
         reactorId,
         devices,
-        netEdges
+        netEdges,
       )) {
         if (!map.has(utilId)) map.set(utilId, reactorId);
       }
@@ -1725,8 +1766,9 @@ function BlueprintInner({
   }, [nodes, edges, reactorJacketModes]);
 
   const thermalLoopLayout = useMemo(
-    () => buildThermalLoopLayout(toNetworkDevices(nodes), toNetworkEdges(edges)),
-    [nodes, edges]
+    () =>
+      buildThermalLoopLayout(toNetworkDevices(nodes), toNetworkEdges(edges)),
+    [nodes, edges],
   );
 
   const thermalLoopFields = useThermalLoopFields(reactorJacketDrives);
@@ -1739,7 +1781,7 @@ function BlueprintInner({
       for (const utilId of doseUtilitiesLinkedToReactor(
         reactorId,
         devices,
-        netEdges
+        netEdges,
       )) {
         const prev = map.get(utilId);
         if (!prev || prev === "idle" || mode !== "idle") {
@@ -1759,7 +1801,7 @@ function BlueprintInner({
       for (const utilId of airCompressorsLinkedToReactor(
         reactorId,
         devices,
-        netEdges
+        netEdges,
       )) {
         map.set(utilId, true);
       }
@@ -1774,7 +1816,7 @@ function BlueprintInner({
         position: n.position,
         device: n.data.device,
       })),
-    []
+    [],
   );
 
   // Magnetic port-to-port snap while dragging so `snapToGrid` never leaves a 6px S-jog.
@@ -1782,7 +1824,7 @@ function BlueprintInner({
   const handleNodesChange = useCallback(
     (changes: Parameters<typeof onNodesChange>[0]) => {
       const draggingCount = changes.filter(
-        (c) => c.type === "position" && c.dragging && c.position
+        (c) => c.type === "position" && c.dragging && c.position,
       ).length;
       if (!editing || edgesRef.current.length === 0 || draggingCount > 1) {
         onNodesChange(changes);
@@ -1798,7 +1840,7 @@ function BlueprintInner({
               change.position,
               alignNodes,
               edgesRef.current,
-              11
+              11,
             ),
           };
         }
@@ -1806,7 +1848,7 @@ function BlueprintInner({
       });
       onNodesChange(nextChanges);
     },
-    [editing, onNodesChange, toAlignableNodes]
+    [editing, onNodesChange, toAlignableNodes],
   );
 
   const applyAlignmentMoves = useCallback(
@@ -1851,10 +1893,10 @@ function BlueprintInner({
       push(
         "success",
         t("controlPanel.alignedTitle"),
-        t("controlPanel.alignedDetail", { count: moves.size })
+        t("controlPanel.alignedDetail", { count: moves.size }),
       );
     },
-    [applyPositionsDirect, plantId, push, setNodes, t]
+    [applyPositionsDirect, plantId, push, setNodes, t],
   );
 
   const alignNode = useCallback(
@@ -1863,11 +1905,11 @@ function BlueprintInner({
         deviceId,
         toAlignableNodes(nodesRef.current),
         edgesRef.current,
-        pipeNetworkRef.current
+        pipeNetworkRef.current,
       );
       applyAlignmentMoves(moves);
     },
-    [applyAlignmentMoves, toAlignableNodes]
+    [applyAlignmentMoves, toAlignableNodes],
   );
 
   const alignPipe = useCallback(
@@ -1876,11 +1918,11 @@ function BlueprintInner({
         edgeId,
         toAlignableNodes(nodesRef.current),
         edgesRef.current,
-        pipeNetworkRef.current
+        pipeNetworkRef.current,
       );
       applyAlignmentMoves(moves);
     },
-    [applyAlignmentMoves, toAlignableNodes]
+    [applyAlignmentMoves, toAlignableNodes],
   );
 
   const alignSelection = useCallback(
@@ -1889,11 +1931,11 @@ function BlueprintInner({
         ids,
         toAlignableNodes(nodesRef.current),
         edgesRef.current,
-        pipeNetworkRef.current
+        pipeNetworkRef.current,
       );
       applyAlignmentMoves(moves);
     },
-    [applyAlignmentMoves, toAlignableNodes]
+    [applyAlignmentMoves, toAlignableNodes],
   );
 
   const onToolbarAlign = useCallback(() => {
@@ -1912,7 +1954,7 @@ function BlueprintInner({
     const moves = alignAllPipelines(
       toAlignableNodes(nodesRef.current),
       edgesRef.current,
-      pipeNetworkRef.current
+      pipeNetworkRef.current,
     );
     applyAlignmentMoves(moves);
   }, [
@@ -1932,26 +1974,33 @@ function BlueprintInner({
 
   const saveDeviceTag = useCallback(
     (deviceId: string, tag: PlantDeviceTag | null) => {
-      const device = nodesRef.current.find((n) => n.id === deviceId)?.data.device;
+      const device = nodesRef.current.find((n) => n.id === deviceId)?.data
+        .device;
       if (!device) return;
       const origId = deviceId;
       const beforeFull = device.config;
       const beforePatch = toPlantTagPatch(parsePlantTag(device.config));
       const patch = toPlantTagPatch(tag);
-      const nextConfig: Record<string, unknown> = { ...device.config, ...patch };
+      const nextConfig: Record<string, unknown> = {
+        ...device.config,
+        ...patch,
+      };
       const applyConfig = (
         nds: Node<BlueprintNodeData>[],
-        cfg: Record<string, unknown>
+        cfg: Record<string, unknown>,
       ) =>
         nds.map((n) =>
           n.id === deviceId
-            ? { ...n, data: { ...n.data, device: { ...n.data.device, config: cfg } } }
-            : n
+            ? {
+                ...n,
+                data: { ...n.data, device: { ...n.data.device, config: cfg } },
+              }
+            : n,
         );
       nodesRef.current = applyConfig(nodesRef.current, nextConfig);
       setNodes((nds) => applyConfig(nds, nextConfig));
       setSettingsDevice((cur) =>
-        cur?.id === deviceId ? { ...cur, config: nextConfig } : cur
+        cur?.id === deviceId ? { ...cur, config: nextConfig } : cur,
       );
       if (tag && !displayOptions.showTags) {
         onDisplayOptionsChange({ ...displayOptions, showTags: true });
@@ -1980,7 +2029,7 @@ function BlueprintInner({
           push(
             "error",
             t("deviceSettings.couldNotSave"),
-            err instanceof Error ? err.message : String(err)
+            err instanceof Error ? err.message : String(err),
           );
         });
     },
@@ -1991,7 +2040,7 @@ function BlueprintInner({
       push,
       setNodes,
       t,
-    ]
+    ],
   );
 
   // Keyboard shortcuts: Ctrl+Z / Cmd+Z (Undo), Ctrl+Y / Cmd+Shift+Z (Redo),
@@ -2012,7 +2061,10 @@ function BlueprintInner({
           void history.undo();
           return;
         }
-        if ((key === "z" && event.shiftKey) || (key === "y" && !event.shiftKey)) {
+        if (
+          (key === "z" && event.shiftKey) ||
+          (key === "y" && !event.shiftKey)
+        ) {
           event.preventDefault();
           void history.redo();
           return;
@@ -2116,7 +2168,7 @@ function BlueprintInner({
       reportAirMode,
       airCompressorModes,
       push,
-    ]
+    ],
   );
 
   const deviceById = (id: string | null) =>
@@ -2124,7 +2176,7 @@ function BlueprintInner({
   const selectedDevice = deviceById(selectedId);
   const selectedHasPipe = Boolean(
     selectedId &&
-      edges.some((e) => e.source === selectedId || e.target === selectedId)
+    edges.some((e) => e.source === selectedId || e.target === selectedId),
   );
   const selectionHasInboundPipe = useMemo(() => {
     if (selectedIds.length < 2) return false;
@@ -2152,7 +2204,7 @@ function BlueprintInner({
           ? "pipe"
           : "all";
   const canTagSelected = Boolean(
-    selectedDevice && canAdminDevice(selectedDevice.role)
+    selectedDevice && canAdminDevice(selectedDevice.role),
   );
 
   // Edit mode is layout-only; keep docks closed. While open, switching units
@@ -2161,8 +2213,8 @@ function BlueprintInner({
     !editing &&
     Boolean(
       selectedDevice &&
-        (selectedDevice.type === "bioreactor" ||
-          selectedDevice.type === "membrane_bioreactor")
+      (selectedDevice.type === "bioreactor" ||
+        selectedDevice.type === "membrane_bioreactor"),
     );
   const chartsOpen =
     !editing && Boolean(selectedDevice && deviceHasCharts(selectedDevice));
@@ -2280,9 +2332,15 @@ function BlueprintInner({
 
           {nodes.length === 0 ? (
             <div className="bp-empty">
-              <p className="cp-empty__eyebrow">{t("controlPanel.lineEmptyEyebrow")}</p>
-              <h2 className="cp-empty__title">{t("controlPanel.lineEmptyTitle")}</h2>
-              <p className="cp-empty__body">{t("controlPanel.lineEmptyBody")}</p>
+              <p className="cp-empty__eyebrow">
+                {t("controlPanel.lineEmptyEyebrow")}
+              </p>
+              <h2 className="cp-empty__title">
+                {t("controlPanel.lineEmptyTitle")}
+              </h2>
+              <p className="cp-empty__body">
+                {t("controlPanel.lineEmptyBody")}
+              </p>
             </div>
           ) : null}
 
@@ -2321,7 +2379,7 @@ function BlueprintInner({
 
           {(() => {
             const editDevice = editReducerId
-              ? nodes.find((n) => n.id === editReducerId)?.data.device ?? null
+              ? (nodes.find((n) => n.id === editReducerId)?.data.device ?? null)
               : null;
             const editCfg = editDevice
               ? parsePipeFittingConfig(editDevice.config, editDevice)
@@ -2332,7 +2390,7 @@ function BlueprintInner({
                 window.dispatchEvent(
                   new CustomEvent("bp-patch-fitting", {
                     detail: { deviceId: editDevice.id, patch: spec },
-                  })
+                  }),
                 );
                 setEditReducerId(null);
                 return;
@@ -2387,7 +2445,7 @@ function BlueprintInner({
                   push(
                     "error",
                     t("piping.placeFailed"),
-                    err instanceof Error ? err.message : String(err)
+                    err instanceof Error ? err.message : String(err),
                   );
                 } finally {
                   droppingFitting.current = false;
@@ -2431,7 +2489,7 @@ function BlueprintInner({
                   nds.map((n) =>
                     n.id === updated.id
                       ? { ...n, data: { ...n.data, device: updated } }
-                      : n
+                      : n,
                   );
                 nodesRef.current = applyUpdated(nodesRef.current);
                 setNodes(applyUpdated);
@@ -2474,7 +2532,7 @@ function BlueprintInner({
                 edges.some(
                   (e) =>
                     e.source === contextMenu.device.id ||
-                    e.target === contextMenu.device.id
+                    e.target === contextMenu.device.id,
                 )
                   ? (device) => alignNode(device.id)
                   : undefined
@@ -2482,10 +2540,13 @@ function BlueprintInner({
               onDelete={onDeleteDevice}
               onLeave={onLeaveDevice}
             />,
-            document.body
+            document.body,
           )
         : null}
-      {createPortal(<ToastStack toasts={toasts} onDismiss={dismiss} />, document.body)}
+      {createPortal(
+        <ToastStack toasts={toasts} onDismiss={dismiss} />,
+        document.body,
+      )}
     </BlueprintContext.Provider>
   );
 }

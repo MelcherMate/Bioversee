@@ -20,6 +20,8 @@ export type CanvasDisplayOptions = {
   showTags: boolean;
   /** Which plant systems are drawn: process water, air, thermal jacket. */
   layers: CanvasLayerVisibility;
+  /** Hover tooltips on reactor lid sensors (name and port). */
+  showTooltips: boolean;
 };
 
 export type BlueprintContextValue = {
@@ -80,10 +82,13 @@ export type BlueprintContextValue = {
   push: PushToast;
 };
 
-export const BlueprintContext = createContext<BlueprintContextValue | null>(null);
+export const BlueprintContext = createContext<BlueprintContextValue | null>(
+  null,
+);
 
 export function useBlueprint(): BlueprintContextValue {
   const value = useContext(BlueprintContext);
-  if (!value) throw new Error("useBlueprint must be used inside BlueprintContext");
+  if (!value)
+    throw new Error("useBlueprint must be used inside BlueprintContext");
   return value;
 }

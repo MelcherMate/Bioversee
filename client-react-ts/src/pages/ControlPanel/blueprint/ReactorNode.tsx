@@ -1,12 +1,4 @@
 import {
-  useEffect,
-  useMemo,
-  type ReactNode,
-  type SyntheticEvent,
-} from "react";
-import { createPortal } from "react-dom";
-import { useTranslation } from "react-i18next";
-import {
   Handle,
   NodeToolbar,
   Position,
@@ -15,6 +7,9 @@ import {
   type Node,
   type NodeProps,
 } from "@xyflow/react";
+import { useEffect, useMemo, type ReactNode, type SyntheticEvent } from "react";
+import { createPortal } from "react-dom";
+import { useTranslation } from "react-i18next";
 import BioreactorCard from "../../../components/Canvas/BioreactorCard";
 import {
   FILL_PIPE_OD,
@@ -149,7 +144,13 @@ const stop = (event: SyntheticEvent) => event.stopPropagation();
  * the React Flow node wrapper (arrow keys would move the node, clicks would
  * re-select it). Stop them at the portal root.
  */
-function DockPortal({ target, children }: { target: HTMLElement; children: ReactNode }) {
+function DockPortal({
+  target,
+  children,
+}: {
+  target: HTMLElement;
+  children: ReactNode;
+}) {
   return createPortal(
     <div
       className="bp-dock__portal"
@@ -163,11 +164,14 @@ function DockPortal({ target, children }: { target: HTMLElement; children: React
     >
       {children}
     </div>,
-    target
+    target,
   );
 }
 
-export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData>>) {
+export default function ReactorNode({
+  id,
+  data,
+}: NodeProps<Node<ReactorNodeData>>) {
   const { t } = useTranslation();
   const {
     user,
@@ -202,7 +206,7 @@ export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData
     data.device,
     user,
     push,
-    utilitySupply
+    utilitySupply,
   );
 
   // Acid↔base: full shut-off animation, then a fresh start for the new reagent.
@@ -229,11 +233,11 @@ export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData
   }, [controller, id, reportAirMode]);
   const config = useMemo(
     () => parseBioreactorConfig(data.device.config),
-    [data.device.config]
+    [data.device.config],
   );
   const tag = useMemo(
     () => parsePlantTag(data.device.config),
-    [data.device.config]
+    [data.device.config],
   );
   const shape = config.vessel_shape;
   const piping = config.piping;
@@ -244,7 +248,7 @@ export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData
   const ports = config.ports;
   const layout = useMemo(
     () => layoutFromGeometry(defaultBioreactorGeometry(), shape, piping, ports),
-    [shape, piping, ports]
+    [shape, piping, ports],
   );
   const width = layout.cardWidth * REACTOR_SCALE;
   const height = layout.cardHeight * REACTOR_SCALE;
@@ -261,7 +265,7 @@ export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData
     reactorLinks.some(
       (c) =>
         (c.source === id && c.sourceHandle === portId) ||
-        (c.target === id && c.targetHandle === portId)
+        (c.target === id && c.targetHandle === portId),
     );
   const inletLinked = portLinked("inlet");
   const outletLinked = portLinked("outlet");
@@ -303,6 +307,7 @@ export default function ReactorNode({ id, data }: NodeProps<Node<ReactorNodeData
             airAwaitExternal={airLinked}
             jacketTempField={jacketTempField}
             jacketLoopSpan={jacketLoopSpan}
+            portTooltips={displayOptions.showTooltips}
             translateX={-(layout.cardWidth * (1 - REACTOR_SCALE)) / 2}
             translateY={-(layout.cardHeight * (1 - REACTOR_SCALE)) / 2}
             scale={REACTOR_SCALE}

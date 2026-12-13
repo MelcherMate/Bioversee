@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { GridOutline } from "react-ionicons";
 import { useTranslation } from "react-i18next";
+import { GridOutline } from "react-ionicons";
+import { useDialogFit } from "../../../lib/useDialogFit";
 import type { CanvasDisplayOptions } from "./BlueprintContext";
 import { CANVAS_LAYERS, type CanvasLayer } from "./canvasLayers";
-import { useDialogFit } from "../../../lib/useDialogFit";
 
 const LAYER_NAME: Record<CanvasLayer, string> = {
   water: "controlPanel.layerWater",
@@ -128,6 +128,26 @@ function TagPlateIcon() {
   );
 }
 
+/** Speech-bubble tooltip icon (16×16). */
+function TooltipIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M3.2 2.8H12.8C13.7 2.8 14.4 3.5 14.4 4.4V9.6C14.4 10.5 13.7 11.2 12.8 11.2H8.6L5.6 13.6V11.2H3.2C2.3 11.2 1.6 10.5 1.6 9.6V4.4C1.6 3.5 2.3 2.8 3.2 2.8Z"
+        stroke="currentColor"
+        strokeWidth="1.45"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M8 5.4V5.5M8 7.2V9"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 function VisibilityEyeIcon() {
   return (
     <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -212,7 +232,7 @@ export default function CanvasToolbar({
     : `${t("controlPanel.redo")} (Ctrl+Y)`;
 
   const visibleLayers = CANVAS_LAYERS.filter(
-    (layer) => displayOptions.layers[layer]
+    (layer) => displayOptions.layers[layer],
   ).length;
   const allLayersOn = visibleLayers === CANVAS_LAYERS.length;
   const anyHidden = !displayOptions.showTags || !allLayersOn;
@@ -264,10 +284,7 @@ export default function CanvasToolbar({
 
         <button
           type="button"
-          className={[
-            "bp-canvas-toolbar__btn",
-            snapToGrid ? "is-active" : "",
-          ]
+          className={["bp-canvas-toolbar__btn", snapToGrid ? "is-active" : ""]
             .filter(Boolean)
             .join(" ")}
           aria-pressed={snapToGrid}
@@ -317,6 +334,33 @@ export default function CanvasToolbar({
           </span>
           <span className="bp-canvas-toolbar__text">
             {t("tagging.tagShort")}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className={[
+            "bp-canvas-toolbar__btn",
+            "bp-canvas-toolbar__btn--labeled",
+            displayOptions.showTooltips ? "is-active" : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+          aria-pressed={displayOptions.showTooltips}
+          aria-label={t("controlPanel.tooltipsToggle")}
+          title={t("controlPanel.tooltipsToggle")}
+          onClick={() =>
+            onDisplayOptionsChange({
+              ...displayOptions,
+              showTooltips: !displayOptions.showTooltips,
+            })
+          }
+        >
+          <span className="bp-canvas-toolbar__icon" aria-hidden="true">
+            <TooltipIcon />
+          </span>
+          <span className="bp-canvas-toolbar__text">
+            {t("controlPanel.tooltipsShort")}
           </span>
         </button>
 
@@ -391,7 +435,8 @@ export default function CanvasToolbar({
                   checked={allLayersOn}
                   ref={(el) => {
                     // Mixed state when only some layers are on.
-                    if (el) el.indeterminate = visibleLayers > 0 && !allLayersOn;
+                    if (el)
+                      el.indeterminate = visibleLayers > 0 && !allLayersOn;
                   }}
                   onChange={() => setAllLayers(!allLayersOn)}
                 />

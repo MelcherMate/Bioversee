@@ -543,6 +543,8 @@
     "redoAction": "Forward: {{action}}",
     "undoRedoFailed": "Couldn't apply history step",
     "labelsShort": "Layers",
+    "tooltipsShort": "Tooltips",
+    "tooltipsToggle": "Show sensor tooltips on hover",
     "labelsMenu": "Canvas layers & tags",
     "labelsMenuTitle": "Visible on canvas",
     "toggleShowTags": "Assigned P&ID tags",
@@ -1371,6 +1373,8 @@
       "levelHydrostatic": "Level (hydrostatic)",
       "floatLevel": "Float level switch",
       "dose": "Acid / base dose valve"
-    }
+    },
+    "tooltipPort": "Lid port N{{port}}",
+    "tooltipFree": "Free lid port"
   }
 }

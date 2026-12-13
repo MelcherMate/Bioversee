@@ -104,6 +104,10 @@ type BioreactorCardProps = {
   ports?: ReactorPorts;
   /** Port highlighted while it is being set up. */
   activePort?: number | null;
+  /** Show N1, N2… under the lid nozzles (setup preview). */
+  portNumbers?: boolean;
+  /** Hover tooltips on the lid sensors (plant view option). */
+  portTooltips?: boolean;
   sensorAlarms?: {
     temperature?: boolean;
     ph?: boolean;
@@ -2674,6 +2678,8 @@ function BioreactorCard(props: BioreactorCardProps) {
         <LidPorts
           layout={layout}
           activePort={props.activePort ?? null}
+          showNumbers={props.portNumbers ?? false}
+          tooltips={props.portTooltips ?? false}
           alarms={{
             temperature: Boolean(props.sensorAlarms?.temperature),
             ph: Boolean(props.sensorAlarms?.ph),

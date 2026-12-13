@@ -66,7 +66,7 @@ export default function ReactorSetupPreview({
           Math.abs(prev.width - rect.width) < 0.5 &&
           Math.abs(prev.height - rect.height) < 0.5
             ? prev
-            : { width: rect.width, height: rect.height }
+            : { width: rect.width, height: rect.height },
         );
       }
     };
@@ -83,12 +83,12 @@ export default function ReactorSetupPreview({
 
   const validKeys = useMemo(
     () => new Set(options.map((opt) => opt.key)),
-    [options]
+    [options],
   );
 
   const enabledCount = useMemo(
     () => options.filter((opt) => Boolean(activeEquipment[opt.key])).length,
-    [options, activeEquipment]
+    [options, activeEquipment],
   );
 
   const safeHighlight =
@@ -101,9 +101,9 @@ export default function ReactorSetupPreview({
   const hoveredOption = useMemo(
     () =>
       safeHighlight
-        ? options.find((opt) => opt.key === safeHighlight) ?? null
+        ? (options.find((opt) => opt.key === safeHighlight) ?? null)
         : null,
-    [options, safeHighlight]
+    [options, safeHighlight],
   );
 
   const isCurrentlyEnabled = safeHighlight
@@ -111,11 +111,11 @@ export default function ReactorSetupPreview({
     : false;
   const showGhost = Boolean(
     safeHighlight &&
-      !isCurrentlyEnabled &&
-      suppressedGhostKey !== safeHighlight
+    !isCurrentlyEnabled &&
+    suppressedGhostKey !== safeHighlight,
   );
   const spotlightActive = Boolean(
-    safeHighlight && (isCurrentlyEnabled || showGhost)
+    safeHighlight && (isCurrentlyEnabled || showGhost),
   );
 
   const effectiveBioEquipment = useMemo(() => {
@@ -153,14 +153,19 @@ export default function ReactorSetupPreview({
         .defaultUvPlacement;
     }
     return pmrConfig.uv_placement;
-  }, [isPmr, showGhost, safeHighlight, pmrConfig.uv_placement, pmrConfig.architecture]);
+  }, [
+    isPmr,
+    showGhost,
+    safeHighlight,
+    pmrConfig.uv_placement,
+    pmrConfig.architecture,
+  ]);
 
   const previewFillUnits = Math.round(
-    VESSEL_MAX_FILL_UNITS * (isPmr ? 0.86 : 0.88)
+    VESSEL_MAX_FILL_UNITS * (isPmr ? 0.86 : 0.88),
   );
 
-  const demoRotorVal =
-    spotlightActive && safeHighlight === "stirrer" ? 210 : 0;
+  const demoRotorVal = spotlightActive && safeHighlight === "stirrer" ? 210 : 0;
   const demoAeratorVal =
     spotlightActive && safeHighlight === "aerator" ? 80 : 0;
   const demoJacketMode =
@@ -183,7 +188,7 @@ export default function ReactorSetupPreview({
             getLiveFillUnits: () => previewFillUnits,
           }
         : undefined,
-    [spotlightActive, safeHighlight, previewFillUnits]
+    [spotlightActive, safeHighlight, previewFillUnits],
   );
 
   const demoUvHighlight =
@@ -196,8 +201,7 @@ export default function ReactorSetupPreview({
   const demoPermeateOn =
     spotlightActive &&
     (safeHighlight === "permeate_pump" || safeHighlight === "sensor_tmp");
-  const demoBackwashOn =
-    spotlightActive && safeHighlight === "backwash_valve";
+  const demoBackwashOn = spotlightActive && safeHighlight === "backwash_valve";
 
   // Fit the active reactor card inside the measured viewport box.
   const cardWidth = isPmr ? PMR_CARD_WIDTH : CARD_WIDTH;
@@ -212,8 +216,8 @@ export default function ReactorSetupPreview({
     Math.min(
       (viewportSize.width - 12) / cropW,
       (viewportSize.height - 12) / cropH,
-      0.56
-    )
+      0.56,
+    ),
   );
   const translateX =
     viewportSize.width / 2 - cardWidth / 2 - (cropCx - cardWidth / 2) * scale;
@@ -244,7 +248,9 @@ export default function ReactorSetupPreview({
   const handleStageClick = (event: React.MouseEvent) => {
     if (disabled) return;
     const portEl =
-      event.target instanceof Element ? event.target.closest("[data-port]") : null;
+      event.target instanceof Element
+        ? event.target.closest("[data-port]")
+        : null;
     if (portEl && onPortClick) {
       event.preventDefault();
       event.stopPropagation();
@@ -265,7 +271,8 @@ export default function ReactorSetupPreview({
     const target = `[data-equip-key="${safeHighlight}"]`;
     if (showGhost) {
       const carrierRule =
-        (safeHighlight === "backwash_valve" || safeHighlight === "sensor_tmp") &&
+        (safeHighlight === "backwash_valve" ||
+          safeHighlight === "sensor_tmp") &&
         !activeEquipment.permeate_pump
           ? `${scope} [data-equip-key="permeate_pump"] { opacity: 0.78; }`
           : "";
@@ -290,7 +297,13 @@ export default function ReactorSetupPreview({
         filter: drop-shadow(0 0 9px rgba(14, 165, 233, 0.92)) drop-shadow(0 0 2px rgba(56, 189, 248, 0.95));
       }
     `;
-  }, [spotlightActive, safeHighlight, scopeId, showGhost, activeEquipment.permeate_pump]);
+  }, [
+    spotlightActive,
+    safeHighlight,
+    scopeId,
+    showGhost,
+    activeEquipment.permeate_pump,
+  ]);
 
   return (
     <aside className="reactor-preview" data-preview-scope={scopeId}>
@@ -320,11 +333,11 @@ export default function ReactorSetupPreview({
       >
         {/* Spotlight status badge anchored inside top of canvas */}
         {hoveredOption ? (
-        <div
-          className={`reactor-preview__status${
-            isCurrentlyEnabled ? " is-on" : " is-off"
-          }`}
-        >
+          <div
+            className={`reactor-preview__status${
+              isCurrentlyEnabled ? " is-on" : " is-off"
+            }`}
+          >
             <>
               <span className="reactor-preview__status-name">
                 {t(hoveredOption.labelKey)}
@@ -335,7 +348,7 @@ export default function ReactorSetupPreview({
                   : t("addDevice.previewDisabledGhost")}
               </span>
             </>
-        </div>
+          </div>
         ) : null}
 
         <div className="reactor-preview__stage">
@@ -367,6 +380,7 @@ export default function ReactorSetupPreview({
               piping={bioreactorConfig.piping}
               ports={bioreactorConfig.ports}
               activePort={activePort}
+              portNumbers
               fillUnits={previewFillUnits}
               drainAnim={demoDrainAnim}
               rotorVal={demoRotorVal}
@@ -381,7 +395,6 @@ export default function ReactorSetupPreview({
           )}
         </div>
       </div>
-
     </aside>
   );
 }
