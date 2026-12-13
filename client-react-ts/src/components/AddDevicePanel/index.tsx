@@ -856,10 +856,6 @@ function AddDevicePanel({
                 suppressedGhostKey={suppressedGhostKey}
                 onHoverKey={handleHoverEquipKey}
                 onToggleKey={togglePreviewEquipKey}
-                onPipingChange={setPiping}
-                fullTag={fullTag}
-                service={service}
-                tagConflict={Boolean(duplicateOwner)}
                 disabled={busy}
               />
             </div>

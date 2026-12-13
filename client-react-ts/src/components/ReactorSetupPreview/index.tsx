@@ -1,11 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  PIPE_DIRECTION_OPTIONS,
-  type BioreactorConfig,
-  type BioreactorPiping,
-  type PipeDirection,
-} from "../../lib/bioreactorGeometry";
+import type { BioreactorConfig } from "../../lib/bioreactorGeometry";
 import {
   MEMBRANE_ARCHITECTURE_PRESETS,
   type MembraneReactorConfig,
@@ -26,39 +21,6 @@ import "./ReactorSetupPreview.css";
 
 export type PreviewReactorType = "bioreactor" | "membrane_bioreactor";
 
-type PipeEnd = "inlet" | "outlet";
-
-const PIPE_PATHS: Record<PipeEnd, Record<PipeDirection, string>> = {
-  inlet: {
-    left: "M3 6H10V16",
-    straight: "M10 2.5V16",
-    right: "M17 6H10V16",
-  },
-  outlet: {
-    left: "M10 4V14H3",
-    straight: "M10 4V17.5",
-    right: "M10 4V14H17",
-  },
-};
-
-const WALL_PATHS: Record<PipeEnd, string> = {
-  inlet: "M4 18H16",
-  outlet: "M4 2H16",
-};
-
-const DIRECTION_LABEL_KEYS: Record<PipeEnd, Record<PipeDirection, string>> = {
-  inlet: {
-    left: "controlPanel.pipeInletLeft",
-    straight: "controlPanel.pipeInletStraight",
-    right: "controlPanel.pipeInletRight",
-  },
-  outlet: {
-    left: "controlPanel.pipeOutletLeft",
-    straight: "controlPanel.pipeOutletStraight",
-    right: "controlPanel.pipeOutletRight",
-  },
-};
-
 type ReactorSetupPreviewProps = {
   deviceType: PreviewReactorType;
   bioreactorConfig: BioreactorConfig;
@@ -68,71 +30,8 @@ type ReactorSetupPreviewProps = {
   suppressedGhostKey?: string | null;
   onHoverKey: (key: string | null) => void;
   onToggleKey?: (key: string) => void;
-  onPipingChange?: (next: BioreactorPiping) => void;
-  fullTag: string;
-  service: string;
-  tagConflict?: boolean;
   disabled?: boolean;
 };
-
-function MiniDirectionGroup({
-  end,
-  value,
-  disabled,
-  onChange,
-}: {
-  end: PipeEnd;
-  value: PipeDirection;
-  disabled?: boolean;
-  onChange: (next: PipeDirection) => void;
-}) {
-  const { t } = useTranslation();
-  const title = t(
-    end === "inlet" ? "controlPanel.pipingInlet" : "controlPanel.pipingOutlet"
-  );
-
-  return (
-    <div
-      className="reactor-preview__dir-group"
-      role="radiogroup"
-      aria-label={title}
-    >
-      <span className="reactor-preview__dir-label">{title}</span>
-      <div className="reactor-preview__dir-btns">
-        {PIPE_DIRECTION_OPTIONS.map((dir) => {
-          const active = dir === value;
-          const label = t(DIRECTION_LABEL_KEYS[end][dir]);
-          return (
-            <button
-              key={dir}
-              type="button"
-              role="radio"
-              aria-checked={active}
-              aria-label={label}
-              title={label}
-              disabled={disabled}
-              className={`reactor-preview__dir-btn${active ? " is-active" : ""}`}
-              onClick={() => {
-                if (!active) onChange(dir);
-              }}
-            >
-              <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden>
-                <path
-                  className="reactor-preview__dir-wall"
-                  d={WALL_PATHS[end]}
-                />
-                <path
-                  className="reactor-preview__dir-pipe"
-                  d={PIPE_PATHS[end][dir]}
-                />
-              </svg>
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
 
 export default function ReactorSetupPreview({
   deviceType,
@@ -143,10 +42,6 @@ export default function ReactorSetupPreview({
   suppressedGhostKey = null,
   onHoverKey,
   onToggleKey,
-  onPipingChange,
-  fullTag,
-  service,
-  tagConflict = false,
   disabled = false,
 }: ReactorSetupPreviewProps) {
   const { t } = useTranslation();
@@ -179,7 +74,6 @@ export default function ReactorSetupPreview({
   const activeEquipment: Record<string, boolean> = isPmr
     ? pmrConfig.equipment
     : bioreactorConfig.equipment;
-  const activePiping = isPmr ? pmrConfig.piping : bioreactorConfig.piping;
 
   const validKeys = useMemo(
     () => new Set(options.map((opt) => opt.key)),
@@ -409,16 +303,12 @@ export default function ReactorSetupPreview({
         onClick={handleStageClick}
       >
         {/* Spotlight status badge anchored inside top of canvas */}
+        {hoveredOption ? (
         <div
           className={`reactor-preview__status${
-            hoveredOption
-              ? isCurrentlyEnabled
-                ? " is-on"
-                : " is-off"
-              : ""
+            isCurrentlyEnabled ? " is-on" : " is-off"
           }`}
         >
-          {hoveredOption ? (
             <>
               <span className="reactor-preview__status-name">
                 {t(hoveredOption.labelKey)}
@@ -429,12 +319,8 @@ export default function ReactorSetupPreview({
                   : t("addDevice.previewDisabledGhost")}
               </span>
             </>
-          ) : (
-            <span className="reactor-preview__status-hint">
-              {t("addDevice.previewInteractiveHint")}
-            </span>
-          )}
         </div>
+        ) : null}
 
         <div className="reactor-preview__stage">
           {isPmr ? (
@@ -478,41 +364,6 @@ export default function ReactorSetupPreview({
         </div>
       </div>
 
-      <div className="reactor-preview__foot">
-        <div className="reactor-preview__identity">
-          <span
-            className={`reactor-preview__tag-plate${
-              tagConflict ? " is-conflict" : ""
-            }`}
-          >
-            {fullTag || "—"}
-          </span>
-          {service.trim() ? (
-            <span className="reactor-preview__service">{service.trim()}</span>
-          ) : null}
-        </div>
-
-        {onPipingChange ? (
-          <div className="reactor-preview__dirs">
-            <MiniDirectionGroup
-              end="inlet"
-              value={activePiping.inlet}
-              disabled={disabled}
-              onChange={(inlet) => onPipingChange({ ...activePiping, inlet })}
-            />
-            {activeEquipment.outflow ? (
-              <MiniDirectionGroup
-                end="outlet"
-                value={activePiping.outlet}
-                disabled={disabled}
-                onChange={(outlet) =>
-                  onPipingChange({ ...activePiping, outlet })
-                }
-              />
-            ) : null}
-          </div>
-        ) : null}
-      </div>
     </aside>
   );
 }

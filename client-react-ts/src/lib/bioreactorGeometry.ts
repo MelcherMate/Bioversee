@@ -390,11 +390,6 @@ export const EQUIPMENT_OPTIONS: {
     hintKey: "equipment.dosingHint",
   },
   {
-    key: "outflow",
-    labelKey: "equipment.outflow",
-    hintKey: "equipment.outflowHint",
-  },
-  {
     key: "sensor_temperature",
     labelKey: "equipment.sensorTemperature",
     hintKey: "equipment.sensorTemperatureHint",
@@ -494,7 +489,8 @@ export function parseBioreactorConfig(raw: unknown): BioreactorConfig {
     stirrer: asBool(eqRaw.stirrer, true),
     aerator: asBool(eqRaw.aerator, true),
     dosing: asBool(eqRaw.dosing, true),
-    outflow: asBool(eqRaw.outflow, true),
+    // The bottom outflow is part of every bioreactor, like the inlet pipe.
+    outflow: true,
     sensor_temperature: asBool(eqRaw.sensor_temperature, true),
     sensor_ph: asBool(eqRaw.sensor_ph, true),
     sensor_pressure: asBool(eqRaw.sensor_pressure, true),
