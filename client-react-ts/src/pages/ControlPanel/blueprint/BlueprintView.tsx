@@ -2493,7 +2493,12 @@ function BlueprintInner({
                   );
                 nodesRef.current = applyUpdated(nodesRef.current);
                 setNodes(applyUpdated);
-                setSettingsDevice(updated);
+                // The panel closes itself right after saving, before this
+                // reload returns. Refresh it only while it is still open;
+                // setting it unconditionally opened the closed panel again.
+                setSettingsDevice((cur) =>
+                  cur?.id === updated.id ? updated : cur,
+                );
               }
               notifyDevicesChanged();
             }}
