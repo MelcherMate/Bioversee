@@ -120,11 +120,15 @@
   /* Both columns share one height: the preview grows to the form, the dialog
      to the content, so neither side leaves empty space. */
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  /* One row as tall as the space between header and footer: the form
+     scrolls inside its column, the preview box fills the other column and
+     the reactor is scaled into it, so nothing reaches under the footer. */
+  grid-template-rows: minmax(0, 1fr);
   gap: 14px;
   padding: 12px 18px;
-  overflow-y: auto;
+  overflow: hidden;
   min-height: 0;
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   align-items: stretch;
 }
 
@@ -133,10 +137,22 @@
   flex-direction: column;
   gap: 10px;
   min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .add-device__col--preview {
-  min-height: 400px;
+  overflow: hidden;
+}
+
+.add-device__col--preview .reactor-preview {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+}
+
+.add-device__col--preview .reactor-preview__viewport {
+  min-height: 0;
 }
 
 .add-device__section {
@@ -475,6 +491,7 @@
 
 /* Sticky Footer */
 .add-device__foot {
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -537,9 +554,13 @@
 @media (max-width: 880px) {
   .add-device__body {
     grid-template-columns: 1fr;
+    grid-template-rows: auto;
+    overflow-y: auto;
+  }
+  .add-device__col {
+    overflow: visible;
   }
   .add-device__col--preview {
-    position: static;
     height: 420px;
   }
 }

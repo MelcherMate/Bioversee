@@ -92,13 +92,16 @@
 
 .device-settings__body {
   display: grid;
-  grid-template-columns: minmax(0, 1.12fr) minmax(350px, 0.88fr);
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  /* Same as the new-device popup: the form scrolls in its column, the
+     preview box fills the other column, nothing reaches under the footer. */
+  grid-template-rows: minmax(0, 1fr);
   gap: 14px;
   padding: 12px 18px;
-  overflow-y: auto;
+  overflow: hidden;
   min-height: 0;
-  flex: 1;
-  align-items: start;
+  flex: 1 1 auto;
+  align-items: stretch;
 }
 
 .device-settings__body--single {
@@ -110,12 +113,22 @@
   flex-direction: column;
   gap: 10px;
   min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .device-settings__col--preview {
-  position: sticky;
-  top: 0;
-  height: clamp(460px, calc(min(94vh, 800px) - 150px), 620px);
+  overflow: hidden;
+}
+
+.device-settings__col--preview .reactor-preview {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+}
+
+.device-settings__col--preview .reactor-preview__viewport {
+  min-height: 0;
 }
 
 .device-settings__section {
@@ -406,6 +419,7 @@
 
 /* Sticky Footer */
 .device-settings__foot {
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -491,9 +505,13 @@
 @media (max-width: 880px) {
   .device-settings__body {
     grid-template-columns: 1fr;
+    grid-template-rows: auto;
+    overflow-y: auto;
+  }
+  .device-settings__col {
+    overflow: visible;
   }
   .device-settings__col--preview {
-    position: static;
     height: 420px;
   }
 }

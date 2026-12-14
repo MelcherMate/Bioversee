@@ -306,7 +306,7 @@ export default function ReactorSetupPreview({
   ]);
 
   return (
-    <aside className="reactor-preview" data-preview-scope={scopeId}>
+    <div className="reactor-preview" data-preview-scope={scopeId}>
       {scopedSpotlightCss ? <style>{scopedSpotlightCss}</style> : null}
 
       <div className="reactor-preview__top">
@@ -395,6 +395,6 @@ export default function ReactorSetupPreview({
           )}
         </div>
       </div>
-    </aside>
+    </div>
   );
 }

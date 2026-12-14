@@ -16,7 +16,8 @@
   animation: page-fade 0.35s var(--bv-ease);
 }
 
-aside {
+/* Only the side panels of the process pages, never other <aside>s. */
+.container > aside {
   display: flex;
   position: absolute;
   width: min(312px, calc(100vw - 24px));
@@ -27,7 +28,7 @@ aside {
   pointer-events: none;
 }
 
-aside > * {
+.container > aside > * {
   pointer-events: auto;
 }
 
@@ -69,7 +70,7 @@ aside > * {
 }
 
 @media (max-width: 900px) {
-  aside {
+  .container > aside {
     position: relative;
     width: 100%;
   }
