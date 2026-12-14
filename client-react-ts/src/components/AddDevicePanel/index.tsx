@@ -2,13 +2,6 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import {
-  createMyDevice,
-  updateMyDeviceConfig,
-  type AccessibleDevice,
-  type DeviceType,
-} from "../../lib/devices";
-import { DEVICE_TYPE_META } from "../../lib/deviceIcons";
-import {
   defaultBioreactorConfig,
   EQUIPMENT_OPTIONS,
   formatVolume,
@@ -22,6 +15,13 @@ import {
   type VesselShapeId,
   type VolumeUnit,
 } from "../../lib/bioreactorGeometry";
+import { DEVICE_TYPE_META } from "../../lib/deviceIcons";
+import {
+  createMyDevice,
+  updateMyDeviceConfig,
+  type AccessibleDevice,
+  type DeviceType,
+} from "../../lib/devices";
 import {
   CATALYST_MODE_OPTIONS,
   defaultMembraneReactorConfig,
@@ -44,20 +44,20 @@ import {
   toPlantTagPatch,
   type PlantDeviceTag,
 } from "../../lib/plantTags";
+import { useDialogFit } from "../../lib/useDialogFit";
 import EquipmentChecklist, {
   type EquipmentChecklistOption,
 } from "../EquipmentChecklist";
+import MembraneLibraryPreview from "../membrane-bioreactor/MembraneLibraryPreview";
+import PortsEditor from "../PortsEditor";
 import ReactorPipingFields from "../ReactorPipingFields";
 import ReactorSetupPreview from "../ReactorSetupPreview";
 import {
   applyMembraneEquipmentUpdate,
   membraneEquipmentOptionsForArch,
 } from "../ReactorSetupPreview/membraneEquipment";
-import MembraneLibraryPreview from "../membrane-bioreactor/MembraneLibraryPreview";
 import BioreactorLibraryPreview from "../VesselShapeSkeleton/BioreactorLibraryPreview";
 import "./AddDevicePanel.css";
-import { useDialogFit } from "../../lib/useDialogFit";
-import PortsEditor from "../PortsEditor";
 
 type CreatableReactorType = "bioreactor" | "membrane_bioreactor";
 
@@ -92,7 +92,7 @@ function AddDevicePanel({
   const numberInputRef = useRef<HTMLInputElement | null>(null);
 
   const isFromLibraryDrop = Boolean(
-    initialVesselShape || initialMembraneArchitecture
+    initialVesselShape || initialMembraneArchitecture,
   );
 
   const [deviceType, setDeviceType] =
@@ -105,18 +105,18 @@ function AddDevicePanel({
   const [autoNumbered, setAutoNumbered] = useState(true);
 
   const [config, setConfig] = useState<BioreactorConfig>(() =>
-    defaultBioreactorConfig()
+    defaultBioreactorConfig(),
   );
   const [pmrConfig, setPmrConfig] = useState<MembraneReactorConfig>(() =>
-    defaultMembraneReactorConfig()
+    defaultMembraneReactorConfig(),
   );
   const [volumeText, setVolumeText] = useState("");
   const [highlightedEquipKey, setHighlightedEquipKey] = useState<string | null>(
-    null
+    null,
   );
   const [activePort, setActivePort] = useState<number | null>(null);
   const [suppressedGhostKey, setSuppressedGhostKey] = useState<string | null>(
-    null
+    null,
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -136,7 +136,11 @@ function AddDevicePanel({
     setDeviceType(resolvedType);
 
     const defCode = defaultTagTypeForDevice({ type: resolvedType });
-    const nextNum = nextAvailableTagNumber(plantDevicesRef.current, defCode, "");
+    const nextNum = nextAvailableTagNumber(
+      plantDevicesRef.current,
+      defCode,
+      "",
+    );
     setArea("");
     setTagType(defCode);
     setTagNumber(nextNum);
@@ -151,27 +155,24 @@ function AddDevicePanel({
     setConfig(nextBio);
 
     const nextPmr = defaultMembraneReactorConfig(
-      initialMembraneArchitecture ?? "submerged_hollow_fiber"
+      initialMembraneArchitecture ?? "submerged_hollow_fiber",
     );
     setPmrConfig(nextPmr);
     setVolumeText(
       resolvedType === "membrane_bioreactor" && nextPmr.volume_m3 != null
         ? String(
             Number(
-              formatVolume(nextPmr.volume_m3, nextPmr.volume_unit).toPrecision(4)
-            )
+              formatVolume(nextPmr.volume_m3, nextPmr.volume_unit).toPrecision(
+                4,
+              ),
+            ),
           )
-        : ""
+        : "",
     );
     setHighlightedEquipKey(null);
     setSuppressedGhostKey(null);
     setError(null);
-  }, [
-    open,
-    defaultType,
-    initialVesselShape,
-    initialMembraneArchitecture,
-  ]);
+  }, [open, defaultType, initialVesselShape, initialMembraneArchitecture]);
 
   useEffect(() => {
     if (!open) return;
@@ -200,11 +201,12 @@ function AddDevicePanel({
       setVolumeText(
         String(
           Number(
-            formatVolume(pmrConfig.volume_m3, pmrConfig.volume_unit).toPrecision(
-              4
-            )
-          )
-        )
+            formatVolume(
+              pmrConfig.volume_m3,
+              pmrConfig.volume_unit,
+            ).toPrecision(4),
+          ),
+        ),
       );
     } else if (nextType === "bioreactor") {
       setVolumeText(
@@ -212,9 +214,11 @@ function AddDevicePanel({
           ? ""
           : String(
               Number(
-                formatVolume(config.volume_m3, config.volume_unit).toPrecision(4)
-              )
-            )
+                formatVolume(config.volume_m3, config.volume_unit).toPrecision(
+                  4,
+                ),
+              ),
+            ),
       );
     }
   };
@@ -227,17 +231,17 @@ function AddDevicePanel({
         number: tagNumber,
         suffix,
       }),
-    [area, tagType, tagNumber, suffix]
+    [area, tagType, tagNumber, suffix],
   );
 
   const duplicateOwner = useMemo(
     () => (fullTag ? findDuplicateTagOwner(plantDevices, fullTag) : null),
-    [plantDevices, fullTag]
+    [plantDevices, fullTag],
   );
 
   const suggestedNextNumber = useMemo(
     () => nextAvailableTagNumber(plantDevices, tagType, area),
-    [plantDevices, tagType, area]
+    [plantDevices, tagType, area],
   );
 
   const suggestedNextFull = useMemo(
@@ -248,7 +252,7 @@ function AddDevicePanel({
         number: suggestedNextNumber,
         suffix: "",
       }),
-    [area, tagType, suggestedNextNumber]
+    [area, tagType, suggestedNextNumber],
   );
 
   const activeVolumeUnit =
@@ -375,7 +379,7 @@ function AddDevicePanel({
         applyMembraneEquipmentUpdate(prev, {
           ...prev.equipment,
           [k]: nextVal,
-        })
+        }),
       );
       return;
     }
@@ -405,7 +409,13 @@ function AddDevicePanel({
 
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (busy || !fullTag || !tagType.trim() || !tagNumber.trim() || duplicateOwner) {
+    if (
+      busy ||
+      !fullTag ||
+      !tagType.trim() ||
+      !tagNumber.trim() ||
+      duplicateOwner
+    ) {
       return;
     }
     setBusy(true);
@@ -436,7 +446,7 @@ function AddDevicePanel({
       onClose();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : t("addDevice.couldNotCreate")
+        err instanceof Error ? err.message : t("addDevice.couldNotCreate"),
       );
     } finally {
       setBusy(false);
@@ -455,11 +465,11 @@ function AddDevicePanel({
     deviceType === "membrane_bioreactor"
       ? t(MEMBRANE_ARCHITECTURE_PRESETS[pmrConfig.architecture].labelKey)
       : `${t(DEVICE_TYPE_META.bioreactor.labelKey)} · ${t(
-          vesselShapePreset(config.vessel_shape).labelKey
+          vesselShapePreset(config.vessel_shape).labelKey,
         )}`;
 
   const pmrEquipOptions = membraneEquipmentOptionsForArch(
-    pmrConfig.architecture
+    pmrConfig.architecture,
   );
   const previewOptions: EquipmentChecklistOption[] =
     deviceType === "membrane_bioreactor" ? pmrEquipOptions : EQUIPMENT_OPTIONS;
@@ -770,7 +780,9 @@ function AddDevicePanel({
               {deviceType === "membrane_bioreactor" ? (
                 <div className="add-device__pmr-row">
                   <section className="add-device__section">
-                    <p className="add-device__label">{t("pmr.catalystTitle")}</p>
+                    <p className="add-device__label">
+                      {t("pmr.catalystTitle")}
+                    </p>
                     <div className="add-device__chip-group">
                       {CATALYST_MODE_OPTIONS.map((opt) => (
                         <button
@@ -834,7 +846,9 @@ function AddDevicePanel({
                 <section className="add-device__section">
                   <PortsEditor
                     value={config.ports}
-                    onChange={(ports) => setConfig((prev) => ({ ...prev, ports }))}
+                    onChange={(ports) =>
+                      setConfig((prev) => ({ ...prev, ports }))
+                    }
                     activePort={activePort}
                     onActivePort={setActivePort}
                     disabled={busy}
@@ -875,44 +889,43 @@ function AddDevicePanel({
                 onPortClick={setActivePort}
                 disabled={busy}
               />
-              {/* Actions sit under the preview: no separate footer bar. */}
-              <div className="add-device__foot">
-                <div className="add-device__foot-meta">
-                  {error ? <p className="add-device__error">{error}</p> : null}
-                </div>
-                <div className="add-device__foot-actions">
-                  <button
-                    type="button"
-                    className="add-device__cancel"
-                    disabled={busy}
-                    onClick={onClose}
-                  >
-                    {t("common.close")}
-                  </button>
-                  <button
-                    type="submit"
-                    className="add-device__primary"
-                    disabled={
-                      busy ||
-                      !fullTag ||
-                      !tagType.trim() ||
-                      !tagNumber.trim() ||
-                      Boolean(duplicateOwner)
-                    }
-                  >
-                    {busy
-                      ? t("addDevice.creating")
-                      : `${t("addDevice.create")} (${fullTag || "—"})`}
-                  </button>
-                </div>
-              </div>
             </div>
           </div>
-
+          {/* Sticky Footer */}
+          <div className="add-device__foot">
+            <div className="add-device__foot-meta">
+              {error ? <p className="add-device__error">{error}</p> : null}
+            </div>
+            <div className="add-device__foot-actions">
+              <button
+                type="button"
+                className="add-device__cancel"
+                disabled={busy}
+                onClick={onClose}
+              >
+                {t("common.close")}
+              </button>
+              <button
+                type="submit"
+                className="add-device__primary"
+                disabled={
+                  busy ||
+                  !fullTag ||
+                  !tagType.trim() ||
+                  !tagNumber.trim() ||
+                  Boolean(duplicateOwner)
+                }
+              >
+                {busy
+                  ? t("addDevice.creating")
+                  : `${t("addDevice.create")} (${fullTag || "—"})`}
+              </button>
+            </div>
+          </div>
         </form>
       </div>
     </div>,
-    document.body
+    document.body,
   );
 }
 

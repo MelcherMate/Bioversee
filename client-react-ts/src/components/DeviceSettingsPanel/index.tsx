@@ -441,8 +441,7 @@ function DeviceSettingsPanel({
     ? pmrEquipOptions
     : EQUIPMENT_OPTIONS;
 
-  // Reactors: the actions sit under the live preview, so the popup has no
-  // separate bar. Other devices keep them as the bottom bar.
+  // Bottom action bar (delete, close, save).
   const foot = (
     <div className="device-settings__foot">
       <div className="device-settings__foot-meta">
@@ -903,12 +902,11 @@ function DeviceSettingsPanel({
                   onPortClick={setActivePort}
                   disabled={!canRename || busy}
                 />
-                {foot}
               </div>
             ) : null}
           </div>
 
-          {isReactor ? null : foot}
+          {foot}
         </form>
       </div>
     </div>,

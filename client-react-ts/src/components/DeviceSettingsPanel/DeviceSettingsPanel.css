@@ -92,16 +92,13 @@
 
 .device-settings__body {
   display: grid;
-  /* Both columns share one height: the preview grows to the form and the
-     dialog to the content, so neither side leaves empty space. */
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.12fr) minmax(350px, 0.88fr);
   gap: 14px;
-  padding: 12px 18px 16px;
-  overflow: hidden;
+  padding: 12px 18px;
+  overflow-y: auto;
   min-height: 0;
-  flex: 1 1 auto;
-  align-items: stretch;
+  flex: 1;
+  align-items: start;
 }
 
 .device-settings__body--single {
@@ -113,26 +110,12 @@
   flex-direction: column;
   gap: 10px;
   min-width: 0;
-  min-height: 0;
-  /* On a short window the form scrolls on its own; nothing hangs over. */
-  overflow-y: auto;
 }
 
 .device-settings__col--preview {
-  min-height: 400px;
-  overflow: hidden;
-}
-.device-settings__col--preview .reactor-preview {
-  flex: 1 1 auto;
-  min-height: 0;
-  height: auto;
-}
-/* Under the preview the actions are a plain row, not a bar. */
-.device-settings__col--preview > .device-settings__foot {
-  flex: none;
-  padding: 0;
-  border-top: none;
-  background: none;
+  position: sticky;
+  top: 0;
+  height: clamp(460px, calc(min(94vh, 800px) - 150px), 620px);
 }
 
 .device-settings__section {
@@ -509,15 +492,9 @@
   .device-settings__body {
     grid-template-columns: 1fr;
   }
-  .device-settings__body {
-    grid-template-rows: auto;
-    overflow-y: auto;
-  }
-  .device-settings__col {
-    overflow: visible;
-  }
   .device-settings__col--preview {
-    height: 480px;
+    position: static;
+    height: 420px;
   }
 }
 
