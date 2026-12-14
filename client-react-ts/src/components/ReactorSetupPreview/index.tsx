@@ -15,7 +15,6 @@ import {
   PMR_CARD_HEIGHT,
   PMR_CARD_WIDTH,
 } from "../membrane-bioreactor/membraneReactorLayout";
-import { VESSEL_MAX_FILL_UNITS } from "../pressure-vessel/constants";
 import type { DrainVisualState } from "../pressure-vessel/useDrainAnimation";
 import "./ReactorSetupPreview.css";
 
@@ -161,9 +160,9 @@ export default function ReactorSetupPreview({
     pmrConfig.architecture,
   ]);
 
-  const previewFillUnits = Math.round(
-    VESSEL_MAX_FILL_UNITS * (isPmr ? 0.86 : 0.88),
-  );
+  // The setup preview shows the empty vessel so every fitting inside it
+  // (probes, impellers, sparger) stays visible while it is configured.
+  const previewFillUnits = 0;
 
   const demoRotorVal = spotlightActive && safeHighlight === "stirrer" ? 210 : 0;
   const demoAeratorVal =
