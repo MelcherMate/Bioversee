@@ -4,14 +4,28 @@
  * (gold housing, black lamp box, side boss, steel neck), with a short code
  * on the housing; the part under the lid shows the measuring principle.
  *
- * Drawn in wrapper coordinates. The layer sits under the liquid, so the
- * immersed part of a stem is tinted by the water like a real probe.
+ * Split into two coordinated SVG layers around the 20 px vessel shell wall:
+ * - `LidPortsSubmerged` (z-index 2, behind `.reaction_chamber` and under the
+ *   water clip): vertical stainless weld-neck skirts that tuck behind the
+ *   curved outer shell (zero floating corners on dome slopes), plus the inner
+ *   sanitary ceiling glands and immersed probe stems/tips inside the boiler.
+ * - `LidPorts` (z-index 4, above `.reaction_chamber`): outer weld fillets,
+ *   sanitary port flanges, transmitter heads / blind caps, setup badges, and
+ *   hover tooltips.
  */
 import { useEffect, useId, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { PORT_ITEM_BY_KIND, type PortItemKind } from "../../lib/reactorPorts";
-import type { BioreactorLayout, LidPort } from "./bioreactorLayout";
+import {
+  LID_PORT_FLANGE_H,
+  LID_PORT_FLANGE_W,
+  LID_PORT_SLEEVE_W,
+  roundedBoxTopY,
+  type BioreactorLayout,
+  type LidPort,
+  type RoundedChamberBox,
+} from "./bioreactorLayout";
 import "./LidPorts.css";
 
 type Props = {
@@ -28,10 +42,161 @@ type Props = {
 
 type Hover = { index: number; item: PortItemKind | null; x: number; y: number };
 
-const NOZZLE_W = 22;
-const FLANGE_W = 30;
-const NOZZLE_H = 8;
-const FLANGE_H = 4;
+const SLEEVE_HALF = LID_PORT_SLEEVE_W / 2;
+const FLANGE_HALF = LID_PORT_FLANGE_W / 2;
+
+function innerBoxOf(layout: BioreactorLayout): RoundedChamberBox {
+  return {
+    left: layout.waterClip.left,
+    top: layout.waterClip.top,
+    width: layout.waterClip.width,
+    height: layout.waterClip.height,
+    radius: layout.waterClip.radius,
+  };
+}
+
+function PortGradientDefs({ uid }: { uid: string }) {
+  return (
+    <defs>
+      <linearGradient id={`steel-${uid}`} x1="0" x2="1">
+        <stop offset="0" stopColor="#858c99" />
+        <stop offset="0.42" stopColor="#dce0e7" />
+        <stop offset="1" stopColor="#757c89" />
+      </linearGradient>
+      <linearGradient id={`neck-${uid}`} x1="0" x2="1">
+        <stop offset="0" stopColor="#9aa1a8" />
+        <stop offset="0.45" stopColor="#eef1f3" />
+        <stop offset="1" stopColor="#8a9198" />
+      </linearGradient>
+      <linearGradient id={`stem-${uid}`} x1="0" x2="1">
+        <stop offset="0" stopColor="#8d949b" />
+        <stop offset="0.4" stopColor="#e3e7ea" />
+        <stop offset="1" stopColor="#7c838a" />
+      </linearGradient>
+      <linearGradient id={`flange-${uid}`} x1="0" x2="0" y1="0" y2="1">
+        <stop offset="0" stopColor="#cfd4dc" />
+        <stop offset="1" stopColor="#7f8694" />
+      </linearGradient>
+      <linearGradient id={`gold-${uid}`} x1="0" x2="0" y1="0" y2="1">
+        <stop offset="0" stopColor="#f5d76e" />
+        <stop offset="0.42" stopColor="#e8b923" />
+        <stop offset="1" stopColor="#c99212" />
+      </linearGradient>
+      <linearGradient id={`dark-${uid}`} x1="0" x2="0" y1="0" y2="1">
+        <stop offset="0" stopColor="#4a4a4a" />
+        <stop offset="1" stopColor="#141414" />
+      </linearGradient>
+      <radialGradient id={`glass-${uid}`} cx="0.35" cy="0.3" r="0.8">
+        <stop offset="0" stopColor="#e6f6ff" stopOpacity="0.95" />
+        <stop offset="0.55" stopColor="#9fc6d6" stopOpacity="0.75" />
+        <stop offset="1" stopColor="#4b6b78" stopOpacity="0.9" />
+      </radialGradient>
+    </defs>
+  );
+}
+
+/**
+ * Under-wall & under-water layer (z-index 2):
+ * - Exterior weld-neck skirts tucked behind `.reaction_chamber` so the curved
+ *   outer rim clips every sleeve with zero floating corners.
+ * - Interior sanitary glands & measuring probes clipped strictly to the boiler
+ *   cavity so stems never paint across the 20 px vessel wall and stay tinted by
+ *   the water body.
+ */
+export function LidPortsSubmerged({ layout }: { layout: BioreactorLayout }) {
+  const uid = useId().replace(/:/g, "");
+  const g = (name: string) => `url(#${name}-${uid})`;
+  const w = layout.wrapperWidth;
+  const h = layout.wrapperHeight;
+  const innerBox = innerBoxOf(layout);
+  const clipId = `cavity-clip-${uid}`;
+
+  return (
+    <svg
+      className="br-lid-ports-submerged"
+      width={w}
+      height={h}
+      viewBox={`0 0 ${w} ${h}`}
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        overflow: "visible",
+        pointerEvents: "none",
+        zIndex: 2,
+      }}
+      aria-hidden
+    >
+      <PortGradientDefs uid={uid} />
+      <defs>
+        <clipPath id={clipId}>
+          <rect
+            x={innerBox.left}
+            y={innerBox.top}
+            width={innerBox.width}
+            height={innerBox.height}
+            rx={innerBox.radius}
+          />
+        </clipPath>
+      </defs>
+
+      {/* Standardized exterior weld-neck skirts for all ports (including dose & free). */}
+      {layout.lidPorts.map((port) => {
+        const minInnerAcross = Math.min(
+          roundedBoxTopY(innerBox, port.x - SLEEVE_HALF),
+          roundedBoxTopY(innerBox, port.x),
+          roundedBoxTopY(innerBox, port.x + SLEEVE_HALF),
+        );
+        const skirtTop = port.flangeBottomY - 0.6;
+        const skirtBottom = Math.min(
+          port.sleeveMaxOuterY + 3.5,
+          minInnerAcross - 2,
+        );
+        const skirtH = Math.max(2, skirtBottom - skirtTop);
+        return (
+          <g key={`skirt-${port.index}`}>
+            <rect
+              x={port.x - SLEEVE_HALF}
+              y={skirtTop}
+              width={LID_PORT_SLEEVE_W}
+              height={skirtH}
+              fill={g("steel")}
+              stroke="#474c57"
+              strokeWidth={1.2}
+            />
+            <rect
+              x={port.x - SLEEVE_HALF + 0.6}
+              y={port.flangeBottomY}
+              width={LID_PORT_SLEEVE_W - 1.2}
+              height={1.6}
+              fill="#0f172a"
+              opacity={0.16}
+            />
+          </g>
+        );
+      })}
+
+      {/* Interior probes, level transducers, and flush pressure diaphragms. */}
+      <g clipPath={`url(#${clipId})`}>
+        {layout.lidPorts.map((port) => {
+          if (!port.item || port.item === "dose") return null;
+          const meta = PORT_ITEM_BY_KIND[port.item];
+          return (
+            <BelowLid
+              key={`below-${port.index}`}
+              port={port}
+              layout={layout}
+              innerBox={innerBox}
+              g={g}
+              kind={port.item}
+              accent={meta.accent}
+            />
+          );
+        })}
+      </g>
+    </svg>
+  );
+}
 
 export default function LidPorts({
   layout,
@@ -86,45 +251,15 @@ export default function LidPorts({
           top: 0,
           overflow: "visible",
           pointerEvents: "none",
-          zIndex: 2,
+          zIndex: 4,
         }}
         aria-hidden
       >
-        <defs>
-          <linearGradient id={`steel-${uid}`} x1="0" x2="1">
-            <stop offset="0" stopColor="#9aa1a8" />
-            <stop offset="0.45" stopColor="#eef1f3" />
-            <stop offset="1" stopColor="#8a9198" />
-          </linearGradient>
-          <linearGradient id={`stem-${uid}`} x1="0" x2="1">
-            <stop offset="0" stopColor="#8d949b" />
-            <stop offset="0.4" stopColor="#e3e7ea" />
-            <stop offset="1" stopColor="#7c838a" />
-          </linearGradient>
-          <linearGradient id={`flange-${uid}`} x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0" stopColor="#c9ced3" />
-            <stop offset="1" stopColor="#80878e" />
-          </linearGradient>
-          <linearGradient id={`gold-${uid}`} x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0" stopColor="#f5d76e" />
-            <stop offset="0.42" stopColor="#e8b923" />
-            <stop offset="1" stopColor="#c99212" />
-          </linearGradient>
-          <linearGradient id={`dark-${uid}`} x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0" stopColor="#4a4a4a" />
-            <stop offset="1" stopColor="#141414" />
-          </linearGradient>
-          <radialGradient id={`glass-${uid}`} cx="0.35" cy="0.3" r="0.8">
-            <stop offset="0" stopColor="#e6f6ff" stopOpacity="0.95" />
-            <stop offset="0.55" stopColor="#9fc6d6" stopOpacity="0.75" />
-            <stop offset="1" stopColor="#4b6b78" stopOpacity="0.9" />
-          </radialGradient>
-        </defs>
+        <PortGradientDefs uid={uid} />
         {layout.lidPorts.map((port) => (
           <PortGlyph
             key={port.index}
             port={port}
-            layout={layout}
             g={g}
             alarm={port.item ? Boolean(alarms?.[port.item]) : false}
             active={activePort === port.index}
@@ -160,7 +295,6 @@ export default function LidPorts({
 
 function PortGlyph({
   port,
-  layout,
   g,
   alarm,
   active,
@@ -170,7 +304,6 @@ function PortGlyph({
   onLeave,
 }: {
   port: LidPort;
-  layout: BioreactorLayout;
   g: (n: string) => string;
   alarm: boolean;
   active: boolean;
@@ -179,102 +312,81 @@ function PortGlyph({
   onEnter: (e: MouseEvent<SVGGElement>) => void;
   onLeave: () => void;
 }) {
-  const { x, lidY, item } = port;
+  const { x, lidY, innerLidY, flangeTopY, sleeveMaxOuterY, item } = port;
   const hoverProps = hoverable
     ? { onMouseEnter: onEnter, onMouseLeave: onLeave }
     : {};
-  // The dose valve brings its own nozzle and is drawn by DoseInjectionValve;
-  // an invisible box over it still carries the tooltip.
-  if (item === "dose") {
-    return (
-      <g
-        data-port={port.index}
-        data-port-item="dose"
-        style={{ pointerEvents: hoverable ? "all" : "none" }}
-        {...hoverProps}
-      >
-        {active ? <ActiveRing x={x} y={lidY} /> : null}
-        {hoverable ? (
-          <rect
-            x={x - 16}
-            y={lidY - 44}
-            width={32}
-            height={44}
-            fill="transparent"
-          />
-        ) : null}
-      </g>
-    );
-  }
-  const meta = item ? PORT_ITEM_BY_KIND[item] : null;
-  const top = lidY - NOZZLE_H - FLANGE_H;
+  const meta = item && item !== "dose" ? PORT_ITEM_BY_KIND[item] : null;
+  const hitTop = item === "dose" ? flangeTopY - 46 : meta ? flangeTopY - 42 : flangeTopY - 8;
+  const hitHeight = Math.max(18, sleeveMaxOuterY - hitTop + 4);
+  const interactive = hoverable || showNumber;
+
   return (
     <g
       data-port={port.index}
       data-port-item={item ?? "empty"}
       style={{
-        pointerEvents: "visiblePainted",
+        pointerEvents: interactive ? "all" : "visiblePainted",
         cursor: hoverable ? "help" : undefined,
       }}
       {...hoverProps}
     >
-      {active ? <ActiveRing x={x} y={lidY} /> : null}
-      {meta ? (
-        <BelowLid
-          port={port}
-          layout={layout}
-          g={g}
-          kind={item!}
-          accent={meta.accent}
+      {active ? <ActiveRing x={x} y={flangeTopY + 12} /> : null}
+
+      {/* Transparent hit target covering head/valve, flange, and weld-neck sleeve. */}
+      {interactive ? (
+        <rect
+          x={x - 17}
+          y={hitTop}
+          width={36}
+          height={hitHeight}
+          fill="transparent"
         />
       ) : null}
-      {/* Nozzle and flange, the same for every port. */}
+
+      {/* Standardized sanitary port flange, shared by sensors, free caps, and dose valve. */}
       <rect
-        x={x - NOZZLE_W / 2}
-        y={lidY - NOZZLE_H}
-        width={NOZZLE_W}
-        height={NOZZLE_H + 4}
-        fill={g("steel")}
-        stroke="#6b7178"
-        strokeWidth={0.8}
-      />
-      <rect
-        x={x - FLANGE_W / 2}
-        y={top}
-        width={FLANGE_W}
-        height={FLANGE_H}
-        rx={1}
+        x={x - FLANGE_HALF}
+        y={flangeTopY}
+        width={LID_PORT_FLANGE_W}
+        height={LID_PORT_FLANGE_H}
+        rx={1.3}
         fill={g("flange")}
-        stroke="#5f666d"
-        strokeWidth={0.8}
+        stroke="#474c57"
+        strokeWidth={1.1}
       />
-      {meta ? (
-        <Head x={x} baseY={top} g={g} label={meta.short} alarm={alarm} />
+
+      {item === "dose" ? null : meta ? (
+        <Head x={x} baseY={flangeTopY} g={g} label={meta.short} alarm={alarm} />
       ) : (
-        // Free port: blind flange with two bolts.
+        // Free port: compact bolted sanitary blind cap.
         <g>
           <rect
-            x={x - 13}
-            y={top - 4}
-            width={26}
-            height={4}
-            rx={1}
-            fill="#6b7178"
-            stroke="#4b5157"
-            strokeWidth={0.6}
+            x={x - 10}
+            y={flangeTopY - 3.6}
+            width={20}
+            height={3.6}
+            rx={1.1}
+            fill="#68707d"
+            stroke="#474c57"
+            strokeWidth={0.9}
           />
-          <circle cx={x - 8} cy={top - 2} r={1.2} fill="#c9ced3" />
-          <circle cx={x + 8} cy={top - 2} r={1.2} fill="#c9ced3" />
+          <circle cx={x - 6.2} cy={flangeTopY - 1.8} r={1.15} fill="#d4d8e0" />
+          <circle cx={x + 6.2} cy={flangeTopY - 1.8} r={1.15} fill="#d4d8e0" />
         </g>
       )}
+
       {showNumber ? (
         <text
           x={x}
-          y={lidY + 12}
+          y={(lidY + innerLidY) / 2 + 2.8}
           textAnchor="middle"
           fontSize={8}
           fontWeight={700}
-          fill="#5c6670"
+          fill="#3f4652"
+          stroke="rgba(255, 255, 255, 0.55)"
+          strokeWidth={2}
+          paintOrder="stroke"
           fontFamily="ui-monospace, Menlo, monospace"
         >
           {`N${port.index + 1}`}
@@ -321,10 +433,10 @@ function Head({
         x={x - 5.5}
         y={neckTop}
         width={11}
-        height={15}
-        fill={g("steel")}
-        stroke="#8a9198"
-        strokeWidth={0.5}
+        height={14.5}
+        fill={g("neck")}
+        stroke="#6b7280"
+        strokeWidth={0.75}
       />
       <rect
         x={x - 15}
@@ -407,43 +519,69 @@ function HeadLabel({ x, y, label }: { x: number; y: number; label: string }) {
   );
 }
 
-/** What hangs under the flange: stem and tip, transducer, cell or float. */
+/** What emerges from the inner boiler ceiling: flush diaphragm, horn, cell, float, or probe. */
 function BelowLid({
   port,
   layout,
+  innerBox,
   g,
   kind,
   accent,
 }: {
   port: LidPort;
   layout: BioreactorLayout;
+  innerBox: RoundedChamberBox;
   g: (n: string) => string;
   kind: PortItemKind;
   accent: string;
 }) {
-  const { x, lidY, floorY } = port;
+  const { x, floorY } = port;
   const mount = PORT_ITEM_BY_KIND[kind].mount;
-  const stem = (bottom: number, width = 6) => (
-    <rect
-      x={x - width / 2}
-      y={lidY - 2}
-      width={width}
-      height={Math.max(0, bottom - lidY + 2)}
-      fill={g("stem")}
-      stroke="#6b7178"
-      strokeWidth={0.5}
-    />
-  );
-  if (mount === "headspace") {
-    // Short process connection into the headspace.
-    return (
-      <rect x={x - 7} y={lidY} width={14} height={10} rx={2} fill={g("dark")} />
+
+  const minInnerY = (halfW: number) =>
+    Math.min(
+      roundedBoxTopY(innerBox, x - halfW),
+      roundedBoxTopY(innerBox, x),
+      roundedBoxTopY(innerBox, x + halfW),
     );
+  const maxInnerY = (halfW: number) =>
+    Math.max(
+      roundedBoxTopY(innerBox, x - halfW),
+      roundedBoxTopY(innerBox, x),
+      roundedBoxTopY(innerBox, x + halfW),
+    );
+
+  const stem = (bottom: number, width = 6) => {
+    const y0 = minInnerY(width / 2) - 2.5;
+    return (
+      <rect
+        x={x - width / 2}
+        y={y0}
+        width={width}
+        height={Math.max(0, bottom - y0)}
+        fill={g("stem")}
+        stroke="#6b7178"
+        strokeWidth={0.5}
+      />
+    );
+  };
+
+  if (mount === "headspace") {
+    // Headspace pressure transmitter sits flush with the inner wall (no protruding stub).
+    return null;
   }
   if (mount === "ultrasonic") {
-    const y = lidY + 4;
+    const neckTop = minInnerY(5) - 2.5;
+    const y = maxInnerY(8) + 2;
     return (
       <g>
+        <rect
+          x={x - 5}
+          y={neckTop}
+          width={10}
+          height={Math.max(2, y - neckTop + 1)}
+          fill={g("dark")}
+        />
         <path
           d={`M${x - 8} ${y} H${x + 8} L${x + 13} ${y + 16} H${x - 13} Z`}
           fill={g("dark")}

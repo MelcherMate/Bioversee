@@ -58,11 +58,16 @@ import "./Bioreactor.css";
 import {
   layoutCssVars,
   layoutFromGeometry,
+  LID_PORT_FLANGE_H,
+  LID_PORT_FLANGE_W,
+  LID_PORT_SLEEVE_W,
+  lidPortFlangeY,
   OUTFLOW_WATER_WIDTH,
   type BioreactorLayout,
+  type RoundedChamberBox,
   type VesselPipeRun,
 } from "./bioreactorLayout";
-import LidPorts from "./LidPorts";
+import LidPorts, { LidPortsSubmerged } from "./LidPorts";
 import { StirredBubbleField } from "./StirredBubbleField";
 
 export type JacketMode = "idle" | "warm" | "cold";
@@ -1008,7 +1013,8 @@ function doseColor(mode: DoseMode) {
 
 /** Geometry the lid dose valve needs: its own box plus the water column. */
 type DoseValveLayout = Pick<BioreactorLayout, "dose"> & {
-  waterClip: Pick<BioreactorLayout["waterClip"], "top" | "height">;
+  waterClip: Pick<BioreactorLayout["waterClip"], "top" | "height"> &
+    Partial<Pick<BioreactorLayout["waterClip"], "left" | "width" | "radius">>;
 };
 
 /** Longest possible fall: from the tip to the vessel bottom (empty vessel). */
@@ -1031,6 +1037,8 @@ type DoseInjectionValveProps = {
   fillUnits: number;
   layout: DoseValveLayout;
   awaitExternal?: boolean;
+  /** True when `LidPorts` already renders the standardized sanitary port flange & sleeve. */
+  hasPortMount?: boolean;
 };
 
 /**
@@ -1043,6 +1051,7 @@ export function DoseInjectionValve({
   fillUnits,
   layout,
   awaitExternal = false,
+  hasPortMount = false,
 }: DoseInjectionValveProps) {
   const prefix = useId().replace(/:/g, "");
   const dutyOn = mode === "acid" || mode === "base";
@@ -1060,6 +1069,10 @@ export function DoseInjectionValve({
     centerX,
     tipY,
     lidY,
+    innerLidY,
+    flangeTopY,
+    flangeBottomY,
+    sleeveMaxOuterY,
     valveY,
     inletX,
     inletY,
@@ -1163,6 +1176,74 @@ export function DoseInjectionValve({
           />
         </g>
 
+        {/* Interior PTFE drip tip emerging below the inner boiler ceiling */}
+        <g fill="none" strokeLinecap="butt">
+          <path
+            d={`M${centerX} ${innerLidY - 3}V${tipY}`}
+            stroke="#94a3b8"
+            strokeWidth={DOSE_TUBE_OD + 1.8}
+            opacity={0.7}
+            strokeLinecap="round"
+          />
+          <path
+            d={`M${centerX} ${innerLidY - 3}V${tipY}`}
+            stroke={`url(#${prefix}-plastic)`}
+            strokeWidth={DOSE_TUBE_OD}
+            strokeLinecap="round"
+          />
+        </g>
+
+        {/* Continuous slug: visible inside the inlet tube and translucent drip tip,
+            tucked behind the forged valve body, stainless boss, and 20 px vessel wall. */}
+        {hasSlug ? (
+          <path
+            d={flowPath}
+            fill="none"
+            stroke={liquidColor}
+            strokeWidth={DOSE_WATER_WIDTH}
+            strokeLinecap="butt"
+            strokeLinejoin="miter"
+            pathLength={pathLength}
+            strokeDasharray={`${segLen} ${pathLength}`}
+            strokeDashoffset={-segStart}
+          />
+        ) : null}
+
+        {!hasPortMount ? (
+          <g>
+            <rect
+              x={centerX - LID_PORT_SLEEVE_W / 2}
+              y={flangeBottomY - 0.5}
+              width={LID_PORT_SLEEVE_W}
+              height={Math.max(2, sleeveMaxOuterY - flangeBottomY + 3.5)}
+              fill={PIPE_FILL}
+              stroke={PIPE_METAL.stroke}
+              strokeWidth={1.2}
+            />
+            <rect
+              x={centerX - LID_PORT_FLANGE_W / 2}
+              y={flangeTopY}
+              width={LID_PORT_FLANGE_W}
+              height={LID_PORT_FLANGE_H}
+              rx={1.3}
+              fill={PIPE_METAL.flange}
+              stroke={PIPE_METAL.stroke}
+              strokeWidth={1.1}
+            />
+          </g>
+        ) : null}
+
+        {/* Short stainless boss seating the valve body onto the sanitary port flange */}
+        <rect
+          x={centerX - 4.5}
+          y={valveY + 8}
+          width={9}
+          height={Math.max(1.5, flangeTopY - (valveY + 8))}
+          fill={PIPE_FILL}
+          stroke={PIPE_METAL.stroke}
+          strokeWidth={1}
+        />
+
         {/* Mini forged valve body + rising stem + spinning handwheel */}
         <rect
           x={centerX - 9}
@@ -1220,50 +1301,6 @@ export function DoseInjectionValve({
             />
           </g>
         </g>
-
-        {/* Neck from valve body down through the lid flange into the drip tip */}
-        <g fill="none" strokeLinecap="butt">
-          <path
-            d={`M${centerX} ${valveY + 8}V${tipY}`}
-            stroke={PIPE_METAL.stroke}
-            strokeWidth={DOSE_TUBE_OD + 2}
-          />
-          <path
-            d={`M${centerX} ${valveY + 8}V${lidY}`}
-            stroke={PIPE_FILL}
-            strokeWidth={DOSE_TUBE_OD}
-          />
-          <path
-            d={`M${centerX} ${lidY}V${tipY}`}
-            stroke="#94a3b8"
-            strokeWidth={DOSE_TUBE_OD + 1.5}
-            opacity={0.55}
-            strokeLinecap="round"
-          />
-          <path
-            d={`M${centerX} ${lidY}V${tipY}`}
-            stroke={`url(#${prefix}-plastic)`}
-            strokeWidth={DOSE_TUBE_OD}
-            strokeLinecap="round"
-          />
-        </g>
-
-        <PipeShellJoint cx={centerX} cy={lidY} pipeOd={DOSE_TUBE_OD + 2} />
-
-        {/* Continuous slug: plant port → valve → tip (last to flush on off). */}
-        {hasSlug ? (
-          <path
-            d={flowPath}
-            fill="none"
-            stroke={liquidColor}
-            strokeWidth={DOSE_WATER_WIDTH}
-            strokeLinecap="butt"
-            strokeLinejoin="miter"
-            pathLength={pathLength}
-            strokeDasharray={`${segLen} ${pathLength}`}
-            strokeDashoffset={-segStart}
-          />
-        ) : null}
 
         {showDrips ? (
           <g
@@ -1350,7 +1387,10 @@ function aeratorDiffuserLevel(val: number) {
 
 type AeratorSupplyProps = {
   aeratorVal: number;
-  layout: Pick<BioreactorLayout, "aerator">;
+  layout: Pick<BioreactorLayout, "aerator"> & {
+    chamber?: RoundedChamberBox;
+    waterClip?: RoundedChamberBox;
+  };
   awaitExternal?: boolean;
   onAirAtSpargerChange?: (ready: boolean) => void;
 };
@@ -1545,6 +1585,46 @@ export function AeratorSupply({
           </g>
         ) : null}
 
+        {/* Sanitary bulkhead weld-neck sleeve & flange at lid penetration */}
+        {layout.chamber
+          ? (() => {
+              const sleeveW = AERATOR_PIPE_OD + 4;
+              const flangeW = AERATOR_PIPE_OD + 10;
+              const flangeH = 4.5;
+              const { flangeTopY, flangeBottomY, yLow } = lidPortFlangeY(
+                layout.chamber,
+                dropX,
+                sleeveW,
+                flangeW,
+                flangeH,
+              );
+              const skirtH = Math.max(2, yLow + 3.5 - (flangeBottomY - 0.5));
+              return (
+                <g filter={`url(#${prefix}-metal)`}>
+                  <rect
+                    x={dropX - sleeveW / 2}
+                    y={flangeBottomY - 0.5}
+                    width={sleeveW}
+                    height={skirtH}
+                    fill={PIPE_FILL}
+                    stroke={PIPE_METAL.stroke}
+                    strokeWidth={1.2}
+                  />
+                  <rect
+                    x={dropX - flangeW / 2}
+                    y={flangeTopY}
+                    width={flangeW}
+                    height={flangeH}
+                    rx={1.3}
+                    fill={PIPE_METAL.flange}
+                    stroke={PIPE_METAL.stroke}
+                    strokeWidth={1.15}
+                  />
+                </g>
+              );
+            })()
+          : null}
+
         {/* Sparger bar — same OD as pipe for a flush joint */}
         <g filter={`url(#${prefix}-metal)`}>
           <rect
@@ -1581,41 +1661,83 @@ export function AeratorSupply({
   );
 }
 
-/** Flange + collar where a vertical pipe penetrates the vessel shell. */
+/**
+ * Sanitary weld-neck sleeve + bolted flange seated on the exterior face of the
+ * vessel shell (`side = "top"` for lid nozzles, `"bottom"` for bottom drain)
+ * so no flange rectangle overlaps onto the 20 px vessel wall.
+ */
 function PipeShellJoint({
   cx,
   cy,
   pipeOd,
+  side = "top",
 }: {
   cx: number;
   cy: number;
   pipeOd: number;
+  side?: "top" | "bottom";
 }) {
-  const flangeW = pipeOd + 10;
-  const flangeH = 7;
+  const sleeveW = pipeOd + 5;
+  const sleeveExposed = 5.5;
+  const skirtTuck = 3.5;
+  const flangeW = pipeOd + 12;
+  const flangeH = 5;
+  const boltOffset = flangeW / 2 - 3.2;
+
+  if (side === "bottom") {
+    const flangeY = cy + sleeveExposed;
+    return (
+      <g>
+        <rect
+          x={cx - sleeveW / 2}
+          y={cy + 0.5}
+          width={sleeveW}
+          height={sleeveExposed}
+          fill={PIPE_FILL}
+          stroke={PIPE_METAL.stroke}
+          strokeWidth={1.3}
+        />
+        <rect
+          x={cx - flangeW / 2}
+          y={flangeY}
+          width={flangeW}
+          height={flangeH}
+          rx={1.4}
+          fill={PIPE_METAL.flange}
+          stroke={PIPE_METAL.stroke}
+          strokeWidth={1.3}
+        />
+        <circle cx={cx - boltOffset} cy={flangeY + flangeH / 2} r={1.2} fill={PIPE_METAL.bolt} />
+        <circle cx={cx + boltOffset} cy={flangeY + flangeH / 2} r={1.2} fill={PIPE_METAL.bolt} />
+      </g>
+    );
+  }
+
+  const flangeY = cy - sleeveExposed - flangeH;
   return (
-    <>
+    <g>
       <rect
-        x={cx - flangeW / 2}
-        y={cy - flangeH / 2}
-        width={flangeW}
-        height={flangeH}
-        rx={1.5}
+        x={cx - sleeveW / 2}
+        y={flangeY + flangeH - 0.5}
+        width={sleeveW}
+        height={sleeveExposed + skirtTuck + 0.5}
         fill={PIPE_FILL}
         stroke={PIPE_METAL.stroke}
-        strokeWidth={1.5}
+        strokeWidth={1.3}
       />
       <rect
-        x={cx - (pipeOd + 4) / 2}
-        y={cy - 2}
-        width={pipeOd + 4}
-        height={4}
-        rx={1}
-        fill={PIPE_METAL.mid}
+        x={cx - flangeW / 2}
+        y={flangeY}
+        width={flangeW}
+        height={flangeH}
+        rx={1.4}
+        fill={PIPE_METAL.flange}
         stroke={PIPE_METAL.stroke}
-        strokeWidth={1}
+        strokeWidth={1.3}
       />
-    </>
+      <circle cx={cx - boltOffset} cy={flangeY + flangeH / 2} r={1.2} fill={PIPE_METAL.bolt} />
+      <circle cx={cx + boltOffset} cy={flangeY + flangeH / 2} r={1.2} fill={PIPE_METAL.bolt} />
+    </g>
   );
 }
 
@@ -1942,7 +2064,6 @@ export function VesselWaterPipe({
         </defs>
         <g filter={`url(#${prefix}-metal)`}>
           <VesselWaterPipeMetal d={swept.d} od={pipeOd} seams={swept.seams} />
-          <PipeShellJoint cx={joint.x} cy={joint.y} pipeOd={pipeOd} />
         </g>
         {segLen > 0 ? (
           <path
@@ -1957,6 +2078,17 @@ export function VesselWaterPipe({
             strokeDashoffset={-segStart}
           />
         ) : null}
+        {/* Sanitary shell weld-neck & flange wrap the exterior of the pipe. */}
+        <g filter={`url(#${prefix}-metal)`}>
+          <PipeShellJoint
+            cx={joint.x}
+            cy={joint.y}
+            pipeOd={pipeOd}
+            side={
+              points.some((pt) => pt.y < joint.y - 4) ? "top" : "bottom"
+            }
+          />
+        </g>
         <PipeFlowmeter
           x={meter.x}
           y={meter.y}
@@ -2186,24 +2318,24 @@ export function StirrerMotorDrive({
       </defs>
 
       <g filter={`url(#${prefix}-metal)`}>
-        {/* Sanitary lid mechanical-seal & bolted bearing flange at y = 0 */}
+        {/* Sanitary lid mechanical-seal & bolted bearing flange seated flush on y = 0 */}
         <rect
           x={-15}
-          y={-3.5}
+          y={-6.5}
           width={30}
-          height={7}
-          rx={1.6}
+          height={6.5}
+          rx={1.5}
           fill={PIPE_METAL.flange}
           stroke={PIPE_METAL.stroke}
-          strokeWidth={1.6}
+          strokeWidth={1.5}
         />
-        <circle cx={-10.5} cy={0} r={1.4} fill={PIPE_METAL.bolt} />
-        <circle cx={10.5} cy={0} r={1.4} fill={PIPE_METAL.bolt} />
+        <circle cx={-10.5} cy={-3.25} r={1.35} fill={PIPE_METAL.bolt} />
+        <circle cx={10.5} cy={-3.25} r={1.35} fill={PIPE_METAL.bolt} />
         <rect
           x={-9}
-          y={-13}
+          y={-15}
           width={18}
-          height={9.5}
+          height={8.5}
           rx={1.4}
           fill={PIPE_FILL}
           stroke={PIPE_METAL.stroke}
@@ -2211,9 +2343,9 @@ export function StirrerMotorDrive({
         />
         <rect
           x={-6.5}
-          y={-11.5}
+          y={-13.5}
           width={4}
-          height={6.5}
+          height={5.5}
           rx={1}
           fill={PIPE_METAL.core}
           opacity={0.6}
@@ -2224,7 +2356,7 @@ export function StirrerMotorDrive({
           x={-13}
           y={-54}
           width={4.6}
-          height={41}
+          height={39}
           rx={1}
           fill={PIPE_FILL}
           stroke={PIPE_METAL.stroke}
@@ -2234,7 +2366,7 @@ export function StirrerMotorDrive({
           x={8.4}
           y={-54}
           width={4.6}
-          height={41}
+          height={39}
           rx={1}
           fill={PIPE_FILL}
           stroke={PIPE_METAL.stroke}
@@ -2513,14 +2645,13 @@ function BioreactorCard(props: BioreactorCardProps) {
   };
   const geometry = props.geometry ?? defaultBioreactorGeometry();
   const vesselShape = props.vesselShape ?? "capsule";
-  const inletPipe = props.piping?.inlet ?? defaultPiping().inlet;
-  const outletPipe = props.piping?.outlet ?? defaultPiping().outlet;
+  const piping = props.piping ?? defaultPiping();
   const layout = useMemo(
     () =>
       layoutFromGeometry(
         geometry,
         vesselShape,
-        { inlet: inletPipe, outlet: outletPipe },
+        piping,
         ports,
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2528,8 +2659,11 @@ function BioreactorCard(props: BioreactorCardProps) {
       geometry.height_m,
       geometry.diameter_m,
       vesselShape,
-      inletPipe,
-      outletPipe,
+      piping.inlet,
+      piping.outlet,
+      piping.standard,
+      piping.inletSize,
+      piping.outletSize,
       JSON.stringify(ports),
     ],
   );
@@ -2630,17 +2764,7 @@ function BioreactorCard(props: BioreactorCardProps) {
       }}
     >
       <div className="wrapper" style={layoutCssVars(layout)}>
-        <div className="reaction_chamber" />
-
-        {equipment.thermal_jacket ? (
-          <ThermalJacket
-            mode={jacketMode}
-            layout={layout}
-            awaitExternal={jacketAwaitExternal}
-            tempField={props.jacketTempField}
-            loopSpan={props.jacketLoopSpan}
-          />
-        ) : null}
+        <div className="reaction_chamber-backdrop" />
 
         <FillInletPipe
           layout={layout}
@@ -2656,14 +2780,6 @@ function BioreactorCard(props: BioreactorCardProps) {
           }
         />
 
-        {equipment.stirrer ? (
-          <SpinningAgitator
-            rotorNorm={rotorNorm}
-            cavitationStrength={cavitationStrength}
-            stages={layout.impeller.stages}
-          />
-        ) : null}
-
         {equipment.outflow ? (
           <BottomOutflow
             layout={layout}
@@ -2673,18 +2789,26 @@ function BioreactorCard(props: BioreactorCardProps) {
           />
         ) : null}
 
-        {/* Before the water (same z-index) so the liquid covers the immersed
-            part of every probe, like the impellers. Heads sit above the lid. */}
-        <LidPorts
-          layout={layout}
-          activePort={props.activePort ?? null}
-          showNumbers={props.portNumbers ?? false}
-          tooltips={props.portTooltips ?? false}
-          alarms={{
-            temperature: Boolean(props.sensorAlarms?.temperature),
-            ph: Boolean(props.sensorAlarms?.ph),
-          }}
-        />
+        {equipment.aerator ? (
+          <AeratorSupply
+            aeratorVal={aeratorVal}
+            layout={layout}
+            awaitExternal={airAwaitExternal}
+            onAirAtSpargerChange={setAirAtSparger}
+          />
+        ) : null}
+
+        {equipment.stirrer ? (
+          <SpinningAgitator
+            rotorNorm={rotorNorm}
+            cavitationStrength={cavitationStrength}
+            stages={layout.impeller.stages}
+          />
+        ) : null}
+
+        {/* Exterior weld-neck skirts & submerged probes (z-index 2, under the
+            water clip and behind the 20 px vessel wall). */}
+        <LidPortsSubmerged layout={layout} />
 
         <div className="br-water-clip">
           {fillStream ? (
@@ -2731,17 +2855,34 @@ function BioreactorCard(props: BioreactorCardProps) {
             fillUnits={displayFillUnits}
             layout={layout}
             awaitExternal={doseAwaitExternal}
+            hasPortMount={ports.slots.includes("dose")}
           />
         ) : null}
 
-        {equipment.aerator ? (
-          <AeratorSupply
-            aeratorVal={aeratorVal}
+        {/* Continuous 20 px vessel shell wall (z-index 3): trims exterior weld-neck
+            skirts along the outer dome and hides through-wall bores cleanly. */}
+        <div className="reaction_chamber" />
+
+        {equipment.thermal_jacket ? (
+          <ThermalJacket
+            mode={jacketMode}
             layout={layout}
-            awaitExternal={airAwaitExternal}
-            onAirAtSpargerChange={setAirAtSparger}
+            awaitExternal={jacketAwaitExternal}
+            tempField={props.jacketTempField}
+            loopSpan={props.jacketLoopSpan}
           />
         ) : null}
+
+        <LidPorts
+          layout={layout}
+          activePort={props.activePort ?? null}
+          showNumbers={props.portNumbers ?? false}
+          tooltips={props.portTooltips ?? false}
+          alarms={{
+            temperature: Boolean(props.sensorAlarms?.temperature),
+            ph: Boolean(props.sensorAlarms?.ph),
+          }}
+        />
       </div>
     </div>
   );

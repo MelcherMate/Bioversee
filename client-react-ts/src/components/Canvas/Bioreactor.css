@@ -14,7 +14,7 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  z-index: 1;
+  z-index: 3;
 }
 
 .thermal-jacket__svg {
@@ -46,8 +46,24 @@
 }
 
 /* REACTOR BODY — oval capsule; pipe-matched grey shell.
- * Interior fill is a cool mid-grey so the vessel isn’t see-through, but stays
- * quiet behind the ~90% cyan fluid and white bubbles. */
+ * Backdrop sits behind all submerged fittings (z-index 1), while the 20 px
+ * shell bezel `.reaction_chamber` sits at z-index 3 so exterior weld-necks
+ * and interior stems terminate cleanly at the outer and inner wall contours
+ * without slicing stripes across the vessel body. */
+.reaction_chamber-backdrop {
+  display: block;
+  position: absolute;
+  top: var(--br-chamber-top, -120px);
+  left: var(--br-chamber-left, 20px);
+  width: var(--br-chamber-w, 402px);
+  height: var(--br-chamber-h, 550px);
+  box-sizing: border-box;
+  border-radius: var(--br-chamber-radius, 169px);
+  background: #c8ccd2;
+  pointer-events: none;
+  z-index: 1;
+}
+
 .reaction_chamber {
   display: block;
   position: absolute;
@@ -58,7 +74,7 @@
   box-sizing: border-box;
   border: var(--br-chamber-border, 20px) solid #a1a1aa;
   border-radius: var(--br-chamber-radius, 169px);
-  background: #c8ccd2;
+  background: transparent;
   box-shadow:
     inset 0 0 0 1px #71717a,
     inset 0 1px 0 rgba(255, 255, 255, 0.28),
@@ -66,7 +82,7 @@
   transition:
     border-color 0.2s ease,
     box-shadow 0.2s ease;
-  z-index: 1;
+  z-index: 3;
 }
 
 /* Full inner chamber — capsule clip so fill can reach the dome */
@@ -326,14 +342,16 @@
     0 0 0 1px rgba(0, 0, 0, 0.35);
 }
 
-/* AGITATOR — overhead electric drive motor + lengthened shaft + Rushton turbines */
+/* AGITATOR — overhead electric drive motor + lengthened shaft + Rushton turbines.
+ * Omit z-index on `.agitator` so `.agitator__motor-svg` (z-index 4) sits above
+ * the vessel shell while the shaft & turbines (z-index 2) stay behind the wall
+ * and submerged under the water clip. */
 .agitator {
   position: absolute;
   top: var(--br-agitator-top, -182px);
   left: var(--br-agitator-left, 124px);
   width: var(--br-agitator-w, 195px);
   height: var(--br-agitator-h, 622px);
-  z-index: 1;
   pointer-events: none;
 }
 
@@ -345,7 +363,7 @@
   height: 134px;
   margin-left: -44px;
   overflow: visible;
-  z-index: 3;
+  z-index: 4;
 }
 
 @keyframes agitator-coupling-spin {
@@ -389,7 +407,7 @@
   width: var(--br-stage-w, 190px);
   height: var(--br-stage-h, 64px);
   margin-left: calc(var(--br-stage-w, 190px) / -2);
-  z-index: 3;
+  z-index: 2;
 }
 
 .agitator__stage--upper {
@@ -415,7 +433,7 @@
   height: 72px;
   margin-left: calc(var(--br-cavitation-w, 210px) / -2);
   pointer-events: none;
-  z-index: 4;
+  z-index: 2;
   border-radius: 50%;
   opacity: 0;
   background-image:
@@ -552,12 +570,14 @@
   }
 }
 
-/* DOSE INJECTION — compact lid valve + short drip tip */
+/* DOSE INJECTION — compact lid valve + short drip tip.
+ * Sits at z-index 2 after `.br-water-clip` so drips appear in the headspace,
+ * while `.reaction_chamber` (z-index 3) hides the through-wall passage. */
 .dose-injection {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  z-index: 3;
+  z-index: 2;
 }
 
 .dose-injection__svg {
@@ -581,12 +601,13 @@
 }
 
 /* AERATOR — metal supply pipe + MBR-style sparger (single SVG).
- * Under the water clip so the submerged riser / sparger sit in the broth. */
+ * Behind `.reaction_chamber` and under `.br-water-clip` so the wall ring stays
+ * unbroken and the submerged riser / sparger sit in the broth. */
 .aerator-supply {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  z-index: 1;
+  z-index: 2;
 }
 
 .aerator-supply__pipe {
@@ -615,12 +636,13 @@
 }
 
 /* LID FILL INLET — nozzle on flat apex, clear of agitator shaft.
- * Sits under the water clip so any submerged stub is covered by water. */
+ * Behind `.reaction_chamber` and under `.br-water-clip` so the 20 px wall stays
+ * unbroken and any submerged spud is covered by water. */
 .br-fill-inlet {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  z-index: 1;
+  z-index: 2;
 }
 
 .br-fill-inlet__svg {
@@ -628,12 +650,12 @@
   overflow: visible;
 }
 
-/* BOTTOM OUTFLOW — elbow under the dish */
+/* BOTTOM OUTFLOW — elbow under the dish (paints in front of the jacket U). */
 .br-outflow {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  z-index: 2;
+  z-index: 4;
 }
 
 .br-outflow__svg {

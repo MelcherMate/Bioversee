@@ -95,6 +95,73 @@ export type VesselPipeRun = {
   meter: PipeMeterPlacement;
 };
 
+/** Standardized sanitary port weld-neck sleeve & flange dimensions (px). */
+export const LID_PORT_SLEEVE_W = 16;
+export const LID_PORT_FLANGE_W = 24;
+export const LID_PORT_FLANGE_H = 4.5;
+export const LID_PORT_MIN_EXPOSED_SLEEVE = 6;
+
+export type RoundedChamberBox = {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  radius: number;
+};
+
+/** Top contour Y at `x` for a rounded rectangle (flat middle + circular corner arcs). */
+export function roundedBoxTopY(box: RoundedChamberBox, x: number): number {
+  const r = Math.max(0, Math.min(box.radius, box.width / 2, box.height / 2));
+  const cl = box.left + r;
+  const cr = box.left + box.width - r;
+  const d = x < cl ? cl - x : x > cr ? x - cr : 0;
+  return box.top + r - Math.sqrt(Math.max(0, r * r - Math.min(d, r) ** 2));
+}
+
+/** Bottom contour Y at `x` for a rounded rectangle (flat middle + circular corner arcs). */
+export function roundedBoxBottomY(box: RoundedChamberBox, x: number): number {
+  const r = Math.max(0, Math.min(box.radius, box.width / 2, box.height / 2));
+  const cl = box.left + r;
+  const cr = box.left + box.width - r;
+  const d = x < cl ? cl - x : x > cr ? x - cr : 0;
+  return (
+    box.top +
+    box.height -
+    r +
+    Math.sqrt(Math.max(0, r * r - Math.min(d, r) ** 2))
+  );
+}
+
+/** Flange seating elevation for a vertical lid port at `x` so it clears uphill dome slope. */
+export function lidPortFlangeY(
+  outerBox: RoundedChamberBox,
+  x: number,
+  sleeveW = LID_PORT_SLEEVE_W,
+  flangeW = LID_PORT_FLANGE_W,
+  flangeH = LID_PORT_FLANGE_H,
+): {
+  yHigh: number;
+  yLow: number;
+  flangeBottomY: number;
+  flangeTopY: number;
+} {
+  const rf = flangeW / 2;
+  const rs = sleeveW / 2;
+  const yHigh = Math.min(
+    roundedBoxTopY(outerBox, x - rf),
+    roundedBoxTopY(outerBox, x),
+    roundedBoxTopY(outerBox, x + rf),
+  );
+  const yLow = Math.max(
+    roundedBoxTopY(outerBox, x - rs),
+    roundedBoxTopY(outerBox, x),
+    roundedBoxTopY(outerBox, x + rs),
+  );
+  const flangeBottomY = yHigh - LID_PORT_MIN_EXPOSED_SLEEVE;
+  const flangeTopY = flangeBottomY - flangeH;
+  return { yHigh, yLow, flangeBottomY, flangeTopY };
+}
+
 /** One nozzle on the lid, in wrapper coordinates. */
 export type LidPort = {
   index: number;
@@ -103,6 +170,14 @@ export type LidPort = {
   x: number;
   /** Outer lid surface under the nozzle. */
   lidY: number;
+  /** Inner boiler ceiling surface under the nozzle. */
+  innerLidY: number;
+  /** Bottom of the horizontal sanitary port flange. */
+  flangeBottomY: number;
+  /** Top of the horizontal sanitary port flange. */
+  flangeTopY: number;
+  /** Lowest outer dome Y across the weld-neck sleeve width. */
+  sleeveMaxOuterY: number;
   /** Inner tank floor under the nozzle (for stems that reach the bottom). */
   floorY: number;
 };
@@ -248,8 +323,16 @@ export type BioreactorLayout = {
     centerX: number;
     /** Tip Y in dose SVG local coords. */
     tipY: number;
-    /** Lid penetration Y in dose SVG local coords. */
+    /** Outer lid penetration Y in dose SVG local coords. */
     lidY: number;
+    /** Inner boiler ceiling Y in dose SVG local coords. */
+    innerLidY: number;
+    /** Top of the standardized sanitary port flange in dose SVG local coords. */
+    flangeTopY: number;
+    /** Bottom of the standardized sanitary port flange in dose SVG local coords. */
+    flangeBottomY: number;
+    /** Lowest outer dome Y across the port sleeve in dose SVG local coords. */
+    sleeveMaxOuterY: number;
     /** Valve body center Y in dose SVG local coords. */
     valveY: number;
     /** Inlet nipple open-end X in dose SVG local coords. */
@@ -453,8 +536,10 @@ export function buildBottomOutflow({
   const outflowSvgTop = vesselBottom - 4;
   const outflowX0 = centerX - outflowSvgLeft;
   const outflowX1 = outflowEndX - outflowSvgLeft;
-  const outflowY0 = 4;
-  const outflowY1 = outflowY0 + OUTFLOW_DROP;
+  // Start flush at the outer vessel bottom (`y = 4.5` -> `vesselBottom + 0.5`)
+  // so `.br-outflow` can paint above the thermal jacket without overlapping the 20 px wall.
+  const outflowY0 = 4.5;
+  const outflowY1 = 4 + OUTFLOW_DROP;
   const outflowCenterline = [
     `M ${outflowX0} ${outflowY0}`,
     `L ${outflowX0} ${outflowY1}`,
@@ -530,6 +615,10 @@ export function doseTipXBesideFill(
 export function buildLidDoseValve({
   tipX,
   lidY,
+  innerLidAbsY,
+  flangeTopAbsY,
+  flangeBottomAbsY,
+  sleeveMaxOuterAbsY,
   tipAbsY,
   dripTravel,
 }: {
@@ -537,20 +626,35 @@ export function buildLidDoseValve({
   tipX: number;
   /** Y where the neck passes through the outer lid. */
   lidY: number;
+  /** Y where the drip tip emerges from the inner boiler ceiling. */
+  innerLidAbsY?: number;
+  /** Top of the standardized sanitary port flange in wrapper coords. */
+  flangeTopAbsY?: number;
+  /** Bottom of the standardized sanitary port flange in wrapper coords. */
+  flangeBottomAbsY?: number;
+  /** Lowest outer dome Y across the port sleeve in wrapper coords. */
+  sleeveMaxOuterAbsY?: number;
   /** Y of the drip tip (in the headspace). */
   tipAbsY: number;
   dripTravel: number;
 }): { dose: BioreactorLayout["dose"]; port: PipePort } {
-  const doseValveAboveLid = 36;
+  const effFlangeBottomAbsY =
+    flangeBottomAbsY ?? lidY - LID_PORT_MIN_EXPOSED_SLEEVE;
+  const effFlangeTopAbsY =
+    flangeTopAbsY ?? effFlangeBottomAbsY - LID_PORT_FLANGE_H;
+  const effSleeveMaxOuterAbsY = sleeveMaxOuterAbsY ?? lidY;
+  const effInnerLidAbsY = innerLidAbsY ?? tipAbsY - 10;
+  // Seat the compact forged valve body cleanly on the sanitary port flange.
+  const valveAbsY = effFlangeTopAbsY - 10.5;
   const doseSvgPad = 18;
   const doseInletLen = 24;
-  const doseSvgTop = lidY - doseValveAboveLid - doseSvgPad;
-  const doseSvgBottom = Math.max(tipAbsY + 24, lidY + 40);
+  const doseSvgTop = valveAbsY - 36 - doseSvgPad;
+  const doseSvgBottom = Math.max(tipAbsY + 24, effInnerLidAbsY + 32, lidY + 40);
   const doseSvgHeight = doseSvgBottom - doseSvgTop;
   const doseSvgWidth = doseInletLen + doseSvgPad * 2 + 24;
   const doseSvgLeft = tipX - doseSvgPad - 8;
   const doseLocalCx = tipX - doseSvgLeft;
-  const doseValveY = doseSvgPad + 18;
+  const doseValveY = valveAbsY - doseSvgTop;
   const doseInletY = doseValveY;
   const doseInletX = doseLocalCx + 10 + doseInletLen;
   return {
@@ -559,6 +663,10 @@ export function buildLidDoseValve({
       centerX: doseLocalCx,
       tipY: tipAbsY - doseSvgTop,
       lidY: lidY - doseSvgTop,
+      innerLidY: effInnerLidAbsY - doseSvgTop,
+      flangeTopY: effFlangeTopAbsY - doseSvgTop,
+      flangeBottomY: effFlangeBottomAbsY - doseSvgTop,
+      sleeveMaxOuterY: effSleeveMaxOuterAbsY - doseSvgTop,
       valveY: doseValveY,
       inletX: doseInletX,
       inletY: doseInletY,
@@ -727,6 +835,21 @@ export function layoutFromGeometry(
   const aeratorSvgH = outerH + 88;
 
   // Lid fill penetration sits clear of the overhead stirrer motor housing.
+  const outerBox: RoundedChamberBox = {
+    left: chamberLeft,
+    top: chamberTop,
+    width: outerW,
+    height: outerH,
+    radius,
+  };
+  const innerBox: RoundedChamberBox = {
+    left: waterLeft,
+    top: waterTop,
+    width: waterW,
+    height: waterH,
+    radius: innerRadius,
+  };
+
   const fillPipeOd = pipeSizeDrawOd(
     piping.standard,
     piping.inletSize,
@@ -736,11 +859,14 @@ export function layoutFromGeometry(
   const fillGapFromShaft = 29;
   const fillCenterX =
     vesselCenterX + shaftHalf + fillGapFromShaft + fillPipeOd / 2;
+  const fillOuterLidY = roundedBoxTopY(outerBox, fillCenterX);
+  const fillInnerLidY = roundedBoxTopY(innerBox, fillCenterX);
   const fill = buildLidFillInlet({
     centerX: fillCenterX,
-    lidY: chamberTop,
-    // Stop the nozzle at the inner lid face — do not poke a metal tip into the water body.
-    tipY: waterTop + 2,
+    lidY: fillOuterLidY,
+    // Stop the pipe inside the wall so no stub pokes below the inner ceiling;
+    // the falling cyan stream starts at the inner ceiling when filling.
+    tipY: fillInnerLidY,
     // Tall vertical riser above the lid so the elbow & flowmeter clear the
     // overhead stirrer motor and dose injection valve.
     elbowY: chamberTop - FILL_RISER_ABOVE_LID,
@@ -749,70 +875,89 @@ export function layoutFromGeometry(
     columnHeight: waterH,
   });
 
-  // Lid injection valve to the RIGHT of the fill nozzle so a left-side fill
-  // run never crosses it; inlet faces outward (right) for plant pipe join.
   // --- Lid ports -----------------------------------------------------------
   const chamberRightX = chamberLeft + outerW;
-  /** Outer lid surface: flat in the middle, following the corner radius at the sides. */
-  const lidSurfaceY = (x: number): number => {
-    const cl = chamberLeft + radius;
-    const cr = chamberRightX - radius;
-    const d = x < cl ? cl - x : x > cr ? x - cr : 0;
-    return (
-      chamberTop +
-      radius -
-      Math.sqrt(Math.max(0, radius * radius - Math.min(d, radius) ** 2))
+  const lidSurfaceY = (x: number): number => roundedBoxTopY(outerBox, x);
+  const innerLidSurfaceY = (x: number): number => roundedBoxTopY(innerBox, x);
+  const floorSurfaceY = (x: number): number => roundedBoxBottomY(innerBox, x);
+
+  // Two balanced stretches on the upper crown: between the aeration riser and
+  // the stirrer, and between the fill riser and the right shoulder. Cap each
+  // side at 4 ports (4→2+2, 5→2+3, 6→2+4, 7→3+4, 8→4+4) so 35 px transmitter
+  // heads never collide even on the flat cylinder lid and never spill down the
+  // steep outer wall.
+  const leftZone: [number, number] = [dropX + 29, vesselCenterX - 37.5];
+  const rightMinX = fillCenterX + fillPipeOd / 2 + 23;
+  const rightZone: [number, number] = [
+    rightMinX,
+    Math.min(chamberRightX - 81, Math.max(506, rightMinX + 116)),
+  ];
+  const distributeInZone = (
+    [a, b]: [number, number],
+    countInZone: number,
+  ): number[] => {
+    if (countInZone <= 0) return [];
+    if (countInZone === 1) return [(a + b) / 2];
+    const maxStep = 52;
+    const avail = Math.max(0, b - a);
+    const span = Math.min(avail, (countInZone - 1) * maxStep);
+    const start = (a + b - span) / 2;
+    return Array.from(
+      { length: countInZone },
+      (_, j) => start + (j / (countInZone - 1)) * span,
     );
   };
-  /** Inner floor, mirrored: flat in the middle, rising at the sides. */
-  const floorSurfaceY = (x: number): number => {
-    const ir = innerRadius;
-    const cl = waterLeft + ir;
-    const cr = waterLeft + innerW - ir;
-    const d = x < cl ? cl - x : x > cr ? x - cr : 0;
-    return (
-      waterTop +
-      innerH -
-      ir +
-      Math.sqrt(Math.max(0, ir * ir - Math.min(d, ir) ** 2))
-    );
-  };
-  // Two free stretches of lid: between the aeration riser and the stirrer,
-  // and between the inlet riser and the right wall.
-  const zones: [number, number][] = [
-    [dropX + 30, vesselCenterX - 40],
-    [fillCenterX + fillPipeOd / 2 + 26, chamberRightX - 52],
-  ].filter(([a, b]) => b - a > 10) as [number, number][];
-  const zoneTotal = zones.reduce((n, [a, b]) => n + (b - a), 0);
-  const portXs: number[] = [];
-  for (let i = 0; i < ports.count; i += 1) {
-    // Evenly along both stretches as if they were one line.
-    let along = ((i + 0.5) / ports.count) * zoneTotal;
-    for (const [a, b] of zones) {
-      if (along <= b - a) {
-        portXs.push(a + along);
-        break;
-      }
-      along -= b - a;
-    }
-  }
-  const lidPorts: LidPort[] = portXs.map((x, index) => ({
-    index,
-    item: ports.slots[index] ?? null,
-    x: Math.round(x),
-    lidY: lidSurfaceY(x),
-    floorY: floorSurfaceY(x),
-  }));
+  const rightCount = Math.min(4, Math.max(2, ports.count - 2));
+  const leftCount = Math.max(0, ports.count - rightCount);
+  const portXs: number[] = [
+    ...distributeInZone(leftZone, leftCount),
+    ...distributeInZone(rightZone, rightCount),
+  ];
+
+  const lidPorts: LidPort[] = portXs.map((rawX, index) => {
+    const x = Math.round(rawX);
+    const { flangeBottomY, flangeTopY, yLow } = lidPortFlangeY(outerBox, x);
+    return {
+      index,
+      item: ports.slots[index] ?? null,
+      x,
+      lidY: lidSurfaceY(x),
+      innerLidY: innerLidSurfaceY(x),
+      flangeBottomY,
+      flangeTopY,
+      sleeveMaxOuterY: yLow,
+      floorY: floorSurfaceY(x),
+    };
+  });
   const doseLidPort = lidPorts.find((p) => p.item === "dose");
+  const doseTipX = doseLidPort
+    ? doseLidPort.x
+    : doseTipXBesideFill(fillCenterX, fillPipeOd);
+  const doseFlange = doseLidPort
+    ? {
+        flangeTopY: doseLidPort.flangeTopY,
+        flangeBottomY: doseLidPort.flangeBottomY,
+        yLow: doseLidPort.sleeveMaxOuterY,
+      }
+    : lidPortFlangeY(outerBox, doseTipX);
+  const doseInnerCeilingLow = Math.max(
+    innerLidSurfaceY(doseTipX - 3),
+    innerLidSurfaceY(doseTipX),
+    innerLidSurfaceY(doseTipX + 3),
+  );
 
   const doseValve = buildLidDoseValve({
-    tipX: doseLidPort
-      ? doseLidPort.x
-      : doseTipXBesideFill(fillCenterX, fillPipeOd),
-    lidY: doseLidPort ? doseLidPort.lidY : chamberTop,
-    // Keep the drip tip in the headspace so it stays above a high fill and
-    // the fall-to-surface animation can actually run.
-    tipAbsY: waterTop + 8,
+    tipX: doseTipX,
+    lidY: doseLidPort ? doseLidPort.lidY : lidSurfaceY(doseTipX),
+    innerLidAbsY: doseLidPort
+      ? doseLidPort.innerLidY
+      : innerLidSurfaceY(doseTipX),
+    flangeTopAbsY: doseFlange.flangeTopY,
+    flangeBottomAbsY: doseFlange.flangeBottomY,
+    sleeveMaxOuterAbsY: doseFlange.yLow,
+    // Keep the drip tip in the headspace just below the local inner ceiling so
+    // it works on every port (flat apex or curved shoulder) and stays above high fill.
+    tipAbsY: doseInnerCeilingLow + 9,
     dripTravel: waterH * 0.95,
   });
 
