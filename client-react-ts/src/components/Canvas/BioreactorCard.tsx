@@ -1698,6 +1698,14 @@ function PipeShellJoint({
           strokeWidth={1.3}
         />
         <rect
+          x={cx - sleeveW * 0.17}
+          y={cy + 1.2}
+          width={sleeveW * 0.34}
+          height={Math.max(1, sleeveExposed - 1.4)}
+          fill={PIPE_METAL.core}
+          opacity={0.55}
+        />
+        <rect
           x={cx - flangeW / 2}
           y={flangeY}
           width={flangeW}
@@ -1724,6 +1732,14 @@ function PipeShellJoint({
         fill={PIPE_FILL}
         stroke={PIPE_METAL.stroke}
         strokeWidth={1.3}
+      />
+      <rect
+        x={cx - sleeveW * 0.17}
+        y={flangeY + flangeH + 0.4}
+        width={sleeveW * 0.34}
+        height={sleeveExposed + skirtTuck - 1}
+        fill={PIPE_METAL.core}
+        opacity={0.55}
       />
       <rect
         x={cx - flangeW / 2}
@@ -2048,10 +2064,11 @@ export function VesselWaterPipe({
         <defs>
           <filter
             id={`${prefix}-metal`}
-            x="-40%"
-            y="-40%"
-            width="180%"
-            height="180%"
+            filterUnits="userSpaceOnUse"
+            x={-40}
+            y={-40}
+            width={svgWidth + 80}
+            height={svgHeight + 80}
           >
             <feDropShadow
               dx="1"
