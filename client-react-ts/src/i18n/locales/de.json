@@ -999,6 +999,8 @@
     "noWiringPlc": "Verdrahtungspläne für externe SPSen folgen später. Weiter zur Installation des Bioversee-Gateways.",
     "reassignConfirm": "Jedem Signal einen neuen vorgeschlagenen Kanal geben? Bereits verdrahtete Kanäle verschieben sich.",
     "print": "Verdrahtungsblatt drucken",
+    "downloadGuide": "Montageanleitung herunterladen (PDF)",
+    "downloadGuideHint": "Bebilderte Schritt-für-Schritt-Verdrahtungsanleitung (3D/2D) für diesen Plan",
     "installTitle": "Bioversee auf dem {{platform}} installieren",
     "installLede": "Dieser Befehl installiert die Bioversee-Software, meldet sich mit einem Einmal-Token an und lässt dich Anlage und Gerät im Terminal auswählen.",
     "installStep1": "Öffne ein Terminal auf der Steuerung, direkt oder per SSH.",

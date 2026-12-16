@@ -242,6 +242,23 @@
   border-color: var(--bv-success);
 }
 
+.plc-wiz__btn--guide {
+  border-color: var(--bv-accent-border);
+  background: var(--bv-accent-soft);
+  color: var(--bv-accent-hover);
+}
+
+.plc-wiz__btn--guide:hover:not(:disabled) {
+  border-color: var(--bv-accent);
+  background: color-mix(in srgb, var(--bv-accent) 18%, transparent);
+}
+
+.plc-wiz__btn-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
 .plc-wiz__btn--danger {
   color: var(--bv-danger);
 }

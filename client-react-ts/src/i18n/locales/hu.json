@@ -999,6 +999,8 @@
     "noWiringPlc": "A külső PLC-k bekötési terve később jön. Lépj tovább a Bioversee átjáró telepítéséhez.",
     "reassignConfirm": "Minden jel új javasolt csatornát kapjon? A már bekötött csatornák is áthelyeződnek.",
     "print": "Bekötési lap nyomtatása",
+    "downloadGuide": "Összeszerelési útmutató letöltése (PDF)",
+    "downloadGuideHint": "Illusztrált, lépésről lépésre 3D/2D bekötési útmutató ehhez a tervhez",
     "installTitle": "Bioversee telepítése erre: {{platform}}",
     "installLede": "Ez a parancs telepíti a Bioversee szoftvert, egyszer használható tokennel bejelentkezik, és a terminálban kiválaszthatod az üzemet és az eszközt.",
     "installStep1": "Nyiss egy terminált a vezérlőn, közvetlenül vagy SSH-n.",

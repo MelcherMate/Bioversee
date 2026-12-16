@@ -244,6 +244,7 @@ export default function PlcWizard({
   /** Name field of "Save as new" (null while closed). */
   const [newName, setNewName] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [guideBusy, setGuideBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [token, setToken] = useState<InstallToken | null>(null);
@@ -984,6 +985,23 @@ export default function PlcWizard({
       setError(storageError(err));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const downloadGuidePdf = async () => {
+    if (!plan || guideBusy) return;
+    setGuideBusy(true);
+    try {
+      const { downloadWiringManualPdf } = await import("../../lib/wiringManual");
+      downloadWiringManualPdf(plan, {
+        plantName: plant.name,
+        plcId,
+        platformLabel: platformMeta.label,
+        language: i18n.resolvedLanguage ?? i18n.language,
+        t: (key, params) => t(key, params as Record<string, unknown>) as string,
+      });
+    } finally {
+      setGuideBusy(false);
     }
   };
 
@@ -1734,6 +1752,35 @@ export default function PlcWizard({
             </ul>
           </details>
           <div className="plc-wiz__sheet-actions">
+            <button
+              type="button"
+              className="plc-wiz__btn plc-wiz__btn--guide"
+              disabled={guideBusy}
+              title={t("plcWizard.downloadGuideHint")}
+              onClick={() => void downloadGuidePdf()}
+            >
+              <svg
+                className="plc-wiz__btn-icon"
+                viewBox="0 0 16 16"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M3.5 2.25h6.25L13 5.5v8.25a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V3.25a1 1 0 0 1 1-1Z"
+                  stroke="currentColor"
+                  strokeWidth="1.35"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M9.5 2.4v3.1h3.1M8 7.25v4.25m0 0-1.85-1.85M8 11.5l1.85-1.85"
+                  stroke="currentColor"
+                  strokeWidth="1.35"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              {t("plcWizard.downloadGuide")}
+            </button>
             <button type="button" className="plc-wiz__btn" onClick={printSheet}>
               {t("plcWizard.print")}
             </button>

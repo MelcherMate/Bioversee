@@ -999,6 +999,8 @@
     "noWiringPlc": "Wiring plans for external PLCs come later. Continue to install the Bioversee gateway.",
     "reassignConfirm": "Give every signal a new suggested channel? Channels you already wired will move.",
     "print": "Print wiring sheet",
+    "downloadGuide": "Download assembly guide (PDF)",
+    "downloadGuideHint": "Step-by-step illustrated 3D/2D wiring manual for this plan",
     "installTitle": "Install Bioversee on the {{platform}}",
     "installLede": "This command installs the Bioversee software, signs in with a one-time token and lets you pick the plant and device in the terminal.",
     "installStep1": "Open a terminal on the controller, directly or over SSH.",
