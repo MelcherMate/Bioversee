@@ -1,8 +1,11 @@
 /**
- * Isometric 3D-to-2D projection, solid extrusion, 3D routed wires, IKEA motion
- * arrows, and 3D-to-2D circular magnifier callouts for vector PDF manuals.
+ * Monochrome IKEA-style isometric 3D-to-2D projection, solid extrusion,
+ * 3D routed wires, assembly motion arrows, and 3D-to-2D circular magnifiers.
  *
- * Projection math follows four-tone solid shading with painter's-order extrusions.
+ * Strictly monochrome ink & whisper-grey paper shading:
+ *   - Context / already-assembled parts recede into soft grey linework ("ghost").
+ *   - Active parts being assembled/wired in the current step stand out in crisp
+ *     white/paper fills with bold black ink outlines ("focus" / "part" / "ink").
  */
 import { measureText, type PdfPage } from "./pdfWriter";
 
@@ -25,15 +28,12 @@ export interface PlanRect {
 }
 
 export type IsoTone =
-  | "base"
-  | "part"
-  | "pcb"
-  | "dark"
-  | "metal"
-  | "active"
-  | "blue"
-  | "amber"
-  | "ghost";
+  | "focus" // Active part in this step: crisp white top, subtle paper sides, bold black outline
+  | "part" // Standard neutral solid: white top, soft grey sides, medium black outline
+  | "ink" // Dark molded component (ICs, plugs, shroud): charcoal fill, crisp black outline
+  | "shade" // Metallic / medium-toned mechanical detail (DIN rail, shields, probe)
+  | "ghost" // Previously assembled / background context: faint grey outline, near-white fill
+  | "base"; // Subtle floor / mounting plate
 
 interface TonePalette {
   top: string;
@@ -44,68 +44,47 @@ interface TonePalette {
 }
 
 export const TONES: Record<IsoTone, TonePalette> = {
-  base: {
-    top: "#F4F6F8",
-    shades: ["#CFD6DF", "#DAE0E7", "#E4E9EF", "#EDF1F5"],
-    outline: "#475569",
-    crease: "#94A3B8",
-    outlineW: 0.7,
+  focus: {
+    top: "#FFFFFF",
+    shades: ["#DCDCE2", "#E6E6EB", "#EFEFF3", "#F6F6F8"],
+    outline: "#1D1D1F",
+    crease: "#6E6E73",
+    outlineW: 1.2,
   },
   part: {
     top: "#FFFFFF",
-    shades: ["#CBD5E1", "#DCE4EE", "#E8EEF5", "#F1F5F9"],
+    shades: ["#E2E2E7", "#EAEAEF", "#F1F1F4", "#F7F7F9"],
     outline: "#1D1D1F",
-    crease: "#94A3B8",
+    crease: "#86868B",
     outlineW: 0.85,
   },
-  pcb: {
-    top: "#ECFDF5",
-    shades: ["#6EE7B7", "#A7F3D0", "#C6F7E2", "#D1FAE5"],
+  ink: {
+    top: "#52525B",
+    shades: ["#1D1D1F", "#27272A", "#333338", "#3F3F46"],
     outline: "#1D1D1F",
-    crease: "#059669",
+    crease: "#A1A1AA",
     outlineW: 0.85,
   },
-  dark: {
-    top: "#475569",
-    shades: ["#0F172A", "#1E293B", "#293548", "#334155"],
-    outline: "#0F172A",
-    crease: "#64748B",
-    outlineW: 0.75,
-  },
-  metal: {
-    top: "#F8FAFC",
-    shades: ["#94A3B8", "#B4C0CE", "#CBD5E1", "#E2E8F0"],
-    outline: "#334155",
-    crease: "#64748B",
-    outlineW: 0.75,
-  },
-  active: {
-    top: "#CCFBF1",
-    shades: ["#2DD4BF", "#5EEAD4", "#84F2E1", "#A7F8EB"],
-    outline: "#0F766E",
-    crease: "#0D9488",
-    outlineW: 1.1,
-  },
-  blue: {
-    top: "#DBEAFE",
-    shades: ["#3B82F6", "#60A5FA", "#93C5FD", "#BFDBFE"],
-    outline: "#1E3A8A",
-    crease: "#2563EB",
+  shade: {
+    top: "#F4F4F6",
+    shades: ["#C8C8D0", "#D6D6DC", "#E2E2E7", "#ECECEF"],
+    outline: "#1D1D1F",
+    crease: "#71717A",
     outlineW: 0.8,
   },
-  amber: {
-    top: "#FEF3C7",
-    shades: ["#D97706", "#F59E0B", "#FBBF24", "#FDE68A"],
-    outline: "#78350F",
-    crease: "#B45309",
-    outlineW: 0.75,
-  },
   ghost: {
-    top: "#F8FAFC",
-    shades: ["#E2E8F0", "#E9EEF4", "#EFF3F8", "#F4F7FA"],
-    outline: "#94A3B8",
-    crease: "#CBD5E1",
+    top: "#FCFDFE",
+    shades: ["#ECECF0", "#F1F1F4", "#F5F5F8", "#F9F9FB"],
+    outline: "#A1A1AA",
+    crease: "#D4D4D8",
     outlineW: 0.55,
+  },
+  base: {
+    top: "#FAFAFC",
+    shades: ["#E4E4E9", "#ECECF0", "#F2F2F5", "#F7F7F9"],
+    outline: "#86868B",
+    crease: "#D2D2D7",
+    outlineW: 0.6,
   },
 };
 
@@ -137,10 +116,6 @@ export function depthOf([x, y, z]: Pt3, cam: IsoCamera): number {
   return (x * cosA + y * sinA) * cosE + z * sinE;
 }
 
-/**
- * Auto-fits a full 3D axis-aligned bounding box `[x0..x1] × [y0..y1] × [z0..z1]`
- * (sampling all 8 corners!) inside a 2D target rectangle `box`.
- */
 export function fitIsoBounds(
   bounds: { x: [number, number]; y: [number, number]; z: [number, number] },
   box: { x: number; y: number; w: number; h: number },
@@ -165,7 +140,6 @@ export function fitIsoBounds(
   );
 }
 
-/** Auto-fits a set of 3D bounding points inside a 2D box `[bx, by, bw, bh]`. */
 export function fitIsoCamera(
   points: readonly Pt3[],
   box: { x: number; y: number; w: number; h: number },
@@ -266,10 +240,6 @@ function runsOf(flags: readonly boolean[], want: boolean): number[][] {
   return runs;
 }
 
-/**
- * Extrudes any 2D floor ring `[x, y][]` from `z` to `z + h` and paints it
- * onto `page` with 4-tone directional shading, inner creases, and silhouette outline.
- */
 export function drawExtrudedRing(
   page: PdfPage,
   cam: IsoCamera,
@@ -287,9 +257,9 @@ export function drawExtrudedRing(
   const vy = sinA;
   const counter = signedArea(ring) > 0;
 
-  if (opts.shadow) {
-    const shadowPts = ring.map(([x, y]) => iso([x + 1.4, y + 1.4, z], cam));
-    page.polygon(shadowPts, { fill: "#E2E8F0" });
+  if (opts.shadow && tone !== "ghost") {
+    const shadowPts = ring.map(([x, y]) => iso([x + 1.2, y + 1.2, z], cam));
+    page.polygon(shadowPts, { fill: "#EFEFF3" });
   }
 
   const normals: Pt2[] = ring.map(([ax, ay], i) => {
@@ -304,7 +274,6 @@ export function drawExtrudedRing(
   const top = ring.map(([x, y]) => iso([x, y, z + h], cam));
   const bot = ring.map(([x, y]) => iso([x, y, z], cam));
 
-  // 1. Side walls shaded by light direction [-sinA, cosA]
   if (h > 0) {
     const lx = -sinA;
     const ly = cosA;
@@ -315,7 +284,6 @@ export function drawExtrudedRing(
       const lit = (nx * lx + ny * ly + 1) / 2;
       const bucket = Math.min(3, Math.max(0, Math.floor(lit * 4))) as 0 | 1 | 2 | 3;
       const quad: Pt2[] = [top[i]!, top[next]!, bot[next]!, bot[i]!];
-      // Slight stroke in same shade prevents sub-pixel PDF viewer seams between facets
       page.polygon(quad, {
         fill: pal.shades[bucket],
         stroke: pal.shades[bucket],
@@ -324,19 +292,16 @@ export function drawExtrudedRing(
     }
   }
 
-  // 2. Top face
   page.polygon(top, { fill: pal.top });
 
-  // 3. Front top-edge crease
-  const dash = opts.dashed ? [2.5, 2] : undefined;
+  const dash = opts.dashed ? [2.8, 2.2] : undefined;
   for (const run of runsOf(facing, true)) {
     page.polyline(
       run.map((idx) => top[idx]!),
-      { stroke: pal.crease, lineWidth: 0.42, dash }
+      { stroke: pal.crease, lineWidth: 0.4, dash }
     );
   }
 
-  // 4. Outer silhouette outline (back top edges + front bottom edges + horizon verticals)
   for (const run of runsOf(facing, false)) {
     page.polyline(
       run.map((idx) => top[idx]!),
@@ -382,13 +347,12 @@ export function drawCylinder(
   r: number,
   z: number,
   h: number,
-  tone: IsoTone = "metal",
+  tone: IsoTone = "shade",
   steps = 22
 ): void {
   drawExtrudedRing(page, cam, circleRing(cx, cy, r, steps), z, h, tone);
 }
 
-/** Draws a line or polygon lying flat on a constant-Z plane. */
 export function drawOnZ(
   page: PdfPage,
   cam: IsoCamera,
@@ -409,9 +373,6 @@ export function drawOnZ(
   );
 }
 
-/**
- * Draws an upright multi-row pin header (e.g. Raspberry Pi 2x20 GPIO or 1x6 breakout).
- */
 export function drawPinHeader3d(
   page: PdfPage,
   cam: IsoCamera,
@@ -419,11 +380,12 @@ export function drawPinHeader3d(
     x: number;
     y: number;
     z: number;
-    cols: number; // along X
-    rows: number; // along Y
+    cols: number;
+    rows: number;
     pitch?: number;
     pinH?: number;
-    activePins?: ReadonlySet<string>; // "col,row" 0-based
+    ghost?: boolean;
+    activePins?: ReadonlySet<string>;
     pin1Square?: boolean;
   }
 ): void {
@@ -433,10 +395,15 @@ export function drawPinHeader3d(
   const w = opts.cols * pitch + 0.8;
   const d = opts.rows * pitch + 0.8;
 
-  // Black plastic header shroud
-  drawSlab(page, cam, { x: opts.x, y: opts.y, w, d, r: 0.4 }, opts.z, shroudH, "dark");
+  drawSlab(
+    page,
+    cam,
+    { x: opts.x, y: opts.y, w, d, r: 0.4 },
+    opts.z,
+    shroudH,
+    opts.ghost ? "ghost" : "ink"
+  );
 
-  // Collect pins sorted back-to-front by camera depth
   const pins: { cx: number; cy: number; key: string; depth: number; first: boolean }[] = [];
   for (let r = 0; r < opts.rows; r++) {
     for (let c = 0; c < opts.cols; c++) {
@@ -460,31 +427,29 @@ export function drawPinHeader3d(
         page,
         cam,
         [
-          [p.cx - pitch * 0.44, p.cy - pitch * 0.44],
-          [p.cx + pitch * 0.44, p.cy - pitch * 0.44],
-          [p.cx + pitch * 0.44, p.cy + pitch * 0.44],
-          [p.cx - pitch * 0.44, p.cy + pitch * 0.44],
+          [p.cx - pitch * 0.45, p.cy - pitch * 0.45],
+          [p.cx + pitch * 0.45, p.cy - pitch * 0.45],
+          [p.cx + pitch * 0.45, p.cy + pitch * 0.45],
+          [p.cx - pitch * 0.45, p.cy + pitch * 0.45],
         ],
         opts.z + shroudH + 0.05,
-        { fill: "#F59E0B", stroke: "#78350F", lineWidth: 0.35, closed: true }
+        { fill: "#FFFFFF", stroke: "#1D1D1F", lineWidth: 0.55, closed: true }
       );
     }
-    const pr = isAct ? 0.56 : 0.42;
+    const pr = isAct ? 0.58 : 0.4;
+    const tone: IsoTone = isAct ? "ink" : opts.ghost ? "ghost" : "shade";
     drawSlab(
       page,
       cam,
-      { x: p.cx - pr, y: p.cy - pr, w: pr * 2, d: pr * 2, r: 0.1 },
+      { x: p.cx - pr, y: p.cy - pr, w: pr * 2, d: pr * 2, r: 0.08 },
       opts.z + shroudH,
-      isAct ? pinH + 0.9 : pinH,
-      isAct ? "active" : "amber",
+      isAct ? pinH + 1.1 : pinH,
+      tone,
       { steps: 1 }
     );
   }
 }
 
-/**
- * Draws an industrial screw terminal block with top slotted screws and front wire mouths.
- */
 export function drawScrewTerminalBlock3d(
   page: PdfPage,
   cam: IsoCamera,
@@ -507,75 +472,97 @@ export function drawScrewTerminalBlock3d(
   const span = opts.poles * pitch + 1.0;
   const w = opts.along === "x" ? span : depth;
   const d = opts.along === "x" ? depth : span;
-  drawSlab(page, cam, { x: opts.x, y: opts.y, w, d, r: 0.5 }, opts.z, h, opts.tone ?? "blue");
+  const tone = opts.tone ?? "part";
+  drawSlab(page, cam, { x: opts.x, y: opts.y, w, d, r: 0.5 }, opts.z, h, tone);
 
+  const lineCol = tone === "ghost" ? "#A1A1AA" : "#1D1D1F";
   for (let i = 0; i < opts.poles; i++) {
     const cx =
       opts.along === "x" ? opts.x + 0.5 + (i + 0.5) * pitch : opts.x + depth / 2;
     const cy =
       opts.along === "y" ? opts.y + 0.5 + (i + 0.5) * pitch : opts.y + depth / 2;
     const active = opts.activePoles?.has(i);
-    // Screw recess circle + slot on top face
     const sr = pitch * 0.31;
     drawOnZ(page, cam, circleRing(cx, cy, sr, 12), opts.z + h + 0.05, {
-      fill: active ? "#CCFBF1" : "#E2E8F0",
-      stroke: active ? "#0F766E" : "#334155",
-      lineWidth: active ? 0.65 : 0.45,
+      fill: active ? "#1D1D1F" : "#FFFFFF",
+      stroke: lineCol,
+      lineWidth: active ? 0.7 : 0.45,
       closed: true,
     });
     drawOnZ(
       page,
       cam,
       [
-        [cx - sr * 0.65, cy - sr * 0.25],
-        [cx + sr * 0.65, cy + sr * 0.25],
+        [cx - sr * 0.62, cy - sr * 0.24],
+        [cx + sr * 0.62, cy + sr * 0.24],
       ],
       opts.z + h + 0.08,
-      { stroke: "#334155", lineWidth: 0.45 }
+      { stroke: active ? "#FFFFFF" : lineCol, lineWidth: 0.45 }
     );
   }
 }
 
 /**
- * Draws a smooth 3D wire route with white casing halo (for clean B&W + crossing legibility)
- * and terminal ferrule dots at endpoints.
+ * Monochrome 3D wire route with white casing halo and crisp black/grey strokes
+ * (plus optional dash pattern to distinguish parallel conductors without color!).
  */
 export function drawWire3d(
   page: PdfPage,
   cam: IsoCamera,
   pts3d: readonly Pt3[],
-  color = "#0D9488",
-  opts: { width?: number; dashed?: boolean; startDot?: boolean; endDot?: boolean } = {}
+  opts: {
+    variant?: "solid" | "dashed" | "double" | "muted";
+    width?: number;
+    startDot?: boolean;
+    endDot?: boolean;
+  } = {}
 ): void {
   if (pts3d.length < 2) return;
   const pts2d = pts3d.map((p) => iso(p, cam));
-  const w = opts.width ?? 1.55;
-
-  // Build rounded-corner 2D polyline via short quadratic fillets
+  const variant = opts.variant ?? "solid";
+  const w = opts.width ?? (variant === "muted" ? 1.0 : 1.5);
+  const stroke = variant === "muted" ? "#86868B" : "#1D1D1F";
   const smooth = roundPolyline2d(pts2d, 5.5);
 
-  // White halo casing so crossings never muddy the underlying drawing
+  // White casing halo keeps wire crossings clean
   page.polyline(smooth, {
     stroke: "#FFFFFF",
-    lineWidth: w + 1.5,
+    lineWidth: w + 1.8,
     lineCap: "round",
     lineJoin: "round",
   });
-  page.polyline(smooth, {
-    stroke: color,
-    lineWidth: w,
-    lineCap: "round",
-    lineJoin: "round",
-    dash: opts.dashed ? [3, 2.2] : undefined,
-  });
+
+  if (variant === "double") {
+    // Jacketed / paired cable look: thick black outer, thin white inner core
+    page.polyline(smooth, {
+      stroke: "#1D1D1F",
+      lineWidth: w + 1.0,
+      lineCap: "round",
+      lineJoin: "round",
+    });
+    page.polyline(smooth, {
+      stroke: "#FFFFFF",
+      lineWidth: 0.65,
+      lineCap: "round",
+      lineJoin: "round",
+    });
+  } else {
+    page.polyline(smooth, {
+      stroke,
+      lineWidth: w,
+      lineCap: "round",
+      lineJoin: "round",
+      dash: variant === "dashed" ? [3.2, 2.2] : undefined,
+    });
+  }
 
   if (opts.startDot !== false) {
     const [sx, sy] = pts2d[0]!;
-    page.circle(sx, sy, w * 0.95, { fill: color, stroke: "#FFFFFF", lineWidth: 0.6 });
+    page.circle(sx, sy, w * 0.9, { fill: stroke, stroke: "#FFFFFF", lineWidth: 0.55 });
   }
   if (opts.endDot !== false) {
     const [ex, ey] = pts2d[pts2d.length - 1]!;
-    page.circle(ex, ey, w * 0.95, { fill: color, stroke: "#FFFFFF", lineWidth: 0.6 });
+    page.circle(ex, ey, w * 0.9, { fill: stroke, stroke: "#FFFFFF", lineWidth: 0.55 });
   }
 }
 
@@ -608,25 +595,21 @@ function roundPolyline2d(pts: readonly Pt2[], radius: number): Pt2[] {
   return out;
 }
 
-/**
- * Draws an IKEA-style assembly motion arrow in 3D space (e.g. pressing a PiBridge
- * connector straight down onto a RevPi DIN-rail stack, with optional "CLICK!" tag).
- */
+/** Bold monochrome IKEA assembly motion arrow in 3D space. */
 export function drawMotionArrow3d(
   page: PdfPage,
   cam: IsoCamera,
   from: Pt3,
   to: Pt3,
-  opts: { color?: string; badge?: string; dashedTrail?: Pt3 } = {}
+  opts: { dashedTrail?: Pt3; crossOut?: boolean } = {}
 ): void {
-  const color = opts.color ?? "#1D1D1F";
   const p0 = iso(from, cam);
   const p1 = iso(to, cam);
 
   if (opts.dashedTrail) {
     const pt = iso(opts.dashedTrail, cam);
     page.line(p1[0], p1[1], pt[0], pt[1], {
-      stroke: "#64748B",
+      stroke: "#71717A",
       lineWidth: 0.75,
       dash: [2.5, 2],
     });
@@ -643,14 +626,13 @@ export function drawMotionArrow3d(
   const headW = 3.8;
   const shaftEnd: Pt2 = [p1[0] - ux * (headLen * 0.7), p1[1] - uy * (headLen * 0.7)];
 
-  // White halo + bold shaft + filled triangular head
   page.line(p0[0], p0[1], shaftEnd[0], shaftEnd[1], {
     stroke: "#FFFFFF",
-    lineWidth: 3.6,
+    lineWidth: 3.8,
     lineCap: "round",
   });
   page.line(p0[0], p0[1], shaftEnd[0], shaftEnd[1], {
-    stroke: color,
+    stroke: "#1D1D1F",
     lineWidth: 1.9,
     lineCap: "round",
   });
@@ -659,88 +641,105 @@ export function drawMotionArrow3d(
     [p1[0] - ux * headLen + nx * headW, p1[1] - uy * headLen + ny * headW],
     [p1[0] - ux * headLen - nx * headW, p1[1] - uy * headLen - ny * headW],
   ];
-  page.polygon(head, { fill: color, stroke: "#FFFFFF", lineWidth: 0.5 });
+  page.polygon(head, { fill: "#1D1D1F", stroke: "#FFFFFF", lineWidth: 0.5 });
 
-  if (opts.badge) {
-    const bw = measureText(opts.badge, 6.8, "bold") + 8;
-    const bx = p0[0] - bw / 2;
-    const by = p0[1] - 13;
-    page.roundRect(bx, by, bw, 11, 3, {
-      fill: "#FFFFFF",
-      stroke: color,
-      lineWidth: 0.8,
-    });
-    page.text(opts.badge, p0[0], by + 8, {
-      size: 6.8,
-      font: "bold",
-      color,
-      align: "center",
-    });
+  if (opts.crossOut) {
+    // Wordless IKEA "✕" circle above arrow origin (e.g., unplug power!)
+    const bx = p0[0];
+    const by = p0[1] - 10;
+    page.circle(bx, by, 6.2, { fill: "#FFFFFF", stroke: "#1D1D1F", lineWidth: 1.0 });
+    page.line(bx - 3, by - 3, bx + 3, by + 3, { stroke: "#1D1D1F", lineWidth: 1.15 });
+    page.line(bx + 3, by - 3, bx - 3, by + 3, { stroke: "#1D1D1F", lineWidth: 1.15 });
   }
 }
 
-/**
- * Draws a numbered or short-labelled IKEA callout pin pointing cleanly to `target`.
- */
+/** Draws a hovering screwdriver tip descending onto a 3D screw point (wordless IKEA cue!). */
+export function drawScrewdriverCue3d(page: PdfPage, cam: IsoCamera, at: Pt3): void {
+  const [sx, sy] = iso(at, cam);
+  // Small vertical arrow + flathead shaft + handle above `at`
+  page.line(sx, sy - 25, sx, sy - 16, { stroke: "#FFFFFF", lineWidth: 4.5 });
+  page.roundRect(sx - 2.6, sy - 27, 5.2, 10, 2, {
+    fill: "#FFFFFF",
+    stroke: "#1D1D1F",
+    lineWidth: 0.85,
+  });
+  page.line(sx, sy - 17, sx, sy - 9, { stroke: "#1D1D1F", lineWidth: 1.1 });
+  // Curved rotation arc around shaft
+  page.cubic(sx - 4.5, sy - 13, sx - 2, sy - 10.5, sx + 2, sy - 10.5, sx + 4.5, sy - 13, {
+    stroke: "#1D1D1F",
+    lineWidth: 0.75,
+  });
+  page.polygon(
+    [
+      [sx + 5.2, sy - 13.6],
+      [sx + 3.2, sy - 13.8],
+      [sx + 4.1, sy - 11.7],
+    ],
+    { fill: "#1D1D1F" }
+  );
+  // Arrow tip pointing at screw
+  page.polygon(
+    [
+      [sx, sy - 2.5],
+      [sx - 2.1, sy - 6.5],
+      [sx + 2.1, sy - 6.5],
+    ],
+    { fill: "#1D1D1F" }
+  );
+}
+
+/** Minimal monochrome pin/number callout badge. */
 export function drawCalloutBadge(
   page: PdfPage,
   target: Pt2,
   badge: Pt2,
-  label: string,
-  opts: { accent?: boolean; pill?: boolean } = {}
+  label: string
 ): void {
-  const stroke = opts.accent ? "#0F766E" : "#1D1D1F";
-  const fill = opts.accent ? "#0D9488" : "#1D1D1F";
-
   page.line(target[0], target[1], badge[0], badge[1], {
     stroke: "#FFFFFF",
     lineWidth: 2.0,
   });
   page.line(target[0], target[1], badge[0], badge[1], {
-    stroke,
-    lineWidth: 0.75,
+    stroke: "#1D1D1F",
+    lineWidth: 0.7,
   });
-  page.circle(target[0], target[1], 1.8, {
+  page.circle(target[0], target[1], 1.7, {
     fill: "#FFFFFF",
-    stroke,
-    lineWidth: 0.9,
+    stroke: "#1D1D1F",
+    lineWidth: 0.85,
   });
 
-  if (opts.pill || label.length > 2) {
-    const w = measureText(label, 6.8, "bold") + 9;
-    const h = 12;
-    page.roundRect(badge[0] - w / 2, badge[1] - h / 2, w, h, 6, {
-      fill: opts.accent ? "#F0FDFA" : "#FFFFFF",
-      stroke,
-      lineWidth: 0.85,
-    });
-    page.text(label, badge[0], badge[1] + 2.4, {
-      size: 6.8,
-      font: "bold",
-      color: stroke,
-      align: "center",
-    });
-  } else {
-    page.circle(badge[0], badge[1], 6.5, {
-      fill,
+  if (label.length <= 2) {
+    page.circle(badge[0], badge[1], 6.4, {
+      fill: "#1D1D1F",
       stroke: "#FFFFFF",
       lineWidth: 0.8,
     });
-    page.text(label, badge[0], badge[1] + 2.5, {
+    page.text(label, badge[0], badge[1] + 2.4, {
       size: 7.2,
       font: "bold",
       color: "#FFFFFF",
+      align: "center",
+    });
+  } else {
+    const w = measureText(label, 6.6, "bold") + 9;
+    const h = 11.5;
+    page.roundRect(badge[0] - w / 2, badge[1] - h / 2, w, h, 5.7, {
+      fill: "#FFFFFF",
+      stroke: "#1D1D1F",
+      lineWidth: 0.85,
+    });
+    page.text(label, badge[0], badge[1] + 2.3, {
+      size: 6.6,
+      font: "bold",
+      color: "#1D1D1F",
       align: "center",
     });
   }
 }
 
 /**
- * Signature IKEA 3D-to-2D circular magnifier callout:
- * - Small focus ring around `target` on the 3D scene
- * - Two tangent cone lines opening to the 2D zoom circle at `(cx, cy, r)`
- * - Crisp white clipped 2D technical close-up drawn by `drawInside(page, cx, cy, r)`
- * - Double ring border and optional bottom/top caption pill
+ * Monochrome IKEA 3D-to-2D circular magnifier callout (zero prose captions!).
  */
 export function drawMagnifier2d(
   page: PdfPage,
@@ -750,87 +749,49 @@ export function drawMagnifier2d(
     cx: number;
     cy: number;
     r: number;
-    caption?: string;
     drawInside: (page: PdfPage, cx: number, cy: number, r: number) => void;
   }
 ): void {
-  const tr = opts.targetR ?? 7;
+  const tr = opts.targetR ?? 7.5;
   const { target, cx, cy, r } = opts;
 
-  // Direction perpendicular to target->center for clean cone tangents
   const dx = cx - target[0];
   const dy = cy - target[1];
   const dist = Math.hypot(dx, dy) || 1;
   const nx = -dy / dist;
   const ny = dx / dist;
 
-  // Subtle translucent-look paper cone behind circle
   const tA: Pt2 = [target[0] + nx * tr * 0.85, target[1] + ny * tr * 0.85];
   const tB: Pt2 = [target[0] - nx * tr * 0.85, target[1] - ny * tr * 0.85];
   const cA: Pt2 = [cx + nx * r * 0.82, cy + ny * r * 0.82];
   const cB: Pt2 = [cx - nx * r * 0.82, cy - ny * r * 0.82];
 
-  // Focus ring on the 3D model
-  page.circle(target[0], target[1], tr, {
-    stroke: "#FFFFFF",
-    lineWidth: 2.2,
-  });
-  page.circle(target[0], target[1], tr, {
-    stroke: "#0D9488",
-    lineWidth: 1.1,
-  });
+  // Focus circle on the 3D object
+  page.circle(target[0], target[1], tr, { stroke: "#FFFFFF", lineWidth: 2.2 });
+  page.circle(target[0], target[1], tr, { stroke: "#1D1D1F", lineWidth: 1.05 });
 
-  // Tapered leader lines with white halo
-  page.line(tA[0], tA[1], cA[0], cA[1], { stroke: "#FFFFFF", lineWidth: 2.2 });
-  page.line(tB[0], tB[1], cB[0], cB[1], { stroke: "#FFFFFF", lineWidth: 2.2 });
+  // Clean monochrome dashed zoom cone
+  page.line(tA[0], tA[1], cA[0], cA[1], { stroke: "#FFFFFF", lineWidth: 2.0 });
+  page.line(tB[0], tB[1], cB[0], cB[1], { stroke: "#FFFFFF", lineWidth: 2.0 });
   page.line(tA[0], tA[1], cA[0], cA[1], {
-    stroke: "#0D9488",
-    lineWidth: 0.85,
-    dash: [2.5, 2],
+    stroke: "#52525B",
+    lineWidth: 0.75,
+    dash: [2.8, 2.2],
   });
   page.line(tB[0], tB[1], cB[0], cB[1], {
-    stroke: "#0D9488",
-    lineWidth: 0.85,
-    dash: [2.5, 2],
+    stroke: "#52525B",
+    lineWidth: 0.75,
+    dash: [2.8, 2.2],
   });
 
-  // Soft drop halo + crisp white disc
-  page.circle(cx + 1.6, cy + 2.0, r + 0.5, { fill: "#E2E8F0" });
+  // Soft grey paper shadow + crisp white circle
+  page.circle(cx + 1.5, cy + 1.8, r + 0.4, { fill: "#EAEAEF" });
   page.circle(cx, cy, r, { fill: "#FFFFFF" });
 
-  // Clipped 2D technical close-up content
   page.clipCircle(cx, cy, r - 1.2, () => {
-    // Subtle blueprint grid inside the 2D zoom lens
-    const step = 12;
-    for (let gx = cx - r; gx <= cx + r; gx += step) {
-      page.line(gx, cy - r, gx, cy + r, { stroke: "#F1F5F9", lineWidth: 0.35 });
-    }
-    for (let gy = cy - r; gy <= cy + r; gy += step) {
-      page.line(cx - r, gy, cx + r, gy, { stroke: "#F1F5F9", lineWidth: 0.35 });
-    }
     opts.drawInside(page, cx, cy, r - 2);
   });
 
-  // Double ring border (inner subtle ring + bold outer IKEA magnifier ring)
-  page.circle(cx, cy, r - 2.2, { stroke: "#E2E8F0", lineWidth: 0.6 });
+  page.circle(cx, cy, r - 2.4, { stroke: "#E4E4E9", lineWidth: 0.55 });
   page.circle(cx, cy, r, { stroke: "#1D1D1F", lineWidth: 1.35 });
-
-  if (opts.caption) {
-    const cw = Math.min(r * 2.1, measureText(opts.caption, 6.8, "bold") + 12);
-    const ch = 12.5;
-    const bx = cx - cw / 2;
-    const by = cy + r - ch / 2 - 1;
-    page.roundRect(bx, by, cw, ch, 6.2, {
-      fill: "#1D1D1F",
-      stroke: "#FFFFFF",
-      lineWidth: 0.9,
-    });
-    page.text(opts.caption, cx, by + 8.6, {
-      size: 6.8,
-      font: "bold",
-      color: "#FFFFFF",
-      align: "center",
-      maxWidth: cw - 8,
-    });
-  }
 }
