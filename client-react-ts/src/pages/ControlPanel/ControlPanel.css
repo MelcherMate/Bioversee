@@ -3,7 +3,15 @@
   --cp-edit: #f2b705;
   --cp-edit-text: #a67c00;
   --cp-edit-soft: rgba(242, 183, 5, 0.12);
-  --cp-warn: #b45309;
+  /* Diagnostic levels: red danger, orange warning, yellow caution, blue notice. */
+  --cp-danger: var(--bv-danger);
+  --cp-danger-tint: var(--bv-danger);
+  --cp-warning: #c2410c;
+  --cp-warning-tint: #f97316;
+  --cp-caution: #a16207;
+  --cp-caution-tint: #eab308;
+  --cp-notice: #1d4ed8;
+  --cp-notice-tint: #3b82f6;
   /* Match App.css --bv-chrome-* so the top bar, plant list and main resize move together. */
   --cp-view-ms: var(--bv-chrome-ms, 600ms);
   --cp-view-ease: var(--bv-chrome-ease, cubic-bezier(0.65, 0, 0.35, 1));
@@ -19,7 +27,9 @@
   --cp-edit: #ffd43b;
   --cp-edit-text: #ffd43b;
   --cp-edit-soft: rgba(255, 212, 59, 0.12);
-  --cp-warn: #fbbf24;
+  --cp-warning: #fb923c;
+  --cp-caution: #facc15;
+  --cp-notice: #60a5fa;
 }
 
 .cp__layout {
@@ -512,28 +522,34 @@
   min-width: 0;
 }
 
-.cp-kpi.is-alert,
-.cp-kpi.is-warn {
-  border-color: color-mix(in srgb, #f59e0b 45%, var(--bv-line));
-  background: color-mix(in srgb, #f59e0b 6%, var(--bv-card));
+/* Each level sets --sev (text, icons) and --sev-tint (fills, borders). */
+.is-danger:is(.cp-kpi--diag, .cp-diag-count, .cp-diag-item) {
+  --sev: var(--cp-danger);
+  --sev-tint: var(--cp-danger-tint);
 }
 
-.cp-kpi.is-error {
-  border-color: color-mix(in srgb, var(--bv-danger) 42%, var(--bv-line));
-  background: color-mix(in srgb, var(--bv-danger) 6%, var(--bv-card));
+.is-warning:is(.cp-kpi--diag, .cp-diag-count, .cp-diag-item) {
+  --sev: var(--cp-warning);
+  --sev-tint: var(--cp-warning-tint);
+}
+
+.is-caution:is(.cp-kpi--diag, .cp-diag-count, .cp-diag-item) {
+  --sev: var(--cp-caution);
+  --sev-tint: var(--cp-caution-tint);
+}
+
+.is-notice:is(.cp-kpi--diag, .cp-diag-count, .cp-diag-item) {
+  --sev: var(--cp-notice);
+  --sev-tint: var(--cp-notice-tint);
+}
+
+.cp-kpi--diag:is(.is-danger, .is-warning, .is-caution, .is-notice) {
+  border-color: color-mix(in srgb, var(--sev-tint) 42%, var(--bv-line));
+  background: color-mix(in srgb, var(--sev-tint) 6%, var(--bv-card));
 }
 
 .cp-kpi.is-nominal .cp-kpi__health {
   color: var(--bv-accent-hover);
-}
-
-.cp-kpi.is-alert .cp-kpi__health,
-.cp-kpi.is-warn .cp-kpi__health {
-  color: var(--cp-warn);
-}
-
-.cp-kpi.is-error .cp-kpi__health {
-  color: var(--bv-danger);
 }
 
 .cp-kpi__head {
@@ -611,14 +627,13 @@
   line-height: 1.4;
 }
 
-.cp-diag-count.is-error {
-  background: color-mix(in srgb, var(--bv-danger) 14%, transparent);
-  color: var(--bv-danger);
+.cp-diag-count {
+  background: color-mix(in srgb, var(--sev-tint) 15%, transparent);
+  color: var(--sev);
 }
 
-.cp-diag-count.is-warning {
-  background: color-mix(in srgb, #f59e0b 16%, transparent);
-  color: var(--cp-warn);
+.cp-diag-count__n {
+  font-variant-numeric: tabular-nums;
 }
 
 .cp-diag-list {
@@ -649,34 +664,20 @@
     border-color 0.14s var(--bv-ease, ease);
 }
 
-.cp-diag-item.is-error {
-  background: color-mix(in srgb, var(--bv-danger) 10%, var(--bv-card));
-  border-color: color-mix(in srgb, var(--bv-danger) 24%, transparent);
-  color: var(--bv-danger);
+.cp-diag-item {
+  background: color-mix(in srgb, var(--sev-tint) 10%, var(--bv-card));
+  border-color: color-mix(in srgb, var(--sev-tint) 26%, transparent);
+  color: var(--sev);
 }
 
-.cp-diag-item.is-error:hover {
-  background: color-mix(in srgb, var(--bv-danger) 15%, var(--bv-card));
-  border-color: color-mix(in srgb, var(--bv-danger) 46%, transparent);
+.cp-diag-item:hover {
+  background: color-mix(in srgb, var(--sev-tint) 16%, var(--bv-card));
+  border-color: color-mix(in srgb, var(--sev-tint) 48%, transparent);
 }
 
-.cp-diag-item.is-warning {
-  background: color-mix(in srgb, #f59e0b 11%, var(--bv-card));
-  border-color: color-mix(in srgb, #f59e0b 28%, transparent);
-  color: var(--cp-warn);
-}
-
-.cp-diag-item.is-warning:hover {
-  background: color-mix(in srgb, #f59e0b 17%, var(--bv-card));
-  border-color: color-mix(in srgb, #f59e0b 52%, transparent);
-}
-
-.cp-diag-item__dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
+.cp-diag-item__icon {
+  display: inline-flex;
   flex-shrink: 0;
-  background: currentColor;
 }
 
 .cp-diag-item__tag {

@@ -473,10 +473,12 @@
     "dashKpiHoldup": "Arbeitsvolumen",
     "dashKpiHealth": "Diagnose",
     "dashAlertCount": "{{count}} Warnung(en)",
-    "dashErrorCount_one": "{{count}} Fehler",
-    "dashErrorCount_other": "{{count}} Fehler",
-    "dashWarningCount_one": "{{count}} Warnung",
-    "dashWarningCount_other": "{{count}} Warnungen",
+    "diagLevel": {
+      "danger": "Gefahr",
+      "warning": "Warnung",
+      "caution": "Vorsicht",
+      "notice": "Hinweis"
+    },
     "dashNominal": "Alles nominal",
     "dashClickAlertHint": "Zum Prüfen klicken",
     "dashWithinBands": "Innerhalb der Grenzwerte",

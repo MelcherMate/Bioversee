@@ -473,10 +473,12 @@
     "dashKpiHoldup": "Folyadékkészlet",
     "dashKpiHealth": "Diagnosztika",
     "dashAlertCount": "{{count}} figyelmeztetés",
-    "dashErrorCount_one": "{{count}} hiba",
-    "dashErrorCount_other": "{{count}} hiba",
-    "dashWarningCount_one": "{{count}} figyelmeztetés",
-    "dashWarningCount_other": "{{count}} figyelmeztetés",
+    "diagLevel": {
+      "danger": "Veszély",
+      "warning": "Figyelmeztetés",
+      "caution": "Vigyázat",
+      "notice": "Megjegyzés"
+    },
     "dashNominal": "Minden normális",
     "dashClickAlertHint": "Kattintson a megtekintéshez",
     "dashWithinBands": "Határértékeken belül",

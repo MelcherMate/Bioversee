@@ -473,10 +473,12 @@
     "dashKpiHoldup": "Working Holdup",
     "dashKpiHealth": "Diagnostics",
     "dashAlertCount": "{{count}} alert(s)",
-    "dashErrorCount_one": "{{count}} error",
-    "dashErrorCount_other": "{{count}} errors",
-    "dashWarningCount_one": "{{count}} warning",
-    "dashWarningCount_other": "{{count}} warnings",
+    "diagLevel": {
+      "danger": "Danger",
+      "warning": "Warning",
+      "caution": "Caution",
+      "notice": "Notice"
+    },
     "dashNominal": "All nominal",
     "dashClickAlertHint": "Click alert to inspect",
     "dashWithinBands": "Within operating bands",

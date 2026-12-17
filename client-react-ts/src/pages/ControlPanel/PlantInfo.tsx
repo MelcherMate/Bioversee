@@ -4,7 +4,9 @@ import {
   CheckmarkCircleOutline,
   CloseCircleOutline,
   GitNetworkOutline,
+  InformationCircleOutline,
   PeopleOutline,
+  WarningOutline,
 } from "react-ionicons";
 import type { AccessibleDevice, DeviceCardSnapshot } from "../../lib/devices";
 import { isInlineFittingDevice } from "../../lib/pipeFittings";
@@ -13,10 +15,20 @@ import type { Plant } from "../../lib/plants";
 import {
   deviceCapacityL,
   extractMetricMap,
+  DIAGNOSTIC_LEVELS,
   isProcessUnitOnline,
   type PlantControllerRow,
   type PlantDiagnostic,
+  type PlantDiagnosticSeverity,
 } from "./dashboardMetrics";
+
+/** One icon per level, so the levels differ by shape as well as colour. */
+const LEVEL_ICON: Record<PlantDiagnosticSeverity, typeof WarningOutline> = {
+  danger: CloseCircleOutline,
+  warning: WarningOutline,
+  caution: AlertCircleOutline,
+  notice: InformationCircleOutline,
+};
 
 type PlantInfoProps = {
   plant: Plant;
@@ -72,14 +84,12 @@ export default function PlantInfo({
   const holdupPct =
     totalCapacityL > 0 ? Math.round((totalHoldUpL / totalCapacityL) * 100) : 0;
 
-  const errorCount = diagnostics.filter((d) => d.severity === "error").length;
-  const warningCount = diagnostics.length - errorCount;
-  const healthClass =
-    errorCount > 0
-      ? "is-error"
-      : warningCount > 0
-        ? "is-warn"
-        : "is-nominal";
+  // Most serious first; the tile takes the colour of the worst level.
+  const levelCounts = DIAGNOSTIC_LEVELS.map((level) => ({
+    level,
+    count: diagnostics.filter((d) => d.severity === level).length,
+  })).filter((c) => c.count > 0);
+  const healthClass = levelCounts[0] ? `is-${levelCounts[0].level}` : "is-nominal";
 
   return (
     <section
@@ -179,54 +189,42 @@ export default function PlantInfo({
                   {t("controlPanel.dashKpiHealth")}
                 </span>
                 <div className="cp-diag-counts">
-                  {errorCount > 0 ? (
-                    <span className="cp-diag-count is-error">
-                      <CloseCircleOutline
-                        color="currentColor"
-                        height="12px"
-                        width="12px"
-                      />
-                      <span>
-                        {t("controlPanel.dashErrorCount", {
-                          count: errorCount,
-                        })}
+                  {levelCounts.map(({ level, count }) => {
+                    const Icon = LEVEL_ICON[level];
+                    return (
+                      <span key={level} className={`cp-diag-count is-${level}`}>
+                        <Icon color="currentColor" height="12px" width="12px" />
+                        <span>{t(`controlPanel.diagLevel.${level}`)}</span>
+                        <span className="cp-diag-count__n">{count}</span>
                       </span>
-                    </span>
-                  ) : null}
-                  {warningCount > 0 ? (
-                    <span className="cp-diag-count is-warning">
-                      <AlertCircleOutline
-                        color="currentColor"
-                        height="12px"
-                        width="12px"
-                      />
-                      <span>
-                        {t("controlPanel.dashWarningCount", {
-                          count: warningCount,
-                        })}
-                      </span>
-                    </span>
-                  ) : null}
+                    );
+                  })}
                 </div>
               </div>
-
               <div className="cp-diag-list">
-                {diagnostics.map((diag) => (
-                  <button
-                    key={diag.id}
-                    type="button"
-                    className={`cp-diag-item is-${diag.severity}`}
-                    onClick={() => onInspectDiagnostic(diag)}
-                  >
-                    <span className="cp-diag-item__dot" aria-hidden />
-                    <span className="cp-diag-item__tag">{diag.tag}</span>
-                    <span className="cp-diag-item__text">
-                      {t(`controlPanel.alert.${diag.kind}`, {
-                        value: diag.valueLabel,
-                      })}
-                    </span>
-                  </button>
-                ))}
+                {diagnostics.map((diag) => {
+                  const Icon = LEVEL_ICON[diag.severity];
+                  const level = t(`controlPanel.diagLevel.${diag.severity}`);
+                  const text = t(`controlPanel.alert.${diag.kind}`, {
+                    value: diag.valueLabel,
+                  });
+                  return (
+                    <button
+                      key={diag.id}
+                      type="button"
+                      className={`cp-diag-item is-${diag.severity}`}
+                      title={level}
+                      aria-label={`${level}: ${diag.tag} ${text}`}
+                      onClick={() => onInspectDiagnostic(diag)}
+                    >
+                      <span className="cp-diag-item__icon" aria-hidden>
+                        <Icon color="currentColor" height="13px" width="13px" />
+                      </span>
+                      <span className="cp-diag-item__tag">{diag.tag}</span>
+                      <span className="cp-diag-item__text">{text}</span>
+                    </button>
+                  );
+                })}
               </div>
             </>
           )}

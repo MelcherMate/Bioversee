@@ -77,7 +77,22 @@ export type ProcessAlert = {
   valueLabel: string;
 };
 
-export type PlantDiagnosticSeverity = "error" | "warning";
+/**
+ * How serious a diagnostic is, from "act now" to "for information":
+ * - danger: a hard limit is crossed or a safety interlock tripped.
+ * - warning: the plant needs action soon (PLC offline, PLC service failed).
+ * - caution: a reading left its normal band or the PLC is answering late.
+ * - notice: nothing is wrong with the process (no PLC yet, plan paused).
+ */
+export type PlantDiagnosticSeverity = "danger" | "warning" | "caution" | "notice";
+
+/** All levels, most serious first (list order and the tile colour). */
+export const DIAGNOSTIC_LEVELS: readonly PlantDiagnosticSeverity[] = [
+  "danger",
+  "warning",
+  "caution",
+  "notice",
+];
 
 export type PlantDiagnosticTarget =
   | "controllers"
@@ -516,7 +531,7 @@ export function evaluatePlantDiagnostics(
           id: `${row.device.id}-plc-offline`,
           deviceId: row.device.id,
           tag: plcTag,
-          severity: "error",
+          severity: "warning",
           kind: "plc_offline",
           valueLabel: unitTag,
           target: "controllers",
@@ -526,7 +541,7 @@ export function evaluatePlantDiagnostics(
           id: `${row.device.id}-plc-stale`,
           deviceId: row.device.id,
           tag: plcTag,
-          severity: "warning",
+          severity: "caution",
           kind: "plc_stale",
           valueLabel: unitTag,
           target: "controllers",
@@ -538,7 +553,7 @@ export function evaluatePlantDiagnostics(
           id: `${row.device.id}-plc-svc-err`,
           deviceId: row.device.id,
           tag: plcTag,
-          severity: "error",
+          severity: "warning",
           kind: "plc_service_error",
           valueLabel: row.cfg.service.unit || ".service",
           target: "service",
@@ -550,7 +565,7 @@ export function evaluatePlantDiagnostics(
           id: `${row.device.id}-plc-plan-paused`,
           deviceId: row.device.id,
           tag: plcTag,
-          severity: "warning",
+          severity: "notice",
           kind: "plc_plan_paused",
           valueLabel: row.sentPlan.setup_name || unitTag,
           target: "wiring",
@@ -569,7 +584,7 @@ export function evaluatePlantDiagnostics(
           id: `${row.device.id}-plc-interlock`,
           deviceId: row.device.id,
           tag: unitTag,
-          severity: "error",
+          severity: "danger",
           kind: "plc_interlock",
           valueLabel: reasons,
           target: "blueprint",
@@ -580,7 +595,7 @@ export function evaluatePlantDiagnostics(
         id: `${row.device.id}-plc-unbound`,
         deviceId: row.device.id,
         tag: unitTag,
-        severity: "warning",
+        severity: "notice",
         kind: "plc_unbound",
         valueLabel: row.device.name,
         target: "controllers",
@@ -597,7 +612,7 @@ export function evaluatePlantDiagnostics(
           id: alert.id,
           deviceId: alert.deviceId,
           tag: alert.tag,
-          severity: alert.severity === "danger" ? "error" : "warning",
+          severity: alert.severity === "danger" ? "danger" : "caution",
           kind: alert.kind,
           valueLabel: alert.valueLabel,
           target: "blueprint",
@@ -606,10 +621,11 @@ export function evaluatePlantDiagnostics(
     }
   }
 
-  return diagnostics.sort((a, b) => {
-    if (a.severity === b.severity) return 0;
-    return a.severity === "error" ? -1 : 1;
-  });
+  return diagnostics.sort(
+    (a, b) =>
+      DIAGNOSTIC_LEVELS.indexOf(a.severity) -
+      DIAGNOSTIC_LEVELS.indexOf(b.severity),
+  );
 }
 
 function resolveHandleSizeLabel(
