@@ -59,6 +59,28 @@ def _run_privileged(*args: str, input_text: str | None = None) -> subprocess.Com
     )
 
 
+_SUDO_PASSWORD_HINT = (
+    "sudo asked for a password. Update Edge Studio on the Pi (or run the "
+    "installer again) so /etc/sudoers.d/bioversee-pi lets the agent run "
+    "bioversee-privileged without one."
+)
+
+
+def _sudo_error(text: str | None, fallback: str) -> str:
+    """Error for the website; a sudo password prompt gets a fix-it hint."""
+    msg = (text or "").strip()
+    if "password is required" in msg or "terminal is required" in msg:
+        return _SUDO_PASSWORD_HINT
+    return msg or fallback
+
+
+def _helper_lacks_command(res: subprocess.CompletedProcess[str]) -> bool:
+    """True when an older bioversee-privileged does not know the command."""
+    if res.returncode == 0:
+        return False
+    return "Usage: bioversee-privileged" in (res.stderr or "")
+
+
 def _systemctl_available() -> bool:
     return shutil.which("systemctl") is not None and _SYSTEMD_DIR.is_dir()
 
@@ -189,7 +211,9 @@ def write_remote_service_unit(spec: dict[str, Any]) -> dict[str, Any]:
             text=True,
         )
         if tee_res.returncode != 0:
-            err = (res.stderr or tee_res.stderr or "Could not write systemd unit").strip()
+            err = _sudo_error(
+                res.stderr or tee_res.stderr, "Could not write systemd unit"
+            )
             return {
                 "ok": False,
                 "applied_revision": revision,
@@ -213,7 +237,12 @@ def write_remote_service_unit(spec: dict[str, Any]) -> dict[str, Any]:
 
 
 def activate_remote_service_unit(unit: str) -> tuple[bool, str | None]:
-    """Enable and restart/start a Bioversee systemd service unit."""
+    """Enable and restart/start a Bioversee systemd service unit.
+
+    Both steps go through bioversee-privileged: the sudoers rule installed with
+    the app allows only that helper, so a plain ``sudo systemctl`` asks for a
+    password. The plain calls stay as a fallback for hosts without the helper.
+    """
     if not is_valid_agent_unit(unit) or not _systemctl_available():
         return True, None
     res = _run_privileged("enable-now", unit)
@@ -225,15 +254,24 @@ def activate_remote_service_unit(unit: str) -> tuple[bool, str | None]:
             text=True,
         )
     if res.returncode != 0:
-        return False, (res.stderr or res.stdout or f"Could not enable {unit}").strip()
+        return False, _sudo_error(res.stderr or res.stdout, f"Could not enable {unit}")
 
     # Restart to pick up modified ExecStart / User / Restart settings cleanly.
-    restart = subprocess.run(
-        ["sudo", "-n", "systemctl", "restart", unit],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
+    # This is usually the agent's own unit: the helper only queues the restart
+    # (--no-block), so this call returns before systemd stops the agent.
+    restart = _run_privileged("restart", unit)
+    if _helper_lacks_command(restart):
+        # Helper from an older install: restart every agent unit instead.
+        restart = _run_privileged("restart-agents")
     if restart.returncode != 0:
-        return False, (restart.stderr or restart.stdout or f"Could not restart {unit}").strip()
+        restart = subprocess.run(
+            ["sudo", "-n", "systemctl", "restart", "--no-block", unit],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    if restart.returncode != 0:
+        return False, _sudo_error(
+            restart.stderr or restart.stdout, f"Could not restart {unit}"
+        )
     return True, None

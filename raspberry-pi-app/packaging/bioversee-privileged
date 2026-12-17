@@ -6,6 +6,7 @@
 #   bioversee-privileged daemon-reload
 #   bioversee-privileged start <unit>
 #   bioversee-privileged stop <unit>
+#   bioversee-privileged restart <unit>
 #   bioversee-privileged enable <unit>
 #   bioversee-privileged disable <unit>
 #   bioversee-privileged enable-now <unit>
@@ -54,7 +55,7 @@ case "${cmd}" in
   daemon-reload)
     systemctl daemon-reload
     ;;
-  start|stop|enable|disable|enable-now|disable-now)
+  start|stop|restart|enable|disable|enable-now|disable-now)
     unit="${1:-}"
     if ! _valid_unit "${unit}"; then
       echo "Refusing unit: ${unit}" >&2
@@ -63,6 +64,9 @@ case "${cmd}" in
     case "${cmd}" in
       start) systemctl start "${unit}" ;;
       stop) systemctl stop "${unit}" ;;
+      # --no-block: the agent usually restarts its own unit, which stops this
+      # helper too; queueing the job lets the call return first.
+      restart) systemctl restart --no-block "${unit}" ;;
       enable) systemctl enable "${unit}" ;;
       disable) systemctl disable "${unit}" ;;
       enable-now) systemctl enable --now "${unit}" ;;
@@ -191,7 +195,7 @@ case "${cmd}" in
     printf '%s\n' "${removed[@]+"${removed[@]}"}"
     ;;
   *)
-    echo "Usage: bioversee-privileged <restart-agents|daemon-reload|start|stop|enable|disable|enable-now|disable-now|write-unit|remove-unit|apply-update|update-start|uninstall> [args…]" >&2
+    echo "Usage: bioversee-privileged <restart-agents|daemon-reload|start|stop|restart|enable|disable|enable-now|disable-now|write-unit|remove-unit|apply-update|update-start|uninstall> [args…]" >&2
     exit 1
     ;;
 esac
