@@ -353,6 +353,214 @@ export function drawCylinder(
   drawExtrudedRing(page, cam, circleRing(cx, cy, r, steps), z, h, tone);
 }
 
+/** Draws a 6-sided hexagonal nut / standoff prism along Z. */
+export function drawHexPrism(
+  page: PdfPage,
+  cam: IsoCamera,
+  cx: number,
+  cy: number,
+  r: number,
+  z: number,
+  h: number,
+  tone: IsoTone = "shade"
+): void {
+  const ring: Pt2[] = Array.from({ length: 6 }, (_, i) => {
+    const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
+    return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  });
+  drawExtrudedRing(page, cam, ring, z, h, tone);
+}
+
+/**
+ * Extrudes an arbitrary (even concave!) 2D `(y, z)` side profile along the X axis
+ * from `x0` to `x1`. Ideal for true DIN EN 43880 stepped PLC housings (KUNBUS RevPi,
+ * Mean Well HDR DIN PSU, Phoenix Contact slim relay slices, TH35 DIN rails).
+ */
+export function drawProfileExtrudeX(
+  page: PdfPage,
+  cam: IsoCamera,
+  x0: number,
+  x1: number,
+  profileYZ: readonly Pt2[],
+  tone: IsoTone = "focus",
+  opts: { dashed?: boolean; shadow?: boolean } = {}
+): void {
+  const n = profileYZ.length;
+  if (n < 3) return;
+  const pal = TONES[tone];
+  const { sinA, cosA, sinE, cosE } = camParams(cam);
+
+  // Ensure profile is counter-clockwise in (y, z) so outward 2D normal is [dz, -dy]
+  let area = 0;
+  for (let i = 0; i < n; i++) {
+    const [yA, zA] = profileYZ[i]!;
+    const [yB, zB] = profileYZ[(i + 1) % n]!;
+    area += yA * zB - yB * zA;
+  }
+  const ring = area >= 0 ? [...profileYZ] : [...profileYZ].reverse();
+
+  if (opts.shadow && tone !== "ghost") {
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let minZ = Infinity;
+    for (const [y, z] of ring) {
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+      if (z < minZ) minZ = z;
+    }
+    const sh: Pt2[] = [
+      iso([x0 + 1.2, minY + 1.2, minZ], cam),
+      iso([x1 + 1.2, minY + 1.2, minZ], cam),
+      iso([x1 + 1.2, maxY + 1.2, minZ], cam),
+      iso([x0 + 1.2, maxY + 1.2, minZ], cam),
+    ];
+    page.polygon(sh, { fill: "#EFEFF3" });
+  }
+
+  // Camera ray direction in 3D: [cosA * cosE, sinA * cosE, sinE]
+  const vy = sinA * cosE;
+  const vz = sinE;
+  const normals: Pt2[] = ring.map(([yA, zA], i) => {
+    const [yB, zB] = ring[(i + 1) % n]!;
+    const dy = yB - yA;
+    const dz = zB - zA;
+    const len = Math.hypot(dy, dz) || 1;
+    return [dz / len, -dy / len];
+  });
+  const facing = normals.map(([ny, nz]) => ny * vy + nz * vz > 1e-6);
+
+  const farPts = ring.map(([y, z]) => iso([x0, y, z], cam));
+  const nearPts = ring.map(([y, z]) => iso([x1, y, z], cam));
+  const nearCapVisible = cosA * cosE > 1e-6;
+  const dash = opts.dashed ? [2.8, 2.2] : undefined;
+
+  // Sort visible strip quads by their midpoint camera depth (strict painter's order for concave steps!)
+  const strips: { i: number; depth: number; shade: string }[] = [];
+  for (let i = 0; i < n; i++) {
+    if (!facing[i]) continue;
+    const next = (i + 1) % n;
+    const midY = (ring[i]![0] + ring[next]![0]) / 2;
+    const midZ = (ring[i]![1] + ring[next]![1]) / 2;
+    const [ny, nz] = normals[i]!;
+    // Top-facing shelves (nz > 0.7) get `pal.top`; front/angled walls get directional shade
+    const shade =
+      nz > 0.75
+        ? pal.top
+        : pal.shades[Math.min(3, Math.max(0, Math.floor(((ny * 0.35 + nz * 0.65 + 1) / 2) * 4))) as 0 | 1 | 2 | 3];
+    strips.push({
+      i,
+      depth: depthOf([(x0 + x1) / 2, midY, midZ], cam),
+      shade,
+    });
+  }
+  strips.sort((a, b) => a.depth - b.depth);
+
+  // 1. Paint visible extruded strips back-to-front, with their own far/longitudinal edges
+  //    so nearer strips and the +X near end-cap naturally occlude hidden concave edges!
+  for (const st of strips) {
+    const i = st.i;
+    const next = (i + 1) % n;
+    const prev = (i + n - 1) % n;
+    const prev2 = (next + 1) % n;
+    const quad: Pt2[] = [farPts[i]!, nearPts[i]!, nearPts[next]!, farPts[next]!];
+    page.polygon(quad, {
+      fill: st.shade,
+      stroke: st.shade,
+      lineWidth: 0.22,
+    });
+    // Far edge at x0 (outer boundary of this strip)
+    page.line(farPts[i]![0], farPts[i]![1], farPts[next]![0], farPts[next]![1], {
+      stroke: pal.outline,
+      lineWidth: pal.outlineW,
+      dash,
+    });
+    // Longitudinal edge at vertex `i`
+    const isHorizonI = facing[prev] !== facing[i];
+    page.line(farPts[i]![0], farPts[i]![1], nearPts[i]![0], nearPts[i]![1], {
+      stroke: isHorizonI ? pal.outline : pal.crease,
+      lineWidth: isHorizonI ? pal.outlineW : 0.4,
+      dash,
+    });
+    // Longitudinal horizon edge at vertex `next` (when `next` transitions to back-facing)
+    if (!facing[next] && facing[prev2] !== undefined) {
+      page.line(farPts[next]![0], farPts[next]![1], nearPts[next]![0], nearPts[next]![1], {
+        stroke: pal.outline,
+        lineWidth: pal.outlineW,
+        dash,
+      });
+    }
+  }
+
+  // 2. Paint +X near side-wall cap LAST so it occludes everything behind it,
+  //    then stroke its inner step creases and outer silhouette boundary!
+  if (nearCapVisible) {
+    page.polygon(nearPts, {
+      fill: pal.shades[1],
+    });
+    for (let i = 0; i < n; i++) {
+      const next = (i + 1) % n;
+      const isInner = facing[i];
+      page.line(nearPts[i]![0], nearPts[i]![1], nearPts[next]![0], nearPts[next]![1], {
+        stroke: isInner ? pal.crease : pal.outline,
+        lineWidth: isInner ? 0.42 : pal.outlineW,
+        dash,
+      });
+    }
+  }
+}
+
+/** Draws a rectangle or detail directly on a vertical front face `y = const` (`x, z` plane). */
+export function drawOnFaceY(
+  page: PdfPage,
+  cam: IsoCamera,
+  y: number,
+  x: number,
+  z: number,
+  w: number,
+  h: number,
+  style: { fill?: string; stroke?: string; lineWidth?: number }
+): void {
+  page.polygon(
+    [
+      iso([x, y, z], cam),
+      iso([x + w, y, z], cam),
+      iso([x + w, y, z + h], cam),
+      iso([x, y, z + h], cam),
+    ],
+    {
+      fill: style.fill,
+      stroke: style.stroke,
+      lineWidth: style.lineWidth ?? 0.5,
+    }
+  );
+}
+
+/** Draws a rectangle or detail directly on a vertical right face `x = const` (`y, z` plane). */
+export function drawOnFaceX(
+  page: PdfPage,
+  cam: IsoCamera,
+  x: number,
+  y: number,
+  z: number,
+  d: number,
+  h: number,
+  style: { fill?: string; stroke?: string; lineWidth?: number }
+): void {
+  page.polygon(
+    [
+      iso([x, y, z], cam),
+      iso([x, y + d, z], cam),
+      iso([x, y + d, z + h], cam),
+      iso([x, y, z + h], cam),
+    ],
+    {
+      fill: style.fill,
+      stroke: style.stroke,
+      lineWidth: style.lineWidth ?? 0.5,
+    }
+  );
+}
+
 export function drawOnZ(
   page: PdfPage,
   cam: IsoCamera,
