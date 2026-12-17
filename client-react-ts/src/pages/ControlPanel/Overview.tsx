@@ -522,7 +522,13 @@ export default function Overview({
       />
 
       <ControllerSpecModal
-        device={controllerDevice}
+        device={
+          // The .service popup shows what the Pi reports while it is open, so
+          // it gets the polled device; the shell keeps the one it opened with.
+          controllerDevice && controllerTab === "service"
+            ? (devices.find((d) => d.id === controllerDevice.id) ?? controllerDevice)
+            : controllerDevice
+        }
         open={Boolean(controllerDevice)}
         mode={controllerTab}
         onClose={() => setControllerDevice(null)}

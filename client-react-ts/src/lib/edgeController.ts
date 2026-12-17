@@ -32,6 +32,35 @@ export type ControllerProtocol =
 
 export type ServiceDesiredAction = "deploy" | "deploy_and_activate";
 
+export type ServicePriority = "normal" | "high";
+
+export type ServiceEnvVar = { key: string; value: string };
+
+/** Longest start delay: systemd counts it against the 90 s start timeout. */
+export const SERVICE_MAX_START_DELAY_SEC = 60;
+export const SERVICE_MAX_RESTART_SEC = 600;
+
+const ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+export function isValidServiceEnvKey(key: string): boolean {
+  return ENV_KEY_RE.test(key.trim());
+}
+
+/** One quoted Environment= line; quotes, backslashes and % are escaped. */
+function serviceEnvLine({ key, value }: ServiceEnvVar): string {
+  const v = value
+    .replace(/[\r\n]+/g, " ")
+    .replace(/\\/g, "\\\\")
+    .replace(/"/g, '\\"')
+    .replace(/%/g, "%%");
+  return `Environment="${key.trim()}=${v}"`;
+}
+
+function clampInt(value: unknown, min: number, max: number, fallback: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(value)));
+}
+
 export type ControllerServiceSpec = {
   unit: string;
   display_name: string;
@@ -41,7 +70,17 @@ export type ControllerServiceSpec = {
   env_file: string;
   restart: "on-failure" | "always" | "no";
   restart_sec: number;
+  /** Start once the network is up (After=/Wants=network-online.target). */
+  wait_network: boolean;
+  /** Seconds to wait before the agent starts, e.g. for sensors after boot. */
+  start_delay_sec: number;
+  /** "high" runs the control loop ahead of other programs (Nice=-5). */
+  priority: ServicePriority;
+  /** Extra Environment= lines for the agent. */
+  env_vars: ServiceEnvVar[];
   unit_content: string;
+  /** File content last queued for the Pi; tells whether the draft was sent. */
+  sent_unit_content?: string;
   desired_action?: ServiceDesiredAction;
   revision?: number;
   requested_at?: string;
@@ -239,16 +278,18 @@ export function buildSystemdServiceUnit(
     spec.exec_start.trim() || "/opt/bioversee-pi/.venv/bin/bioversee-agent";
   const envFile = spec.env_file.trim() || "/etc/bioversee/pi.env";
   const restart = spec.restart || "on-failure";
-  const restartSec =
-    Number.isFinite(spec.restart_sec) && spec.restart_sec >= 1
-      ? Math.round(spec.restart_sec)
-      : 5;
+  const restartSec = clampInt(spec.restart_sec, 1, SERVICE_MAX_RESTART_SEC, 5);
+  const startDelay = clampInt(spec.start_delay_sec, 0, SERVICE_MAX_START_DELAY_SEC, 0);
   const desc = spec.display_name.trim() || "Default";
+  const envLines = (spec.env_vars ?? [])
+    .filter((e) => isValidServiceEnvKey(e.key))
+    .map(serviceEnvLine);
   return [
     "[Unit]",
     `Description=Bioversee agent: ${desc}`,
-    "After=network-online.target",
-    "Wants=network-online.target",
+    ...(spec.wait_network === false
+      ? []
+      : ["After=network-online.target", "Wants=network-online.target"]),
     "",
     "[Service]",
     "Type=simple",
@@ -256,10 +297,13 @@ export function buildSystemdServiceUnit(
     `Group=${user}`,
     `WorkingDirectory=${workingDir}`,
     "Environment=PYTHONUNBUFFERED=1",
+    ...envLines,
     `EnvironmentFile=-${envFile}`,
+    ...(startDelay > 0 ? [`ExecStartPre=/bin/sleep ${startDelay}`] : []),
     `ExecStart=${execStart}`,
     `Restart=${restart}`,
     `RestartSec=${restartSec}`,
+    ...(spec.priority === "high" ? ["Nice=-5"] : []),
     "",
     "[Install]",
     "WantedBy=multi-user.target",
@@ -272,9 +316,8 @@ export function defaultControllerService(
   defaultUser = "pi"
 ): ControllerServiceSpec {
   const cleanName = displayName.trim() || "Default";
-  const unit = slugifyServiceUnit(cleanName);
   const base = {
-    unit,
+    unit: DEFAULT_UNIT_NAME,
     display_name: cleanName,
     user: defaultUser.trim() || "pi",
     working_dir: "/opt/bioversee-pi",
@@ -282,6 +325,10 @@ export function defaultControllerService(
     env_file: "/etc/bioversee/pi.env",
     restart: "on-failure" as const,
     restart_sec: 5,
+    wait_network: true,
+    start_delay_sec: 0,
+    priority: "normal" as ServicePriority,
+    env_vars: [] as ServiceEnvVar[],
   };
   return {
     ...base,
@@ -304,10 +351,16 @@ function parseControllerService(
     o.restart === "always" || o.restart === "no" || o.restart === "on-failure"
       ? o.restart
       : def.restart;
-  const restart_sec =
-    typeof o.restart_sec === "number" && Number.isFinite(o.restart_sec) && o.restart_sec >= 1
-      ? Math.round(o.restart_sec)
-      : def.restart_sec;
+  const restart_sec = clampInt(o.restart_sec, 1, SERVICE_MAX_RESTART_SEC, def.restart_sec);
+  const env_vars: ServiceEnvVar[] = Array.isArray(o.env_vars)
+    ? o.env_vars.flatMap((row) => {
+        if (!row || typeof row !== "object") return [];
+        const r = row as Record<string, unknown>;
+        return typeof r.key === "string"
+          ? [{ key: r.key, value: typeof r.value === "string" ? r.value : "" }]
+          : [];
+      })
+    : def.env_vars;
   const unit =
     typeof o.unit === "string" && o.unit.trim()
       ? normalizeServiceUnitName(o.unit)
@@ -334,9 +387,21 @@ function parseControllerService(
         : def.env_file,
     restart,
     restart_sec,
+    wait_network: o.wait_network !== false,
+    start_delay_sec: clampInt(
+      o.start_delay_sec,
+      0,
+      SERVICE_MAX_START_DELAY_SEC,
+      def.start_delay_sec
+    ),
+    priority: (o.priority === "high" ? "high" : "normal") as ServicePriority,
+    env_vars,
   };
   return {
     ...base,
+    ...(typeof o.sent_unit_content === "string"
+      ? { sent_unit_content: o.sent_unit_content }
+      : {}),
     unit_content:
       typeof o.unit_content === "string" && o.unit_content.trim()
         ? o.unit_content

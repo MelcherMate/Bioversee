@@ -22,7 +22,7 @@
 .ctrl-modal__dialog {
   position: relative;
   width: min(980px, 100%);
-  max-height: min(740px, calc(100vh - 40px));
+  max-height: min(800px, calc(100vh - 40px));
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -177,18 +177,6 @@
   gap: 8px;
 }
 
-.ctrl-modal__svc-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.ctrl-modal__svc-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
 .ctrl-modal__field {
   display: flex;
   flex-direction: column;
@@ -237,6 +225,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  white-space: nowrap;
   border: 1px solid var(--bv-line);
   border-radius: 6px;
   padding: 2px 7px;
@@ -260,84 +249,6 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 11.5px;
   line-height: 1.45;
-}
-
-.ctrl-modal__svc-status {
-  display: flex;
-  align-items: center;
-}
-
-.ctrl-modal__svc-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: var(--bv-fill);
-  border: 1px solid var(--bv-line);
-  font-size: 11.5px;
-  font-weight: 700;
-  color: var(--bv-text-secondary);
-}
-
-.ctrl-modal__svc-badge.is-active {
-  background: var(--bv-accent-soft);
-  border-color: var(--bv-accent-border);
-  color: var(--bv-accent-hover);
-}
-
-.ctrl-modal__svc-badge.is-pending {
-  background: color-mix(in srgb, #f59e0b 14%, transparent);
-  border-color: color-mix(in srgb, #f59e0b 38%, transparent);
-  color: #b45309;
-}
-
-.ctrl-modal__svc-badge.is-error {
-  background: color-mix(in srgb, var(--bv-danger) 12%, transparent);
-  border-color: color-mix(in srgb, var(--bv-danger) 38%, transparent);
-  color: var(--bv-danger);
-}
-
-.ctrl-modal__deploy-bar {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.ctrl-modal__deploy-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  border: 1px solid var(--bv-line);
-  border-radius: 10px;
-  padding: 8px 12px;
-  background: var(--bv-card);
-  color: var(--bv-text);
-  font-size: 12.5px;
-  font-weight: 650;
-  cursor: pointer;
-}
-
-.ctrl-modal__deploy-btn:hover:not(:disabled) {
-  border-color: var(--bv-accent-border);
-  background: var(--bv-accent-soft);
-  color: var(--bv-accent-hover);
-}
-
-.ctrl-modal__deploy-btn--activate {
-  border-color: var(--bv-accent);
-  background: var(--bv-accent);
-  color: #fff;
-}
-
-.ctrl-modal__deploy-btn--activate:hover:not(:disabled) {
-  background: var(--bv-accent-hover);
-  color: #fff;
-}
-
-.ctrl-modal__deploy-btn:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
 }
 
 .ctrl-modal__foot {
@@ -395,11 +306,410 @@
   cursor: not-allowed;
 }
 
+.ctrl-modal__primary--icon,
+.ctrl-modal__secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ctrl-modal__secondary {
+  border: 1px solid var(--bv-accent-border);
+  border-radius: 10px;
+  padding: 8px 14px;
+  background: var(--bv-accent-soft);
+  color: var(--bv-accent-hover);
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.ctrl-modal__secondary:hover:not(:disabled) {
+  border-color: var(--bv-accent);
+}
+
+.ctrl-modal__secondary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* ---- .service popup ------------------------------------------------- */
+
+/* What the Pi last reported, across both columns. */
+.ctrl-svc__status {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--bv-line);
+  background: color-mix(in srgb, var(--bv-fill) 52%, transparent);
+  color: var(--bv-text-secondary);
+}
+
+.ctrl-svc__status.is-running {
+  border-color: var(--bv-accent-border);
+  background: var(--bv-accent-soft);
+  color: var(--bv-accent-hover);
+}
+
+.ctrl-svc__status.is-pending {
+  border-color: color-mix(in srgb, #f59e0b 40%, transparent);
+  background: color-mix(in srgb, #f59e0b 10%, var(--bv-card));
+  color: #b45309;
+}
+
+.ctrl-svc__status.is-failed {
+  border-color: color-mix(in srgb, var(--bv-danger) 40%, transparent);
+  background: color-mix(in srgb, var(--bv-danger) 8%, var(--bv-card));
+  color: var(--bv-danger);
+}
+
+:root[data-theme="dark"] .ctrl-svc__status.is-pending {
+  color: #fbbf24;
+}
+
+.ctrl-svc__status-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.ctrl-svc__status-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.ctrl-svc__status-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.ctrl-svc__status-meta {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  color: var(--bv-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.ctrl-svc__status-error {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--bv-text);
+  overflow-wrap: anywhere;
+}
+
+.ctrl-svc__unsent {
+  flex-shrink: 0;
+  align-self: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px dashed color-mix(in srgb, var(--bv-text) 30%, transparent);
+  background: var(--bv-card);
+  color: var(--bv-text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* The form column is a fieldset so hand-editing can lock it in one place. */
+.ctrl-svc__form {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+
+.ctrl-svc__form:disabled .ctrl-svc__section {
+  opacity: 0.6;
+}
+
+.ctrl-svc__section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ctrl-svc__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--bv-text-tertiary);
+}
+
+.ctrl-svc__title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ctrl-svc__grid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ctrl-svc__stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.ctrl-svc__label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--bv-text);
+}
+
+.ctrl-svc__row .ctrl-svc__label {
+  margin-bottom: 0;
+}
+
+/* The systemd directive a field writes, for people who know the format. */
+.ctrl-svc__key {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--bv-text-tertiary);
+}
+
+.ctrl-svc__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 30px;
+}
+
+.ctrl-svc__row-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ctrl-svc__hint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--bv-text-secondary);
+}
+
+.ctrl-svc__warn {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--bv-danger);
+}
+
+.ctrl-svc__seg {
+  flex-shrink: 0;
+  font-size: 11.5px;
+}
+
+.ctrl-svc__num {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  border: 1px solid var(--bv-line);
+  border-radius: 8px;
+  background: var(--bv-input-bg);
+  overflow: hidden;
+}
+
+.ctrl-svc__num.is-disabled {
+  opacity: 0.55;
+}
+
+.ctrl-svc__num input {
+  width: 56px;
+  border: none;
+  padding: 5px 4px 5px 9px;
+  background: transparent;
+  color: var(--bv-text);
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.ctrl-svc__num input:focus {
+  outline: none;
+}
+
+.ctrl-svc__num:focus-within {
+  border-color: var(--bv-accent);
+}
+
+.ctrl-svc__unit {
+  padding: 0 9px 0 2px;
+  font-size: 11.5px;
+  color: var(--bv-text-tertiary);
+}
+
+.ctrl-svc__switch {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex-shrink: 0;
+  width: 34px;
+  height: 20px;
+  margin: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bv-text-tertiary, #94a3b8) 38%, transparent);
+  cursor: pointer;
+  transition: background 0.18s ease;
+}
+
+.ctrl-svc__switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
+  transition: transform 0.18s ease;
+}
+
+.ctrl-svc__switch:checked {
+  background: var(--bv-accent, #0d9488);
+}
+
+.ctrl-svc__switch:checked::after {
+  transform: translateX(14px);
+}
+
+.ctrl-svc__switch:disabled {
+  cursor: not-allowed;
+}
+
+.ctrl-svc__env-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ctrl-svc__env-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.ctrl-svc__eq {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--bv-text-tertiary);
+}
+
+.ctrl-modal__input.is-invalid {
+  border-color: color-mix(in srgb, var(--bv-danger) 60%, var(--bv-line));
+}
+
+.ctrl-svc__icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--bv-line);
+  border-radius: 7px;
+  background: var(--bv-card);
+  color: var(--bv-text-secondary);
+  cursor: pointer;
+}
+
+.ctrl-svc__icon-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--bv-danger) 45%, var(--bv-line));
+  color: var(--bv-danger);
+}
+
+.ctrl-svc__advanced > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.ctrl-svc__advanced > summary::-webkit-details-marker {
+  display: none;
+}
+
+.ctrl-svc__advanced > summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.15s ease;
+}
+
+.ctrl-svc__advanced[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.ctrl-svc__hand-note {
+  margin: 0 0 6px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: color-mix(in srgb, #f59e0b 10%, var(--bv-card));
+  border: 1px solid color-mix(in srgb, #f59e0b 35%, transparent);
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--bv-text);
+}
+
+/* The preview is read-only until "Edit by hand". */
+.ctrl-modal__textarea[readonly] {
+  background: color-mix(in srgb, var(--bv-fill) 35%, var(--bv-card));
+  color: var(--bv-text-secondary);
+}
+
+.ctrl-modal__textarea.is-editing {
+  border-color: color-mix(in srgb, #f59e0b 55%, var(--bv-line));
+}
+
+/* systemd paths are case-sensitive: show this one as it is written. */
+.ctrl-svc__path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--bv-text-secondary);
+}
+
+.ctrl-svc__foot-hint {
+  margin: 0;
+  max-width: 420px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--bv-text-secondary);
+}
+
 @media (max-width: 820px) {
   .ctrl-modal__body,
   .ctrl-modal__row2,
-  .ctrl-modal__svc-grid,
-  .ctrl-modal__deploy-bar {
+  .ctrl-svc__grid2 {
     grid-template-columns: 1fr;
   }
 }

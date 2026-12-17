@@ -2,33 +2,47 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import {
+  AddOutline,
+  AlertCircleOutline,
+  CheckmarkCircleOutline,
+  CloseOutline,
   DownloadOutline,
+  HelpCircleOutline,
+  HourglassOutline,
+  InformationCircleOutline,
+  PauseCircleOutline,
   PlayOutline,
+  RemoveCircleOutline,
   SendOutline,
 } from "react-ionicons";
+import SegmentedControl from "../../components/SegmentedControl";
+import { notifyDeviceUpdated } from "../../lib/deviceEvents";
 import {
   canAdminDevice,
   updateMyDeviceConfig,
   type AccessibleDevice,
 } from "../../lib/devices";
-import { notifyDeviceUpdated } from "../../lib/deviceEvents";
 import {
   buildSystemdServiceUnit,
   defaultControllerConfig,
   defaultControllerService,
+  isValidServiceEnvKey,
   normalizePlcUnitId,
   normalizeServiceUnitName,
   parseControllerConfig,
-  slugifyServiceUnit,
+  SERVICE_MAX_RESTART_SEC,
+  SERVICE_MAX_START_DELAY_SEC,
   toControllerConfigPatch,
   type ControllerServiceSpec,
   type EdgeControllerConfig,
   type ServiceDesiredAction,
+  type ServiceEnvVar,
+  type ServicePriority,
 } from "../../lib/edgeController";
 import { parsePlantTag } from "../../lib/plantTags";
-import PlcTerminal from "./PlcTerminal";
-import "./ControllerSpecModal.css";
 import { useDialogFit } from "../../lib/useDialogFit";
+import "./ControllerSpecModal.css";
+import PlcTerminal from "./PlcTerminal";
 
 /** Popups of a controller card. "hardware" opens the PLC setup wizard. */
 export type ControllerModalTab = "hardware" | "service" | "terminal";
@@ -42,6 +56,85 @@ type ControllerSpecModalProps = {
   onSaved: () => void | Promise<void>;
 };
 
+/** What the Pi last reported about the service. */
+type ServiceState =
+  | "running"
+  | "stopped"
+  | "missing"
+  | "pending"
+  | "failed"
+  | "unknown"
+  | "simulated";
+
+const STATE_ICON: Record<ServiceState, typeof PlayOutline> = {
+  running: CheckmarkCircleOutline,
+  stopped: PauseCircleOutline,
+  missing: RemoveCircleOutline,
+  pending: HourglassOutline,
+  failed: AlertCircleOutline,
+  unknown: HelpCircleOutline,
+  simulated: InformationCircleOutline,
+};
+
+/** "5 minutes ago" in the UI language. */
+function formatAgo(iso: string | undefined, lang: string): string | null {
+  if (!iso) return null;
+  const at = Date.parse(iso);
+  if (!Number.isFinite(at)) return null;
+  const sec = Math.round((at - Date.now()) / 1000);
+  const rtf = new Intl.RelativeTimeFormat(lang, { numeric: "auto" });
+  const abs = Math.abs(sec);
+  if (abs < 60) return rtf.format(sec, "second");
+  if (abs < 3600) return rtf.format(Math.round(sec / 60), "minute");
+  if (abs < 86400) return rtf.format(Math.round(sec / 3600), "hour");
+  return rtf.format(Math.round(sec / 86400), "day");
+}
+
+/** Whole seconds, clamped; keeps the typed text until the field loses focus. */
+function SecondsInput({
+  value,
+  min,
+  max,
+  disabled,
+  label,
+  onChange,
+}: {
+  value: number;
+  min: number;
+  max: number;
+  disabled?: boolean;
+  label: string;
+  onChange: (next: number) => void;
+}) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  return (
+    <span className={`ctrl-svc__num${disabled ? " is-disabled" : ""}`}>
+      <input
+        type="number"
+        inputMode="numeric"
+        min={min}
+        max={max}
+        step={1}
+        value={text}
+        disabled={disabled}
+        aria-label={label}
+        onChange={(e) => {
+          setText(e.target.value);
+          const n = Number(e.target.value);
+          if (e.target.value !== "" && Number.isFinite(n)) {
+            onChange(Math.min(max, Math.max(min, Math.round(n))));
+          }
+        }}
+        onBlur={() => setText(String(value))}
+      />
+      <span className="ctrl-svc__unit" aria-hidden>
+        s
+      </span>
+    </span>
+  );
+}
+
 export default function ControllerSpecModal({
   device,
   open,
@@ -49,15 +142,17 @@ export default function ControllerSpecModal({
   onClose,
   onSaved,
 }: ControllerSpecModalProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [expanded, setExpanded] = useState(false);
   // The expanded terminal has a fixed size; every other view fits its content.
-  const fitRef = useDialogFit({ enabled: open && !(mode === "terminal" && expanded) });
+  const fitRef = useDialogFit({
+    enabled: open && !(mode === "terminal" && expanded),
+  });
   const [draft, setDraft] = useState<EdgeControllerConfig>(() =>
-    defaultControllerConfig()
+    defaultControllerConfig(),
   );
   const [svcDraft, setSvcDraft] = useState<ControllerServiceSpec>(() =>
-    defaultControllerService()
+    defaultControllerService(),
   );
   const [customUnitEdited, setCustomUnitEdited] = useState(false);
   const [pollText, setPollText] = useState("5000");
@@ -82,7 +177,10 @@ export default function ControllerSpecModal({
     const defLabel = processTagOnOpen?.full || device.name || "Default";
     const initialSvc = parsed.service ?? defaultControllerService(defLabel);
     setSvcDraft(initialSvc);
-    setCustomUnitEdited(false);
+    // A file that no longer matches the form was edited by hand: keep it that way.
+    setCustomUnitEdited(
+      initialSvc.unit_content !== buildSystemdServiceUnit(initialSvc),
+    );
     setError(null);
     setDeployMessage(null);
     if (mode !== "terminal") {
@@ -106,7 +204,10 @@ export default function ControllerSpecModal({
   const processTag = parsePlantTag(device.config);
   const plcId = normalizePlcUnitId(draft.unit_id) || "PLC";
   const processLabel =
-    processTag?.full || processTag?.service || device.name || t("controllerPanel.processUnit");
+    processTag?.full ||
+    processTag?.service ||
+    device.name ||
+    t("controllerPanel.processUnit");
   const modalTitle =
     mode === "terminal"
       ? t("controllerPanel.modalTitleShell")
@@ -122,8 +223,15 @@ export default function ControllerSpecModal({
     });
   };
 
+  const patchEnv = (index: number, patch: Partial<ServiceEnvVar>) =>
+    patchSvc({
+      env_vars: svcDraft.env_vars.map((row, i) =>
+        i === index ? { ...row, ...patch } : row,
+      ),
+    });
+
   const buildPayloadConfig = (
-    serviceAction?: ServiceDesiredAction
+    serviceAction?: ServiceDesiredAction,
   ): EdgeControllerConfig => {
     const parsedPoll = Number.parseInt(pollText, 10);
     const prevSvc = draft.service;
@@ -139,6 +247,7 @@ export default function ControllerSpecModal({
             revision: nextRev,
             requested_at: new Date().toISOString(),
             apply_error: null,
+            sent_unit_content: svcDraft.unit_content,
           }
         : {}),
     };
@@ -162,14 +271,14 @@ export default function ControllerSpecModal({
       const cleanConfig = buildPayloadConfig();
       await updateMyDeviceConfig(
         device.id,
-        toControllerConfigPatch(cleanConfig)
+        toControllerConfigPatch(cleanConfig),
       );
       notifyDeviceUpdated(device.id);
       await onSaved();
       onClose();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : t("deviceSettings.couldNotSave")
+        err instanceof Error ? err.message : t("deviceSettings.couldNotSave"),
       );
     } finally {
       setBusy(false);
@@ -185,7 +294,7 @@ export default function ControllerSpecModal({
       const cleanConfig = buildPayloadConfig(action);
       await updateMyDeviceConfig(
         device.id,
-        toControllerConfigPatch(cleanConfig)
+        toControllerConfigPatch(cleanConfig),
       );
       setDraft(cleanConfig);
       if (cleanConfig.service) setSvcDraft(cleanConfig.service);
@@ -200,11 +309,11 @@ export default function ControllerSpecModal({
           : t("controllerPanel.svcQueuedSend", {
               unit: cleanConfig.service?.unit,
               rev: cleanConfig.service?.revision,
-            })
+            }),
       );
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : t("deviceSettings.couldNotSave")
+        err instanceof Error ? err.message : t("deviceSettings.couldNotSave"),
       );
     } finally {
       setBusy(false);
@@ -223,9 +332,51 @@ export default function ControllerSpecModal({
     URL.revokeObjectURL(url);
   };
 
-  const svcRev = svcDraft.revision ?? 0;
-  const svcApplied = svcDraft.applied_revision ?? 0;
-  const svcPending = svcRev > svcApplied && Boolean(svcDraft.desired_action);
+  // Live state: the device prop refreshes while the popup is open, so this
+  // follows the Pi's reports instead of the values from when it opened.
+  const liveSvc = parseControllerConfig(device.config).service;
+  const liveRev = liveSvc?.revision ?? 0;
+  const liveApplied = liveSvc?.applied_revision ?? 0;
+  const pending = Boolean(liveSvc?.desired_action) && liveRev > liveApplied;
+  const runtime = liveSvc?.runtime_state ?? null;
+  const svcState: ServiceState = liveSvc?.apply_error
+    ? "failed"
+    : pending
+      ? "pending"
+      : runtime === "active"
+        ? "running"
+        : runtime === "missing"
+          ? "missing"
+          : runtime === "simulated"
+            ? "simulated"
+            : runtime
+              ? "stopped"
+              : "unknown";
+  const StateIcon = STATE_ICON[svcState];
+  // Older configs have no copy of the sent file; the stored one stands in.
+  const sentContent =
+    liveSvc?.sent_unit_content ??
+    (liveApplied > 0 ? liveSvc?.unit_content : undefined);
+  const unsent = sentContent !== svcDraft.unit_content;
+  const appliedAgo = formatAgo(liveSvc?.applied_at, i18n.language);
+  const stateMeta = [
+    liveSvc?.unit || normalizeServiceUnitName(svcDraft.unit),
+    liveSvc?.runtime_enabled === true
+      ? t("controllerPanel.svcAtBoot")
+      : liveSvc?.runtime_enabled === false && runtime
+        ? t("controllerPanel.svcNotAtBoot")
+        : null,
+    liveApplied > 0 && appliedAgo
+      ? t("controllerPanel.svcAppliedRev", {
+          rev: liveApplied,
+          ago: appliedAgo,
+        })
+      : null,
+  ].filter(Boolean);
+  const formLocked = !canEdit || busy || customUnitEdited;
+  const badEnvKeys = svcDraft.env_vars.some(
+    (row) => row.key.trim() !== "" && !isValidServiceEnvKey(row.key),
+  );
 
   return createPortal(
     <div className="ctrl-modal" role="presentation">
@@ -283,191 +434,427 @@ export default function ControllerSpecModal({
             />
           ) : (
             <div className="ctrl-modal__body">
-              <div className="ctrl-modal__col">
-                <section className="ctrl-modal__card ctrl-modal__svc-grid">
-                  <label className="ctrl-modal__field">
-                    <span className="ctrl-modal__label">
-                      {t("controllerPanel.svcDisplayName")}
+              <section
+                className={`ctrl-svc__status is-${svcState}`}
+                aria-live="polite"
+              >
+                <span className="ctrl-svc__status-icon" aria-hidden>
+                  <StateIcon color="currentColor" height="20px" width="20px" />
+                </span>
+                <div className="ctrl-svc__status-text">
+                  <p className="ctrl-svc__status-title">
+                    {t(`controllerPanel.svcState.${svcState}`, {
+                      rev: liveRev,
+                      state: runtime,
+                    })}
+                  </p>
+                  {stateMeta.length > 0 ? (
+                    <p className="ctrl-svc__status-meta">
+                      {stateMeta.join(" · ")}
+                    </p>
+                  ) : null}
+                  {svcState === "failed" ? (
+                    <p className="ctrl-svc__status-error">
+                      {liveSvc?.apply_error}
+                    </p>
+                  ) : null}
+                </div>
+                {unsent ? (
+                  <span className="ctrl-svc__unsent">
+                    {t("controllerPanel.svcUnsent")}
+                  </span>
+                ) : null}
+              </section>
+
+              <fieldset
+                className="ctrl-modal__col ctrl-svc__form"
+                disabled={formLocked}
+              >
+                <section className="ctrl-modal__card ctrl-svc__section">
+                  <h3 className="ctrl-svc__title">
+                    {t("controllerPanel.svcSecService")}
+                  </h3>
+                  <div className="ctrl-svc__grid2">
+                    <label className="ctrl-modal__field">
+                      <span className="ctrl-svc__label">
+                        {t("controllerPanel.svcName")}
+                        <code className="ctrl-svc__key">Description</code>
+                      </span>
+                      <input
+                        className="ctrl-modal__input"
+                        value={svcDraft.display_name}
+                        onChange={(e) =>
+                          patchSvc({ display_name: e.target.value })
+                        }
+                      />
+                    </label>
+                    <label className="ctrl-modal__field">
+                      <span className="ctrl-svc__label">
+                        {t("controllerPanel.svcUser")}
+                        <code className="ctrl-svc__key">User</code>
+                      </span>
+                      <input
+                        className="ctrl-modal__input ctrl-modal__input--mono"
+                        value={svcDraft.user}
+                        onChange={(e) => patchSvc({ user: e.target.value })}
+                      />
+                    </label>
+                  </div>
+                </section>
+
+                <section className="ctrl-modal__card ctrl-svc__section">
+                  <h3 className="ctrl-svc__title">
+                    {t("controllerPanel.svcSecRestart")}
+                  </h3>
+                  <div className="ctrl-svc__row">
+                    <span className="ctrl-svc__label">
+                      {t("controllerPanel.svcRestartLabel")}
+                      <code className="ctrl-svc__key">Restart</code>
                     </span>
-                    <input
-                      className="ctrl-modal__input"
-                      value={svcDraft.display_name}
-                      disabled={!canEdit || busy}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        patchSvc({
-                          display_name: val,
-                          unit: slugifyServiceUnit(val),
-                        });
-                      }}
+                    <SegmentedControl<ControllerServiceSpec["restart"]>
+                      className="ctrl-svc__seg"
+                      accent
+                      disabled={formLocked}
+                      aria-label={t("controllerPanel.svcRestartLabel")}
+                      value={svcDraft.restart}
+                      onChange={(restart) => patchSvc({ restart })}
+                      options={[
+                        {
+                          value: "on-failure",
+                          label: t("controllerPanel.svcRestartOnFailure"),
+                        },
+                        {
+                          value: "always",
+                          label: t("controllerPanel.svcRestartAlways"),
+                        },
+                        {
+                          value: "no",
+                          label: t("controllerPanel.svcRestartNo"),
+                        },
+                      ]}
                     />
-                  </label>
-                  <label className="ctrl-modal__field">
-                    <span className="ctrl-modal__label">
-                      {t("controllerPanel.svcUnitName")}
+                  </div>
+                  <div className="ctrl-svc__row">
+                    <span className="ctrl-svc__label">
+                      {t("controllerPanel.svcRestartDelay")}
+                      <code className="ctrl-svc__key">RestartSec</code>
+                    </span>
+                    <SecondsInput
+                      value={svcDraft.restart_sec}
+                      min={1}
+                      max={SERVICE_MAX_RESTART_SEC}
+                      disabled={formLocked || svcDraft.restart === "no"}
+                      label={t("controllerPanel.svcRestartDelay")}
+                      onChange={(restart_sec) => patchSvc({ restart_sec })}
+                    />
+                  </div>
+                </section>
+
+                <section className="ctrl-modal__card ctrl-svc__section">
+                  <h3 className="ctrl-svc__title">
+                    {t("controllerPanel.svcSecStartup")}
+                  </h3>
+                  <label className="ctrl-svc__row">
+                    <span className="ctrl-svc__row-text">
+                      <span className="ctrl-svc__label">
+                        {t("controllerPanel.svcWaitNetwork")}
+                        <code className="ctrl-svc__key">
+                          network-online.target
+                        </code>
+                      </span>
+                      <span className="ctrl-svc__hint">
+                        {t("controllerPanel.svcWaitNetworkHint")}
+                      </span>
                     </span>
                     <input
-                      className="ctrl-modal__input ctrl-modal__input--mono"
-                      value={svcDraft.unit}
-                      disabled={!canEdit || busy}
-                      onChange={(e) => patchSvc({ unit: e.target.value })}
-                      onBlur={() =>
-                        patchSvc({
-                          unit: normalizeServiceUnitName(svcDraft.unit),
-                        })
+                      type="checkbox"
+                      className="ctrl-svc__switch"
+                      checked={svcDraft.wait_network}
+                      onChange={(e) =>
+                        patchSvc({ wait_network: e.target.checked })
                       }
                     />
                   </label>
-                  <label className="ctrl-modal__field">
-                    <span className="ctrl-modal__label">User</span>
-                    <input
-                      className="ctrl-modal__input ctrl-modal__input--mono"
-                      value={svcDraft.user}
-                      disabled={!canEdit || busy}
-                      onChange={(e) => patchSvc({ user: e.target.value })}
+                  <div className="ctrl-svc__row">
+                    <span className="ctrl-svc__row-text">
+                      <span className="ctrl-svc__label">
+                        {t("controllerPanel.svcStartDelay")}
+                        <code className="ctrl-svc__key">ExecStartPre</code>
+                      </span>
+                      <span className="ctrl-svc__hint">
+                        {t("controllerPanel.svcStartDelayHint")}
+                      </span>
+                    </span>
+                    <SecondsInput
+                      value={svcDraft.start_delay_sec}
+                      min={0}
+                      max={SERVICE_MAX_START_DELAY_SEC}
+                      disabled={formLocked}
+                      label={t("controllerPanel.svcStartDelay")}
+                      onChange={(start_delay_sec) =>
+                        patchSvc({ start_delay_sec })
+                      }
                     />
-                  </label>
-                  <label className="ctrl-modal__field">
-                    <span className="ctrl-modal__label">Restart</span>
-                    <select
-                      className="ctrl-modal__input"
-                      value={svcDraft.restart}
-                      disabled={!canEdit || busy}
-                      onChange={(e) =>
+                  </div>
+                  <div className="ctrl-svc__row">
+                    <span className="ctrl-svc__row-text">
+                      <span className="ctrl-svc__label">
+                        {t("controllerPanel.svcPriority")}
+                        <code className="ctrl-svc__key">Nice</code>
+                      </span>
+                      <span className="ctrl-svc__hint">
+                        {t("controllerPanel.svcPriorityHint")}
+                      </span>
+                    </span>
+                    <SegmentedControl<ServicePriority>
+                      className="ctrl-svc__seg"
+                      accent
+                      disabled={formLocked}
+                      aria-label={t("controllerPanel.svcPriority")}
+                      value={svcDraft.priority}
+                      onChange={(priority) => patchSvc({ priority })}
+                      options={[
+                        {
+                          value: "normal",
+                          label: t("controllerPanel.svcPriorityNormal"),
+                        },
+                        {
+                          value: "high",
+                          label: t("controllerPanel.svcPriorityHigh"),
+                        },
+                      ]}
+                    />
+                  </div>
+                </section>
+
+                <section className="ctrl-modal__card ctrl-svc__section">
+                  <div className="ctrl-svc__title-row">
+                    <h3 className="ctrl-svc__title">
+                      {t("controllerPanel.svcSecEnv")}
+                      <code className="ctrl-svc__key">Environment</code>
+                    </h3>
+                    <button
+                      type="button"
+                      className="ctrl-modal__mini-btn"
+                      onClick={() =>
                         patchSvc({
-                          restart: e.target.value as ControllerServiceSpec["restart"],
+                          env_vars: [
+                            ...svcDraft.env_vars,
+                            { key: "", value: "" },
+                          ],
                         })
                       }
                     >
-                      <option value="on-failure">on-failure</option>
-                      <option value="always">always</option>
-                      <option value="no">no</option>
-                    </select>
-                  </label>
+                      <AddOutline
+                        color="currentColor"
+                        height="12px"
+                        width="12px"
+                      />
+                      <span>{t("controllerPanel.svcEnvAdd")}</span>
+                    </button>
+                  </div>
+                  {svcDraft.env_vars.length === 0 ? (
+                    <p className="ctrl-svc__hint">
+                      {t("controllerPanel.svcEnvEmpty", {
+                        file: svcDraft.env_file,
+                      })}
+                    </p>
+                  ) : (
+                    <div className="ctrl-svc__env-list">
+                      {svcDraft.env_vars.map((row, i) => {
+                        const bad =
+                          row.key.trim() !== "" &&
+                          !isValidServiceEnvKey(row.key);
+                        return (
+                          <div className="ctrl-svc__env-row" key={i}>
+                            <input
+                              className={`ctrl-modal__input ctrl-modal__input--mono${
+                                bad ? " is-invalid" : ""
+                              }`}
+                              placeholder="NAME"
+                              aria-invalid={bad}
+                              value={row.key}
+                              onChange={(e) =>
+                                patchEnv(i, { key: e.target.value })
+                              }
+                            />
+                            <span className="ctrl-svc__eq" aria-hidden>
+                              =
+                            </span>
+                            <input
+                              className="ctrl-modal__input ctrl-modal__input--mono"
+                              placeholder={t("controllerPanel.svcEnvValue")}
+                              value={row.value}
+                              onChange={(e) =>
+                                patchEnv(i, { value: e.target.value })
+                              }
+                            />
+                            <button
+                              type="button"
+                              className="ctrl-svc__icon-btn"
+                              aria-label={t("controllerPanel.svcEnvRemove")}
+                              title={t("controllerPanel.svcEnvRemove")}
+                              onClick={() =>
+                                patchSvc({
+                                  env_vars: svcDraft.env_vars.filter(
+                                    (_, j) => j !== i,
+                                  ),
+                                })
+                              }
+                            >
+                              <CloseOutline
+                                color="currentColor"
+                                height="14px"
+                                width="14px"
+                              />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {badEnvKeys ? (
+                    <p className="ctrl-svc__warn">
+                      {t("controllerPanel.svcEnvInvalid")}
+                    </p>
+                  ) : null}
                 </section>
 
-                <section className="ctrl-modal__card ctrl-modal__svc-stack">
-                  <label className="ctrl-modal__field">
-                    <span className="ctrl-modal__label">WorkingDirectory</span>
-                    <input
-                      className="ctrl-modal__input ctrl-modal__input--mono"
-                      value={svcDraft.working_dir}
-                      disabled={!canEdit || busy}
-                      onChange={(e) => patchSvc({ working_dir: e.target.value })}
-                    />
-                  </label>
-                  <label className="ctrl-modal__field">
-                    <span className="ctrl-modal__label">ExecStart</span>
-                    <input
-                      className="ctrl-modal__input ctrl-modal__input--mono"
-                      value={svcDraft.exec_start}
-                      disabled={!canEdit || busy}
-                      onChange={(e) => patchSvc({ exec_start: e.target.value })}
-                    />
-                  </label>
-                  <label className="ctrl-modal__field">
-                    <span className="ctrl-modal__label">EnvironmentFile</span>
-                    <input
-                      className="ctrl-modal__input ctrl-modal__input--mono"
-                      value={svcDraft.env_file}
-                      disabled={!canEdit || busy}
-                      onChange={(e) => patchSvc({ env_file: e.target.value })}
-                    />
-                  </label>
-                </section>
-
-                <div className="ctrl-modal__svc-status">
-                  <span
-                    className={`ctrl-modal__svc-badge${
-                      svcDraft.apply_error
-                        ? " is-error"
-                        : svcPending
-                          ? " is-pending"
-                          : svcDraft.runtime_state === "active"
-                            ? " is-active"
-                            : ""
-                    }`}
-                  >
-                    {svcDraft.apply_error
-                      ? svcDraft.apply_error
-                      : svcPending
-                        ? t("controllerPanel.svcStatusPending", { rev: svcRev })
-                        : svcDraft.runtime_state
-                          ? `${svcDraft.runtime_state}${svcApplied > 0 ? ` · rev ${svcApplied}` : ""}`
-                          : t("controllerPanel.svcStatusDraft")}
-                  </span>
-                </div>
-              </div>
+                <details className="ctrl-modal__card ctrl-svc__section ctrl-svc__advanced">
+                  <summary className="ctrl-svc__title">
+                    {t("controllerPanel.svcSecAdvanced")}
+                  </summary>
+                  <div className="ctrl-svc__stack">
+                    <label className="ctrl-modal__field">
+                      <span className="ctrl-svc__label">
+                        {t("controllerPanel.svcUnitFile")}
+                      </span>
+                      <input
+                        className="ctrl-modal__input ctrl-modal__input--mono"
+                        value={svcDraft.unit}
+                        onChange={(e) => patchSvc({ unit: e.target.value })}
+                        onBlur={() =>
+                          patchSvc({
+                            unit: normalizeServiceUnitName(svcDraft.unit),
+                          })
+                        }
+                      />
+                    </label>
+                    <label className="ctrl-modal__field">
+                      <span className="ctrl-svc__label">
+                        {t("controllerPanel.svcProgram")}
+                        <code className="ctrl-svc__key">ExecStart</code>
+                      </span>
+                      <input
+                        className="ctrl-modal__input ctrl-modal__input--mono"
+                        value={svcDraft.exec_start}
+                        onChange={(e) =>
+                          patchSvc({ exec_start: e.target.value })
+                        }
+                      />
+                    </label>
+                    <label className="ctrl-modal__field">
+                      <span className="ctrl-svc__label">
+                        {t("controllerPanel.svcWorkingDir")}
+                        <code className="ctrl-svc__key">WorkingDirectory</code>
+                      </span>
+                      <input
+                        className="ctrl-modal__input ctrl-modal__input--mono"
+                        value={svcDraft.working_dir}
+                        onChange={(e) =>
+                          patchSvc({ working_dir: e.target.value })
+                        }
+                      />
+                    </label>
+                    <label className="ctrl-modal__field">
+                      <span className="ctrl-svc__label">
+                        {t("controllerPanel.svcEnvFile")}
+                        <code className="ctrl-svc__key">EnvironmentFile</code>
+                      </span>
+                      <input
+                        className="ctrl-modal__input ctrl-modal__input--mono"
+                        value={svcDraft.env_file}
+                        onChange={(e) => patchSvc({ env_file: e.target.value })}
+                      />
+                    </label>
+                  </div>
+                </details>
+              </fieldset>
 
               <div className="ctrl-modal__col">
                 <section className="ctrl-modal__card ctrl-modal__mapping">
                   <div className="ctrl-modal__map-head">
-                    <span className="ctrl-modal__label">
-                      /etc/systemd/system/{normalizeServiceUnitName(svcDraft.unit)}
+                    <span
+                      className="ctrl-svc__path"
+                      title={`/etc/systemd/system/${normalizeServiceUnitName(svcDraft.unit)}`}
+                    >
+                      /etc/systemd/system/
+                      {normalizeServiceUnitName(svcDraft.unit)}
                     </span>
                     <div className="ctrl-modal__svc-mini-actions">
-                      {customUnitEdited ? (
-                        <button
-                          type="button"
-                          className="ctrl-modal__mini-btn"
-                          onClick={() => {
-                            setCustomUnitEdited(false);
-                            setSvcDraft((prev) => ({
-                              ...prev,
-                              unit_content: buildSystemdServiceUnit(prev),
-                            }));
-                          }}
-                        >
-                          {t("controllerPanel.svcResetTemplate")}
-                        </button>
+                      {canEdit ? (
+                        customUnitEdited ? (
+                          <button
+                            type="button"
+                            className="ctrl-modal__mini-btn"
+                            disabled={busy}
+                            onClick={() => {
+                              setCustomUnitEdited(false);
+                              setSvcDraft((prev) => ({
+                                ...prev,
+                                unit_content: buildSystemdServiceUnit(prev),
+                              }));
+                            }}
+                          >
+                            {t("controllerPanel.svcUseForm")}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="ctrl-modal__mini-btn"
+                            disabled={busy}
+                            onClick={() => setCustomUnitEdited(true)}
+                          >
+                            {t("controllerPanel.svcEditByHand")}
+                          </button>
+                        )
                       ) : null}
                       <button
                         type="button"
                         className="ctrl-modal__mini-btn"
                         onClick={downloadUnit}
                       >
-                        <DownloadOutline color="currentColor" height="12px" width="12px" />
+                        <DownloadOutline
+                          color="currentColor"
+                          height="12px"
+                          width="12px"
+                        />
                         <span>.service</span>
                       </button>
                     </div>
                   </div>
+                  {customUnitEdited ? (
+                    <p className="ctrl-svc__hand-note">
+                      {t("controllerPanel.svcHandEdited")}
+                    </p>
+                  ) : null}
                   <textarea
-                    className="ctrl-modal__textarea"
+                    className={`ctrl-modal__textarea${
+                      customUnitEdited ? " is-editing" : ""
+                    }`}
                     value={svcDraft.unit_content}
+                    readOnly={!customUnitEdited}
                     disabled={!canEdit || busy}
                     spellCheck={false}
-                    onChange={(e) => {
-                      setCustomUnitEdited(true);
+                    aria-label={normalizeServiceUnitName(svcDraft.unit)}
+                    onChange={(e) =>
                       setSvcDraft((prev) => ({
                         ...prev,
                         unit_content: e.target.value,
-                      }));
-                    }}
+                      }))
+                    }
                   />
                 </section>
-
-                {canEdit ? (
-                  <div className="ctrl-modal__deploy-bar">
-                    <button
-                      type="button"
-                      className="ctrl-modal__deploy-btn"
-                      disabled={busy}
-                      onClick={() => void handleSendService("deploy")}
-                    >
-                      <SendOutline color="currentColor" height="14px" width="14px" />
-                      <span>{t("controllerPanel.svcSendOnly")}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="ctrl-modal__deploy-btn ctrl-modal__deploy-btn--activate"
-                      disabled={busy}
-                      onClick={() => void handleSendService("deploy_and_activate")}
-                    >
-                      <PlayOutline color="currentColor" height="14px" width="14px" />
-                      <span>{t("controllerPanel.svcSendAndActivate")}</span>
-                    </button>
-                  </div>
-                ) : null}
               </div>
             </div>
           )}
@@ -475,9 +862,14 @@ export default function ControllerSpecModal({
           {mode !== "terminal" ? (
             <div className="ctrl-modal__foot">
               <div className="ctrl-modal__foot-meta">
-                {error ? <p className="ctrl-modal__error">{error}</p> : null}
-                {deployMessage ? (
+                {error ? (
+                  <p className="ctrl-modal__error">{error}</p>
+                ) : deployMessage ? (
                   <p className="ctrl-modal__ok">{deployMessage}</p>
+                ) : canEdit ? (
+                  <p className="ctrl-svc__foot-hint">
+                    {t("controllerPanel.svcActivateHint")}
+                  </p>
                 ) : null}
               </div>
               <div className="ctrl-modal__foot-actions">
@@ -490,13 +882,48 @@ export default function ControllerSpecModal({
                   {t("common.close")}
                 </button>
                 {canEdit ? (
-                  <button
-                    type="submit"
-                    className="ctrl-modal__primary"
-                    disabled={busy}
-                  >
-                    {busy ? t("deviceSettings.saving") : t("common.save")}
-                  </button>
+                  <>
+                    <button
+                      type="submit"
+                      className="ctrl-modal__cancel"
+                      disabled={busy}
+                      title={t("controllerPanel.svcSaveDraftHint")}
+                    >
+                      {busy
+                        ? t("deviceSettings.saving")
+                        : t("controllerPanel.svcSaveDraft")}
+                    </button>
+                    <button
+                      type="button"
+                      className="ctrl-modal__secondary"
+                      disabled={busy}
+                      title={t("controllerPanel.svcSendOnlyHint")}
+                      onClick={() => void handleSendService("deploy")}
+                    >
+                      <SendOutline
+                        color="currentColor"
+                        height="14px"
+                        width="14px"
+                      />
+                      <span>{t("controllerPanel.svcSendOnly")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="ctrl-modal__primary ctrl-modal__primary--icon"
+                      disabled={busy}
+                      title={t("controllerPanel.svcActivateHint")}
+                      onClick={() =>
+                        void handleSendService("deploy_and_activate")
+                      }
+                    >
+                      <PlayOutline
+                        color="currentColor"
+                        height="14px"
+                        width="14px"
+                      />
+                      <span>{t("controllerPanel.svcSendAndActivate")}</span>
+                    </button>
+                  </>
                 ) : null}
               </div>
             </div>
@@ -504,6 +931,6 @@ export default function ControllerSpecModal({
         </form>
       </div>
     </div>,
-    document.body
+    document.body,
   );
 }
