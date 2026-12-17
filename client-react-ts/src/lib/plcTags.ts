@@ -79,6 +79,11 @@ export function plantControllerIds(
       device: d,
       unitId: parseControllerConfig(d.config).unit_id ?? "",
       bound: isControllerBound(d, credCount.get(d.id) ?? 0),
+      hasExplicitConfig:
+        Boolean(d.config?.plc_plan) ||
+        ("controller" in d.config &&
+          Boolean(d.config.controller) &&
+          typeof d.config.controller === "object"),
     }));
 
   const byDevice = new Map<string, ControllerIdInfo>();
@@ -93,7 +98,7 @@ export function plantControllerIds(
   // ones, in plant order. Devices without a controller get no number.
   for (const c of controllers) {
     if (c.unitId) continue;
-    if (!c.bound) {
+    if (!c.bound && !c.hasExplicitConfig) {
       byDevice.set(c.device.id, { id: null, assigned: false, bound: false });
       continue;
     }
@@ -106,7 +111,7 @@ export function plantControllerIds(
     const tag = tagFromString(id);
     if (!tag) continue;
     taken.push({ ownerId: c.device.id, kind: "controller", tag });
-    byDevice.set(c.device.id, { id, assigned: false, bound: true });
+    byDevice.set(c.device.id, { id, assigned: false, bound: c.bound });
   }
   return { byDevice, taken };
 }

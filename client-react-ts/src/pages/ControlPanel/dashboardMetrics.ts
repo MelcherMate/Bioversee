@@ -3,6 +3,17 @@ import {
   parseBioreactorConfig,
 } from "../../lib/bioreactorGeometry";
 import type { AccessibleDevice, DeviceCardSnapshot } from "../../lib/devices";
+import {
+  CONTROLLER_PLATFORM_BY_ID,
+  parseControllerConfig,
+  parsePiHostInfo,
+  parsePiWiring,
+  parseTerminalState,
+  type ControllerPlatformMeta,
+  type DeviceCredentialSummary,
+  type EdgeControllerConfig,
+  type PiWiringEntry,
+} from "../../lib/edgeController";
 import { MEMBRANE_ARCHITECTURE_PRESETS, parseMembraneReactorConfig } from "../../lib/membraneReactorConfig";
 import {
   fittingDisplayNameKey,
@@ -12,10 +23,44 @@ import {
 import { formatReducerCallout } from "../../lib/pipeStandards";
 import type { PlantConnection } from "../../lib/plantGraph";
 import { parsePlantTag } from "../../lib/plantTags";
+import { readDevicePlan } from "../../lib/plantWiringCloud";
+import type { PlcLiveSnapshot } from "../../lib/plcLive";
+import type { PlantControllerIds } from "../../lib/plcTags";
+import type { CloudPlan } from "../../lib/plcWiringPlan";
 
 /** Fallback when live presence isn't synced yet — keep short so cards don't linger Online. */
 export const ONLINE_MS = 45 * 1000;
 export const STALE_MS = 3 * 60 * 1000;
+
+export type ControllerHeartbeatState = "online" | "stale" | "offline" | "unbound";
+
+export type ConnectedControllerDevice = {
+  id: string;
+  tag: string | null;
+  name: string;
+  isProcessUnit: boolean;
+};
+
+export type PlantControllerRow = {
+  device: AccessibleDevice;
+  cfg: EdgeControllerConfig;
+  platform: ControllerPlatformMeta;
+  wiring: PiWiringEntry[];
+  creds: DeviceCredentialSummary[];
+  sentPlan: CloudPlan | null;
+  live: PlcLiveSnapshot | undefined;
+  latestMs: number | null;
+  heartbeat: ControllerHeartbeatState;
+  online: boolean;
+  bound: boolean;
+  hasController: boolean;
+  host: string | null;
+  lanIp: string | null;
+  rttMs: number | null;
+  plcId: string | null;
+  plcIdAssigned: boolean;
+  connectedDevices: ConnectedControllerDevice[];
+};
 
 export type ProcessAlert = {
   id: string;
@@ -30,6 +75,33 @@ export type ProcessAlert = {
     | "ph_band"
     | "turbidity_high";
   valueLabel: string;
+};
+
+export type PlantDiagnosticSeverity = "error" | "warning";
+
+export type PlantDiagnosticTarget =
+  | "controllers"
+  | "blueprint"
+  | "wiring"
+  | "service";
+
+export type PlantDiagnosticKind =
+  | ProcessAlert["kind"]
+  | "plc_offline"
+  | "plc_stale"
+  | "plc_service_error"
+  | "plc_interlock"
+  | "plc_plan_paused"
+  | "plc_unbound";
+
+export type PlantDiagnostic = {
+  id: string;
+  deviceId: string;
+  tag: string;
+  severity: PlantDiagnosticSeverity;
+  kind: PlantDiagnosticKind;
+  valueLabel: string;
+  target: PlantDiagnosticTarget;
 };
 
 export type FlowLineSummary = {
@@ -230,6 +302,314 @@ export function evaluateUnitAlerts(
   }
 
   return alerts;
+}
+
+const IPV4_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+
+function describeConnectedDevice(device: AccessibleDevice): ConnectedControllerDevice {
+  const tag = parsePlantTag(device.config);
+  return {
+    id: device.id,
+    tag: tag?.full || null,
+    name: tag?.service || device.name,
+    isProcessUnit: !isInlineFittingDevice(device),
+  };
+}
+
+export function resolvePlantUnitControllers(params: {
+  processDevices: AccessibleDevice[];
+  allDevices: AccessibleDevice[];
+  snapshots: DeviceCardSnapshot[];
+  credentials: DeviceCredentialSummary[];
+  controllerIds: PlantControllerIds;
+  liveByDevice: Record<string, PlcLiveSnapshot>;
+}): PlantControllerRow[] {
+  const {
+    processDevices,
+    allDevices,
+    snapshots,
+    credentials,
+    controllerIds,
+    liveByDevice,
+  } = params;
+
+  const snapById = new Map(snapshots.map((s) => [s.id, s]));
+  const allById = new Map(allDevices.map((d) => [d.id, d]));
+  const credsByDevice = new Map<string, DeviceCredentialSummary[]>();
+  for (const c of credentials) {
+    const list = credsByDevice.get(c.device_id) ?? [];
+    list.push(c);
+    credsByDevice.set(c.device_id, list);
+  }
+
+  return processDevices.map((device) => {
+    const cfg = parseControllerConfig(device.config);
+    const platform = CONTROLLER_PLATFORM_BY_ID[cfg.platform];
+    const wiring = parsePiWiring(device.config);
+    const creds = credsByDevice.get(device.id) ?? [];
+    const termState = parseTerminalState(device.config);
+    const piHost = parsePiHostInfo(device.config);
+    const sentPlan = readDevicePlan(device.config);
+    const live = liveByDevice[device.id];
+
+    const bound =
+      creds.length > 0 ||
+      wiring.length > 0 ||
+      Boolean(cfg.host) ||
+      Boolean(piHost.hostname);
+
+    const hasExplicitControllerObj =
+      "controller" in device.config &&
+      Boolean(device.config.controller) &&
+      typeof device.config.controller === "object";
+
+    const hasController =
+      bound ||
+      Boolean(cfg.unit_id) ||
+      Boolean(sentPlan) ||
+      hasExplicitControllerObj;
+
+    const credTimes = creds
+      .map((c) => (c.last_used_at ? Date.parse(c.last_used_at) : NaN))
+      .filter((n) => Number.isFinite(n));
+    const snapMs = snapshotLatestMs(snapById.get(device.id));
+    const liveMs = live?.lastStateAt ?? null;
+    const latestMs =
+      credTimes.length > 0 || snapMs != null || liveMs != null
+        ? Math.max(
+            ...credTimes,
+            ...(snapMs != null ? [snapMs] : []),
+            ...(liveMs != null ? [liveMs] : []),
+          )
+        : null;
+
+    let heartbeat: ControllerHeartbeatState = "unbound";
+    if (hasController) {
+      if (live?.channelSubscribed && live.presenceSynced) {
+        heartbeat = live.online ? "online" : "offline";
+      } else if (live?.online) {
+        heartbeat = "online";
+      } else if (latestMs != null) {
+        const ageMs = Date.now() - latestMs;
+        if (ageMs < ONLINE_MS) heartbeat = "online";
+        else if (ageMs < STALE_MS) heartbeat = "stale";
+        else heartbeat = "offline";
+      } else {
+        heartbeat = "offline";
+      }
+    }
+
+    const online = heartbeat === "online";
+    const host =
+      live?.hostname ||
+      termState?.hostname ||
+      piHost.hostname ||
+      cfg.host ||
+      creds[0]?.label ||
+      null;
+    const hostIpFallback =
+      cfg.host && IPV4_RE.test(cfg.host.trim()) ? cfg.host.trim() : null;
+    const lanIp =
+      live?.lanIp ||
+      termState?.lan_ip ||
+      piHost.lan_ip ||
+      cfg.lan_ip ||
+      hostIpFallback ||
+      null;
+    const rttMs = live?.online ? live.rttMs : null;
+
+    const shownId = controllerIds.byDevice.get(device.id);
+    const plcId = shownId?.id ?? cfg.unit_id ?? null;
+    const plcIdAssigned = shownId ? shownId.assigned : Boolean(cfg.unit_id);
+
+    const seenIds = new Set<string>([device.id]);
+    const anchorEntry = describeConnectedDevice(device);
+    const extraProcess: ConnectedControllerDevice[] = [];
+    const extraInline: ConnectedControllerDevice[] = [];
+
+    if (sentPlan) {
+      for (const planRow of sentPlan.rows) {
+        if (!planRow.device_id || seenIds.has(planRow.device_id)) continue;
+        seenIds.add(planRow.device_id);
+        const target = allById.get(planRow.device_id);
+        if (target) {
+          const entry = describeConnectedDevice(target);
+          if (entry.isProcessUnit) extraProcess.push(entry);
+          else extraInline.push(entry);
+        } else if (planRow.tag) {
+          extraProcess.push({
+            id: planRow.device_id,
+            tag: planRow.tag,
+            name: planRow.tag,
+            isProcessUnit: true,
+          });
+        }
+      }
+    }
+
+    return {
+      device,
+      cfg,
+      platform,
+      wiring,
+      creds,
+      sentPlan,
+      live,
+      latestMs,
+      heartbeat,
+      online,
+      bound,
+      hasController,
+      host,
+      lanIp,
+      rttMs,
+      plcId,
+      plcIdAssigned,
+      connectedDevices: [anchorEntry, ...extraProcess, ...extraInline],
+    };
+  });
+}
+
+export function isProcessUnitOnline(
+  deviceId: string,
+  snapById: Map<string, DeviceCardSnapshot>,
+  unitControllers: PlantControllerRow[],
+): boolean {
+  const own = unitControllers.find((r) => r.device.id === deviceId);
+  if (own?.hasController) {
+    return own.online;
+  }
+  const activePlanHost = unitControllers.find(
+    (r) =>
+      r.hasController &&
+      r.sentPlan?.active &&
+      r.sentPlan.rows.some((row) => row.device_id === deviceId),
+  );
+  if (activePlanHost) {
+    return activePlanHost.online;
+  }
+  return isSnapshotLive(snapById.get(deviceId));
+}
+
+export function evaluatePlantDiagnostics(
+  unitControllers: PlantControllerRow[],
+  snapById: Map<string, DeviceCardSnapshot>,
+): PlantDiagnostic[] {
+  const diagnostics: PlantDiagnostic[] = [];
+  const coveredByPlan = new Set<string>();
+
+  for (const row of unitControllers) {
+    if (!row.hasController || !row.sentPlan) continue;
+    coveredByPlan.add(row.device.id);
+    for (const planRow of row.sentPlan.rows) {
+      if (planRow.device_id) coveredByPlan.add(planRow.device_id);
+    }
+  }
+
+  for (const row of unitControllers) {
+    const unitTag = deviceDisplayTag(row.device);
+    const plcTag = row.plcId || unitTag;
+
+    if (row.hasController) {
+      if (row.heartbeat === "offline") {
+        diagnostics.push({
+          id: `${row.device.id}-plc-offline`,
+          deviceId: row.device.id,
+          tag: plcTag,
+          severity: "error",
+          kind: "plc_offline",
+          valueLabel: unitTag,
+          target: "controllers",
+        });
+      } else if (row.heartbeat === "stale") {
+        diagnostics.push({
+          id: `${row.device.id}-plc-stale`,
+          deviceId: row.device.id,
+          tag: plcTag,
+          severity: "warning",
+          kind: "plc_stale",
+          valueLabel: unitTag,
+          target: "controllers",
+        });
+      }
+
+      if (row.cfg.service?.apply_error) {
+        diagnostics.push({
+          id: `${row.device.id}-plc-svc-err`,
+          deviceId: row.device.id,
+          tag: plcTag,
+          severity: "error",
+          kind: "plc_service_error",
+          valueLabel: row.cfg.service.unit || ".service",
+          target: "service",
+        });
+      }
+
+      if (row.online && row.sentPlan && !row.sentPlan.active) {
+        diagnostics.push({
+          id: `${row.device.id}-plc-plan-paused`,
+          deviceId: row.device.id,
+          tag: plcTag,
+          severity: "warning",
+          kind: "plc_plan_paused",
+          valueLabel: row.sentPlan.setup_name || unitTag,
+          target: "wiring",
+        });
+      }
+
+      if (
+        row.online &&
+        row.live &&
+        Object.keys(row.live.interlocks).length > 0
+      ) {
+        const reasons = Array.from(
+          new Set(Object.values(row.live.interlocks)),
+        ).join(", ");
+        diagnostics.push({
+          id: `${row.device.id}-plc-interlock`,
+          deviceId: row.device.id,
+          tag: unitTag,
+          severity: "error",
+          kind: "plc_interlock",
+          valueLabel: reasons,
+          target: "blueprint",
+        });
+      }
+    } else if (!coveredByPlan.has(row.device.id)) {
+      diagnostics.push({
+        id: `${row.device.id}-plc-unbound`,
+        deviceId: row.device.id,
+        tag: unitTag,
+        severity: "warning",
+        kind: "plc_unbound",
+        valueLabel: row.device.name,
+        target: "controllers",
+      });
+    }
+
+    if (row.heartbeat !== "offline") {
+      const unitAlerts = evaluateUnitAlerts(
+        row.device,
+        snapById.get(row.device.id),
+      );
+      for (const alert of unitAlerts) {
+        diagnostics.push({
+          id: alert.id,
+          deviceId: alert.deviceId,
+          tag: alert.tag,
+          severity: alert.severity === "danger" ? "error" : "warning",
+          kind: alert.kind,
+          valueLabel: alert.valueLabel,
+          target: "blueprint",
+        });
+      }
+    }
+  }
+
+  return diagnostics.sort((a, b) => {
+    if (a.severity === b.severity) return 0;
+    return a.severity === "error" ? -1 : 1;
+  });
 }
 
 function resolveHandleSizeLabel(

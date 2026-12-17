@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowForwardOutline,
@@ -8,6 +8,7 @@ import {
 import SegmentedControl from "../../components/SegmentedControl";
 import DeviceSettingsPanel from "../../components/DeviceSettingsPanel";
 import SharePanel from "../../components/SharePanel";
+import { ToastStack, useToasts } from "../../components/Toast";
 import {
   deleteMyDevice,
   fetchDeviceCardSnapshots,
@@ -19,10 +20,13 @@ import {
   fetchPlantDeviceCredentials,
   type DeviceCredentialSummary,
 } from "../../lib/edgeController";
+import { notifyControllerStatus } from "../../lib/notifications";
+import { emitNotificationsChanged } from "../../lib/notificationsSync";
 import { DEVICES_CHANGED_EVENT, notifyDevicesChanged } from "../../lib/onboarding";
 import { isInlineFittingDevice } from "../../lib/pipeFittings";
 import { listPlantConnections, type PlantConnection } from "../../lib/plantGraph";
 import { canAdminPlant, type Plant } from "../../lib/plants";
+import { subscribePlcLive, type PlcLiveSnapshot } from "../../lib/plcLive";
 import { plantControllerIds } from "../../lib/plcTags";
 import { listPlantRoster } from "../../lib/sharing";
 import type { AppUser } from "../../lib/user";
@@ -34,8 +38,10 @@ import PlcWizard from "./PlcWizard";
 import ScadaMatrix from "./ScadaMatrix";
 import {
   buildFlowLines,
-  evaluateUnitAlerts,
-  type ProcessAlert,
+  evaluatePlantDiagnostics,
+  resolvePlantUnitControllers,
+  type ControllerHeartbeatState,
+  type PlantDiagnostic,
 } from "./dashboardMetrics";
 
 type DashboardSection = "process" | "controllers";
@@ -54,15 +60,21 @@ export default function Overview({
   onOpenBlueprint,
 }: OverviewProps) {
   const { t } = useTranslation();
+  const { toasts, push, dismiss } = useToasts();
   const plantId = plant?.id ?? null;
   const [devices, setDevices] = useState<AccessibleDevice[]>([]);
   const [snapshots, setSnapshots] = useState<DeviceCardSnapshot[]>([]);
   const [connections, setConnections] = useState<PlantConnection[]>([]);
   const [credentials, setCredentials] = useState<DeviceCredentialSummary[]>([]);
+  const [liveByDevice, setLiveByDevice] = useState<
+    Record<string, PlcLiveSnapshot>
+  >({});
   const [peopleCount, setPeopleCount] = useState<number>(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
+  const prevHeartbeatRef = useRef<Record<string, ControllerHeartbeatState>>({});
+  const statusNotifyBusyRef = useRef<Set<string>>(new Set());
 
   const [section, setSection] = useState<DashboardSection>("process");
   const [shareOpen, setShareOpen] = useState(false);
@@ -153,19 +165,137 @@ export default function Overview({
     [devices]
   );
 
+  const processDeviceIdsKey = useMemo(
+    () => processDevices.map((d) => d.id).join(","),
+    [processDevices],
+  );
+
+  useEffect(() => {
+    setLiveByDevice({});
+    prevHeartbeatRef.current = {};
+  }, [plantId]);
+
+  useEffect(() => {
+    const unsubs = processDevices.map((d) =>
+      subscribePlcLive(d.id, (snap) => {
+        setLiveByDevice((prev) => ({ ...prev, [d.id]: snap }));
+      }),
+    );
+    return () => {
+      for (const u of unsubs) u();
+    };
+  }, [processDeviceIdsKey, processDevices]);
+
   /** PLC ID of every controller card; the PLC wizard numbers new PLCs from it. */
   const controllerIds = useMemo(
     () => plantControllerIds(devices, credentials),
     [devices, credentials]
   );
 
-  const alerts = useMemo<ProcessAlert[]>(() => {
-    const out: ProcessAlert[] = [];
-    for (const dev of processDevices) {
-      out.push(...evaluateUnitAlerts(dev, snapById.get(dev.id)));
+  const unitControllers = useMemo(
+    () =>
+      resolvePlantUnitControllers({
+        processDevices,
+        allDevices: devices,
+        snapshots,
+        credentials,
+        controllerIds,
+        liveByDevice,
+      }),
+    [
+      processDevices,
+      devices,
+      snapshots,
+      credentials,
+      controllerIds,
+      liveByDevice,
+    ],
+  );
+
+  const plcControllers = useMemo(
+    () => unitControllers.filter((row) => row.hasController),
+    [unitControllers],
+  );
+
+  useEffect(() => {
+    for (const row of plcControllers) {
+      const id = row.device.id;
+      const prev = prevHeartbeatRef.current[id];
+      const next = row.heartbeat;
+      prevHeartbeatRef.current[id] = next;
+
+      const wentOffline =
+        prev === "online" && (next === "offline" || next === "stale");
+      const cameOnline =
+        (prev === "offline" || prev === "stale") && next === "online";
+      if (!wentOffline && !cameOnline) continue;
+
+      const status = wentOffline ? "offline" : "online";
+      const busyKey = `${id}:${status}`;
+      if (statusNotifyBusyRef.current.has(busyKey)) continue;
+      statusNotifyBusyRef.current.add(busyKey);
+
+      const label =
+        row.plcId ||
+        row.host ||
+        row.device.name ||
+        t("controllerPanel.processUnit");
+      const title = t(
+        wentOffline
+          ? "controllerPanel.offlineToastTitle"
+          : "controllerPanel.onlineToastTitle",
+        { name: label },
+      );
+      const detail = t(
+        wentOffline
+          ? "controllerPanel.offlineToastBody"
+          : "controllerPanel.onlineToastBody",
+      );
+
+      push(wentOffline ? "warning" : "success", title, detail);
+
+      void notifyControllerStatus({
+        deviceId: id,
+        status,
+        title,
+        body: detail,
+      })
+        .then(() => {
+          emitNotificationsChanged();
+        })
+        .catch(() => {
+          /* inbox write is best-effort; toast already shown */
+        })
+        .finally(() => {
+          window.setTimeout(() => {
+            statusNotifyBusyRef.current.delete(busyKey);
+          }, 60_000);
+        });
     }
-    return out;
-  }, [processDevices, snapById]);
+  }, [plcControllers, push, t]);
+
+  const diagnostics = useMemo<PlantDiagnostic[]>(
+    () => evaluatePlantDiagnostics(unitControllers, snapById),
+    [unitControllers, snapById],
+  );
+
+  const handleInspectDiagnostic = useCallback(
+    (diag: PlantDiagnostic) => {
+      if (diag.target === "blueprint") {
+        onOpenBlueprint(diag.deviceId);
+        return;
+      }
+      const dev = processDevices.find((d) => d.id === diag.deviceId) ?? null;
+      setSection("controllers");
+      if (diag.target === "wiring" && dev) {
+        setWizard({ device: dev });
+      } else if (diag.target === "service" && dev) {
+        setControllerTab("service");
+        setControllerDevice(dev);
+      }
+    },
+    [onOpenBlueprint, processDevices],
+  );
 
   const flowLines = useMemo(
     () => buildFlowLines(connections, devices),
@@ -209,15 +339,18 @@ export default function Overview({
 
   return (
     <div className="cp-overview">
+      <ToastStack toasts={toasts} onDismiss={dismiss} />
       <PlantInfo
         plant={plant}
         devices={devices}
         snapshots={snapshots}
+        unitControllers={unitControllers}
         connections={connections}
-        alerts={alerts}
+        diagnostics={diagnostics}
         peopleCount={peopleCount}
         onOpenShare={() => setShareOpen(true)}
         onOpenBlueprint={onOpenBlueprint}
+        onInspectDiagnostic={handleInspectDiagnostic}
       />
 
       {devices.length === 0 ? (
@@ -255,7 +388,7 @@ export default function Overview({
                     <span className="cp-seg-label">
                       <HardwareChipOutline color="currentColor" height="15px" width="15px" />
                       <span>{t("controlPanel.dashTabControllers")}</span>
-                      <span className="cp-dash-tab__count">{processDevices.length}</span>
+                      <span className="cp-dash-tab__count">{plcControllers.length}</span>
                     </span>
                   ),
                 },
@@ -346,10 +479,7 @@ export default function Overview({
               </div>
             ) : (
               <ControllersPanel
-                devices={processDevices}
-                snapshots={snapshots}
-                credentials={credentials}
-                controllerIds={controllerIds}
+                rows={plcControllers}
                 onConfigure={(dev, tab = "hardware") => {
                   if (tab === "hardware") {
                     setWizard({ device: dev });

@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import {
   AlertCircleOutline,
   CheckmarkCircleOutline,
+  CloseCircleOutline,
   GitNetworkOutline,
   PeopleOutline,
 } from "react-ionicons";
@@ -12,19 +13,22 @@ import type { Plant } from "../../lib/plants";
 import {
   deviceCapacityL,
   extractMetricMap,
-  isSnapshotLive,
-  type ProcessAlert,
+  isProcessUnitOnline,
+  type PlantControllerRow,
+  type PlantDiagnostic,
 } from "./dashboardMetrics";
 
 type PlantInfoProps = {
   plant: Plant;
   devices: AccessibleDevice[];
   snapshots: DeviceCardSnapshot[];
+  unitControllers: PlantControllerRow[];
   connections: PlantConnection[];
-  alerts: ProcessAlert[];
+  diagnostics: PlantDiagnostic[];
   peopleCount: number;
   onOpenShare: () => void;
   onOpenBlueprint: (deviceId?: string) => void;
+  onInspectDiagnostic: (diagnostic: PlantDiagnostic) => void;
 };
 
 function formatLiters(liters: number): string {
@@ -37,11 +41,13 @@ export default function PlantInfo({
   plant,
   devices,
   snapshots,
+  unitControllers,
   connections,
-  alerts,
+  diagnostics,
   peopleCount,
   onOpenShare,
   onOpenBlueprint,
+  onInspectDiagnostic,
 }: PlantInfoProps) {
   const { t } = useTranslation();
   const snapById = new Map(snapshots.map((s) => [s.id, s]));
@@ -49,7 +55,7 @@ export default function PlantInfo({
   const processUnits = devices.filter((d) => !isInlineFittingDevice(d));
   const inlineUnits = devices.length - processUnits.length;
   const liveCount = processUnits.filter((d) =>
-    isSnapshotLive(snapById.get(d.id))
+    isProcessUnitOnline(d.id, snapById, unitControllers),
   ).length;
 
   let totalCapacityL = 0;
@@ -65,6 +71,15 @@ export default function PlantInfo({
   }
   const holdupPct =
     totalCapacityL > 0 ? Math.round((totalHoldUpL / totalCapacityL) * 100) : 0;
+
+  const errorCount = diagnostics.filter((d) => d.severity === "error").length;
+  const warningCount = diagnostics.length - errorCount;
+  const healthClass =
+    errorCount > 0
+      ? "is-error"
+      : warningCount > 0
+        ? "is-warn"
+        : "is-nominal";
 
   return (
     <section
@@ -103,7 +118,11 @@ export default function PlantInfo({
         </div>
       </div>
 
-      <div className="cp-kpi-grid">
+      <div
+        className={`cp-kpi-grid${
+          diagnostics.length > 0 ? " has-diagnostics" : ""
+        }`}
+      >
         <div className="cp-kpi">
           <span className="cp-kpi__label">{t("controlPanel.dashKpiUnits")}</span>
           <span className="cp-kpi__value">
@@ -132,35 +151,85 @@ export default function PlantInfo({
         </div>
 
         <div
-          className={`cp-kpi${alerts.length > 0 ? " is-alert" : " is-nominal"}`}
+          className={`cp-kpi cp-kpi--diag ${healthClass}`}
+          role="region"
+          aria-label={t("controlPanel.dashKpiHealth")}
         >
-          <span className="cp-kpi__label">{t("controlPanel.dashKpiHealth")}</span>
-          <span className="cp-kpi__value cp-kpi__health">
-            {alerts.length > 0 ? (
-              <>
-                <AlertCircleOutline
-                  color="currentColor"
-                  height="18px"
-                  width="18px"
-                />
-                <span>{t("controlPanel.dashAlertCount", { count: alerts.length })}</span>
-              </>
-            ) : (
-              <>
+          {diagnostics.length === 0 ? (
+            <>
+              <span className="cp-kpi__label">
+                {t("controlPanel.dashKpiHealth")}
+              </span>
+              <span className="cp-kpi__value cp-kpi__health">
                 <CheckmarkCircleOutline
                   color="currentColor"
                   height="18px"
                   width="18px"
                 />
                 <span>{t("controlPanel.dashNominal")}</span>
-              </>
-            )}
-          </span>
-          <span className="cp-kpi__sub">
-            {alerts.length > 0
-              ? t("controlPanel.dashClickAlertHint")
-              : t("controlPanel.dashWithinBands")}
-          </span>
+              </span>
+              <span className="cp-kpi__sub">
+                {t("controlPanel.dashWithinBands")}
+              </span>
+            </>
+          ) : (
+            <>
+              <div className="cp-kpi__head">
+                <span className="cp-kpi__label">
+                  {t("controlPanel.dashKpiHealth")}
+                </span>
+                <div className="cp-diag-counts">
+                  {errorCount > 0 ? (
+                    <span className="cp-diag-count is-error">
+                      <CloseCircleOutline
+                        color="currentColor"
+                        height="12px"
+                        width="12px"
+                      />
+                      <span>
+                        {t("controlPanel.dashErrorCount", {
+                          count: errorCount,
+                        })}
+                      </span>
+                    </span>
+                  ) : null}
+                  {warningCount > 0 ? (
+                    <span className="cp-diag-count is-warning">
+                      <AlertCircleOutline
+                        color="currentColor"
+                        height="12px"
+                        width="12px"
+                      />
+                      <span>
+                        {t("controlPanel.dashWarningCount", {
+                          count: warningCount,
+                        })}
+                      </span>
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="cp-diag-list">
+                {diagnostics.map((diag) => (
+                  <button
+                    key={diag.id}
+                    type="button"
+                    className={`cp-diag-item is-${diag.severity}`}
+                    onClick={() => onInspectDiagnostic(diag)}
+                  >
+                    <span className="cp-diag-item__dot" aria-hidden />
+                    <span className="cp-diag-item__tag">{diag.tag}</span>
+                    <span className="cp-diag-item__text">
+                      {t(`controlPanel.alert.${diag.kind}`, {
+                        value: diag.valueLabel,
+                      })}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
         </div>
 
         <div className="cp-kpi">
@@ -171,26 +240,6 @@ export default function PlantInfo({
           </span>
         </div>
       </div>
-
-      {alerts.length > 0 ? (
-        <div className="cp-alerts" role="region" aria-label={t("controlPanel.dashKpiHealth")}>
-          {alerts.map((alert) => (
-            <button
-              key={alert.id}
-              type="button"
-              className={`cp-alert-chip is-${alert.severity}`}
-              onClick={() => onOpenBlueprint(alert.deviceId)}
-            >
-              <span className="cp-alert-chip__tag">{alert.tag}</span>
-              <span>
-                {t(`controlPanel.alert.${alert.kind}`, {
-                  value: alert.valueLabel,
-                })}
-              </span>
-            </button>
-          ))}
-        </div>
-      ) : null}
     </section>
   );
 }
