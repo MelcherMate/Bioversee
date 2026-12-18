@@ -455,6 +455,8 @@
 .ctrl-svc__grid2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* Inputs stay level when one label wraps. */
+  align-items: end;
   gap: 8px;
 }
 
@@ -496,12 +498,6 @@
   justify-content: space-between;
   gap: 12px;
   min-height: 30px;
-}
-
-.ctrl-svc__row-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
 }
 
 .ctrl-svc__hint {
@@ -698,13 +694,6 @@
   color: var(--bv-text-secondary);
 }
 
-.ctrl-svc__foot-hint {
-  margin: 0;
-  max-width: 420px;
-  font-size: 11.5px;
-  line-height: 1.4;
-  color: var(--bv-text-secondary);
-}
 
 @media (max-width: 820px) {
   .ctrl-modal__body,

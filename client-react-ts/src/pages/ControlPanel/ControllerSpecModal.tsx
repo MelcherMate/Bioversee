@@ -555,16 +555,11 @@ export default function ControllerSpecModal({
                     {t("controllerPanel.svcSecStartup")}
                   </h3>
                   <label className="ctrl-svc__row">
-                    <span className="ctrl-svc__row-text">
-                      <span className="ctrl-svc__label">
-                        {t("controllerPanel.svcWaitNetwork")}
-                        <code className="ctrl-svc__key">
-                          network-online.target
-                        </code>
-                      </span>
-                      <span className="ctrl-svc__hint">
-                        {t("controllerPanel.svcWaitNetworkHint")}
-                      </span>
+                    <span className="ctrl-svc__label">
+                      {t("controllerPanel.svcWaitNetwork")}
+                      <code className="ctrl-svc__key">
+                        network-online.target
+                      </code>
                     </span>
                     <input
                       type="checkbox"
@@ -576,14 +571,9 @@ export default function ControllerSpecModal({
                     />
                   </label>
                   <div className="ctrl-svc__row">
-                    <span className="ctrl-svc__row-text">
-                      <span className="ctrl-svc__label">
-                        {t("controllerPanel.svcStartDelay")}
-                        <code className="ctrl-svc__key">ExecStartPre</code>
-                      </span>
-                      <span className="ctrl-svc__hint">
-                        {t("controllerPanel.svcStartDelayHint")}
-                      </span>
+                    <span className="ctrl-svc__label">
+                      {t("controllerPanel.svcStartDelay")}
+                      <code className="ctrl-svc__key">ExecStartPre</code>
                     </span>
                     <SecondsInput
                       value={svcDraft.start_delay_sec}
@@ -597,14 +587,9 @@ export default function ControllerSpecModal({
                     />
                   </div>
                   <div className="ctrl-svc__row">
-                    <span className="ctrl-svc__row-text">
-                      <span className="ctrl-svc__label">
-                        {t("controllerPanel.svcPriority")}
-                        <code className="ctrl-svc__key">Nice</code>
-                      </span>
-                      <span className="ctrl-svc__hint">
-                        {t("controllerPanel.svcPriorityHint")}
-                      </span>
+                    <span className="ctrl-svc__label">
+                      {t("controllerPanel.svcPriority")}
+                      <code className="ctrl-svc__key">Nice</code>
                     </span>
                     <SegmentedControl<ServicePriority>
                       className="ctrl-svc__seg"
@@ -655,9 +640,7 @@ export default function ControllerSpecModal({
                   </div>
                   {svcDraft.env_vars.length === 0 ? (
                     <p className="ctrl-svc__hint">
-                      {t("controllerPanel.svcEnvEmpty", {
-                        file: svcDraft.env_file,
-                      })}
+                      {t("controllerPanel.svcEnvEmpty")}
                     </p>
                   ) : (
                     <div className="ctrl-svc__env-list">
@@ -866,10 +849,6 @@ export default function ControllerSpecModal({
                   <p className="ctrl-modal__error">{error}</p>
                 ) : deployMessage ? (
                   <p className="ctrl-modal__ok">{deployMessage}</p>
-                ) : canEdit ? (
-                  <p className="ctrl-svc__foot-hint">
-                    {t("controllerPanel.svcActivateHint")}
-                  </p>
                 ) : null}
               </div>
               <div className="ctrl-modal__foot-actions">
