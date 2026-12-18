@@ -792,6 +792,11 @@
     "supportDonate": "Spenden"
   },
   "wiring": {
+    "manual": {
+      "relay": "Relais",
+      "load": "Last",
+      "inputs": "Eingänge"
+    },
     "board": {
       "free": "frei",
       "signals": "{{count}} Signale",

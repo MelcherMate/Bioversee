@@ -1,6 +1,9 @@
 /**
  * Wordless, monochrome IKEA-style A4 Hardware Assembly & Wiring Manual PDF.
  *
+ * Raspberry Pi builds use the step cards in manualPages.ts (2D front views,
+ * numbered wires, wire lists). The renderer below is still used for RevPi.
+ *
  * Keeps the Bioversee company header and footer while making the pages purely
  * visual:
  *   - Page 1: Wordless tool & do/don't pictograms, large monochrome 3D isometric
@@ -20,6 +23,8 @@ import {
   shortPartCode,
   type ManualSceneKind,
 } from "./hardwareDrawings";
+import { buildPiManual } from "./manualPages";
+import type { Translate } from "./manualSteps";
 import { A4_H, A4_W, measureText, PdfDoc, truncateText, type PdfPage } from "./pdfWriter";
 
 export interface WiringManualMeta {
@@ -488,6 +493,19 @@ export function buildWiringManualPdf(
 ): Uint8Array<ArrayBuffer> {
   const date = meta.date ?? new Date().toISOString().slice(0, 10);
   const fullMeta: WiringManualMeta = { ...meta, date };
+  const title = `${meta.plantName} - ${meta.plcId} Assembly Guide`;
+
+  if (plan.platform === "raspberry_pi") {
+    const tr: Translate = (key, fallback, params) => {
+      const out = meta.t?.(key, params);
+      return out && out !== key ? out : fallback;
+    };
+    const { plantName, plcId, platformLabel } = meta;
+    return buildPiManual(plan, { plantName, plcId, platformLabel, date }, tr).toBytes({
+      title,
+      author: "Bioversee",
+    });
+  }
 
   const doc = new PdfDoc();
   renderIkeaCoverPage(doc, plan, fullMeta);
@@ -498,7 +516,7 @@ export function buildWiringManualPdf(
   drawCompanyFooters(doc.getPages(), fullMeta);
 
   return doc.toBytes({
-    title: `${meta.plantName} - ${meta.plcId} Assembly Guide`,
+    title,
     author: "Bioversee",
   });
 }

@@ -9,6 +9,8 @@
 
 import { LOGO_WORDMARK } from "../../components/BrandLogo/logoSvgs";
 
+import { zlibDeflate } from "./pdfDeflate";
+
 export const A4_W = 595.28;
 export const A4_H = 841.89;
 
@@ -160,21 +162,75 @@ function pdfLiteralBytes(bytes: number[]): string {
   return `${out})`;
 }
 
-/** Approximate Helvetica proportional character widths (in em units, 1.0 = fontSize). */
+/** Helvetica widths (1/1000 em) for ASCII 32..126, from the Adobe AFM files. */
+const HELVETICA_W = [
+  278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278,
+  556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556,
+  1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778,
+  667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556,
+  333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556,
+  556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
+];
+
+const HELVETICA_BOLD_W = [
+  278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278,
+  556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 333, 333, 584, 584, 584, 611,
+  975, 722, 722, 722, 722, 667, 611, 778, 722, 278, 556, 722, 611, 833, 722, 778,
+  667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 333, 278, 333, 584, 556,
+  333, 556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556, 278, 889, 611, 611,
+  611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584,
+];
+
+/** Widths [regular, bold] of the non-ASCII glyphs the manual prints. */
+const EXTRA_W: Record<number, [number, number]> = {
+  0x00a0: [278, 278], // no-break space
+  0x00b0: [400, 400], // °
+  0x00b1: [584, 584], // ±
+  0x00b2: [333, 333], // ²
+  0x00b3: [333, 333], // ³
+  0x00b5: [556, 611], // µ
+  0x00b7: [278, 278], // ·
+  0x00b9: [333, 333], // ¹
+  0x00d7: [584, 584], // ×
+  0x00df: [611, 611], // ß
+  0x2013: [556, 556], // –
+  0x2014: [1000, 1000], // —
+  0x2018: [222, 278], // ‘
+  0x2019: [222, 278], // ’
+  0x201c: [333, 500], // “
+  0x201d: [333, 500], // ”
+  0x201e: [333, 500], // „
+  0x2022: [350, 350], // •
+  0x2026: [1000, 1000], // …
+  0x20ac: [556, 556], // €
+  0x2212: [556, 556], // − (printed as –)
+};
+
+/** Symbol font widths of the glyphs routed to /F4. */
+const SYMBOL_W: Record<number, number> = {
+  0x03a9: 768, // Ω
+  0x2126: 768, // Ω (ohm sign)
+  0x2192: 987, // →
+  0x2190: 987, // ←
+  0x2194: 1042, // ↔
+  0x2264: 549, // ≤
+  0x2265: 549, // ≥
+  0x2248: 549, // ≈
+};
+
+/** Character width in em units (1.0 = font size). */
 function charEmWidth(cp: number, font: PdfFont): number {
   if (font === "mono") return 0.6;
-  if (font === "symbol") return 0.68;
-  const boldBoost = font === "bold" ? 1.055 : 1;
-  const ch = String.fromCodePoint(cp);
-  if ("iIl1|!.,:;'" .includes(ch)) return 0.27 * boldBoost;
-  if ("ftrj()[]{}" .includes(ch)) return 0.34 * boldBoost;
-  if (" " === ch) return 0.28 * boldBoost;
-  if ("sckvzxy-–·°²³" .includes(ch)) return 0.5 * boldBoost;
-  if ("mwMW@%—" .includes(ch)) return 0.86 * boldBoost;
-  if (ch >= "A" && ch <= "Z") return 0.68 * boldBoost;
-  if (cp >= 0x00c0 && cp <= 0x017f && ch === ch.toUpperCase()) return 0.68 * boldBoost;
-  if (ch >= "0" && ch <= "9") return 0.56 * boldBoost;
-  return 0.55 * boldBoost;
+  if (font === "symbol") return (SYMBOL_W[cp] ?? 680) / 1000;
+  const bold = font === "bold";
+  const table = bold ? HELVETICA_BOLD_W : HELVETICA_W;
+  if (cp >= 32 && cp <= 126) return table[cp - 32]! / 1000;
+  const extra = EXTRA_W[cp];
+  if (extra) return extra[bold ? 1 : 0] / 1000;
+  // Accented Latin letters are as wide as their base letter.
+  const base = String.fromCodePoint(cp).normalize("NFD").codePointAt(0) ?? 0;
+  if (base >= 32 && base <= 126) return table[base - 32]! / 1000;
+  return bold ? 0.611 : 0.556;
 }
 
 export function measureText(text: string, size: number, font: PdfFont = "regular"): number {
@@ -184,7 +240,7 @@ export function measureText(text: string, size: number, font: PdfFont = "regular
     if (cp >= 0x2080 && cp <= 0x2089) {
       total += 0.56 * size * 0.68;
     } else if (SYMBOL_BYTES[cp] !== undefined) {
-      total += 0.68 * size;
+      total += ((SYMBOL_W[cp] ?? 680) / 1000) * size;
     } else {
       total += charEmWidth(cp, font) * size;
     }
@@ -674,8 +730,11 @@ export class PdfPage {
     );
   }
 
-  /** Draws the Bioversee vector wordmark at `(x, y)` with target width `w`. */
-  bioverseeWordmark(x: number, y: number, w: number): void {
+  /**
+   * Draws the Bioversee vector wordmark at `(x, y)` with target width `w`.
+   * `accent` replaces the teal (grey for black-and-white documents).
+   */
+  bioverseeWordmark(x: number, y: number, w: number, accent = "#0D9488"): void {
     // ViewBox: -1 -2.1 433.7 75.15
     const s = w / 433.7;
     const tx: SvgTransform = { x: x + 1 * s, y: y + 2.1 * s, scale: s };
@@ -687,7 +746,7 @@ export class PdfPage {
     );
     this.svgPath(
       "M99.22 61.68A21.75 21.75 0 0 1 129.98 30.92",
-      { stroke: "#0D9488", lineWidth: 8 * s, lineCap: "round" },
+      { stroke: accent, lineWidth: 8 * s, lineCap: "round" },
       tx
     );
     this.circle(tx.x + 129.98 * s, tx.y + 30.92 * s, 5 * s, { fill: "#1D1D1F" });
@@ -695,12 +754,21 @@ export class PdfPage {
       stroke: "#1D1D1F",
       lineWidth: 6 * s,
     });
-    this.svgPath("M105.93 47.49H123.27A8.75 8.75 0 0 1 105.93 47.49Z", { fill: "#0D9488" }, tx);
+    this.svgPath("M105.93 47.49H123.27A8.75 8.75 0 0 1 105.93 47.49Z", { fill: accent }, tx);
   }
 
   toStream(): string {
     return this.ops.join("\n");
   }
+}
+
+/** Bytes as a string of the same length (one char per byte). */
+function latin1(bytes: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 8192) {
+    s += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  }
+  return s;
 }
 
 /** SVG elliptical arc -> cubic Bézier segments (W3C SVG F.6.5 / F.6.6). */
@@ -852,9 +920,9 @@ export class PdfDoc {
     const pageIds: number[] = [];
 
     for (const page of this.pages) {
-      const stream = page.toStream();
+      const packed = zlibDeflate(this.encodeAscii(page.toStream()));
       const contentId = addObj(
-        `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`
+        `<< /Length ${packed.length} /Filter /FlateDecode >>\nstream\n${latin1(packed)}\nendstream`
       );
       const pageId = addObj(
         `<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${fmt(page.width)} ${fmt(page.height)}] /Resources << /Font << /F1 ${f1Id} 0 R /F2 ${f2Id} 0 R /F3 ${f3Id} 0 R /F4 ${f4Id} 0 R >> >> /Contents ${contentId} 0 R >>`

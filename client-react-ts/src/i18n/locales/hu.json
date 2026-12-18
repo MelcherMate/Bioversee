@@ -792,6 +792,11 @@
     "supportDonate": "Adományozás"
   },
   "wiring": {
+    "manual": {
+      "relay": "Relé",
+      "load": "Terhelés",
+      "inputs": "Bemenetek"
+    },
     "board": {
       "free": "szabad",
       "signals": "{{count}} jel",
