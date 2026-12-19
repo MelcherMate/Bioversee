@@ -170,6 +170,21 @@ class NetBuilder {
   }
 }
 
+/**
+ * Step title: what the step connects, row by row as drawn from top to
+ * bottom ("Pi → ADS1115 #1 · ADS1115 #2", "RELAY → DP-101 · K-101").
+ */
+function stepTitle(scene: Scene): string {
+  const rows: string[] = [];
+  for (const row of scene.rows) {
+    const names = row
+      .map((b) => (b.heading === undefined ? b.name : b.heading))
+      .filter((n): n is string => Boolean(n));
+    if (names.length) rows.push([...new Set(names)].join(" · "));
+  }
+  return rows.join(" → ");
+}
+
 function rowsOf(scene: Scene, nets: NetBuilder): WireRow[] {
   const rows: WireRow[] = [];
   for (const net of nets.nets) {
@@ -384,7 +399,7 @@ function i2cSteps(plan: WiringPlan): ManualStep[] {
     count("mcp23017");
     steps.push({
       key: `i2c:${chunk.map((m) => m.key).join(",")}`,
-      label: ["I²C", ...chunk.map((m) => m.address ?? "").filter(Boolean)].join(" · "),
+      label: stepTitle(scene),
       parts: [...parts, ...wireParts(scene, nb)],
       focus: ["i2c"],
       scene,
@@ -444,7 +459,7 @@ function relayControlSteps(plan: WiringPlan, pins: PiPins, tr: Translate): Manua
       scene.nets = nb.nets;
       steps.push({
         key: `relay-in:${b}`,
-        label: `${name} · IN`,
+        label: stepTitle(scene),
         parts: [{ kind: "relay_board", qty: 1 }, ...wireParts(scene, nb)],
         focus: ["relay"],
         scene,
@@ -469,7 +484,7 @@ function relayControlSteps(plan: WiringPlan, pins: PiPins, tr: Translate): Manua
       scene.nets = nb.nets;
       steps.push({
         key: `relay-in:${b}:${modKey}`,
-        label: `MCP23017 ${mod.address ?? ""} → ${name}`.replace("  ", " "),
+        label: stepTitle(scene),
         parts: wireParts(scene, nb),
         focus: ["relay", "i2c"],
         scene,
@@ -542,7 +557,7 @@ function relayLoadSteps(plan: WiringPlan, tr: Translate): ManualStep[] {
     scene.nets = nb.nets;
     steps.push({
       key: `relay-out:${b}`,
-      label: `${relayName(tr, b, boards)} · NO · COM`,
+      label: stepTitle(scene),
       parts: wireParts(scene, nb),
       focus: ["relay"],
       scene,
@@ -619,7 +634,7 @@ function inputSteps(plan: WiringPlan, pins: PiPins, tr: Translate): ManualStep[]
       scene.nets = nb.nets;
       steps.push({
         key: `di:${b}`,
-        label: `${name} · 24 V`,
+        label: stepTitle(scene),
         parts: [{ kind: "relay_board", qty: 1 }, ...wireParts(scene, nb)],
         focus: ["relay"],
         scene,
@@ -649,7 +664,7 @@ function inputSteps(plan: WiringPlan, pins: PiPins, tr: Translate): ManualStep[]
       scene.nets = nb.nets;
       steps.push({
         key: `di:${b}:${modKey}`,
-        label: `MCP23017 ${mod.address ?? ""} → ${name}`.replace("  ", " "),
+        label: stepTitle(scene),
         parts: wireParts(scene, nb),
         focus: ["relay", "i2c"],
         scene,
@@ -715,7 +730,7 @@ function pwmSteps(plan: WiringPlan, pins: PiPins, tr: Translate): ManualStep[] {
   return [
     {
       key: "pwm",
-      label: "PWM → 0–10 V",
+      label: stepTitle(scene),
       parts: [{ kind: "pwm_010v", qty: rows.length }, ...wireParts(scene, nb)],
       focus: ["pwm"],
       scene,
@@ -768,7 +783,7 @@ function dacSteps(plan: WiringPlan, tr: Translate): ManualStep[] {
     scene.nets = nb.nets;
     steps.push({
       key: `dac:${mod.key}`,
-      label: `MCP4728 ${mod.address ?? ""} · 0–10 V`,
+      label: stepTitle(scene),
       parts: wireParts(scene, nb),
       focus: ["i2c"],
       scene,
@@ -829,7 +844,7 @@ function analogInputSteps(plan: WiringPlan, tr: Translate): ManualStep[] {
     scene.nets = nb.nets;
     steps.push({
       key: `ai:${mod.key}`,
-      label: `ADS1115 ${mod.address ?? ""} · 4–20 mA`,
+      label: stepTitle(scene),
       parts: [
         { kind: "transmitter", qty: n },
         { kind: "resistor", qty: n },
@@ -882,7 +897,7 @@ function oneWireSteps(plan: WiringPlan, tr: Translate): ManualStep[] {
   return [
     {
       key: "onewire",
-      label: "1-Wire · DS18B20",
+      label: stepTitle(scene),
       parts: [
         { kind: "probe", qty: rows.length },
         { kind: "resistor", qty: 1 },
@@ -915,7 +930,7 @@ export function buildPiSteps(plan: WiringPlan, tr: Translate): ManualStep[] {
     }
   }
   return [
-    { key: "pinout", label: "J8 · 40 pin", parts: [{ kind: "pi", qty: 1 }], focus: ["pi"], scene: null, rows: [], pinout: usedPins },
+    { key: "pinout", label: "Pi · J8 · 40 pin", parts: [{ kind: "pi", qty: 1 }], focus: ["pi"], scene: null, rows: [], pinout: usedPins },
     ...steps,
   ];
 }

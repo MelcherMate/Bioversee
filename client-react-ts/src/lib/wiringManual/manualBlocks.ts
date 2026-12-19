@@ -40,6 +40,11 @@ export interface Block {
   id: string;
   /** Name in the tables ("Pi", "ADS1115 #1", "RELAY 1"). */
   name: string;
+  /**
+   * Name in step titles: the plant tag for field devices, null for supplies
+   * and resistors (left out). Boards leave it unset and use `name`.
+   */
+  heading?: string | null;
   w: number;
   h: number;
   terminals: Terminal[];
@@ -607,6 +612,7 @@ export function supplyBlock(opts: {
   return {
     id: opts.id,
     name: opts.name,
+    heading: null,
     w,
     h,
     terminals,
@@ -669,6 +675,7 @@ export function resistorBlock(opts: {
   return {
     id: opts.id,
     name: opts.name,
+    heading: null,
     w,
     h,
     terminals,
@@ -737,6 +744,7 @@ export function probeBlock(opts: {
   return {
     id: opts.id,
     name: opts.name,
+    heading: opts.tag,
     w,
     h,
     terminals,
@@ -800,6 +808,7 @@ export function transmitterBlock(opts: {
   return {
     id: opts.id,
     name: opts.name,
+    heading: opts.tag,
     w,
     h,
     terminals,
@@ -857,6 +866,7 @@ export function deviceBlock(opts: {
   return {
     id: opts.id,
     name: opts.name,
+    heading: opts.tag,
     w,
     h,
     terminals,

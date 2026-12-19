@@ -179,6 +179,18 @@ function idPlate(page: PdfPage, b: Box2d, meta: ManualMeta): void {
   page.text(meta.date, b.x + 18, b.y + b.h - 11, { size: 7.5, color: GREY_DARK });
 }
 
+/** `title` cut after the last "→" or "·" that still fits, ending in "…". */
+function cutTitle(title: string, width: number, size: number): string {
+  if (measureText(title, size, "bold") <= width) return title;
+  const words = title.split(" ");
+  for (let n = words.length - 1; n > 0; n--) {
+    if (words[n - 1] !== "→" && words[n - 1] !== "·") continue;
+    const cut = `${words.slice(0, n).join(" ")} …`;
+    if (measureText(cut, size, "bold") <= width) return cut;
+  }
+  return title;
+}
+
 /** One line per step: number, label, page. The last line is the final check. */
 function drawStepIndex(page: PdfPage, b: Box2d, entries: readonly IndexEntry[]): void {
   page.roundRect(b.x, b.y, b.w, b.h, 6, { fill: PAPER, stroke: GREY_LIGHT, lineWidth: 0.9 });
@@ -195,12 +207,14 @@ function drawStepIndex(page: PdfPage, b: Box2d, entries: readonly IndexEntry[]):
     const base = y + rowH / 2 + 3.2;
     const pageText = String(e.page);
     const pw = measureText(pageText, 9, "bold");
-    if (e.label) {
-      fillTextSafe(page, e.label, tx, base, { size: 9, minSize: 7, font: "bold", maxWidth: colW - tile - pw - 30 });
+    const maxW = colW - tile - pw - 30;
+    const label = e.label ? cutTitle(e.label, maxW, 9) : "";
+    if (label) {
+      page.text(label, tx, base, { size: 9, font: "bold", color: INK, maxWidth: maxW });
     } else {
       page.checkmark(tx + 6, base - 3.2, 6, INK, 1.8);
     }
-    const lw = e.label ? measureText(e.label, 9, "bold") : 14;
+    const lw = label ? Math.min(maxW, measureText(label, 9, "bold")) : 14;
     const dotsFrom = Math.min(tx + lw + 6, x + colW - pw - 10);
     page.line(dotsFrom, base, x + colW - pw - 6, base, { stroke: GREY_LIGHT, lineWidth: 0.9, dash: [0.8, 2.6] });
     page.text(pageText, x + colW, base, { size: 9, font: "bold", color: INK, align: "right" });
@@ -498,17 +512,44 @@ function drawStepParts(page: PdfPage, card: Card, x: number, y: number, maxW: nu
   }
 }
 
+/**
+ * Step title in the card head: one line down to 10.5 pt, otherwise two
+ * lines broken after a "→" or "·" (the second line is cut with "…").
+ */
+function drawStepTitle(page: PdfPage, title: string, x: number, y: number, width: number): void {
+  const size = 10.5;
+  if (measureText(title, size, "bold") <= width) {
+    fillTextSafe(page, title, x, y + 31, { size: 12.5, minSize: size, font: "bold", maxWidth: width });
+    return;
+  }
+  const pieces: string[] = [];
+  let cur = "";
+  for (const word of title.split(" ")) {
+    cur = cur ? `${cur} ${word}` : word;
+    if (word === "→" || word === "·") {
+      pieces.push(cur);
+      cur = "";
+    }
+  }
+  if (cur) pieces.push(cur);
+  let first = "";
+  let i = 0;
+  for (; i < pieces.length; i++) {
+    const next = first ? `${first} ${pieces[i]!}` : pieces[i]!;
+    if (first && measureText(next, size, "bold") > width) break;
+    first = next;
+  }
+  const opts = { size, font: "bold" as const, color: INK, maxWidth: width };
+  page.text(first, x, y + 26, opts);
+  page.text(cutTitle(pieces.slice(i).join(" "), width, size), x, y + 39.5, opts);
+}
+
 function drawCardHead(page: PdfPage, card: Card, plan: WiringPlan, y: number): void {
   const x = MX;
   numberTile(page, x + PAD, y + PAD, 48, card.num);
   const ow = 184;
   const textW = CW - 72 - ow - PAD * 2;
-  fillTextSafe(page, card.step.label, x + 74, y + 31, {
-    size: 12.5,
-    minSize: 9,
-    font: "bold",
-    maxWidth: textW,
-  });
+  drawStepTitle(page, card.step.label, x + 74, y, textW);
   drawStepParts(page, card, x + 74, y + 48, textW);
   const ox = x + CW - PAD - ow;
   const oy = y + 7;
