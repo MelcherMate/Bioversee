@@ -1412,11 +1412,18 @@ export default function PlcWizard({
     cloud && plan && anchorId
       ? diffCloudPlans(cloud, planToCloud(plan, anchorId, cloud.active)).length
       : 0;
-  /** Controller state of a connected PLC, shown at the right of the setup bar. */
+  /**
+   * Controller state of a connected PLC, at the right of the setup bar: one
+   * chip (the number of unsent changes when there are any), then the revision.
+   */
+  const chipState = unsentCount > 0 ? "changed" : ctrlState;
   const ctrlStatus = manage ? (
     <div className="plc-wiz__ctrl-status">
-      <span className={`plc-wiz__state is-${ctrlState}`}>
-        {t(`wiring.state.${ctrlState}`)}
+      <span className={`plc-wiz__state is-${chipState}`}>
+        {plcId} ·{" "}
+        {unsentCount > 0
+          ? t("plcWizard.unsent", { count: unsentCount })
+          : t(`wiring.state.${ctrlState}`)}
       </span>
       {cloud ? (
         <span className="plc-wiz__ctrl-meta">
@@ -1424,13 +1431,13 @@ export default function PlcWizard({
           {" · "}
           {t("plcWizard.lastChange", {
             who: cloud.updated_by === "pi" ? t("plcWizard.byPi") : t("plcWizard.byWeb"),
-            time: cloud.updated_at ? new Date(cloud.updated_at).toLocaleTimeString() : "–",
+            time: cloud.updated_at
+              ? new Date(cloud.updated_at).toLocaleTimeString([], {
+                  hour: "numeric",
+                  minute: "2-digit",
+                })
+              : "–",
           })}
-        </span>
-      ) : null}
-      {unsentCount > 0 ? (
-        <span className="plc-wiz__unsent">
-          {t("plcWizard.unsent", { count: unsentCount })}
         </span>
       ) : null}
     </div>
@@ -1588,6 +1595,9 @@ export default function PlcWizard({
       ) : null}
     </div>
   ) : null;
+
+  /** The wiring step has a plan to show, print and download. */
+  const wiringReady = Boolean(planPlatform && plan && signals.length > 0);
 
   const stepWiring = !planPlatform ? (
     <div className="plc-wiz__body plc-wiz__body--form">
@@ -1751,60 +1761,6 @@ export default function PlcWizard({
               ))}
             </ul>
           </details>
-          <div className="plc-wiz__sheet-actions">
-            <button
-              type="button"
-              className="plc-wiz__btn plc-wiz__btn--guide"
-              disabled={guideBusy}
-              title={t("plcWizard.downloadGuideHint")}
-              onClick={() => void downloadGuidePdf()}
-            >
-              <svg
-                className="plc-wiz__btn-icon"
-                viewBox="0 0 16 16"
-                fill="none"
-                aria-hidden="true"
-              >
-                <path
-                  d="M3.5 2.25h6.25L13 5.5v8.25a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V3.25a1 1 0 0 1 1-1Z"
-                  stroke="currentColor"
-                  strokeWidth="1.35"
-                  strokeLinejoin="round"
-                />
-                <path
-                  d="M9.5 2.4v3.1h3.1M8 7.25v4.25m0 0-1.85-1.85M8 11.5l1.85-1.85"
-                  stroke="currentColor"
-                  strokeWidth="1.35"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-              {t("plcWizard.downloadGuide")}
-            </button>
-            <button type="button" className="plc-wiz__btn" onClick={printSheet}>
-              {t("plcWizard.print")}
-            </button>
-            <button
-              type="button"
-              className="plc-wiz__btn"
-              onClick={downloadCsv}
-            >
-              {t("wiring.csv")}
-            </button>
-            <button
-              type="button"
-              className="plc-wiz__btn"
-              disabled={!canEdit}
-              onClick={() => {
-                if (window.confirm(t("plcWizard.reassignConfirm"))) {
-                  patchData({ overrides: {}, assignments: {} });
-                  setRepack(true);
-                }
-              }}
-            >
-              {t("wiring.reset")}
-            </button>
-          </div>
         </div>
       </div>
     </div>
@@ -2356,7 +2312,63 @@ export default function PlcWizard({
           </div>
         ) : null}
 
-        <div className="ctrl-modal__foot">
+        <div className="ctrl-modal__foot plc-wiz__foot">
+          {step === 2 && wiringReady ? (
+            <div className="plc-wiz__foot-tools">
+              <button
+                type="button"
+                className="plc-wiz__btn plc-wiz__btn--guide"
+                disabled={guideBusy}
+                title={t("plcWizard.downloadGuideHint")}
+                onClick={() => void downloadGuidePdf()}
+              >
+                <svg
+                  className="plc-wiz__btn-icon"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M3.5 2.25h6.25L13 5.5v8.25a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V3.25a1 1 0 0 1 1-1Z"
+                    stroke="currentColor"
+                    strokeWidth="1.35"
+                    strokeLinejoin="round"
+                  />
+                  <path
+                    d="M9.5 2.4v3.1h3.1M8 7.25v4.25m0 0-1.85-1.85M8 11.5l1.85-1.85"
+                    stroke="currentColor"
+                    strokeWidth="1.35"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                {t("plcWizard.downloadGuide")}
+              </button>
+              <button type="button" className="plc-wiz__btn" onClick={printSheet}>
+                {t("plcWizard.print")}
+              </button>
+              <button
+                type="button"
+                className="plc-wiz__btn"
+                onClick={downloadCsv}
+              >
+                {t("wiring.csv")}
+              </button>
+              <button
+                type="button"
+                className="plc-wiz__btn"
+                disabled={!canEdit}
+                onClick={() => {
+                  if (window.confirm(t("plcWizard.reassignConfirm"))) {
+                    patchData({ overrides: {}, assignments: {} });
+                    setRepack(true);
+                  }
+                }}
+              >
+                {t("wiring.reset")}
+              </button>
+            </div>
+          ) : null}
           <div className="ctrl-modal__foot-meta">
             {error ? <p className="ctrl-modal__error">{error}</p> : null}
             {!error && notice ? (

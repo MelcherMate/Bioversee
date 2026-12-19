@@ -284,7 +284,7 @@
   display: flex;
   flex: none;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
   gap: 8px 12px;
   padding: 10px 12px;
   border-radius: 13px;
@@ -292,14 +292,22 @@
   background: var(--bv-card);
 }
 
+/* Label beside the select, so the whole bar is one centred row. */
 .plc-wiz__setup-field {
   display: flex;
-  flex-direction: column;
-  min-width: 240px;
+  align-items: center;
+  gap: 10px;
 }
 
 .plc-wiz__setup-field .ctrl-modal__label {
-  margin-bottom: 4px;
+  flex: none;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.plc-wiz__setup-field .ctrl-modal__input {
+  width: auto;
+  min-width: 240px;
 }
 
 .plc-wiz__setup-actions,
@@ -315,7 +323,6 @@
 }
 
 .plc-wiz__setup-state {
-  align-self: center;
   padding: 3px 10px;
   border-radius: 999px;
   background: var(--bv-fill);
@@ -340,7 +347,6 @@
   align-items: center;
   justify-content: flex-end;
   gap: 6px 10px;
-  align-self: center;
   margin-left: auto;
 }
 .plc-wiz__ctrl-meta {
@@ -468,11 +474,27 @@
   font-weight: 700;
 }
 
-.plc-wiz__sheet-actions {
+/* Wiring step footer: guide, print, CSV and re-assign at the left. */
+.plc-wiz__foot {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+
+.plc-wiz__foot-tools {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  padding-bottom: 4px;
+}
+
+/* The message keeps its width: with no room it moves to the next line. */
+.plc-wiz__foot-tools + .ctrl-modal__foot-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: right;
+}
+
+.plc-wiz__foot .ctrl-modal__foot-actions {
+  margin-left: auto;
 }
 
 /* Install step */
@@ -859,15 +881,6 @@
 
 
 
-.plc-wiz__unsent {
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: color-mix(in srgb, #f59e0b 16%, transparent);
-  color: color-mix(in srgb, #b45309 80%, var(--bv-text));
-  font-size: 11.5px;
-  font-weight: 700;
-}
-
 .plc-wiz__incoming {
   display: flex;
   flex-wrap: wrap;
@@ -988,7 +1001,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .plc-wiz__unsent,
   .plc-wiz__incoming,
   .plc-wiz__review-scrim,
   .plc-wiz__review {
