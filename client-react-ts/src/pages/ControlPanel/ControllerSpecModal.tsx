@@ -24,22 +24,30 @@ import {
 } from "../../lib/devices";
 import {
   buildSystemdServiceUnit,
+  DEFAULT_OFFLINE_POLICY,
   defaultControllerConfig,
   defaultControllerService,
   isValidServiceEnvKey,
   normalizePlcUnitId,
   normalizeServiceUnitName,
+  OFFLINE_MAX_GRACE_SEC,
+  OFFLINE_MIN_GRACE_SEC,
   parseControllerConfig,
+  parseDeviceOfflineBuffer,
+  parseOfflinePolicy,
   SERVICE_MAX_RESTART_SEC,
   SERVICE_MAX_START_DELAY_SEC,
   toControllerConfigPatch,
+  type ControllerOfflinePolicy,
   type ControllerServiceSpec,
   type EdgeControllerConfig,
+  type OfflineHoldMode,
   type ServiceDesiredAction,
   type ServiceEnvVar,
   type ServicePriority,
 } from "../../lib/edgeController";
 import { parsePlantTag } from "../../lib/plantTags";
+import { usePlcLive } from "../../lib/plcLive";
 import { useDialogFit } from "../../lib/useDialogFit";
 import "./ControllerSpecModal.css";
 import PlcTerminal from "./PlcTerminal";
@@ -166,6 +174,7 @@ export default function ControllerSpecModal({
   const deviceRef = useRef(device);
   deviceRef.current = device;
   const deviceId = device?.id;
+  const liveSnap = usePlcLive(open && mode !== "terminal" ? deviceId : null);
 
   useEffect(() => {
     const device = deviceRef.current;
@@ -223,6 +232,16 @@ export default function ControllerSpecModal({
     });
   };
 
+  const patchOffline = (patch: Partial<ControllerOfflinePolicy>) => {
+    setDraft((prev) => ({
+      ...prev,
+      offline: {
+        ...(prev.offline ?? DEFAULT_OFFLINE_POLICY),
+        ...patch,
+      },
+    }));
+  };
+
   const patchEnv = (index: number, patch: Partial<ServiceEnvVar>) =>
     patchSvc({
       env_vars: svcDraft.env_vars.map((row, i) =>
@@ -258,6 +277,7 @@ export default function ControllerSpecModal({
       poll_ms:
         Number.isFinite(parsedPoll) && parsedPoll >= 250 ? parsedPoll : 5000,
       service: nextService,
+      offline: parseOfflinePolicy(draft.offline),
     };
   };
 
@@ -374,6 +394,9 @@ export default function ControllerSpecModal({
       : null,
   ].filter(Boolean);
   const formLocked = !canEdit || busy || customUnitEdited;
+  const offlineDraft = draft.offline ?? DEFAULT_OFFLINE_POLICY;
+  const liveBuffer =
+    liveSnap?.offlineBuffer ?? parseDeviceOfflineBuffer(device.config);
   const badEnvKeys = svcDraft.env_vars.some(
     (row) => row.key.trim() !== "" && !isValidServiceEnvKey(row.key),
   );
@@ -765,6 +788,119 @@ export default function ControllerSpecModal({
               </fieldset>
 
               <div className="ctrl-modal__col">
+                <section className="ctrl-modal__card ctrl-svc__section">
+                  <div className="ctrl-svc__title-row">
+                    <h3 className="ctrl-svc__title">
+                      {t("controllerPanel.offlineSecTitle")}
+                      <code className="ctrl-svc__key">SQLite</code>
+                    </h3>
+                    {liveBuffer ? (
+                      <span
+                        className={`ctrl-svc__buf-pill${
+                          liveBuffer.queued > 0 ? " is-syncing" : " is-synced"
+                        }`}
+                      >
+                        {liveBuffer.queued > 0
+                          ? t("controllerPanel.offlineBufQueued", {
+                              count: liveBuffer.queued,
+                            })
+                          : t("controllerPanel.offlineBufSynced", {
+                              count: liveBuffer.flushed_total,
+                            })}
+                      </span>
+                    ) : null}
+                  </div>
+
+                  <div className="ctrl-svc__row">
+                    <span className="ctrl-svc__label">
+                      {t("controllerPanel.offlineModeLabel")}
+                    </span>
+                    <SegmentedControl<OfflineHoldMode>
+                      className="ctrl-svc__seg"
+                      accent
+                      disabled={!canEdit || busy}
+                      aria-label={t("controllerPanel.offlineModeLabel")}
+                      value={offlineDraft.mode}
+                      onChange={(mode) => patchOffline({ mode })}
+                      options={[
+                        {
+                          value: "hold",
+                          label: t("controllerPanel.offlineModeHold"),
+                        },
+                        {
+                          value: "shutdown",
+                          label: t("controllerPanel.offlineModeShutdown"),
+                        },
+                      ]}
+                    />
+                  </div>
+
+                  {offlineDraft.mode === "hold" ? (
+                    <div className="ctrl-svc__row">
+                      <span className="ctrl-svc__label">
+                        {t("controllerPanel.offlineMaxHoldLabel")}
+                      </span>
+                      <select
+                        className="ctrl-modal__input ctrl-svc__select-compact"
+                        disabled={!canEdit || busy}
+                        value={offlineDraft.max_hold_min}
+                        onChange={(e) =>
+                          patchOffline({
+                            max_hold_min: Number(e.target.value),
+                          })
+                        }
+                      >
+                        <option value={0}>
+                          {t("controllerPanel.offlineHoldUnlimited")}
+                        </option>
+                        <option value={60}>1 h</option>
+                        <option value={240}>4 h</option>
+                        <option value={720}>12 h</option>
+                        <option value={1440}>24 h</option>
+                      </select>
+                    </div>
+                  ) : (
+                    <div className="ctrl-svc__row">
+                      <span className="ctrl-svc__label">
+                        {t("controllerPanel.offlineGraceLabel")}
+                      </span>
+                      <SecondsInput
+                        value={offlineDraft.grace_sec}
+                        min={OFFLINE_MIN_GRACE_SEC}
+                        max={OFFLINE_MAX_GRACE_SEC}
+                        disabled={!canEdit || busy}
+                        label={t("controllerPanel.offlineGraceLabel")}
+                        onChange={(grace_sec) => patchOffline({ grace_sec })}
+                      />
+                    </div>
+                  )}
+
+                  <div className="ctrl-svc__row">
+                    <span className="ctrl-svc__label">
+                      {t("controllerPanel.offlineBufferCapLabel")}
+                    </span>
+                    <select
+                      className="ctrl-modal__input ctrl-svc__select-compact"
+                      disabled={!canEdit || busy}
+                      value={offlineDraft.buffer_max_rows}
+                      onChange={(e) =>
+                        patchOffline({
+                          buffer_max_rows: Number(e.target.value),
+                        })
+                      }
+                    >
+                      <option value={10000}>10,000</option>
+                      <option value={50000}>50,000</option>
+                      <option value={100000}>100,000</option>
+                      <option value={250000}>250,000</option>
+                    </select>
+                  </div>
+
+                  <p className="ctrl-svc__hint">
+                    {t("controllerPanel.offlineSafetyHint")}
+                  </p>
+                </section>
+
                 <section className="ctrl-modal__card ctrl-modal__mapping">
                   <div className="ctrl-modal__map-head">
                     <span

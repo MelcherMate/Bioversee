@@ -251,6 +251,33 @@
   line-height: 1.45;
 }
 
+.ctrl-svc__select-compact {
+  width: auto;
+  min-width: 132px;
+}
+
+.ctrl-svc__buf-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: var(--bv-fill);
+  color: var(--bv-text-secondary);
+}
+
+.ctrl-svc__buf-pill.is-syncing {
+  background: var(--bv-accent-soft);
+  color: var(--bv-accent-hover);
+}
+
+.ctrl-svc__buf-pill.is-synced {
+  background: var(--bv-fill);
+  color: var(--bv-accent);
+}
+
 .ctrl-modal__foot {
   display: flex;
   align-items: center;

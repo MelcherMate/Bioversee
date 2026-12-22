@@ -225,6 +225,41 @@ export default function ControllersPanel({
                       </span>
                     </dd>
                   </div>
+
+                  <div className="cp-ctrl-card__field">
+                    <dt>{t("controllerPanel.fieldOffline")}</dt>
+                    <dd className="cp-ctrl-card__offline-dd">
+                      <span className="cp-ctrl-card__type-val">
+                        {row.offlinePolicy.mode === "hold"
+                          ? row.offlinePolicy.max_hold_min > 0
+                            ? t("controllerPanel.offlineCardHoldTimed", {
+                                hours: Math.max(
+                                  1,
+                                  Math.round(
+                                    row.offlinePolicy.max_hold_min / 60,
+                                  ),
+                                ),
+                              })
+                            : t("controllerPanel.offlineCardHold")
+                          : t("controllerPanel.offlineCardShutdown", {
+                              sec: row.offlinePolicy.grace_sec,
+                            })}
+                      </span>
+                      {row.online && (row.offlineBuffer?.queued ?? 0) > 0 ? (
+                        <span className="cp-ctrl-card__buffer-chip is-syncing">
+                          {t("controllerPanel.offlineBackfilling", {
+                            count: row.offlineBuffer?.queued ?? 0,
+                          })}
+                        </span>
+                      ) : !row.online &&
+                        row.bound &&
+                        row.offlinePolicy.mode === "hold" ? (
+                        <span className="cp-ctrl-card__buffer-chip is-holding">
+                          {t("controllerPanel.offlineHoldingBadge")}
+                        </span>
+                      ) : null}
+                    </dd>
+                  </div>
                 </dl>
 
                 <footer className="cp-ctrl-card__actions">

@@ -5,13 +5,17 @@ import {
 import type { AccessibleDevice, DeviceCardSnapshot } from "../../lib/devices";
 import {
   CONTROLLER_PLATFORM_BY_ID,
+  DEFAULT_OFFLINE_POLICY,
   parseControllerConfig,
+  parseDeviceOfflineBuffer,
   parsePiHostInfo,
   parsePiWiring,
   parseTerminalState,
+  type ControllerOfflinePolicy,
   type ControllerPlatformMeta,
   type DeviceCredentialSummary,
   type EdgeControllerConfig,
+  type OfflineBufferReport,
   type PiWiringEntry,
 } from "../../lib/edgeController";
 import { MEMBRANE_ARCHITECTURE_PRESETS, parseMembraneReactorConfig } from "../../lib/membraneReactorConfig";
@@ -59,6 +63,8 @@ export type PlantControllerRow = {
   rttMs: number | null;
   plcId: string | null;
   plcIdAssigned: boolean;
+  offlinePolicy: ControllerOfflinePolicy;
+  offlineBuffer: OfflineBufferReport | null;
   connectedDevices: ConnectedControllerDevice[];
 };
 
@@ -462,6 +468,10 @@ export function resolvePlantUnitControllers(params: {
       }
     }
 
+    const offlinePolicy = cfg.offline ?? DEFAULT_OFFLINE_POLICY;
+    const offlineBuffer =
+      live?.offlineBuffer ?? parseDeviceOfflineBuffer(device.config);
+
     return {
       device,
       cfg,
@@ -480,6 +490,8 @@ export function resolvePlantUnitControllers(params: {
       rttMs,
       plcId,
       plcIdAssigned,
+      offlinePolicy,
+      offlineBuffer,
       connectedDevices: [anchorEntry, ...extraProcess, ...extraInline],
     };
   });

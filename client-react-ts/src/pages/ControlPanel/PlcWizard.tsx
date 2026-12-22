@@ -19,15 +19,18 @@ import {
   CONTROLLER_PLATFORMS,
   CONTROLLER_PLATFORM_BY_ID,
   CONTROLLER_PROTOCOLS,
+  DEFAULT_OFFLINE_POLICY,
   defaultControllerConfig,
   formatWireSource,
   normalizePlcUnitId,
   parseControllerConfig,
+  parseOfflinePolicy,
   parsePiWiring,
   type ControllerPlatform,
   type ControllerProtocol,
   type DeviceCredentialSummary,
   type EdgeControllerConfig,
+  type OfflineHoldMode,
   type RevPiModuleId,
 } from "../../lib/edgeController";
 import { canAdminPlant, type Plant } from "../../lib/plants";
@@ -748,6 +751,7 @@ export default function PlcWizard({
       ...(idTagValue ? { tag: controllerTagRecord(idTagValue) } : {}),
       poll_ms: Number.isFinite(poll) && poll >= 250 ? poll : 2500,
       ...(host ? { host } : {}),
+      offline: parseOfflinePolicy(ctrl.offline),
     };
   };
 
@@ -1402,6 +1406,32 @@ export default function PlcWizard({
               disabled={!canEdit || busy}
               onChange={(e) => setPollText(e.target.value)}
             />
+          </label>
+          <label className="ctrl-modal__field">
+            <span className="ctrl-modal__label">
+              {t("controllerPanel.offlineModeLabel")}
+            </span>
+            <select
+              className="ctrl-modal__input"
+              value={(ctrl.offline ?? DEFAULT_OFFLINE_POLICY).mode}
+              disabled={!canEdit || busy}
+              onChange={(e) =>
+                setCtrl((prev) => ({
+                  ...prev,
+                  offline: {
+                    ...(prev.offline ?? DEFAULT_OFFLINE_POLICY),
+                    mode: e.target.value as OfflineHoldMode,
+                  },
+                }))
+              }
+            >
+              <option value="hold">
+                {t("controllerPanel.offlineModeHold")}
+              </option>
+              <option value="shutdown">
+                {t("controllerPanel.offlineModeShutdown")}
+              </option>
+            </select>
           </label>
         </div>
       </details>

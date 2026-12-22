@@ -14,6 +14,14 @@ from bioversee_pi.agent.drivers import (
     read_sensor,
     set_actuator,
 )
+from bioversee_pi.agent.offline_store import (
+    DEFAULT_FLUSH_BATCH_SIZE,
+    OfflinePolicy,
+    OfflineStore,
+    default_offline_db_path,
+    extract_offline_policy,
+    should_enter_failsafe,
+)
 from bioversee_pi.agent.plant_control import reactor_duty
 from bioversee_pi.agent.plant_runner import PlantModeFlag, run_plant_loop
 from bioversee_pi.agent.realtime_bridge import PlcRealtimeBridge
@@ -321,6 +329,11 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
 
     # Durable history buffer (flushed periodically to Postgres sensors table)
     pending_db_readings: dict[str, dict[str, Any]] = {}
+    offline_store = OfflineStore(default_offline_db_path())
+    offline_policy = OfflinePolicy()
+    cloud_online = True
+    last_cloud_ok_mono = time.monotonic()
+    single_failsafe_active = False
 
     last_meta_digest = ""
     last_service_rev = 0
@@ -344,6 +357,24 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
 
     pty_session = LivePtySession(emit_pty_event)
 
+    def current_offline_report() -> dict[str, Any]:
+        active_policy = plant_mode.policy if plant_mode.active else offline_policy
+        holding = (
+            plant_mode.holding_offline
+            if plant_mode.active
+            else (not cloud_online and not single_failsafe_active)
+        )
+        failsafe = (
+            plant_mode.failsafe_active
+            if plant_mode.active
+            else single_failsafe_active
+        )
+        return offline_store.stats().to_report_dict(
+            policy=active_policy,
+            holding_offline=holding,
+            failsafe_active=failsafe,
+        )
+
     def build_plc_state_payload(seq_counter: int) -> dict[str, Any]:
         return {
             "seq": seq_counter,
@@ -363,6 +394,7 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
             "actual_switches": dict(actual_switches),
             "actual_sliders": dict(actual_sliders),
             "interlocks": dict(active_interlocks),
+            "offline_buffer": current_offline_report(),
         }
 
     state_seq = 0
@@ -398,9 +430,12 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
         } | {n for n in DERIVED_SWITCHES if n in wire_by_name}
         for name in all_switch_names:
             want = derived[name] if name in derived else bool(desired_switches.get(name, False))
-            safe_on, _, reason = evaluate_safety_interlocks(
-                name, want, None, latest_readings
-            )
+            if single_failsafe_active:
+                safe_on, reason = False, ("offline_failsafe" if want else None)
+            else:
+                safe_on, _, reason = evaluate_safety_interlocks(
+                    name, want, None, latest_readings
+                )
             if reason:
                 next_interlocks[name] = reason
             wire = wire_by_name.get(name)
@@ -418,9 +453,14 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
         # 2. Sliders
         for name, raw_val in list(desired_sliders.items()):
             want_lvl = float(raw_val)
-            safe_on, safe_lvl, reason = evaluate_safety_interlocks(
-                name, want_lvl > 0.0, want_lvl, latest_readings
-            )
+            if single_failsafe_active:
+                safe_on = False
+                safe_lvl: float | None = 0.0
+                reason = "offline_failsafe" if want_lvl > 0.0 else None
+            else:
+                safe_on, safe_lvl, reason = evaluate_safety_interlocks(
+                    name, want_lvl > 0.0, want_lvl, latest_readings
+                )
             if reason:
                 next_interlocks[name] = reason
             eff_lvl = round(float(safe_lvl if (safe_on and safe_lvl is not None) else 0.0), 3)
@@ -492,6 +532,14 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
                 desired_sliders[name] = float(state)
             else:
                 return
+
+            if cfg.device_id:
+                offline_store.save_single_snapshot(
+                    str(cfg.device_id),
+                    switches=desired_switches,
+                    sliders=desired_sliders,
+                    policy=offline_policy,
+                )
 
             apply_outputs_now(live_wiring())
             actual_val = (
@@ -579,12 +627,39 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
                     pass
             init_cfg = hs.get("config")
             if isinstance(init_cfg, dict):
+                extracted = extract_offline_policy(init_cfg)
+                if extracted is not None:
+                    offline_policy = extracted
                 shell.hydrate_from_cloud(
                     init_cfg.get("terminal_state"),
                     init_cfg.get("terminal_req"),
                 )
+            cloud_online = True
+            last_cloud_ok_mono = time.monotonic()
+            offline_store.save_single_snapshot(
+                str(cfg.device_id),
+                switches=desired_switches,
+                sliders=desired_sliders,
+                policy=offline_policy,
+            )
     except DevicesError as exc:
-        log.warning("Initial cloud handshake deferred: %s", exc)
+        cloud_online = False
+        last_cloud_ok_mono = time.monotonic()
+        cached_init = offline_store.load_single_snapshot(str(cfg.device_id))
+        if cached_init is not None:
+            cached_sw, cached_sl, cached_policy = cached_init
+            offline_policy = cached_policy
+            desired_switches.update(cached_sw)
+            desired_sliders.update(cached_sl)
+            log.info(
+                "Initial cloud handshake offline (%s) — restored %d switches & %d sliders from local cache (policy=%s)",
+                exc,
+                len(cached_sw),
+                len(cached_sl),
+                offline_policy.mode,
+            )
+        else:
+            log.warning("Initial cloud handshake deferred: %s", exc)
 
     apply_outputs_now(live_wiring())
 
@@ -633,7 +708,8 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
         return out
 
     plant_task = asyncio.create_task(
-        run_plant_loop(settings, lambda: cfg, plant_mode), name="plant-runner"
+        run_plant_loop(settings, lambda: cfg, plant_mode, store=offline_store),
+        name="plant-runner",
     )
     try:
         while True:
@@ -734,7 +810,22 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
                 last_slow_sensor_mono = now_mono
                 slow_sensor_task = asyncio.create_task(_read_slow_sensors(slow_wires))
 
-            # 2. Enforce local safety interlocks & closed-loop readback on every 40ms scan
+            # 2. Enforce local safety interlocks, offline policy & closed-loop readback on every 40ms scan
+            if not plant_mode.active and not cloud_online:
+                next_fs = should_enter_failsafe(
+                    offline_policy, now_mono - last_cloud_ok_mono
+                )
+                if next_fs != single_failsafe_active:
+                    single_failsafe_active = next_fs
+                    if next_fs:
+                        log.warning(
+                            "Offline policy (%s) reached limit after %.0f s: switching single-device outputs off",
+                            offline_policy.mode,
+                            now_mono - last_cloud_ok_mono,
+                        )
+            elif single_failsafe_active:
+                single_failsafe_active = False
+
             if apply_outputs_now(live_wiring()):
                 significant_change = True
 
@@ -764,21 +855,42 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
                 if need_secret:
                     last_secret_retry_mono = now_mono
 
+                dev_id_str = str(cfg.device_id)
                 readings_batch = list(pending_db_readings.values())
                 pending_db_readings.clear()
 
-                include_term_hb = (now_mono - last_term_hb_mono) >= 15.0
+                single_backlog = await asyncio.to_thread(
+                    offline_store.count_queued, "single", device_id=dev_id_str
+                )
+                if single_backlog > 0 and readings_batch:
+                    # Enqueue behind backlog so timestamps flush in strict chronological order.
+                    await asyncio.to_thread(
+                        offline_store.enqueue_readings,
+                        "single",
+                        readings_batch,
+                        default_device_id=dev_id_str,
+                        max_rows=offline_policy.buffer_max_rows,
+                    )
+                    readings_batch = []
+
+                include_term_hb = (now_mono - last_term_hb_mono) >= 15.0 or not cloud_online
                 cfg_patch = (
                     {
                         "terminal_state": shell.state_payload(
                             cfg.controller.platform
-                        )
+                        ),
+                        "pi": {
+                            "offline_buffer": await asyncio.to_thread(
+                                current_offline_report
+                            ),
+                        },
                     }
                     if include_term_hb
                     else None
                 )
 
                 actuators_bundle: dict[str, Any] = {}
+                sync_succeeded = False
                 if supports_sync_action:
                     try:
                         sync_payload: dict[str, Any] = {
@@ -794,13 +906,30 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
                             cfg.api_key,  # type: ignore[arg-type]
                             sync_payload,
                         )
+                        sync_succeeded = True
+                        readings_batch = []
                         if include_term_hb:
                             last_term_hb_mono = now_mono
                     except DevicesError as exc:
                         if "Unknown action" in str(exc):
                             supports_sync_action = False
                         else:
-                            log.warning("Cloud sync failed: %s", exc)
+                            if cloud_online:
+                                log.warning(
+                                    "Cloud sync unreachable (buffering locally, policy=%s): %s",
+                                    offline_policy.mode,
+                                    exc,
+                                )
+                            cloud_online = False
+                            if readings_batch:
+                                await asyncio.to_thread(
+                                    offline_store.enqueue_readings,
+                                    "single",
+                                    readings_batch,
+                                    default_device_id=dev_id_str,
+                                    max_rows=offline_policy.buffer_max_rows,
+                                )
+                                readings_batch = []
 
                 if not supports_sync_action:
                     if readings_batch:
@@ -810,8 +939,17 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
                                 cfg.api_key,  # type: ignore[arg-type]
                                 {"action": "sensors", "readings": readings_batch},
                             )
+                            readings_batch = []
                         except DevicesError as exc:
-                            log.warning("Ingest sensors failed: %s", exc)
+                            log.warning("Ingest sensors failed (buffering locally): %s", exc)
+                            await asyncio.to_thread(
+                                offline_store.enqueue_readings,
+                                "single",
+                                readings_batch,
+                                default_device_id=dev_id_str,
+                                max_rows=offline_policy.buffer_max_rows,
+                            )
+                            readings_batch = []
                     try:
                         actuators_bundle = await pi_ingest(
                             settings,
@@ -822,9 +960,11 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
                                 or not bridge.verifier.has_secret,
                             },
                         )
+                        sync_succeeded = True
                     except DevicesError as exc:
+                        cloud_online = False
                         log.warning("Fetch actuators failed: %s", exc)
-                    if cfg_patch:
+                    if cfg_patch and sync_succeeded:
                         try:
                             cfg_res = await pi_ingest(
                                 settings,
@@ -840,6 +980,50 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
                                 )
                         except DevicesError:
                             pass
+
+                if sync_succeeded:
+                    if not cloud_online:
+                        log.info("Cloud connection restored for device %s", dev_id_str)
+                    cloud_online = True
+                    last_cloud_ok_mono = now_mono
+                    single_failsafe_active = False
+
+                    # Drain up to 3 FIFO chunks (750 readings) per cycle after reconnect
+                    for _ in range(3):
+                        queued_batch = await asyncio.to_thread(
+                            offline_store.peek_batch,
+                            "single",
+                            limit=DEFAULT_FLUSH_BATCH_SIZE,
+                            device_id=dev_id_str,
+                        )
+                        if not queued_batch:
+                            break
+                        try:
+                            await pi_ingest(
+                                settings,
+                                cfg.api_key,  # type: ignore[arg-type]
+                                {
+                                    "action": "sensors",
+                                    "readings": [
+                                        {
+                                            "name": r.name,
+                                            "value": r.value,
+                                            "created_at": r.created_at,
+                                        }
+                                        for r in queued_batch
+                                    ],
+                                },
+                            )
+                        except DevicesError as exc:
+                            log.warning(
+                                "Single-device backlog flush deferred (%d rows): %s",
+                                len(queued_batch),
+                                exc,
+                            )
+                            break
+                        await asyncio.to_thread(
+                            offline_store.ack_batch, [r.id for r in queued_batch]
+                        )
 
                 if isinstance(actuators_bundle, dict):
                     if isinstance(actuators_bundle.get("live_secret"), str):
@@ -865,6 +1049,9 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
                     terminal_req = actuators_bundle.get("terminal_req")
                     cfg_obj = actuators_bundle.get("config")
                     if isinstance(cfg_obj, dict):
+                        extracted_pol = extract_offline_policy(cfg_obj)
+                        if extracted_pol is not None:
+                            offline_policy = extracted_pol
                         shell.hydrate_from_cloud(
                             cfg_obj.get("terminal_state"),
                             cfg_obj.get("terminal_req"),
@@ -875,6 +1062,15 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
                             cfg_obj.get("controller"), dict
                         ):
                             remote_service_spec = cfg_obj["controller"].get("service")
+
+                    if sync_succeeded:
+                        await asyncio.to_thread(
+                            offline_store.save_single_snapshot,
+                            dev_id_str,
+                            switches=desired_switches,
+                            sliders=desired_sliders,
+                            policy=offline_policy,
+                        )
 
                     last_service_rev = await _handle_remote_service_spec(
                         settings,
@@ -921,6 +1117,7 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
         await pty_session.close(emit_exit=True)
         await bridge.stop()
         await close_ingest_client()
+        offline_store.close()
 
 
 def main() -> None:

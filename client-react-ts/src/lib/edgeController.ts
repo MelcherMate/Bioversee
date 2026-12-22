@@ -36,6 +36,51 @@ export type ServicePriority = "normal" | "high";
 
 export type ServiceEnvVar = { key: string; value: string };
 
+export type OfflineHoldMode = "hold" | "shutdown";
+
+export type ControllerOfflinePolicy = {
+  /** "hold" keeps running local closed-loop control & safety interlocks; "shutdown" turns loads off after grace_sec. */
+  mode: OfflineHoldMode;
+  /** Seconds without cloud contact before safe shutdown (10..3600). */
+  grace_sec: number;
+  /** Max minutes to hold autonomously in "hold" mode (0 = unlimited). */
+  max_hold_min: number;
+  /** Max sensor readings stored in the Pi's local SQLite ring buffer (200..250000). */
+  buffer_max_rows: number;
+};
+
+export type OfflineBufferReport = {
+  queued: number;
+  single_queued: number;
+  plant_queued: number;
+  oldest_at: string | null;
+  newest_at: string | null;
+  dropped_total: number;
+  flushed_total: number;
+  last_flush_at: string | null;
+  db_bytes: number;
+  policy_mode: OfflineHoldMode;
+  grace_sec: number;
+  max_hold_min: number;
+  buffer_max_rows: number;
+  holding_offline: boolean;
+  failsafe_active: boolean;
+  reported_at: string | null;
+};
+
+export const OFFLINE_MIN_GRACE_SEC = 10;
+export const OFFLINE_MAX_GRACE_SEC = 3600;
+export const OFFLINE_MAX_HOLD_MIN = 10080;
+export const OFFLINE_MIN_BUFFER_ROWS = 200;
+export const OFFLINE_MAX_BUFFER_ROWS = 250000;
+
+export const DEFAULT_OFFLINE_POLICY: ControllerOfflinePolicy = {
+  mode: "hold",
+  grace_sec: 120,
+  max_hold_min: 0,
+  buffer_max_rows: 50000,
+};
+
 /** Longest start delay: systemd counts it against the 90 s start timeout. */
 export const SERVICE_MAX_START_DELAY_SEC = 60;
 export const SERVICE_MAX_RESTART_SEC = 600;
@@ -115,6 +160,7 @@ export type EdgeControllerConfig = {
   poll_ms?: number;
   notes?: string;
   service?: ControllerServiceSpec;
+  offline?: ControllerOfflinePolicy;
 };
 
 export type DeviceCredentialSummary = {
@@ -508,6 +554,104 @@ function parseControllerTag(raw: unknown, unitId: string): PlantDeviceTag | unde
   return stored?.service ? { ...fromId, service: stored.service } : fromId;
 }
 
+export function parseOfflinePolicy(
+  raw: unknown,
+): ControllerOfflinePolicy {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { ...DEFAULT_OFFLINE_POLICY };
+  }
+  const o = raw as Record<string, unknown>;
+  const mode: OfflineHoldMode = o.mode === "shutdown" ? "shutdown" : "hold";
+  return {
+    mode,
+    grace_sec: clampInt(
+      o.grace_sec,
+      OFFLINE_MIN_GRACE_SEC,
+      OFFLINE_MAX_GRACE_SEC,
+      DEFAULT_OFFLINE_POLICY.grace_sec,
+    ),
+    max_hold_min: clampInt(
+      o.max_hold_min,
+      0,
+      OFFLINE_MAX_HOLD_MIN,
+      DEFAULT_OFFLINE_POLICY.max_hold_min,
+    ),
+    buffer_max_rows: clampInt(
+      o.buffer_max_rows,
+      OFFLINE_MIN_BUFFER_ROWS,
+      OFFLINE_MAX_BUFFER_ROWS,
+      DEFAULT_OFFLINE_POLICY.buffer_max_rows,
+    ),
+  };
+}
+
+export function parseOfflineBufferReport(
+  raw: unknown,
+): OfflineBufferReport | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const o = raw as Record<string, unknown>;
+  if (typeof o.queued !== "number" || !Number.isFinite(o.queued)) return null;
+  return {
+    queued: Math.max(0, Math.round(o.queued)),
+    single_queued:
+      typeof o.single_queued === "number" && Number.isFinite(o.single_queued)
+        ? Math.max(0, Math.round(o.single_queued))
+        : 0,
+    plant_queued:
+      typeof o.plant_queued === "number" && Number.isFinite(o.plant_queued)
+        ? Math.max(0, Math.round(o.plant_queued))
+        : 0,
+    oldest_at: typeof o.oldest_at === "string" ? o.oldest_at : null,
+    newest_at: typeof o.newest_at === "string" ? o.newest_at : null,
+    dropped_total:
+      typeof o.dropped_total === "number" && Number.isFinite(o.dropped_total)
+        ? Math.max(0, Math.round(o.dropped_total))
+        : 0,
+    flushed_total:
+      typeof o.flushed_total === "number" && Number.isFinite(o.flushed_total)
+        ? Math.max(0, Math.round(o.flushed_total))
+        : 0,
+    last_flush_at: typeof o.last_flush_at === "string" ? o.last_flush_at : null,
+    db_bytes:
+      typeof o.db_bytes === "number" && Number.isFinite(o.db_bytes)
+        ? Math.max(0, Math.round(o.db_bytes))
+        : 0,
+    policy_mode: o.policy_mode === "shutdown" ? "shutdown" : "hold",
+    grace_sec: clampInt(
+      o.grace_sec,
+      OFFLINE_MIN_GRACE_SEC,
+      OFFLINE_MAX_GRACE_SEC,
+      DEFAULT_OFFLINE_POLICY.grace_sec,
+    ),
+    max_hold_min: clampInt(
+      o.max_hold_min,
+      0,
+      OFFLINE_MAX_HOLD_MIN,
+      DEFAULT_OFFLINE_POLICY.max_hold_min,
+    ),
+    buffer_max_rows: clampInt(
+      o.buffer_max_rows,
+      OFFLINE_MIN_BUFFER_ROWS,
+      OFFLINE_MAX_BUFFER_ROWS,
+      DEFAULT_OFFLINE_POLICY.buffer_max_rows,
+    ),
+    holding_offline: Boolean(o.holding_offline),
+    failsafe_active: Boolean(o.failsafe_active),
+    reported_at: typeof o.reported_at === "string" ? o.reported_at : null,
+  };
+}
+
+export function parseDeviceOfflineBuffer(
+  config: Record<string, unknown> | undefined,
+): OfflineBufferReport | null {
+  if (!config || typeof config !== "object") return null;
+  const piRaw = config.pi;
+  if (!piRaw || typeof piRaw !== "object" || Array.isArray(piRaw)) return null;
+  return parseOfflineBufferReport(
+    (piRaw as Record<string, unknown>).offline_buffer,
+  );
+}
+
 export function defaultControllerConfig(
   platform: ControllerPlatform = "raspberry_pi"
 ): EdgeControllerConfig {
@@ -517,6 +661,7 @@ export function defaultControllerConfig(
     modules: [...meta.defaultModules],
     protocol: meta.defaultProtocol,
     poll_ms: 2500,
+    offline: { ...DEFAULT_OFFLINE_POLICY },
   };
 }
 
@@ -554,6 +699,7 @@ export function parseControllerConfig(
       : base.poll_ms;
   const notes = typeof raw.notes === "string" ? raw.notes.trim() : undefined;
   const service = parseControllerService(raw.service);
+  const offline = parseOfflinePolicy(raw.offline);
   return {
     platform,
     modules: modules.length > 0 ? modules : base.modules,
@@ -565,6 +711,7 @@ export function parseControllerConfig(
     poll_ms,
     ...(notes ? { notes } : {}),
     ...(service ? { service } : {}),
+    offline,
   };
 }
 

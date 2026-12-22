@@ -1,5 +1,9 @@
 import { useEffect, useState } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
+import {
+  parseOfflineBufferReport,
+  type OfflineBufferReport,
+} from "./edgeController";
 import { supabase } from "./supabase";
 
 export type InterlockReason = "dry_tank" | "over_tmp" | "overheat" | string;
@@ -42,6 +46,7 @@ export type PlcLiveSnapshot = {
   interlocks: Record<string, InterlockReason>;
   pendingCmds: Record<string, { desired: boolean | number; sentAt: number }>;
   lastAck: PlcIoAck | null;
+  offlineBuffer: OfflineBufferReport | null;
 };
 
 export type PtyReadyEvent = {
@@ -167,6 +172,7 @@ function initialSnapshot(deviceId: string): PlcLiveSnapshot {
     interlocks: {},
     pendingCmds: {},
     lastAck: null,
+    offlineBuffer: null,
   };
 }
 
@@ -411,6 +417,8 @@ function getOrCreateHub(deviceId: string): PlcHub {
         }
       }
 
+      const liveOfflineBuf = parseOfflineBufferReport(p.offline_buffer);
+
       hub.snapshot = {
         ...hub.snapshot,
         lastStateAt: Date.now(),
@@ -446,6 +454,7 @@ function getOrCreateHub(deviceId: string): PlcHub {
         desiredSliders,
         actualSliders,
         interlocks,
+        ...(liveOfflineBuf ? { offlineBuffer: liveOfflineBuf } : {}),
       };
       notifyHub(hub);
     })

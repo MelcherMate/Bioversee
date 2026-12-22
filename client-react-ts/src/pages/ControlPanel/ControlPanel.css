@@ -1992,6 +1992,35 @@
   box-shadow: 0 0 0 3px var(--bv-accent-muted);
 }
 
+.cp-ctrl-card__offline-dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.cp-ctrl-card__buffer-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+.cp-ctrl-card__buffer-chip.is-syncing {
+  background: var(--bv-accent-soft);
+  color: var(--bv-accent-hover);
+}
+
+.cp-ctrl-card__buffer-chip.is-holding {
+  background: var(--bv-fill);
+  border: 1px solid var(--bv-line);
+  color: var(--bv-text-secondary);
+}
+
 .cp-ctrl-card__badge.is-offline {
   background: color-mix(in srgb, var(--bv-danger) 12%, transparent);
   color: var(--bv-danger);

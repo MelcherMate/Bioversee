@@ -183,15 +183,38 @@ Deno.serve(async (req) => {
       const allowed = new Set(plantDevices.ids);
       const readings = Array.isArray(body.readings) ? body.readings : [];
       let inserted = 0;
+      let skippedDeleted = 0;
       const byDevice = new Map<string, unknown[]>();
+      const unknownTargets = new Set<string>();
       for (const r of readings as { device_id?: string }[]) {
         const target = String(r?.device_id ?? "");
+        if (!target) {
+          return json({ ok: false, error: "Each plant reading needs device_id" }, 400);
+        }
         if (!allowed.has(target)) {
-          return json({ ok: false, error: "Reading for a device outside this plant" }, 403);
+          unknownTargets.add(target);
+          continue;
         }
         const list = byDevice.get(target) ?? [];
         list.push(r);
         byDevice.set(target, list);
+      }
+      if (unknownTargets.size > 0) {
+        // Distinguish devices deleted while the controller was offline (safe to skip)
+        // from devices belonging to another plant (403 Forbidden).
+        const { data: existingForeign, error: checkErr } = await supabase
+          .from("devices")
+          .select("id")
+          .in("id", [...unknownTargets]);
+        if (checkErr) {
+          return json({ ok: false, error: checkErr.message }, 500);
+        }
+        if ((existingForeign ?? []).length > 0) {
+          return json({ ok: false, error: "Reading for a device outside this plant" }, 403);
+        }
+        skippedDeleted = readings.filter(
+          (r) => unknownTargets.has(String((r as { device_id?: string })?.device_id ?? "")),
+        ).length;
       }
       for (const [target, list] of byDevice) {
         const res = await insertReadings(supabase, target, list);
@@ -200,7 +223,14 @@ Deno.serve(async (req) => {
         }
         inserted += res.count;
       }
-      return json({ ok: true, inserted }, 200);
+      return json(
+        {
+          ok: true,
+          inserted,
+          ...(skippedDeleted > 0 ? { skipped_deleted: skippedDeleted } : {}),
+        },
+        200,
+      );
     }
     return json({ ok: false, error: `Unknown action: ${action}` }, 400);
   } catch (err) {
@@ -301,25 +331,39 @@ async function insertReadings(
   }
 
   const rows = readings.map(
-    (r: { name?: string; value?: number; created_at?: string }) => ({
-      device_id: deviceId,
-      name: String(r.name ?? ""),
-      value: Number(r.value),
-      user_id: null,
-      ...(r.created_at ? { created_at: r.created_at, updated_at: r.created_at } : {}),
-    }),
+    (r: { name?: string; value?: number; created_at?: string }) => {
+      let validIso: string | undefined;
+      if (typeof r.created_at === "string" && r.created_at.trim()) {
+        const ms = Date.parse(r.created_at);
+        if (!Number.isNaN(ms)) {
+          validIso = new Date(ms).toISOString();
+        }
+      }
+      return {
+        device_id: deviceId,
+        name: String(r.name ?? ""),
+        value: Number(r.value),
+        user_id: null,
+        ...(validIso ? { created_at: validIso, updated_at: validIso } : {}),
+      };
+    },
   );
 
   for (const row of rows) {
-    if (!row.name || Number.isNaN(row.value)) {
+    if (!row.name || !Number.isFinite(row.value)) {
       return { error: "Each reading needs name and numeric value", status: 400 };
     }
   }
 
-  const { error } = await supabase.from("sensors").insert(rows);
-  if (error) {
-    console.error("sensors insert", error);
-    return { error: error.message, status: 500 };
+  const CHUNK_SIZE = 500;
+  for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
+    const { error } = await supabase
+      .from("sensors")
+      .insert(rows.slice(i, i + CHUNK_SIZE));
+    if (error) {
+      console.error("sensors insert", error);
+      return { error: error.message, status: 500 };
+    }
   }
   return { count: rows.length };
 }
