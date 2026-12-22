@@ -1,4 +1,8 @@
-import { insertSensorReadingsBulk, insertSliderState, insertSwitchState } from "./actuators";
+import {
+  insertSensorReadingsBulk,
+  insertSliderStatesBulk,
+  insertSwitchStatesBulk,
+} from "./actuators";
 import type { DeviceType } from "./devices";
 import { listMyDevices } from "./devices";
 import { mergeUserPreferences } from "./userSettings";
@@ -54,13 +58,20 @@ type SensorSeries = {
 
 const SENSOR_SERIES: Record<DeviceType, SensorSeries[]> = {
   bioreactor: [
-    { name: "temperature", base: 28.2, jitter: 1.2, decimals: 1 },
-    { name: "ph", base: 6.85, jitter: 0.25, decimals: 2 },
-    { name: "pressure", base: 14.7, jitter: 1.8, decimals: 1 },
+    { name: "temperature", base: 36.8, jitter: 0.7, decimals: 1 },
+    { name: "ph", base: 6.95, jitter: 0.14, decimals: 2 },
+    { name: "pressure", base: 14.7, jitter: 0.8, decimals: 1 },
+    { name: "water_level", base: 78, jitter: 2, decimals: 0 },
   ],
   pressure_vessel: [{ name: "vesselLevel", base: 52, jitter: 8, decimals: 0 }],
   membrane_bioreactor: [
-    { name: "mbrTankLevel", base: 92, jitter: 4, decimals: 0 },
+    { name: "tmp", base: 18.5, jitter: 2.4, decimals: 1 },
+    { name: "uvIrradiance", base: 19.2, jitter: 1.1, decimals: 1 },
+    { name: "turbidity", base: 11.5, jitter: 1.8, decimals: 1 },
+    { name: "temperature", base: 25.4, jitter: 0.6, decimals: 1 },
+    { name: "ph", base: 7.05, jitter: 0.12, decimals: 2 },
+    { name: "water_level", base: 85, jitter: 2, decimals: 0 },
+    { name: "mbrTankLevel", base: 85, jitter: 2, decimals: 0 },
   ],
   water_purifier: [{ name: "pufferwtlvl", base: 58, jitter: 10, decimals: 0 }],
   pipe_fitting: [],
@@ -111,23 +122,46 @@ export async function seedOnboardingSampleData(
 
   // One-shot actuator baseline so controls are not empty.
   if (type === "bioreactor") {
-    await insertSliderState(deviceId, "rotor", 135, userId);
-    await insertSliderState(deviceId, "aerator", 55, userId);
-    await insertSwitchState(deviceId, "switchJacketPump", false, userId);
-    await insertSliderState(deviceId, "temperature_setpoint", 37, userId);
-    await insertSwitchState(deviceId, "switchDoseControl", false, userId);
-    await insertSliderState(deviceId, "ph_setpoint", 7, userId);
-    await insertSwitchState(deviceId, "switchAcidPump", false, userId);
-    await insertSwitchState(deviceId, "switchBasePump", false, userId);
+    await insertSliderStatesBulk([
+      { device_id: deviceId, name: "rotor", state: 135, user_id: userId },
+      { device_id: deviceId, name: "aerator", state: 55, user_id: userId },
+      { device_id: deviceId, name: "temperature_setpoint", state: 37, user_id: userId },
+      { device_id: deviceId, name: "ph_setpoint", state: 7, user_id: userId },
+      { device_id: deviceId, name: "water_level", state: 78, user_id: userId },
+    ]);
+    await insertSwitchStatesBulk([
+      { device_id: deviceId, name: "switchJacketPump", state: false, user_id: userId },
+      { device_id: deviceId, name: "switchDoseControl", state: false, user_id: userId },
+      { device_id: deviceId, name: "switchAcidPump", state: false, user_id: userId },
+      { device_id: deviceId, name: "switchBasePump", state: false, user_id: userId },
+    ]);
   } else if (type === "pressure_vessel") {
     const level = rows[rows.length - 1]?.value ?? 50;
-    await insertSliderState(deviceId, "vesselLevel", level, userId);
+    await insertSliderStatesBulk([
+      { device_id: deviceId, name: "vesselLevel", state: level, user_id: userId },
+    ]);
   } else if (type === "membrane_bioreactor") {
-    await insertSliderState(deviceId, "mbrAerationLevel", 50, userId);
-    await insertSwitchState(deviceId, "mbrFlow", true, userId);
-    await insertSwitchState(deviceId, "mbrAeration", true, userId);
+    await insertSliderStatesBulk([
+      { device_id: deviceId, name: "uvIntensity", state: 75, user_id: userId },
+      { device_id: deviceId, name: "aerator", state: 55, user_id: userId },
+      { device_id: deviceId, name: "rotor", state: 90, user_id: userId },
+      { device_id: deviceId, name: "water_level", state: 85, user_id: userId },
+      { device_id: deviceId, name: "mbrAerationLevel", state: 50, user_id: userId },
+    ]);
+    await insertSwitchStatesBulk([
+      { device_id: deviceId, name: "uvLamp", state: true, user_id: userId },
+      { device_id: deviceId, name: "permeatePump", state: true, user_id: userId },
+      { device_id: deviceId, name: "backwashValve", state: false, user_id: userId },
+      { device_id: deviceId, name: "mbrFlow", state: true, user_id: userId },
+      { device_id: deviceId, name: "mbrAeration", state: true, user_id: userId },
+    ]);
   } else if (type === "water_purifier") {
-    await insertSliderState(deviceId, "agitator", 40, userId);
-    await insertSwitchState(deviceId, "switchPump1", false, userId);
+    await insertSliderStatesBulk([
+      { device_id: deviceId, name: "agitator", state: 40, user_id: userId },
+    ]);
+    await insertSwitchStatesBulk([
+      { device_id: deviceId, name: "switchPump1", state: false, user_id: userId },
+    ]);
   }
+  notifyDevicesChanged();
 }

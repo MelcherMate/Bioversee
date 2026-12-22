@@ -10,7 +10,10 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { getSensorReadings } from "../../lib/actuators";
+import {
+  getSensorReadings,
+  SENSORS_CHANGED_EVENT,
+} from "../../lib/actuators";
 import { subscribePlcLive } from "../../lib/plcLive";
 import { supabase } from "../../lib/supabase";
 import AnimatedNumber from "../AnimatedNumber";
@@ -63,7 +66,16 @@ const Chart: React.FC<ChartProps> = (props) => {
         ) {
           return prev;
         }
-        return [...prev.slice(-47), { name: props.name, value, created_at: createdAt }];
+        const next = [
+          ...prev,
+          { name: props.name, value, created_at: createdAt },
+        ];
+        if (last && Date.parse(createdAt) < Date.parse(last.created_at)) {
+          next.sort(
+            (a, b) => Date.parse(a.created_at) - Date.parse(b.created_at),
+          );
+        }
+        return next.slice(-48);
       });
     };
 
@@ -117,10 +129,20 @@ const Chart: React.FC<ChartProps> = (props) => {
       )
       .subscribe();
 
+    const onSensorsChanged = (event: Event) => {
+      const ids = (event as CustomEvent<{ deviceIds?: string[] }>).detail
+        ?.deviceIds;
+      if (!ids || ids.includes(props.deviceId)) {
+        fetchData();
+      }
+    };
+    window.addEventListener(SENSORS_CHANGED_EVENT, onSensorsChanged);
+
     const interval = window.setInterval(fetchData, 12_000);
     return () => {
       cancelled = true;
       unsubLive();
+      window.removeEventListener(SENSORS_CHANGED_EVENT, onSensorsChanged);
       window.clearInterval(interval);
       void supabase.removeChannel(dbChannel);
     };

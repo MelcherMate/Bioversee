@@ -111,6 +111,46 @@ export async function getLatestSensorReading(
   return data == null ? null : Number(data.value);
 }
 
+export const SENSORS_CHANGED_EVENT = "bioversee:sensors-changed";
+
+export function notifySensorsChanged(deviceIds?: string[]) {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(
+    new CustomEvent<{ deviceIds?: string[] }>(SENSORS_CHANGED_EVENT, {
+      detail: { deviceIds },
+    }),
+  );
+}
+
+export type BulkProgressCallback = (inserted: number, total: number) => void;
+
+export type BulkSensorRow = {
+  device_id: string;
+  name: string;
+  value: number;
+  user_id: string | null;
+  created_at?: string;
+  updated_at?: string;
+};
+
+export type BulkSliderRow = {
+  device_id: string;
+  name: string;
+  state: number;
+  user_id: string | null;
+  created_at?: string;
+  updated_at?: string;
+};
+
+export type BulkSwitchRow = {
+  device_id: string;
+  name: string;
+  state: boolean;
+  user_id: string | null;
+  created_at?: string;
+  updated_at?: string;
+};
+
 export async function insertSensorReading(
   deviceId: string,
   name: string,
@@ -128,20 +168,88 @@ export async function insertSensorReading(
       : {}),
   });
   if (error) throw error;
+  notifySensorsChanged([deviceId]);
 }
 
-/** Insert many sensor rows in one request (for onboarding sample history). */
+/** Insert many sensor rows in chunked requests (for bulk uploads & sample history). */
 export async function insertSensorReadingsBulk(
-  rows: Array<{
-    device_id: string;
-    name: string;
-    value: number;
-    user_id: string | null;
-    created_at: string;
-    updated_at: string;
-  }>
+  rows: BulkSensorRow[],
+  options?: { chunkSize?: number; onProgress?: BulkProgressCallback },
 ) {
   if (rows.length === 0) return;
-  const { error } = await supabase.from("sensors").insert(rows);
-  if (error) throw error;
+  const chunkSize = Math.max(1, Math.min(1000, options?.chunkSize ?? 400));
+  let inserted = 0;
+
+  for (let i = 0; i < rows.length; i += chunkSize) {
+    const chunk = rows.slice(i, i + chunkSize).map((r) => {
+      const ts = r.created_at;
+      return {
+        device_id: r.device_id,
+        name: r.name,
+        value: r.value,
+        user_id: r.user_id,
+        ...(ts ? { created_at: ts, updated_at: r.updated_at ?? ts } : {}),
+      };
+    });
+    const { error } = await supabase.from("sensors").insert(chunk);
+    if (error) throw error;
+    inserted += chunk.length;
+    options?.onProgress?.(inserted, rows.length);
+  }
+
+  notifySensorsChanged([...new Set(rows.map((r) => r.device_id))]);
+}
+
+/** Insert many slider actuator states in chunked requests. */
+export async function insertSliderStatesBulk(
+  rows: BulkSliderRow[],
+  options?: { chunkSize?: number; onProgress?: BulkProgressCallback },
+) {
+  if (rows.length === 0) return;
+  const chunkSize = Math.max(1, Math.min(1000, options?.chunkSize ?? 400));
+  let inserted = 0;
+
+  for (let i = 0; i < rows.length; i += chunkSize) {
+    const chunk = rows.slice(i, i + chunkSize).map((r) => {
+      const ts = r.created_at;
+      return {
+        device_id: r.device_id,
+        name: r.name,
+        state: r.state,
+        user_id: r.user_id,
+        ...(ts ? { created_at: ts, updated_at: r.updated_at ?? ts } : {}),
+      };
+    });
+    const { error } = await supabase.from("actuator_sliders").insert(chunk);
+    if (error) throw error;
+    inserted += chunk.length;
+    options?.onProgress?.(inserted, rows.length);
+  }
+}
+
+/** Insert many switch actuator states in chunked requests. */
+export async function insertSwitchStatesBulk(
+  rows: BulkSwitchRow[],
+  options?: { chunkSize?: number; onProgress?: BulkProgressCallback },
+) {
+  if (rows.length === 0) return;
+  const chunkSize = Math.max(1, Math.min(1000, options?.chunkSize ?? 400));
+  let inserted = 0;
+
+  for (let i = 0; i < rows.length; i += chunkSize) {
+    const chunk = rows.slice(i, i + chunkSize).map((r) => {
+      const ts = r.created_at;
+      return {
+        device_id: r.device_id,
+        name: r.name,
+        state: r.state,
+        user_id: r.user_id,
+        ...(ts ? { created_at: ts, updated_at: r.updated_at ?? ts } : {}),
+      };
+    });
+    const { error } = await supabase.from("actuator_switches").insert(chunk);
+    if (error) throw error;
+    inserted += chunk.length;
+    options?.onProgress?.(inserted, rows.length);
+  }
 }

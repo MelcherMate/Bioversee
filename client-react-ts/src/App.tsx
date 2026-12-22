@@ -114,6 +114,9 @@ const App = () => {
     const normalize = (key: string) => key.toLowerCase();
 
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
       const target = event.target as HTMLElement | null;
       if (
         target &&
@@ -137,11 +140,17 @@ const App = () => {
       pressed.delete(normalize(event.key));
     };
 
+    const onBlur = () => {
+      pressed.clear();
+    };
+
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
     };
   }, [user]);
 

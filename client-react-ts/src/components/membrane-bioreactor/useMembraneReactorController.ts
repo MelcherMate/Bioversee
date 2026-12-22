@@ -6,6 +6,7 @@ import {
   insertSensorReading,
   insertSliderState,
   insertSwitchState,
+  SENSORS_CHANGED_EVENT,
 } from "../../lib/actuators";
 import { subscribeDeviceActuators } from "../../lib/actuatorsSync";
 import { subscribePlcLive } from "../../lib/plcLive";
@@ -210,11 +211,20 @@ export function useMembraneReactorController(
         setRotorValState(snap.actualSliders[ROTOR_KEY]);
       }
     });
+    const onSensorsChanged = (event: Event) => {
+      const ids = (event as CustomEvent<{ deviceIds?: string[] }>).detail
+        ?.deviceIds;
+      if (!ids || ids.includes(device.id)) {
+        pull();
+      }
+    };
+    window.addEventListener(SENSORS_CHANGED_EVENT, onSensorsChanged);
     const interval = window.setInterval(pull, 10_000);
     return () => {
       active = false;
       unsub();
       unsubLive();
+      window.removeEventListener(SENSORS_CHANGED_EVENT, onSensorsChanged);
       window.clearInterval(interval);
     };
   }, [device, capacityL]);
