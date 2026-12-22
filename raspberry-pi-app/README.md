@@ -1,6 +1,6 @@
 # Bioversee Raspberry Pi app
 
-**Version: v1.6** (`1.6.6`) — **native desktop setup wizard** (CustomTkinter). Sign in and wire GPIO entirely in the app; control the bioreactor from the Bioversee website.
+**Version: v2.6.1** (`2.6.1`) — **native desktop setup wizard** (CustomTkinter). Sign in and wire GPIO entirely in the app; control the bioreactor from the Bioversee website.
 
 ## Recommended install (from the website)
 

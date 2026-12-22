@@ -88,7 +88,7 @@ Bioversee is a complete, end-to-end ecosystem across **Web**, **Cloud**, **Edge 
 - **Custom Isometric PDF Assembly Manual:** A built-in zero-dependency vector PDF engine renders a printable, step-by-step **3D/2D illustrated wiring manual** tailored to your exact hardware — complete with DIN-rail PiBridge callouts, relay & shunt diagrams, I²C address jumpers, and a bill of materials.
 - **Live Loop Check:** Inspect live channel readbacks and trigger safe **5-second output test pulses** directly from the browser before activating full plant control.
 
-### 4. Edge Agent, Browser Terminal & `systemd` Studio (`v2.5`)
+### 4. Edge Agent, Browser Terminal & `systemd` Studio (`v2.6`)
 - **Autonomous Plant Control Loop:** `bioversee-agent` continuously reads field probes, resolves plant-wide utility demand across your actual pipe graph (driving shared compressors, heat exchangers, and dosing skids whenever a piped reactor calls for them), enforces hard safety interlocks (`TMP ≥ 55 kPa`, `Temp ≥ 60 °C`, dry-tank shutoff), and drops all outputs to fail-safe on stale command timeouts.
 - **Hot-Swappable Live Rewiring:** Reassign a pin mid-run without stopping the batch — only moved channels briefly de-energize while untouched loops keep running seamlessly.
 - **Encrypted Web Remote Shell & OTA Updates:** Full `xterm.js` terminal inside the dashboard with one-click health checks, I²C/RevPi diagnostics, `.log` export, headless one-line SSH token pairing (`bvinst_…`), and background `systemd`-isolated self-updates straight from GitHub.
@@ -122,7 +122,7 @@ flowchart LR
     Fn["Deno Edge Functions<br/>mint-device-key · pi-install<br/>pi-ingest · push-notify"]
   end
 
-  subgraph Edge["Edge Hardware (v2.5)"]
+  subgraph Edge["Edge Hardware (v2.6)"]
     Agent["bioversee-agent (systemd)<br/>Plant Control & Safety Loop"]
     Wizard["Pi Desktop & CLI<br/>CustomTkinter · bioversee-wiring"]
   end
