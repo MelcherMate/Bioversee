@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import TagBuilder from "../../components/TagBuilder";
@@ -477,10 +484,22 @@ export default function PlcWizard({
 
   // --- Plan ---------------------------------------------------------------
 
-  const signals = useMemo(
-    () => (open ? collectPlanSignals(plantDevices) : []),
-    [open, plantDevices],
+  // A signal already sent to this controller keeps the symbol it was sent
+  // with. The symbol comes from the unit's tag, but the controller keys its
+  // running channels by it: after a tag change the database updates the tag
+  // in the sent plan and leaves the symbols, so the wizard must too (a new
+  // symbol would count as a moved channel and switch the output off).
+  const sentSymbols = useMemo(
+    () => new Map((cloud?.rows ?? []).map((r) => [r.signal_id, r.symbol])),
+    [cloud],
   );
+  const signals = useMemo(() => {
+    if (!open) return [];
+    return collectPlanSignals(plantDevices).map((s) => {
+      const sent = sentSymbols.get(s.id);
+      return sent && sent !== s.symbol ? { ...s, symbol: sent } : s;
+    });
+  }, [open, plantDevices, sentSymbols]);
   const signalById = useMemo(
     () => new Map(signals.map((s) => [s.id, s])),
     [signals],
@@ -679,12 +698,19 @@ export default function PlcWizard({
       const top = body.getBoundingClientRect().top;
       let bottom = 0;
       for (const child of Array.from(body.children)) {
-        bottom = Math.max(bottom, child.getBoundingClientRect().bottom - top + body.scrollTop);
+        bottom = Math.max(
+          bottom,
+          child.getBoundingClientRect().bottom - top + body.scrollTop,
+        );
       }
       const padBottom = parseFloat(getComputedStyle(body).paddingBottom) || 0;
-      const chrome = dialog.getBoundingClientRect().height - stage.getBoundingClientRect().height;
+      const chrome =
+        dialog.getBoundingClientRect().height -
+        stage.getBoundingClientRect().height;
       const next = Math.max(360, Math.ceil(chrome + bottom + padBottom));
-      setFitHeight((prev) => (prev !== null && Math.abs(prev - next) < 2 ? prev : next));
+      setFitHeight((prev) =>
+        prev !== null && Math.abs(prev - next) < 2 ? prev : next,
+      );
     };
     const sizes = new ResizeObserver(measure);
     const watch = () => {
@@ -996,7 +1022,8 @@ export default function PlcWizard({
     if (!plan || guideBusy) return;
     setGuideBusy(true);
     try {
-      const { downloadWiringManualPdf } = await import("../../lib/wiringManual");
+      const { downloadWiringManualPdf } =
+        await import("../../lib/wiringManual");
       downloadWiringManualPdf(plan, {
         plantName: plant.name,
         plcId,
@@ -1124,7 +1151,12 @@ export default function PlcWizard({
     const en = i18n.getFixedT("en");
     return {
       tag: signal.tag,
-      label: String(en(signal.labelKey, { ...signal.labelParams, defaultValue: signal.key })),
+      label: String(
+        en(signal.labelKey, {
+          ...signal.labelParams,
+          defaultValue: signal.key,
+        }),
+      ),
     };
   };
 
@@ -1460,7 +1492,10 @@ export default function PlcWizard({
           {t("plcWizard.revision", { rev: cloud.revision || 1 })}
           {" · "}
           {t("plcWizard.lastChange", {
-            who: cloud.updated_by === "pi" ? t("plcWizard.byPi") : t("plcWizard.byWeb"),
+            who:
+              cloud.updated_by === "pi"
+                ? t("plcWizard.byPi")
+                : t("plcWizard.byWeb"),
             time: cloud.updated_at
               ? new Date(cloud.updated_at).toLocaleTimeString([], {
                   hour: "numeric",
@@ -1592,39 +1627,40 @@ export default function PlcWizard({
 
   /** Nothing to send: the controller already runs exactly this wiring. */
   const nothingToSend = cloud !== null && unsentCount === 0 && !planChanged;
-  const syncBar = manage && incoming ? (
-    <div className="plc-wiz__sync">
-      {incoming ? (
-        <div className="plc-wiz__incoming" role="status">
-          <div>
-            <strong>
-              {t(
-                incoming.updated_by === "pi"
-                  ? "plcWizard.incomingPi"
-                  : "plcWizard.incomingWeb",
-                {
-                  plc: plcId,
-                },
-              )}
-            </strong>
-            <span>{t("plcWizard.incomingHint")}</span>
+  const syncBar =
+    manage && incoming ? (
+      <div className="plc-wiz__sync">
+        {incoming ? (
+          <div className="plc-wiz__incoming" role="status">
+            <div>
+              <strong>
+                {t(
+                  incoming.updated_by === "pi"
+                    ? "plcWizard.incomingPi"
+                    : "plcWizard.incomingWeb",
+                  {
+                    plc: plcId,
+                  },
+                )}
+              </strong>
+              <span>{t("plcWizard.incomingHint")}</span>
+            </div>
+            <div className="plc-wiz__incoming-actions">
+              <button
+                type="button"
+                className="plc-wiz__btn plc-wiz__btn--accent"
+                onClick={() => adoptRemote(incoming, true)}
+              >
+                {t("plcWizard.loadTheirs")}
+              </button>
+              <button type="button" className="plc-wiz__btn" onClick={keepMine}>
+                {t("plcWizard.keepMine")}
+              </button>
+            </div>
           </div>
-          <div className="plc-wiz__incoming-actions">
-            <button
-              type="button"
-              className="plc-wiz__btn plc-wiz__btn--accent"
-              onClick={() => adoptRemote(incoming, true)}
-            >
-              {t("plcWizard.loadTheirs")}
-            </button>
-            <button type="button" className="plc-wiz__btn" onClick={keepMine}>
-              {t("plcWizard.keepMine")}
-            </button>
-          </div>
-        </div>
-      ) : null}
-    </div>
-  ) : null;
+        ) : null}
+      </div>
+    ) : null;
 
   /** The wiring step has a plan to show, print and download. */
   const wiringReady = Boolean(planPlatform && plan && signals.length > 0);
@@ -1755,7 +1791,9 @@ export default function PlcWizard({
           </div>
           {pickingInfo ? (
             <p className="wire-hint">
-              {t("plcWizard.pickHint", { signal: describe(pickingInfo.signalId) })}
+              {t("plcWizard.pickHint", {
+                signal: describe(pickingInfo.signalId),
+              })}
             </p>
           ) : null}
           <ModuleBoard
@@ -2374,7 +2412,11 @@ export default function PlcWizard({
                 </svg>
                 {t("plcWizard.downloadGuide")}
               </button>
-              <button type="button" className="plc-wiz__btn" onClick={printSheet}>
+              <button
+                type="button"
+                className="plc-wiz__btn"
+                onClick={printSheet}
+              >
                 {t("plcWizard.print")}
               </button>
               <button
