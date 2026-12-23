@@ -20,6 +20,11 @@ import {
   fetchPlantDeviceCredentials,
   type DeviceCredentialSummary,
 } from "../../lib/edgeController";
+import {
+  acknowledgeAlarm,
+  listPlantAlarms,
+  type PlantAlarm,
+} from "../../lib/alarms";
 import { notifyControllerStatus } from "../../lib/notifications";
 import { emitNotificationsChanged } from "../../lib/notificationsSync";
 import { DEVICES_CHANGED_EVENT, notifyDevicesChanged } from "../../lib/onboarding";
@@ -30,6 +35,7 @@ import { subscribePlcLive, type PlcLiveSnapshot } from "../../lib/plcLive";
 import { plantControllerIds } from "../../lib/plcTags";
 import { listPlantRoster } from "../../lib/sharing";
 import type { AppUser } from "../../lib/user";
+import AlarmSettingsDialog from "./AlarmSettingsDialog";
 import ControllerSpecModal, { type ControllerModalTab } from "./ControllerSpecModal";
 import ControllersPanel from "./ControllersPanel";
 import MultiUnitChart from "./MultiUnitChart";
@@ -66,6 +72,10 @@ export default function Overview({
   const [snapshots, setSnapshots] = useState<DeviceCardSnapshot[]>([]);
   const [connections, setConnections] = useState<PlantConnection[]>([]);
   const [credentials, setCredentials] = useState<DeviceCredentialSummary[]>([]);
+  /** Open server alarms; null while the alarm SQL isn't installed. */
+  const [alarms, setAlarms] = useState<PlantAlarm[] | null>(null);
+  const alarmsRef = useRef<PlantAlarm[] | null>(null);
+  const [alarmSettingsOpen, setAlarmSettingsOpen] = useState(false);
   const [liveByDevice, setLiveByDevice] = useState<
     Record<string, PlcLiveSnapshot>
   >({});
@@ -98,15 +108,19 @@ export default function Overview({
       setSnapshots([]);
       setConnections([]);
       setCredentials([]);
+      setAlarms(null);
+      alarmsRef.current = null;
       setPeopleCount(1);
       setLoading(false);
       return;
     }
     try {
-      const [nextDevices, nextConns, roster] = await Promise.all([
+      const [nextDevices, nextConns, roster, nextAlarms] = await Promise.all([
         listAccessibleDevicesInPlant(plantId),
         listPlantConnections(plantId).catch(() => []),
         listPlantRoster(plantId).catch(() => []),
+        // A failed fetch keeps the last list (undefined), it does not empty it.
+        listPlantAlarms(plantId).catch(() => undefined),
       ]);
       const liveDevices = nextDevices.filter(
         (d) => !isInlineFittingDevice(d)
@@ -120,6 +134,10 @@ export default function Overview({
       setSnapshots(nextSnaps);
       setConnections(nextConns);
       setCredentials(nextCreds);
+      if (nextAlarms !== undefined) {
+        setAlarms(nextAlarms);
+        alarmsRef.current = nextAlarms;
+      }
       setPeopleCount(roster.length > 0 ? roster.length : 1);
       setRefreshTick((n) => n + 1);
       setError(null);
@@ -254,6 +272,12 @@ export default function Overview({
 
       push(wentOffline ? "warning" : "success", title, detail);
 
+      // With server alarms installed the watchdog writes the inbox (for the
+      // whole team, also with no browser open).
+      if (alarmsRef.current !== null) {
+        statusNotifyBusyRef.current.delete(busyKey);
+        continue;
+      }
       void notifyControllerStatus({
         deviceId: id,
         status,
@@ -275,8 +299,24 @@ export default function Overview({
   }, [plcControllers, push, t]);
 
   const diagnostics = useMemo<PlantDiagnostic[]>(
-    () => evaluatePlantDiagnostics(unitControllers, snapById),
-    [unitControllers, snapById],
+    () => evaluatePlantDiagnostics(unitControllers, snapById, alarms),
+    [unitControllers, snapById, alarms],
+  );
+
+  const handleAckAlarm = useCallback(
+    async (alarmId: string) => {
+      try {
+        await acknowledgeAlarm(alarmId);
+        await load();
+      } catch (err) {
+        push(
+          "warning",
+          t("alarms.ackFailed"),
+          err instanceof Error ? err.message : String(err),
+        );
+      }
+    },
+    [load, push, t],
   );
 
   const handleInspectDiagnostic = useCallback(
@@ -351,6 +391,8 @@ export default function Overview({
         onOpenShare={() => setShareOpen(true)}
         onOpenBlueprint={onOpenBlueprint}
         onInspectDiagnostic={handleInspectDiagnostic}
+        onAckAlarm={handleAckAlarm}
+        onOpenAlarmSettings={() => setAlarmSettingsOpen(true)}
       />
 
       {devices.length === 0 ? (
@@ -498,6 +540,13 @@ export default function Overview({
           </div>
         </>
       )}
+
+      <AlarmSettingsDialog
+        plant={plant}
+        open={alarmSettingsOpen}
+        installed={alarms !== null}
+        onClose={() => setAlarmSettingsOpen(false)}
+      />
 
       <SharePanel
         user={user}

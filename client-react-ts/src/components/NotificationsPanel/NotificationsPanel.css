@@ -192,6 +192,50 @@
   text-transform: capitalize;
 }
 
+.notif-panel__alarm {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bv-fill);
+  color: var(--bv-text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.notif-panel__alarm.is-active.is-danger {
+  background: color-mix(in srgb, var(--bv-danger) 14%, transparent);
+  color: var(--bv-danger);
+}
+
+.notif-panel__alarm.is-active:is(.is-warning, .is-caution) {
+  background: color-mix(in srgb, #f59e0b 16%, transparent);
+  color: color-mix(in srgb, #b45309 80%, var(--bv-text));
+}
+
+.notif-panel__alarm.is-acknowledged {
+  background: var(--bv-accent-soft);
+  color: var(--bv-accent-hover);
+}
+
+.notif-panel__ack {
+  padding: 4px 10px;
+  border: none;
+  border-radius: 7px;
+  background: var(--bv-cta);
+  color: var(--bv-cta-text);
+  font-size: 11px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.notif-panel__ack:hover:not(:disabled) {
+  background: var(--bv-cta-hover);
+}
+
+.notif-panel__ack:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+
 .notif-panel__text-btn {
   border: none;
   background: transparent;

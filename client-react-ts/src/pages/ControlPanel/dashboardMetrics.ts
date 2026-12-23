@@ -31,6 +31,12 @@ import { readDevicePlan } from "../../lib/plantWiringCloud";
 import type { PlcLiveSnapshot } from "../../lib/plcLive";
 import type { PlantControllerIds } from "../../lib/plcTags";
 import type { CloudPlan } from "../../lib/plcWiringPlan";
+import type { PlantAlarm } from "../../lib/alarms";
+import {
+  ALARM_RULES,
+  checkSignal,
+  type ProcessAlarmKind,
+} from "../../../../supabase/functions/_shared/alarmRules.ts";
 
 /** Fallback when live presence isn't synced yet — keep short so cards don't linger Online. */
 export const ONLINE_MS = 45 * 1000;
@@ -73,13 +79,9 @@ export type ProcessAlert = {
   deviceId: string;
   tag: string;
   severity: "warn" | "danger";
-  kind:
-    | "tmp_high"
-    | "level_low"
-    | "level_high"
-    | "temp_band"
-    | "ph_band"
-    | "turbidity_high";
+  kind: ProcessAlarmKind;
+  /** Sensor stream the reading came in on ("ph", "ph_p3"). */
+  signal: string;
   valueLabel: string;
 };
 
@@ -123,6 +125,13 @@ export type PlantDiagnostic = {
   kind: PlantDiagnosticKind;
   valueLabel: string;
   target: PlantDiagnosticTarget;
+  /** Raised by the server: can be acknowledged, and was sent out. */
+  alarm?: {
+    id: string;
+    ackedAt: string | null;
+    ackedByName: string | null;
+    canAck: boolean;
+  };
 };
 
 export type FlowLineSummary = {
@@ -245,84 +254,53 @@ export function devicePipeSpecLabel(device: AccessibleDevice): string {
   return "";
 }
 
+/** Newest reading of each sensor stream in a snapshot. */
+function latestPerStream(
+  snapshot: DeviceCardSnapshot | undefined
+): Map<string, number> {
+  const latest = new Map<string, { value: number; at: number }>();
+  for (const m of snapshot?.metrics ?? []) {
+    if (!Number.isFinite(m.value)) continue;
+    const at = Date.parse(m.created_at);
+    const prev = latest.get(m.name);
+    if (!prev || at >= prev.at) latest.set(m.name, { value: m.value, at });
+  }
+  return new Map([...latest].map(([name, { value }]) => [name, value]));
+}
+
+const RULE_ORDER = new Map<string, number>(
+  ALARM_RULES.map((rule, i) => [rule.kind, i])
+);
+
+/**
+ * Limit checks of a unit's newest readings, with the same limits the server
+ * alarms use (supabase/functions/_shared/alarmRules.ts).
+ */
 export function evaluateUnitAlerts(
   device: AccessibleDevice,
   snapshot: DeviceCardSnapshot | undefined
 ): ProcessAlert[] {
-  const alerts: ProcessAlert[] = [];
-  const metrics = extractMetricMap(snapshot);
   const tag = deviceDisplayTag(device);
-
-  const tmp = metrics.get("tmp")?.value;
-  if (tmp != null && tmp > 60) {
-    alerts.push({
-      id: `${device.id}-tmp`,
-      deviceId: device.id,
-      tag,
-      severity: tmp > 80 ? "danger" : "warn",
-      kind: "tmp_high",
-      valueLabel: `${tmp.toFixed(1)} kPa`,
-    });
+  const alerts: ProcessAlert[] = [];
+  for (const [name, value] of latestPerStream(snapshot)) {
+    for (const check of checkSignal(name, value)) {
+      if (!check.raise) continue;
+      alerts.push({
+        id: `${device.id}-${check.kind}-${name}`,
+        deviceId: device.id,
+        tag,
+        severity: check.severity === "danger" ? "danger" : "warn",
+        kind: check.kind,
+        signal: name,
+        valueLabel: check.valueLabel,
+      });
+    }
   }
-
-  const level = metrics.get("water_level")?.value;
-  if (level != null && level > 95) {
-    alerts.push({
-      id: `${device.id}-lvl-hi`,
-      deviceId: device.id,
-      tag,
-      severity: "warn",
-      kind: "level_high",
-      valueLabel: `${Math.round(level)}%`,
-    });
-  } else if (level != null && level > 0 && level < 10) {
-    alerts.push({
-      id: `${device.id}-lvl-lo`,
-      deviceId: device.id,
-      tag,
-      severity: "warn",
-      kind: "level_low",
-      valueLabel: `${Math.round(level)}%`,
-    });
-  }
-
-  const temp = metrics.get("temperature")?.value;
-  if (temp != null && (temp > 45 || temp < 5)) {
-    alerts.push({
-      id: `${device.id}-temp`,
-      deviceId: device.id,
-      tag,
-      severity: temp > 55 ? "danger" : "warn",
-      kind: "temp_band",
-      valueLabel: `${temp.toFixed(1)}°C`,
-    });
-  }
-
-  const ph = metrics.get("ph")?.value;
-  if (ph != null && ph > 0 && (ph < 4 || ph > 9.5)) {
-    alerts.push({
-      id: `${device.id}-ph`,
-      deviceId: device.id,
-      tag,
-      severity: ph < 3 || ph > 10.5 ? "danger" : "warn",
-      kind: "ph_band",
-      valueLabel: ph.toFixed(2),
-    });
-  }
-
-  const turbidity = metrics.get("turbidity")?.value;
-  if (turbidity != null && turbidity > 80) {
-    alerts.push({
-      id: `${device.id}-turb`,
-      deviceId: device.id,
-      tag,
-      severity: "warn",
-      kind: "turbidity_high",
-      valueLabel: `${Math.round(turbidity)} NTU`,
-    });
-  }
-
-  return alerts;
+  return alerts.sort(
+    (a, b) =>
+      (RULE_ORDER.get(a.kind) ?? 0) - (RULE_ORDER.get(b.kind) ?? 0) ||
+      a.signal.localeCompare(b.signal)
+  );
 }
 
 const IPV4_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
@@ -518,12 +496,23 @@ export function isProcessUnitOnline(
   return isSnapshotLive(snapById.get(deviceId));
 }
 
+/**
+ * `serverAlarms`: open alarms raised by the server (null while the alarm SQL
+ * isn't installed). Units fed by a PLC then show those, with their ACK state;
+ * units without one keep the local check, which sends nothing.
+ */
 export function evaluatePlantDiagnostics(
   unitControllers: PlantControllerRow[],
   snapById: Map<string, DeviceCardSnapshot>,
+  serverAlarms: PlantAlarm[] | null = null,
 ): PlantDiagnostic[] {
   const diagnostics: PlantDiagnostic[] = [];
   const coveredByPlan = new Set<string>();
+  const serverOffline = new Set(
+    (serverAlarms ?? [])
+      .filter((a) => a.kind === "plc_offline")
+      .map((a) => a.deviceId)
+  );
 
   for (const row of unitControllers) {
     if (!row.hasController || !row.sentPlan) continue;
@@ -538,7 +527,9 @@ export function evaluatePlantDiagnostics(
     const plcTag = row.plcId || unitTag;
 
     if (row.hasController) {
-      if (row.heartbeat === "offline") {
+      if (serverOffline.has(row.device.id)) {
+        // Shown from the server alarm below (with its ACK state).
+      } else if (row.heartbeat === "offline") {
         diagnostics.push({
           id: `${row.device.id}-plc-offline`,
           deviceId: row.device.id,
@@ -614,7 +605,8 @@ export function evaluatePlantDiagnostics(
       });
     }
 
-    if (row.heartbeat !== "offline") {
+    const fedByPlc = row.hasController || coveredByPlan.has(row.device.id);
+    if (row.heartbeat !== "offline" && !(serverAlarms && fedByPlc)) {
       const unitAlerts = evaluateUnitAlerts(
         row.device,
         snapById.get(row.device.id),
@@ -631,6 +623,32 @@ export function evaluatePlantDiagnostics(
         });
       }
     }
+  }
+
+  const rowById = new Map(unitControllers.map((r) => [r.device.id, r]));
+  for (const alarm of serverAlarms ?? []) {
+    const row = rowById.get(alarm.deviceId);
+    if (!row) continue;
+    const offline = alarm.kind === "plc_offline";
+    // The dashboard already hears the PLC again; the watchdog clears it within a minute.
+    if (offline && row.heartbeat === "online") continue;
+    diagnostics.push({
+      id: `alarm-${alarm.id}`,
+      deviceId: alarm.deviceId,
+      tag: offline ? row.plcId || deviceDisplayTag(row.device) : deviceDisplayTag(row.device),
+      severity: alarm.severity,
+      kind: alarm.kind,
+      valueLabel: offline
+        ? deviceDisplayTag(row.device)
+        : (alarm.valueLabel ?? ""),
+      target: offline ? "controllers" : "blueprint",
+      alarm: {
+        id: alarm.id,
+        ackedAt: alarm.ackedAt,
+        ackedByName: alarm.ackedByName,
+        canAck: alarm.canAck,
+      },
+    });
   }
 
   return diagnostics.sort(

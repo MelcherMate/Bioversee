@@ -1,0 +1,224 @@
+/* Alarm settings: webhooks, recipients, limits, timing. */
+.ctrl-modal__dialog.alarm-dlg {
+  width: min(900px, 100%);
+}
+
+.alarm-dlg__body {
+  align-items: start;
+}
+
+.alarm-dlg__muted {
+  margin: 0;
+  font-size: 12px;
+  color: var(--bv-text-secondary);
+}
+
+.alarm-dlg__hooks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.alarm-dlg__hook {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--bv-line);
+  background: var(--bv-card);
+}
+
+.alarm-dlg__hook.is-off {
+  opacity: 0.7;
+}
+
+.alarm-dlg__hook-top,
+.alarm-dlg__hook-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.alarm-dlg__hook-foot {
+  flex-wrap: wrap;
+}
+
+.alarm-dlg__hook-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.alarm-dlg__url {
+  overflow: hidden;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  color: var(--bv-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.alarm-dlg__switch {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--bv-text-secondary);
+  cursor: pointer;
+}
+
+.alarm-dlg__switch input {
+  margin: 0;
+  accent-color: var(--bv-accent);
+}
+
+.alarm-dlg__status {
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--bv-text-tertiary);
+}
+
+.alarm-dlg__status.is-ok {
+  color: var(--bv-accent-hover);
+}
+
+.alarm-dlg__status.is-failed {
+  color: var(--bv-danger);
+}
+
+.alarm-dlg__hook-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.alarm-dlg__danger {
+  color: var(--bv-danger);
+}
+
+.alarm-dlg__secret {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: 7px;
+  background: var(--bv-fill);
+}
+
+.alarm-dlg__secret code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+}
+
+.alarm-dlg__add {
+  display: grid;
+  grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.5fr) auto;
+  gap: 6px;
+}
+
+.alarm-dlg__add .ctrl-modal__secondary {
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
+.alarm-dlg__add .ctrl-modal__secondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.alarm-dlg__people {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+}
+
+.alarm-dlg__people li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.alarm-dlg__person {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.alarm-dlg__role {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--bv-text-secondary);
+}
+
+.alarm-dlg__limits {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.alarm-dlg__limits th,
+.alarm-dlg__limits td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--bv-line);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.alarm-dlg__limits thead th {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--bv-text-tertiary);
+}
+
+.alarm-dlg__limits tbody th {
+  font-weight: 650;
+  white-space: normal;
+}
+
+.alarm-dlg__limits tr:last-child th,
+.alarm-dlg__limits tr:last-child td {
+  border-bottom: 0;
+}
+
+.alarm-dlg__timing {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 5px 12px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.alarm-dlg__timing dt {
+  color: var(--bv-text-secondary);
+}
+
+.alarm-dlg__timing dd {
+  margin: 0;
+  font-weight: 650;
+}
+
+@media (max-width: 820px) {
+  .alarm-dlg__add {
+    grid-template-columns: 1fr;
+  }
+}

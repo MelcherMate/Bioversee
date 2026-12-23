@@ -787,6 +787,52 @@ export type Database = {
         Args: { p_credential_id: string };
         Returns: boolean;
       };
+      list_plant_alarms: {
+        Args: { p_plant_id: string };
+        Returns: {
+          id: string;
+          device_id: string;
+          kind: string;
+          signal: string | null;
+          severity: string;
+          value_label: string | null;
+          raised_at: string | null;
+          acked_at: string | null;
+          acked_by_name: string | null;
+          reminder_count: number;
+          can_ack: boolean;
+        }[];
+      };
+      acknowledge_alarm: {
+        Args: { p_alarm_id: string };
+        Returns: Json;
+      };
+      get_alarm_policy: {
+        Args: Record<string, never>;
+        Returns: Json;
+      };
+      list_alarm_webhooks: {
+        Args: { p_plant_id: string };
+        Returns: Json;
+      };
+      save_alarm_webhook: {
+        Args: {
+          p_plant_id: string;
+          p_url: string;
+          p_label?: string;
+          p_enabled?: boolean;
+          p_id?: string | null;
+        };
+        Returns: Json;
+      };
+      delete_alarm_webhook: {
+        Args: { p_id: string };
+        Returns: undefined;
+      };
+      test_alarm_webhook: {
+        Args: { p_id: string };
+        Returns: string;
+      };
     };
     Enums: {
       device_type: DeviceType;

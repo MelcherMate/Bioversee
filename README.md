@@ -223,7 +223,9 @@ supabase functions deploy mint-device-key
 supabase functions deploy pi-ingest --no-verify-jwt
 supabase functions deploy pi-install --no-verify-jwt
 supabase functions deploy push-notify --no-verify-jwt
+supabase functions deploy alarm-dispatch --no-verify-jwt
 ```
+4. Server-side alarms (24/7 push and webhooks, ACK): pick a random secret, set it with `supabase secrets set ALARM_DISPATCH_SECRET=<secret>`, put it and your project URL into [`supabase/changes/alarms_cron.sql`](supabase/changes/alarms_cron.sql) and run that file once. It enables `pg_cron` + `pg_net` and runs the heartbeat watchdog every minute. Push also needs the APNs secrets of `push-notify`. Email stays off until `alarm_config.email_enabled` is switched on and `ALARM_EMAIL_PROVIDER=resend`, `RESEND_API_KEY` and `ALARM_EMAIL_FROM` are set.
 
 ### 3. Raspberry Pi & KUNBUS Revolution Pi
 

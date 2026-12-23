@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
+import { acknowledgeAlarm } from "../../lib/alarms";
 import {
   acceptInvite,
   declineInvite,
@@ -153,6 +154,23 @@ function NotificationsPanel({
     }
   };
 
+  const onAck = async (notification: AppNotification) => {
+    const alarmId = notification.data.alarm_id;
+    if (typeof alarmId !== "string" || busyId) return;
+    setBusyId(notification.id);
+    setError(null);
+    try {
+      await acknowledgeAlarm(alarmId);
+      if (!notification.read_at) await markNotificationRead(notification.id);
+      await refresh({ silent: true });
+      emitNotificationsChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("alarms.ackFailed"));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const onMarkRead = async (notification: AppNotification) => {
     if (notification.read_at) return;
     try {
@@ -227,6 +245,14 @@ function NotificationsPanel({
           {items.map((notification) => {
             const pendingInvite = isPendingInviteNotification(notification);
             const resolved = notification.data.resolved;
+            // The clear message says so in its title; no "Cleared" chip on it.
+            const alarmState =
+              notification.kind === "alarm" &&
+              typeof notification.data.state === "string" &&
+              notification.data.event !== "cleared"
+                ? notification.data.state
+                : null;
+            const alarmSeverity = String(notification.data.severity ?? "caution");
             return (
               <li
                 key={notification.id}
@@ -279,6 +305,21 @@ function NotificationsPanel({
                   </div>
                 ) : (
                   <div className="notif-panel__footer">
+                    {alarmState && (
+                      <span
+                        className={`notif-panel__alarm is-${alarmState} is-${alarmSeverity}`}
+                      >
+                        {alarmState === "acknowledged"
+                          ? t("alarms.inbox.acknowledged", {
+                              name: String(notification.data.acked_by_name ?? ""),
+                            })
+                          : alarmState === "cleared"
+                            ? notification.data.clear_reason === "stale"
+                              ? t("alarms.inbox.noData")
+                              : t("alarms.inbox.cleared")
+                            : t("alarms.inbox.active")}
+                      </span>
+                    )}
                     {resolved && (
                       <span className="notif-panel__resolved">
                         {resolved === "accepted"
@@ -287,6 +328,16 @@ function NotificationsPanel({
                       </span>
                     )}
                     <div className="notif-panel__footer-actions">
+                      {alarmState === "active" && (
+                        <button
+                          type="button"
+                          className="notif-panel__ack"
+                          disabled={busyId === notification.id}
+                          onClick={() => onAck(notification)}
+                        >
+                          {t("alarms.ack")}
+                        </button>
+                      )}
                       {!notification.read_at && (
                         <button
                           type="button"

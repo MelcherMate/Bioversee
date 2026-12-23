@@ -2,12 +2,15 @@ import { useTranslation } from "react-i18next";
 import {
   AlertCircleOutline,
   CheckmarkCircleOutline,
+  CheckmarkOutline,
   CloseCircleOutline,
   GitNetworkOutline,
   InformationCircleOutline,
+  NotificationsOutline,
   PeopleOutline,
   WarningOutline,
 } from "react-ionicons";
+import { useState } from "react";
 import type { AccessibleDevice, DeviceCardSnapshot } from "../../lib/devices";
 import { isInlineFittingDevice } from "../../lib/pipeFittings";
 import type { PlantConnection } from "../../lib/plantGraph";
@@ -41,6 +44,9 @@ type PlantInfoProps = {
   onOpenShare: () => void;
   onOpenBlueprint: (deviceId?: string) => void;
   onInspectDiagnostic: (diagnostic: PlantDiagnostic) => void;
+  /** Acknowledge a server alarm. */
+  onAckAlarm: (alarmId: string) => Promise<void>;
+  onOpenAlarmSettings: () => void;
 };
 
 function formatLiters(liters: number): string {
@@ -60,8 +66,11 @@ export default function PlantInfo({
   onOpenShare,
   onOpenBlueprint,
   onInspectDiagnostic,
+  onAckAlarm,
+  onOpenAlarmSettings,
 }: PlantInfoProps) {
   const { t } = useTranslation();
+  const [ackBusy, setAckBusy] = useState<string | null>(null);
   const snapById = new Map(snapshots.map((s) => [s.id, s]));
 
   const processUnits = devices.filter((d) => !isInlineFittingDevice(d));
@@ -90,6 +99,18 @@ export default function PlantInfo({
     count: diagnostics.filter((d) => d.severity === level).length,
   })).filter((c) => c.count > 0);
   const healthClass = levelCounts[0] ? `is-${levelCounts[0].level}` : "is-nominal";
+
+  const settingsButton = (
+    <button
+      type="button"
+      className="cp-diag-settings"
+      title={t("alarms.settings")}
+      aria-label={t("alarms.settings")}
+      onClick={onOpenAlarmSettings}
+    >
+      <NotificationsOutline color="currentColor" height="13px" width="13px" />
+    </button>
+  );
 
   return (
     <section
@@ -167,9 +188,12 @@ export default function PlantInfo({
         >
           {diagnostics.length === 0 ? (
             <>
-              <span className="cp-kpi__label">
-                {t("controlPanel.dashKpiHealth")}
-              </span>
+              <div className="cp-kpi__head">
+                <span className="cp-kpi__label">
+                  {t("controlPanel.dashKpiHealth")}
+                </span>
+                {settingsButton}
+              </div>
               <span className="cp-kpi__value cp-kpi__health">
                 <CheckmarkCircleOutline
                   color="currentColor"
@@ -199,6 +223,7 @@ export default function PlantInfo({
                       </span>
                     );
                   })}
+                  {settingsButton}
                 </div>
               </div>
               <div className="cp-diag-list">
@@ -208,21 +233,57 @@ export default function PlantInfo({
                   const text = t(`controlPanel.alert.${diag.kind}`, {
                     value: diag.valueLabel,
                   });
+                  const alarm = diag.alarm;
+                  const acked = Boolean(alarm?.ackedAt);
                   return (
-                    <button
+                    <div
                       key={diag.id}
-                      type="button"
-                      className={`cp-diag-item is-${diag.severity}`}
-                      title={level}
-                      aria-label={`${level}: ${diag.tag} ${text}`}
-                      onClick={() => onInspectDiagnostic(diag)}
+                      className={`cp-diag-item is-${diag.severity}${acked ? " is-acked" : ""}`}
                     >
-                      <span className="cp-diag-item__icon" aria-hidden>
-                        <Icon color="currentColor" height="13px" width="13px" />
-                      </span>
-                      <span className="cp-diag-item__tag">{diag.tag}</span>
-                      <span className="cp-diag-item__text">{text}</span>
-                    </button>
+                      <button
+                        type="button"
+                        className="cp-diag-item__main"
+                        title={level}
+                        aria-label={`${level}: ${diag.tag} ${text}`}
+                        onClick={() => onInspectDiagnostic(diag)}
+                      >
+                        <span className="cp-diag-item__icon" aria-hidden>
+                          <Icon color="currentColor" height="13px" width="13px" />
+                        </span>
+                        <span className="cp-diag-item__tag">{diag.tag}</span>
+                        <span className="cp-diag-item__text">{text}</span>
+                      </button>
+                      {alarm && acked ? (
+                        <span
+                          className="cp-diag-item__acked"
+                          title={t("alarms.ackedBy", {
+                            name: alarm.ackedByName ?? "",
+                            time: alarm.ackedAt
+                              ? new Date(alarm.ackedAt).toLocaleTimeString([], {
+                                  hour: "numeric",
+                                  minute: "2-digit",
+                                })
+                              : "",
+                          })}
+                        >
+                          <CheckmarkOutline color="currentColor" height="11px" width="11px" />
+                          <span>{alarm.ackedByName}</span>
+                        </span>
+                      ) : alarm?.canAck ? (
+                        <button
+                          type="button"
+                          className="cp-diag-item__ack"
+                          disabled={ackBusy === alarm.id}
+                          title={t("alarms.ackHint")}
+                          onClick={() => {
+                            setAckBusy(alarm.id);
+                            void onAckAlarm(alarm.id).finally(() => setAckBusy(null));
+                          }}
+                        >
+                          {t("alarms.ack")}
+                        </button>
+                      ) : null}
+                    </div>
                   );
                 })}
               </div>

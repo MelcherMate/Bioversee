@@ -18,9 +18,16 @@
 //                                  Pi: stored as the next revision, or 409 plan_conflict when the
 //                                  plan changed since base_revision (the current plan is returned)
 //
-// Secrets: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (auto-injected)
+// Readings of `sensors`, `sync` and `plant_sensors` are checked against the alarm
+// limits (_shared/alarmRules.ts, supabase/changes/alarms.sql); new alarms are
+// pushed right away in the background.
+//
+// Secrets: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (auto-injected); for alarm push
+// see alarm-dispatch.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { dispatchAlarmDeliveries, type AlarmDb } from "../_shared/alarmDispatch.ts";
+import { buildAlarmSamples } from "../_shared/alarmRules.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -47,6 +54,7 @@ Deno.serve(async (req) => {
       Deno.env.get("SUPABASE_URL")!,
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
     );
+    const alarmDb = supabase as unknown as AlarmDb;
 
     const { data: deviceId, error: verifyError } = await supabase.rpc(
       "verify_device_credential",
@@ -69,6 +77,7 @@ Deno.serve(async (req) => {
       if ("error" in inserted) {
         return json({ ok: false, error: inserted.error }, inserted.status);
       }
+      await checkAlarms(alarmDb, deviceId as string, body.readings);
       return json({ ok: true, inserted: inserted.count, device_id: deviceId }, 200);
     }
 
@@ -106,6 +115,7 @@ Deno.serve(async (req) => {
           return json({ ok: false, error: res.error }, res.status);
         }
         insertedCount = res.count;
+        await checkAlarms(alarmDb, deviceId as string, body.readings);
       }
       if (body.config && typeof body.config === "object" && !Array.isArray(body.config)) {
         const merged = await atomicMergeConfig(
@@ -222,6 +232,7 @@ Deno.serve(async (req) => {
           return json({ ok: false, error: res.error }, res.status);
         }
         inserted += res.count;
+        await checkAlarms(alarmDb, target, list);
       }
       return json(
         {
@@ -238,6 +249,50 @@ Deno.serve(async (req) => {
     return json({ ok: false, error: String(err) }, 500);
   }
 });
+
+declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined;
+
+/** Set once ingest_alarm_samples is missing (alarms.sql not run yet). */
+let alarmsMissing = false;
+
+/**
+ * Checks the newest readings of one unit against the alarm limits. New
+ * alarms are sent in the background, so the controller's request never
+ * waits for push or webhooks, and never fails because of them.
+ */
+async function checkAlarms(
+  db: AlarmDb,
+  deviceId: string,
+  rawReadings: unknown,
+): Promise<void> {
+  if (alarmsMissing || !Array.isArray(rawReadings)) return;
+  const samples = buildAlarmSamples(rawReadings, Date.now());
+  if (!samples.length) return;
+  try {
+    const { data, error } = await db.rpc("ingest_alarm_samples", {
+      p_device_id: deviceId,
+      p_samples: samples,
+    });
+    if (error) {
+      if (error.code === "PGRST202" || error.code === "42883") {
+        alarmsMissing = true;
+        console.warn("Server alarms off: run supabase/changes/alarms.sql");
+      } else {
+        console.error("ingest_alarm_samples", error.message);
+      }
+      return;
+    }
+    const queued = Number((data as { deliveries?: number } | null)?.deliveries ?? 0);
+    if (queued > 0) {
+      const send = dispatchAlarmDeliveries(db).catch((err) =>
+        console.error("alarm dispatch", err),
+      );
+      if (typeof EdgeRuntime !== "undefined" && EdgeRuntime) EdgeRuntime.waitUntil(send);
+    }
+  } catch (err) {
+    console.error("alarm check", err);
+  }
+}
 
 /** The wiring plan changes only through plan_set (revision check), never via a config merge. */
 function withoutPlan(patch: Record<string, unknown>): Record<string, unknown> {
