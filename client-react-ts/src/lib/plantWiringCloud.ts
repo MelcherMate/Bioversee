@@ -234,7 +234,7 @@ export async function deleteWiringSetup(id: string): Promise<void> {
 
 // --- Install tokens ---------------------------------------------------------
 
-/** Controller settings the installer applies to the device picked in the shell. */
+/** What an install command sets up: the unit the PLC connects to and its controller settings. */
 export type InstallPayload = {
   unit_id?: string;
   /** Parts of `unit_id` and the PLC's service description. */
@@ -243,8 +243,10 @@ export type InstallPayload = {
   modules: string[];
   protocol: string;
   poll_ms?: number;
-  /** Device the shell offers first (when the wizard was opened on one). */
-  device_id?: string;
+  /** The unit the PLC connects to. The Pi pairs with it and can't pick another. */
+  device_id: string;
+  /** The PLC replaces the unit's earlier controller keys (always, since 2.6.2). */
+  replace?: boolean;
 };
 
 export type InstallToken = {
@@ -283,7 +285,7 @@ export type InstallTokenStatus = {
   usedAt: string | null;
   deviceId: string | null;
   deviceName: string | null;
-  /** Plant of the device picked in the shell. */
+  /** Plant of the device the controller was paired with. */
   devicePlantId: string | null;
 };
 

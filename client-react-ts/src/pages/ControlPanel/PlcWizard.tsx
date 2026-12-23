@@ -40,6 +40,7 @@ import {
   type OfflineHoldMode,
   type RevPiModuleId,
 } from "../../lib/edgeController";
+import { isInlineFittingDevice } from "../../lib/pipeFittings";
 import { canAdminPlant, type Plant } from "../../lib/plants";
 import {
   parsePlantTag,
@@ -99,6 +100,7 @@ import {
   type PlanConflict,
   type PlanModuleType,
   type PlanPlatform,
+  type PlanSignal,
   type PlantIoReport,
   type WiringSetupData,
 } from "../../lib/plcWiringPlan";
@@ -228,6 +230,8 @@ export default function PlcWizard({
   const [step, setStep] = useState<Step>(1);
   /** A connected controller: the popup opens on its wiring and edits go live. */
   const [manage, setManage] = useState(false);
+  /** New PLC: the unit it connects to (its key belongs to that unit). */
+  const [connectedId, setConnectedId] = useState<string | null>(null);
   /** Plan another side saved while this draft has unsent edits. */
   const [incoming, setIncoming] = useState<CloudPlan | null>(null);
   /** The "are you sure" review of what a send changes on the controller. */
@@ -305,6 +309,33 @@ export default function PlcWizard({
         : null,
     [anchorId, plantDevices, deviceId, device],
   );
+  /** The unit the PLC connects to: the one the wizard opened on, or the one picked in step 1. */
+  const targetId = deviceId ?? connectedId;
+  const targetDevice = useMemo(
+    () =>
+      targetId
+        ? (plantDevices.find((d) => d.id === targetId) ??
+          (targetId === deviceId ? device : null))
+        : null,
+    [targetId, plantDevices, deviceId, device],
+  );
+  /** Units a new PLC can connect to: process units the user may administer. */
+  const unitChoices = useMemo(
+    () =>
+      plantDevices
+        .filter((d) => !isInlineFittingDevice(d) && canAdminDevice(d.role))
+        .map((d) => ({
+          device: d,
+          label: parsePlantTag(d.config)?.full || d.name,
+        }))
+        .sort((a, b) =>
+          a.label.localeCompare(b.label, undefined, {
+            numeric: true,
+            sensitivity: "base",
+          }),
+        ),
+    [plantDevices],
+  );
   const anchorElsewhere =
     !deviceId &&
     Boolean(pairedId) &&
@@ -334,8 +365,9 @@ export default function PlcWizard({
   const idTagValue = tagFromDraft(idTag);
   const unitId = idTagValue ? normalizePlcUnitId(idTagValue.full) : "";
   const plcId = unitId || "PLC";
+  // The connected unit's current controller doesn't count: this PLC replaces it.
   const idOwner = unitId
-    ? findPlcIdOwner(controllerIds, unitId, anchorId)
+    ? findPlcIdOwner(controllerIds, unitId, anchorId ?? targetId)
     : null;
   const idOwnerDevice = idOwner
     ? plantDevices.find((d) => d.id === idOwner.ownerId)
@@ -357,7 +389,6 @@ export default function PlcWizard({
     const parsed = fresh
       ? parseControllerConfig(fresh.config)
       : defaultControllerConfig("raspberry_pi");
-    const others = all.filter((d) => d.id !== fresh?.id);
     // The ID the controller's card shows; a new PLC gets the next free one.
     const ids = controllerIdsRef.current;
     const shown = fresh ? ids.byDevice.get(fresh.id) : undefined;
@@ -378,19 +409,28 @@ export default function PlcWizard({
 
     const platform = isPlanPlatform(parsed.platform) ? parsed.platform : null;
     const sent = fresh ? readDevicePlan(fresh.config) : null;
+    // A new PLC connects to the only unit it can, or waits for the pick in step 1.
+    const choices = all.filter(
+      (d) => !isInlineFittingDevice(d) && canAdminDevice(d.role),
+    );
+    const target =
+      fresh?.id ?? (choices.length === 1 ? (choices[0]?.id ?? null) : null);
+    // A new PLC takes over the wiring its unit has now (wired channels stay).
+    const targetPlan =
+      !fresh && target
+        ? readDevicePlan(all.find((d) => d.id === target)?.config)
+        : null;
     let initial: WiringSetupData;
     if (platform && sent && sent.platform === platform) {
       initial = setupDataFromCloudPlan(sent);
     } else {
-      // Suggested setup: everything another controller doesn't serve yet.
-      const claimed = new Set<string>();
-      for (const d of others) {
-        for (const r of readDevicePlan(d.config)?.rows ?? [])
-          claimed.add(r.signal_id);
-      }
+      // Without a plan the PLC starts with its connected unit only; step 1
+      // adds the other units it controls.
       initial = {
         ...emptySetupData(platform ?? "raspberry_pi"),
-        disabled: [...claimed],
+        disabled: collectPlanSignals(all)
+          .filter((s) => s.deviceId !== target)
+          .map((s) => s.id),
       };
     }
     if (
@@ -409,9 +449,10 @@ export default function PlcWizard({
     setSetupId(sent?.setup_id ?? null);
     const connected = Boolean(fresh && ids.byDevice.get(fresh.id)?.bound);
     setManage(connected);
+    setConnectedId(fresh ? null : target);
     setIncoming(null);
     setReview(null);
-    loadedRevRef.current = sent?.revision ?? 0;
+    loadedRevRef.current = sent?.revision ?? targetPlan?.revision ?? 0;
     holdPollUntilRef.current = 0;
     setStep(connected ? 2 : 1);
     setMaxStep(connected ? 4 : 1);
@@ -424,7 +465,7 @@ export default function PlcWizard({
     setTokenError(null);
     setCopied(false);
     setReinstall(false);
-    setCloud(sent);
+    setCloud(sent ?? targetPlan);
     setReport(null);
     setTestedSymbol(null);
     setPicking(null);
@@ -504,6 +545,14 @@ export default function PlcWizard({
     () => new Map(signals.map((s) => [s.id, s])),
     [signals],
   );
+  /** Signals per unit, in plant order. */
+  const signalsByUnit = useMemo(() => {
+    const map = new Map<string, PlanSignal[]>();
+    for (const s of signals) {
+      map.set(s.deviceId, [...(map.get(s.deviceId) ?? []), s]);
+    }
+    return map;
+  }, [signals]);
   const describe = useCallback(
     (id: string) => {
       const s = signalById.get(id);
@@ -584,11 +633,15 @@ export default function PlcWizard({
     return out;
   }, [plan]);
 
-  /** Signals another controller of the plant already has in its plan. */
+  /**
+   * Signals another controller of the plant already has in its plan. The
+   * connected unit's own plan doesn't count: this PLC's send replaces it.
+   */
   const claimedBy = useMemo(() => {
     const map = new Map<string, string>();
+    const own = anchorId ?? targetId;
     for (const d of plantDevices) {
-      if (d.id === anchorId) continue;
+      if (d.id === own) continue;
       const sent = readDevicePlan(d.config);
       if (!sent) continue;
       const label =
@@ -597,7 +650,7 @@ export default function PlcWizard({
       for (const r of sent.rows) if (r.signal_id) map.set(r.signal_id, label);
     }
     return map;
-  }, [plantDevices, anchorId, controllerIds]);
+  }, [plantDevices, anchorId, targetId, controllerIds]);
   const claimedCount = (plan?.rows ?? []).filter((r) =>
     claimedBy.has(r.signal.id),
   ).length;
@@ -745,11 +798,11 @@ export default function PlcWizard({
   };
   closeRef.current = requestClose;
 
-  const processTag = device ? parsePlantTag(device.config) : null;
+  const processTag = targetDevice ? parsePlantTag(targetDevice.config) : null;
   const processLabel =
     processTag?.full ||
     processTag?.service ||
-    device?.name ||
+    targetDevice?.name ||
     t("controllerPanel.processUnit");
 
   const hardwareConfig = (): EdgeControllerConfig => {
@@ -829,6 +882,10 @@ export default function PlcWizard({
       setError(idConflict);
       return false;
     }
+    if (!targetId) {
+      setError(t("plcWizard.unitRequired"));
+      return false;
+    }
     if (device && canEdit) {
       setBusy(true);
       try {
@@ -848,6 +905,10 @@ export default function PlcWizard({
   const makeToken = async () => {
     if (!canAdminPlant(plant.role)) return;
     setTokenError(null);
+    if (!targetId) {
+      setTokenError(t("plcWizard.unitRequired"));
+      return;
+    }
     setBusy(true);
     try {
       const hw = hardwareConfig();
@@ -858,9 +919,9 @@ export default function PlcWizard({
         modules: hw.modules,
         protocol: hw.protocol,
         poll_ms: hw.poll_ms,
-        ...(deviceId ? { device_id: deviceId } : {}),
-        // Reinstall / Hardware redo → Pi replaces the previous controller key.
-        ...(reinstall || Boolean(deviceId) ? { replace: true } : {}),
+        // The Pi pairs with this unit only and replaces its earlier controller key.
+        device_id: targetId,
+        replace: true,
       });
       setToken(next);
       setTokenStatus(null);
@@ -891,6 +952,42 @@ export default function PlcWizard({
 
   const patchData = (patch: Partial<WiringSetupData>) =>
     setData((prev) => ({ ...prev, ...patch }));
+
+  /** Every signal of a unit on (this PLC controls it) or off. */
+  const withUnit = (disabled: string[], unit: string, on: boolean) => {
+    const ids = new Set((signalsByUnit.get(unit) ?? []).map((s) => s.id));
+    const rest = disabled.filter((id) => !ids.has(id));
+    return on ? rest : [...rest, ...ids];
+  };
+
+  const setUnitControlled = (unit: string, on: boolean) =>
+    setData((prev) => ({
+      ...prev,
+      disabled: withUnit(prev.disabled, unit, on),
+    }));
+
+  /**
+   * New PLC: pick the unit it connects to. That unit is always controlled;
+   * switching to another unit switches the previous one off.
+   */
+  const chooseUnit = (id: string | null) => {
+    const previous = connectedId;
+    setConnectedId(id);
+    setError(null);
+    const picked = id ? plantDevices.find((d) => d.id === id) : undefined;
+    // The PLC takes over the unit's current wiring: wired channels stay, and
+    // the first send replaces that plan.
+    const current = readDevicePlan(picked?.config);
+    setCloud(current);
+    loadedRevRef.current = current?.revision ?? 0;
+    setData((prev) => {
+      let disabled = prev.disabled;
+      if (previous && previous !== id)
+        disabled = withUnit(disabled, previous, false);
+      if (id) disabled = withUnit(disabled, id, true);
+      return { ...prev, disabled };
+    });
+  };
 
   /** A hand-picked channel replaces the signal's old one. */
   const pinSignal = (signalId: string, pin: string | null) =>
@@ -1318,6 +1415,163 @@ export default function PlcWizard({
 
   // --- Steps ---------------------------------------------------------------
 
+  /** Step 1 list: the connected unit first, then every other unit with signals. */
+  const unitRows = (() => {
+    const ids = [...signalsByUnit.keys()].filter((id) => id !== targetId);
+    if (targetId) ids.unshift(targetId);
+    return ids.map((id) => {
+      const list = signalsByUnit.get(id) ?? [];
+      const main = list.filter((s) => !s.feedback);
+      const on = main.filter((s) =>
+        isSignalWired(s, { includeFeedback, disabled: disabledSet }),
+      ).length;
+      const dev =
+        plantDevices.find((d) => d.id === id) ??
+        (id === targetId ? targetDevice : null);
+      const tag =
+        list[0]?.tag ??
+        (dev ? parsePlantTag(dev.config)?.full || dev.name : id);
+      const name = list[0]?.deviceName ?? dev?.name ?? "";
+      const claimed = [
+        ...new Set(
+          list
+            .map((s) => claimedBy.get(s.id))
+            .filter((x): x is string => Boolean(x)),
+        ),
+      ];
+      return {
+        id,
+        tag,
+        name: name && name !== tag ? name : "",
+        total: main.length,
+        on,
+        allOn: main.length > 0 && on === main.length,
+        connected: id === targetId,
+        claimed,
+      };
+    });
+  })();
+  const targetPlc = targetId ? controllerIds.byDevice.get(targetId) : undefined;
+  const unitHint = device
+    ? t("plcWizard.unitFixedHint")
+    : unitChoices.length === 0
+      ? t("plcWizard.unitNone")
+      : t("plcWizard.unitHint");
+
+  const unitsCard = (
+    <section className="plc-wiz__card plc-wiz__units">
+      <div className="ctrl-modal__field">
+        <span className="ctrl-modal__label" id="plc-wiz-unit-label">
+          {t("plcWizard.unitLabel")}
+        </span>
+        {device ? (
+          <p className="plc-wiz__unit-fixed">
+            <b className="wire-mono">{processLabel}</b>
+            {device.name && device.name !== processLabel ? (
+              <span>{device.name}</span>
+            ) : null}
+          </p>
+        ) : (
+          <select
+            className="ctrl-modal__input"
+            aria-labelledby="plc-wiz-unit-label"
+            value={connectedId ?? ""}
+            disabled={!canEdit || busy || unitChoices.length === 0}
+            onChange={(e) => chooseUnit(e.target.value || null)}
+          >
+            <option value="">{t("plcWizard.unitPlaceholder")}</option>
+            {unitChoices.map(({ device: d, label }) => {
+              const plc = controllerIds.byDevice.get(d.id);
+              const name = d.name && d.name !== label ? ` · ${d.name}` : "";
+              const has =
+                plc?.bound && plc.id
+                  ? ` · ${t("plcWizard.unitHasPlcShort", { plc: plc.id })}`
+                  : "";
+              return (
+                <option key={d.id} value={d.id}>
+                  {label}
+                  {name}
+                  {has}
+                </option>
+              );
+            })}
+          </select>
+        )}
+        <p className="wire-hint plc-wiz__unit-hint">{unitHint}</p>
+        {!device && targetPlc?.bound && targetPlc.id ? (
+          <p className="plc-wiz__callout plc-wiz__unit-hint">
+            {t("plcWizard.unitReplaces", {
+              unit: processLabel,
+              plc: targetPlc.id,
+            })}
+          </p>
+        ) : null}
+      </div>
+      <div className="ctrl-modal__field">
+        <span className="ctrl-modal__label">
+          {t("plcWizard.controlsLabel")}
+        </span>
+        {unitRows.length === 0 ? (
+          <p className="wire-hint">{t("plcWizard.controlsNone")}</p>
+        ) : (
+          <ul className="plc-wiz__unit-list">
+            {unitRows.map((row) => (
+              <li
+                key={row.id}
+                className={`plc-wiz__unit-row${row.connected ? " is-connected" : ""}`}
+              >
+                <span className="wire-mono plc-wiz__unit-tag">{row.tag}</span>
+                {row.name ? (
+                  <span className="plc-wiz__unit-name">{row.name}</span>
+                ) : null}
+                {row.claimed.map((plc) => (
+                  <em
+                    key={plc}
+                    className="wire-sig__claimed"
+                    title={t("plcWizard.claimedHint", { plc })}
+                  >
+                    {t("plcWizard.claimed", { plc })}
+                  </em>
+                ))}
+                <span className="plc-wiz__unit-count">
+                  {row.total > 0
+                    ? t("plcWizard.controlsCount", {
+                        on: row.on,
+                        total: row.total,
+                      })
+                    : t("plcWizard.controlsNoSignals")}
+                </span>
+                {row.connected ? (
+                  <span className="plc-wiz__badge is-ok">
+                    {t("plcWizard.controlsConnected")}
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={row.allOn}
+                    aria-label={t("plcWizard.controlsToggle", {
+                      unit: row.tag,
+                    })}
+                    title={t("plcWizard.controlsToggle", { unit: row.tag })}
+                    disabled={!canEdit || busy}
+                    className={`wire-tog${row.allOn ? " is-on" : ""}`}
+                    onClick={() => setUnitControlled(row.id, !row.allOn)}
+                  >
+                    <span className="wire-tog__thumb" />
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="wire-hint plc-wiz__unit-hint">
+          {t("plcWizard.controlsHint")}
+        </p>
+      </div>
+    </section>
+  );
+
   const stepController = (
     <div className="plc-wiz__body plc-wiz__body--form">
       {!canEdit ? (
@@ -1333,7 +1587,7 @@ export default function PlcWizard({
           }}
           presets={PLC_TAG_PRESETS}
           nextNumber={(type, area) =>
-            nextPlcNumber(controllerIds, type, area, anchorId)
+            nextPlcNumber(controllerIds, type, area, anchorId ?? targetId)
           }
           conflict={idConflict}
           disabled={!canEdit || busy}
@@ -1342,12 +1596,14 @@ export default function PlcWizard({
           typePlaceholder="PLC"
           servicePlaceholder={t("plcWizard.servicePlaceholder")}
           hint={
-            device
+            targetDevice
               ? t("controllerPanel.plcIdHint", { unit: processLabel })
               : t("plcWizard.plcIdHintNew")
           }
         />
       </section>
+
+      {unitsCard}
 
       <section className="plc-wiz__card">
         <p className="ctrl-modal__label">
@@ -1866,7 +2122,7 @@ export default function PlcWizard({
       key: "paired",
       label: tokenUsed
         ? t("plcWizard.status.paired", { device: anchorName })
-        : t("plcWizard.status.pairedPending"),
+        : t("plcWizard.status.pairedPending", { device: processLabel }),
       state: tokenUsed ? "done" : tokenStatus?.lastSeenAt ? "active" : "todo",
     },
     {
@@ -1916,11 +2172,13 @@ export default function PlcWizard({
           <h3 className="plc-wiz__h3">
             {t("plcWizard.installTitle", { platform: platformMeta.shortLabel })}
           </h3>
-          <p className="wire-hint">{t("plcWizard.installLede")}</p>
+          <p className="wire-hint">
+            {t("plcWizard.installLede", { unit: processLabel })}
+          </p>
           <ol className="plc-wiz__howto">
             <li>{t("plcWizard.installStep1")}</li>
             <li>{t("plcWizard.installStep2")}</li>
-            <li>{t("plcWizard.installStep3")}</li>
+            <li>{t("plcWizard.installStep3", { unit: processLabel })}</li>
             <li>{t("plcWizard.installStep4")}</li>
           </ol>
         </section>
@@ -2218,7 +2476,7 @@ export default function PlcWizard({
     : device
       ? t("plcWizard.title")
       : t("plcWizard.titleNew");
-  const eyebrow = device
+  const eyebrow = targetDevice
     ? t("controllerPanel.forProcess", { unit: processLabel })
     : t("plcWizard.eyebrowNew", { plant: plant.name });
   const footHint =

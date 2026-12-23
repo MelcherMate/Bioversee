@@ -49,6 +49,12 @@ _UNKNOWN = "#CBD5E1"
 STEPS = ("account", "device", "service", "wiring", "done")
 
 
+def visible_steps(locked: bool) -> tuple[str, ...]:
+    """Sidebar steps. A PLC installed from the website has no device step:
+    the website chose its unit."""
+    return tuple(s for s in STEPS if not (locked and s == "device"))
+
+
 def _alive(widget: Any) -> bool:
     try:
         return bool(widget is not None and widget.winfo_exists())
@@ -223,6 +229,9 @@ class WizardApp:
             "service_ready": False,
             "setup_done": False,
         }
+        # Set when the PLC was installed from the website (unit fixed there):
+        # {"plc_id", "unit", "plant"}.
+        self._lock: dict[str, str] | None = None
 
         self.callback = CallbackServer(
             host="127.0.0.1",
@@ -294,8 +303,7 @@ class WizardApp:
         self._update_progress(signed_in=True)
         self._bring_to_front()
         self._set_banner(self._tr("loading_devices_progress"), kind="success")
-        self._show("device")
-        self._load_devices()
+        self._open_device_step()
 
     def _set_btn(self, btn: Any, enabled: bool, *, variant: str = "primary") -> None:
         if not _alive(btn):
@@ -705,8 +713,48 @@ class WizardApp:
         self.banner_close.configure(text_color=fg, hover_color=border)
         self.banner_wrap.grid(row=1, column=0, sticky="ew", pady=(0, 10))
 
+    def _lock_unit_text(self) -> str:
+        """The unit a website-installed PLC is connected to, e.g. "BR-101 (Plant A)"."""
+        lock = self._lock or {}
+        unit = lock.get("unit") or "—"
+        return f"{unit} ({lock['plant']})" if lock.get("plant") else unit
+
+    def _apply_lock(self, local: dict[str, Any]) -> None:
+        """Read the website lock from the status and hide the device step."""
+        self._lock = (
+            {
+                "plc_id": str(local.get("plc_id") or "PLC"),
+                "unit": str(local.get("device_tag") or local.get("device_name") or ""),
+                "plant": str(local.get("plant_name") or ""),
+            }
+            if local.get("device_locked")
+            else None
+        )
+        steps = visible_steps(bool(self._lock))
+        for name, nav in self.nav_items.items():
+            if name in steps:
+                nav["idx"] = steps.index(name) + 1
+                nav["badge"].configure(text=str(nav["idx"]))
+            elif _alive(nav["row"]):
+                nav["row"].pack_forget()
+
+    def _open_device_step(self) -> None:
+        """The device list after sign-in; a website-installed PLC skips it."""
+        if self._lock:
+            self._continue_from_account()
+            return
+        self._show("device")
+        self._load_devices()
+
     def _update_sidebar_account(self) -> None:
         if not _alive(self.sidebar_user_lbl):
+            return
+        if self._lock:
+            self.sidebar_user_lbl.configure(
+                text=self._tr(
+                    "locked_sidebar", plc=self._lock["plc_id"], unit=self._lock_unit_text()
+                )
+            )
             return
         if self.user_email:
             self.sidebar_user_lbl.configure(text=self.user_email)
@@ -716,7 +764,7 @@ class WizardApp:
             from bioversee_pi.config import load_local_config
 
             cfg = load_local_config()
-            label = cfg.device_name or cfg.controller.unit_id or "controller"
+            label = cfg.device_name or cfg.plc_id or "controller"
             self.sidebar_user_lbl.configure(
                 text=self._tr("paired_device_sidebar", name=label)
             )
@@ -788,7 +836,7 @@ class WizardApp:
         if name == "account":
             return True
         if name == "device":
-            return account_ok
+            return account_ok and not self._lock
         if name == "service":
             return bool(p["has_device"])
         if name == "wiring":
@@ -942,6 +990,12 @@ class WizardApp:
     def _logout(self) -> None:
         services.logout()
         self.user_email = None
+        if self._lock:
+            # The PLC stays connected to the unit the website chose.
+            self._update_progress(signed_in=False)
+            self._update_sidebar_account()
+            self._refresh_account_view()
+            return
         self._update_sidebar_account()
         self._update_progress(
             signed_in=False,
@@ -1043,19 +1097,32 @@ class WizardApp:
         )
         acct_row = ctk.CTkFrame(acct, fg_color=_SUBCARD, corner_radius=10)
         acct_row.pack(fill="x")
-        email_txt = (
-            f"{self._tr('settings_signed_in_as')}  {self.user_email}"
-            if self.user_email
-            else self._tr("not_signed_in")
-        )
+        if self._lock:
+            email_txt = self._tr(
+                "locked_sidebar", plc=self._lock["plc_id"], unit=self._lock_unit_text()
+            )
+        elif self.user_email:
+            email_txt = f"{self._tr('settings_signed_in_as')}  {self.user_email}"
+        else:
+            email_txt = self._tr("not_signed_in")
         ctk.CTkLabel(
             acct_row,
             text=email_txt,
-            text_color=_TEXT if self.user_email else _MUTED,
+            text_color=_TEXT if (self.user_email or self._lock) else _MUTED,
             font=ctk.CTkFont(size=13, weight="bold"),
             anchor="w",
         ).pack(side="left", padx=12, pady=12)
-        if self.user_email:
+        if self._lock:
+            ctk.CTkLabel(
+                acct,
+                text=self._tr("locked_settings_hint"),
+                text_color=_MUTED,
+                font=ctk.CTkFont(size=12),
+                anchor="w",
+                justify="left",
+                wraplength=520,
+            ).pack(fill="x", pady=(6, 0))
+        elif self.user_email:
             ctk.CTkButton(
                 acct_row,
                 text=self._tr("log_out"),
@@ -2066,7 +2133,7 @@ class WizardApp:
 
         signed_actions = ctk.CTkFrame(signed_in_box, fg_color="transparent")
         signed_actions.pack(fill="x")
-        ctk.CTkButton(
+        self.account_continue_btn = ctk.CTkButton(
             signed_actions,
             text=self._tr("continue_to_devices"),
             height=40,
@@ -2074,8 +2141,9 @@ class WizardApp:
             hover_color=_ACCENT_HOVER,
             font=ctk.CTkFont(size=14, weight="bold"),
             command=self._continue_from_account,
-        ).pack(side="left", padx=(0, 10))
-        ctk.CTkButton(
+        )
+        self.account_continue_btn.pack(side="left", padx=(0, 10))
+        self.account_logout_btn = ctk.CTkButton(
             signed_actions,
             text=self._tr("log_out"),
             width=120,
@@ -2087,7 +2155,8 @@ class WizardApp:
             hover_color="#FCEBEA",
             font=ctk.CTkFont(size=13, weight="bold"),
             command=self._logout,
-        ).pack(side="left")
+        )
+        self.account_logout_btn.pack(side="left")
 
         self._refresh_account_view()
         return f
@@ -2151,7 +2220,18 @@ class WizardApp:
 
         if signed_in or paired:
             self.account_guest.pack_forget()
-            if signed_in and email:
+            if self._lock:
+                # Installed from the website: show the PLC and its unit, no Log out.
+                self.account_signed_title.configure(text=self._tr("locked_title"))
+                self.account_signed_email.configure(
+                    text=self._tr(
+                        "locked_body",
+                        plc=self._lock["plc_id"],
+                        unit=self._lock_unit_text(),
+                    )
+                )
+                self.account_avatar_circle.configure(text="✓")
+            elif signed_in and email:
                 self.account_signed_title.configure(text=self._tr("logged_in_title"))
                 self.account_signed_email.configure(
                     text=self._tr("logged_in_as", email=email)
@@ -2159,12 +2239,18 @@ class WizardApp:
                 self.account_avatar_circle.configure(text=email[0].upper())
             else:
                 cfg = load_local_config()
-                label = cfg.device_name or cfg.controller.unit_id or "controller"
+                label = cfg.device_name or cfg.plc_id or "controller"
                 self.account_signed_title.configure(text=self._tr("paired_ready_title"))
                 self.account_signed_email.configure(
                     text=self._tr("paired_ready_body", name=label)
                 )
                 self.account_avatar_circle.configure(text="✓")
+            if _alive(getattr(self, "account_logout_btn", None)):
+                if self._lock:
+                    self.account_logout_btn.pack_forget()
+                    self.account_continue_btn.configure(text=f"{self._tr('continue')} →")
+                elif not self.account_logout_btn.winfo_ismapped():
+                    self.account_logout_btn.pack(side="left")
             if not self.account_signed_in.winfo_ismapped():
                 self.account_signed_in.pack(fill="both", expand=True)
         else:
@@ -2652,6 +2738,7 @@ class WizardApp:
 
         self.user_email = st.get("email")
         local = st.get("local") or {}
+        self._apply_lock(local)
         paired = bool(
             st.get("paired")
             or (local.get("device_id") and local.get("has_api_key"))
@@ -2801,8 +2888,7 @@ class WizardApp:
             self._update_sidebar_account()
             self._update_progress(signed_in=True)
             self._set_banner(self._tr("loading_devices_progress"), kind="success")
-            self._show("device")
-            self._load_devices()
+            self._open_device_step()
 
         def err(exc: Exception) -> None:
             self._set_auth_busy(False)
@@ -2834,8 +2920,7 @@ class WizardApp:
             self._update_sidebar_account()
             self._update_progress(signed_in=True)
             self._set_banner(self._tr("loading_devices_progress"), kind="success")
-            self._show("device")
-            self._load_devices()
+            self._open_device_step()
 
         def err(exc: Exception) -> None:
             self._set_auth_busy(False)

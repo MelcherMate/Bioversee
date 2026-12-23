@@ -65,6 +65,54 @@ class LocalConfig(BaseModel):
     active_agent_unit: str = "bioversee-agent.service"
     agent_services: list[AgentServiceEntry] = Field(default_factory=list)
     agent_service_ready: bool = False
+    # Set by `bioversee-pair token`: the website's PLC wizard chose the unit this
+    # PLC is connected to, so the Pi shows it and doesn't offer another one.
+    device_locked: bool = False
+    plc_id: str | None = None
+    device_tag: str | None = None
+    plant_name: str | None = None
+
+
+def locked_unit_label(cfg: LocalConfig) -> str:
+    """The unit a website-installed PLC is connected to, e.g. "BR-101 (Plant A)"."""
+    unit = (cfg.device_tag or cfg.device_name or "its unit").strip()
+    return f"{unit} ({cfg.plant_name})" if cfg.plant_name else unit
+
+
+def is_device_locked(cfg: LocalConfig) -> bool:
+    """Paired through a website install command, so the unit can't be changed here."""
+    return bool(cfg.device_locked and cfg.device_id and cfg.api_key)
+
+
+def device_lock_message(cfg: LocalConfig) -> str:
+    """Why the unit can't be changed on the Pi, and where to change it."""
+    return (
+        f"{cfg.plc_id or 'This PLC'} is connected to {locked_unit_label(cfg)} by its install "
+        "command from bioversee.com, so the unit can't be changed on this Pi. To connect it "
+        "to another unit, create a new install command in the PLC wizard on the website."
+    )
+
+
+def clear_device_lock(cfg: LocalConfig) -> None:
+    cfg.device_locked = False
+    cfg.plc_id = None
+    cfg.device_tag = None
+    cfg.plant_name = None
+
+
+def device_lock_fields(cfg: LocalConfig) -> dict[str, Any]:
+    """The lock as stored in config.toml (None values are left out)."""
+    return {
+        "device_locked": bool(cfg.device_locked),
+        "plc_id": cfg.plc_id,
+        "device_tag": cfg.device_tag,
+        "plant_name": cfg.plant_name,
+    }
+
+
+def _optional_text(value: Any) -> str | None:
+    text = str(value).strip() if isinstance(value, str) else ""
+    return text or None
 
 
 DEFAULT_SUPABASE_URL = "https://duietzxmkepkfqztfrme.supabase.co"
@@ -314,6 +362,10 @@ def load_local_config() -> LocalConfig:
         active_agent_unit=active_unit,
         agent_services=agent_services,
         agent_service_ready=bool(data.get("agent_service_ready", False)),
+        device_locked=bool(data.get("device_locked", False)),
+        plc_id=_optional_text(data.get("plc_id")),
+        device_tag=_optional_text(data.get("device_tag")),
+        plant_name=_optional_text(data.get("plant_name")),
     )
 
 
@@ -340,6 +392,7 @@ def save_local_config(cfg: LocalConfig) -> None:
             for s in cfg.agent_services
         ],
         "wiring": [w.model_dump(exclude_none=True) for w in cfg.wiring],
+        **device_lock_fields(cfg),
     }
     payload = {k: v for k, v in raw_payload.items() if v is not None}
     with CONFIG_PATH.open("wb") as fh:

@@ -1,6 +1,6 @@
 # Bioversee Raspberry Pi app
 
-**Version: v2.6.1** (`2.6.1`) — **native desktop setup wizard** (CustomTkinter). Sign in and wire GPIO entirely in the app; control the bioreactor from the Bioversee website.
+**Version: v2.6.2** (`2.6.2`) — **native desktop setup wizard** (CustomTkinter). Sign in and wire GPIO entirely in the app; control the bioreactor from the Bioversee website.
 
 ## Recommended install (from the website)
 
@@ -31,8 +31,9 @@ Then open **Bioversee** from the Desktop or the Applications menu.
 On the website open the plant's **Controllers** tab and press **Add new PLC** (or
 **Hardware** on a controller card). The wizard has four steps:
 
-1. **Controller**: PLC ID, hardware (Raspberry Pi, RevPi Connect / Core / Compact,
-   external PLC) and the I/O modules you own.
+1. **Controller**: PLC ID, the **connected unit** (the PLC's key belongs to it),
+   the other units it **controls**, hardware (Raspberry Pi, RevPi Connect / Core /
+   Compact, external PLC) and the I/O modules you own.
 2. **Wiring**: a suggested channel for every signal of the plant. Move any signal to
    another channel from its list or on the channel board; two signals on one channel,
    or a channel that can't carry the signal, show up as conflicts and block sending.
@@ -40,9 +41,12 @@ On the website open the plant's **Controllers** tab and press **Add new PLC** (o
 3. **Install**: copy the command (it carries a one-time install token, valid 2 h) and
    run it on the controller:
    `curl -fsSL https://www.bioversee.com/downloads/bioversee-pi-setup.sh | sudo bash -s -- --token bvinst_…`
-   After the install the shell signs in with the token, lists your plants and devices
-   and pairs the controller with the device you pick. `sudo bioversee-pair token <token>`
-   runs that step again.
+   After the install the shell signs in with the token and pairs the controller with
+   the connected unit from step 1; there is nothing to pick on the Pi.
+   `sudo bioversee-pair token <token>` runs that step again. The unit is then locked:
+   the desktop app has no device step and no Log out, and `bioversee-pair login` refuses.
+   To move the PLC to another unit, add a PLC for that unit on the website and run its
+   install command on the controller.
 4. **Send wiring**: send the plan and switch on **Controller runs this plan**. The
    agent then serves every device of the plant: valves, pumps, compressor, heat
    exchanger and dosing skid from the plant layout, and the reactor outputs from each

@@ -1,8 +1,10 @@
 """Headless CLI pairing utility for KUNBUS RevPi PLCs & SSH-only Raspberry Pis.
 
 `bioversee-pair token` finishes an install started from the website's PLC
-wizard: the one-time token signs in, the user picks plant and device in the
-shell, and the controller is paired with the settings chosen on the website.
+wizard: the one-time token names the unit the PLC connects to, so nothing is
+picked in the shell. The controller is paired with that unit and the settings
+chosen on the website, and the unit is locked: `bioversee-pair login` and the
+desktop app don't offer another one until a new install command arrives.
 """
 
 from __future__ import annotations
@@ -33,10 +35,15 @@ from bioversee_pi.config import (
     ControllerProfile,
     LocalConfig,
     bootstrap_env_from_system,
+    clear_device_lock,
     default_controller_profile,
     detect_lan_ip,
     detect_service_user,
+    device_lock_fields,
+    device_lock_message,
+    is_device_locked,
     load_local_config,
+    locked_unit_label,
     read_hardware_model,
     read_system_hostname,
 )
@@ -50,6 +57,9 @@ from bioversee_pi.devices import (
     pi_install,
 )
 from bioversee_pi.version import display_version
+
+# `bioversee-pair login` on a PLC whose unit was chosen on the website.
+LOCKED_EXIT = 3
 
 
 def _target_config_path_for_user(username: str) -> tuple[Path, int | None, int | None]:
@@ -88,6 +98,7 @@ def _write_config_for_user(cfg: LocalConfig, username: str) -> Path:
             for s in cfg.agent_services
         ],
         "wiring": [w.model_dump(exclude_none=True) for w in cfg.wiring],
+        **device_lock_fields(cfg),
     }
     payload = {k: v for k, v in raw_payload.items() if v is not None}
     with cfg_path.open("wb") as fh:
@@ -154,6 +165,7 @@ async def _pair_async(args: argparse.Namespace) -> int:
         return 2
 
     cfg = load_local_config()
+    previous_device = cfg.device_id
     settings = AppSettings()
     supabase_url = (
         args.supabase_url or cfg.supabase_url or settings.supabase_url or DEFAULT_SUPABASE_URL
@@ -207,6 +219,16 @@ async def _pair_async(args: argparse.Namespace) -> int:
         cfg.controller = profile
         cfg.agent_enabled = True
         cfg.agent_service_ready = True
+        lock = getattr(args, "lock", None)
+        if isinstance(lock, dict):
+            # Installed from the website's PLC wizard: the unit is fixed there.
+            cfg.device_locked = True
+            cfg.plc_id = str(lock.get("plc_id") or "").strip() or None
+            cfg.device_tag = str(lock.get("device_tag") or "").strip() or None
+            cfg.plant_name = str(lock.get("plant_name") or "").strip() or None
+        elif previous_device != device_id:
+            # A key for another device: the lock named the old unit.
+            clear_device_lock(cfg)
 
         svc_user = args.user or detect_service_user()
         cfg_path = _write_config_for_user(cfg, svc_user)
@@ -283,6 +305,11 @@ async def _status_or_doctor(doctor: bool = False) -> int:
     print(f"Paired        : {'yes' if paired else 'no'}")
     if paired:
         print(f"Linked device : {cfg.device_name or 'Device'} [{cfg.device_id}]")
+        if is_device_locked(cfg):
+            print(
+                f"Set up from   : bioversee.com ({cfg.plc_id or 'PLC'} → {locked_unit_label(cfg)}; "
+                "change it with a new install command in the PLC wizard)"
+            )
     print(f"Remote shell  : {'allowed (PTY live over WebSocket)' if paired else 'waiting for pairing'}")
 
     if not doctor:
@@ -428,6 +455,10 @@ async def _login_and_pair_async(
     user: str | None = None,
     no_restart: bool = False,
 ) -> int:
+    local = load_local_config()
+    if is_device_locked(local):
+        print(device_lock_message(local), file=sys.stderr)
+        return LOCKED_EXIT
     settings = _settings_from_env()
     print("Bioversee shell pairing")
     print("=======================")
@@ -515,41 +546,48 @@ async def _login_and_pair_async(
 
 PLATFORM_CHOICES = ["raspberry_pi", "revpi_connect", "revpi_core", "revpi_compact", "plc_modbus"]
 
-
-def _ask(text: str) -> str:
-    """Read one answer; a closed stdin ends the setup instead of looping."""
-    try:
-        return input(text).strip()
-    except EOFError:
-        raise SystemExit(
-            "\nNo terminal input. Run `sudo bioversee-pair token <token>` in a terminal."
-        ) from None
+PLATFORM_LABELS = {
+    "raspberry_pi": "Raspberry Pi",
+    "revpi_connect": "RevPi Connect",
+    "revpi_core": "RevPi Core",
+    "revpi_compact": "RevPi Compact",
+    "plc_modbus": "External PLC",
+}
 
 
-def _choose(label: str, count: int, default: int) -> int:
-    """1-based pick from a numbered list; Enter takes the default."""
-    while True:
-        raw = _ask(f"{label} [1–{count}, Enter = {default}]: ")
-        if not raw:
-            return default
-        if raw.isdigit() and 1 <= int(raw) <= count:
-            return int(raw)
-        print("Enter a number from the list.")
+def _unit_from_listing(info: dict[str, Any]) -> dict[str, Any] | None:
+    """The unit the install command connects the PLC to.
+
+    pi-install before 2.6.2 sends no `unit`, only the plant list with the unit
+    the wizard was opened on as `suggested_device_id`.
+    """
+    unit = info.get("unit")
+    if isinstance(unit, dict) and unit.get("id"):
+        return unit
+    wanted = str(info.get("suggested_device_id") or "")
+    if not wanted:
+        return None
+    for plant in info.get("plants") or []:
+        if not isinstance(plant, dict):
+            continue
+        for device in plant.get("devices") or []:
+            if isinstance(device, dict) and str(device.get("id") or "") == wanted:
+                return {**device, "plant_id": plant.get("id"), "plant_name": plant.get("name")}
+    return None
 
 
-def _type_label(device_type: str) -> str:
-    return device_type.replace("_", " ").capitalize()
+def _unit_label(unit: dict[str, Any]) -> str:
+    return str(unit.get("tag") or unit.get("name") or "the unit")
 
 
-def _controller_summary(controller: dict[str, Any]) -> str:
-    parts = [
-        str(controller.get("unit_id") or "PLC"),
-        str(controller.get("platform") or "auto-detected hardware"),
-    ]
-    modules = controller.get("modules")
-    if isinstance(modules, list) and modules:
-        parts.append(", ".join(str(m) for m in modules))
-    return " · ".join(parts)
+def _plc_summary(controller: dict[str, Any], unit: dict[str, Any]) -> str:
+    """e.g. "PLC-101 · Raspberry Pi · connected to BR-101 (Plant A)"."""
+    platform = str(controller.get("platform") or "")
+    hardware = PLATFORM_LABELS.get(platform) or platform or "auto-detected hardware"
+    where = _unit_label(unit)
+    if unit.get("plant_name"):
+        where = f"{where} ({unit['plant_name']})"
+    return f"{controller.get('unit_id') or 'PLC'} · {hardware} · connected to {where}"
 
 
 async def _token_pair_async(
@@ -581,85 +619,31 @@ async def _token_pair_async(
     email = str(info.get("user_email") or "")
     print(f"✓ Signed in{f' as {email}' if email else ''}")
     controller = info.get("controller") if isinstance(info.get("controller"), dict) else {}
-    print(f"  Controller: {_controller_summary(controller)}")
-
-    plants = [p for p in info.get("plants") or [] if isinstance(p, dict) and p.get("devices")]
-    if not plants:
+    unit = _unit_from_listing(info)
+    if unit is None:
         print(
-            "\nNo devices found in your plants. Add a device on bioversee.com, "
-            "then create a new install command.",
+            "\nThis install command doesn't name the unit to connect to. "
+            "Create a new install command in the PLC wizard on bioversee.com.",
             file=sys.stderr,
         )
         return 1
+    print(f"  {_plc_summary(controller, unit)}")
+    print("  The unit was chosen on bioversee.com and can't be changed on this controller.")
 
-    suggested_plant = str(info.get("suggested_plant_id") or "")
-    print("\nYour plants:")
-    for idx, plant in enumerate(plants, start=1):
-        mark = "  ← from the website" if str(plant.get("id")) == suggested_plant else ""
-        count = len(plant.get("devices") or [])
-        noun = "device" if count == 1 else "devices"
-        print(f"  {idx}. {plant.get('name') or 'Plant'} ({count} {noun}){mark}")
-    default_plant = next(
-        (i for i, p in enumerate(plants, start=1) if str(p.get("id")) == suggested_plant), 1
-    )
-    plant = plants[_choose("Plant", len(plants), default_plant) - 1]
-
-    devices = [d for d in plant.get("devices") or [] if isinstance(d, dict)]
-    suggested_device = str(info.get("suggested_device_id") or "")
-    print(f"\nDevices in {plant.get('name') or 'this plant'}:")
-    for idx, d in enumerate(devices, start=1):
-        label = d.get("tag") or d.get("name") or "Device"
-        name = f" {d.get('name')}" if d.get("tag") and d.get("name") != d.get("tag") else ""
-        state = "controller connected" if d.get("paired") else "no controller yet"
-        print(f"  {idx}. {label}{name} · {_type_label(str(d.get('type') or ''))} ({state})")
-    default_device = next(
-        (i for i, d in enumerate(devices, start=1) if str(d.get("id")) == suggested_device),
-        next((i for i, d in enumerate(devices, start=1) if not d.get("paired")), 1),
-    )
-    device = devices[_choose("Device", len(devices), default_device) - 1]
-    device_label = str(device.get("tag") or device.get("name") or "Device")
-    device_id = str(device.get("id") or "")
-    website_targeted = bool(suggested_device) and device_id == suggested_device
-    replace_hint = bool(info.get("replace")) or website_targeted
-    pair_mode = "replace"
-
-    if device.get("paired"):
-        if website_targeted or replace_hint:
-            # Hardware → reinstall for this device: replace the old key, no "add another".
-            print(
-                f"\n{device_label} already has a controller on the website.\n"
-                "Replacing it with this Pi (the previous device key will stop working)."
-            )
-            pair_mode = "replace"
-        else:
-            choice = _ask(
-                f"{device_label} already has a controller.\n"
-                "  [Y] Replace it with this Pi (recommended — revokes the old key)\n"
-                "  [a] Keep the old key and add this Pi as well\n"
-                "  [N] Cancel\n"
-                "Choice [Y/a/N]: "
-            ).lower()
-            if choice in ("", "y", "yes"):
-                pair_mode = "replace"
-            elif choice in ("a", "add"):
-                pair_mode = "add"
-            else:
-                print("Nothing changed. Run the command again to pick another device.")
-                return 1
-
-    if pair_mode == "replace" and device.get("paired"):
-        print(f"\nReplacing the controller on {device_label}…")
+    label = _unit_label(unit)
+    if unit.get("paired"):
+        print(f"\nReplacing the controller on {label} (its previous key stops working)…")
     else:
-        print(f"\nConnecting this controller to {device_label}…")
+        print(f"\nConnecting this controller to {label}…")
     try:
         paired = await pi_install(
             settings,
             token,
             {
                 "action": "pair",
-                "device_id": device_id,
-                "label": f"{read_system_hostname()} ({device_label})"[:80],
-                "mode": pair_mode,
+                "device_id": str(unit.get("id") or ""),
+                "label": f"{read_system_hostname()} ({label})"[:80],
+                "mode": "replace",
             },
         )
     except DevicesError as exc:
@@ -673,13 +657,14 @@ async def _token_pair_async(
     revoked = paired.get("revoked")
     if isinstance(revoked, int) and revoked > 0:
         noun = "key" if revoked == 1 else "keys"
-        print(f"✓ Revoked {revoked} previous controller {noun} for {device_label}")
+        print(f"✓ Revoked {revoked} previous controller {noun} for {label}")
     chosen = paired.get("controller") if isinstance(paired.get("controller"), dict) else controller
+    paired_unit = paired.get("unit") if isinstance(paired.get("unit"), dict) else unit
     poll = chosen.get("poll_ms")
     args = SimpleNamespace(
         key=api_key,
-        device_id=str(paired.get("device_id") or device_id),
-        name=str(paired.get("device_name") or device.get("name") or device_label),
+        device_id=str(paired.get("device_id") or unit.get("id") or ""),
+        name=str(paired.get("device_name") or unit.get("name") or label),
         host=host,
         platform=platform or chosen.get("platform") or None,
         modules=chosen.get("modules") if isinstance(chosen.get("modules"), list) else None,
@@ -689,6 +674,12 @@ async def _token_pair_async(
         supabase_url=None,
         anon_key=None,
         no_restart=no_restart,
+        # The website chose the unit: the Pi shows it and offers no other.
+        lock={
+            "plc_id": chosen.get("unit_id") or controller.get("unit_id"),
+            "device_tag": paired_unit.get("tag") or unit.get("tag"),
+            "plant_name": paired_unit.get("plant_name") or unit.get("plant_name"),
+        },
     )
     code = await _pair_async(args)
     if code == 0:

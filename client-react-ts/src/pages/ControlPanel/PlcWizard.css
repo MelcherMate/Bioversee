@@ -1011,3 +1011,78 @@
     animation: none;
   }
 }
+
+/* Step 1: the unit the PLC connects to and the units it controls */
+.plc-wiz__units {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.plc-wiz__unit-fixed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.plc-wiz__unit-fixed span {
+  color: var(--bv-text-secondary);
+}
+
+.plc-wiz__unit-hint {
+  margin-top: 6px;
+}
+
+.plc-wiz__unit-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--bv-line);
+  border-radius: 10px;
+  background: var(--bv-card);
+  overflow: hidden;
+}
+
+.plc-wiz__unit-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+
+.plc-wiz__unit-row + .plc-wiz__unit-row {
+  border-top: 1px solid var(--bv-line);
+}
+
+.plc-wiz__unit-row.is-connected {
+  background: var(--bv-accent-soft);
+}
+
+.plc-wiz__unit-tag {
+  flex: none;
+  font-weight: 700;
+}
+
+.plc-wiz__unit-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--bv-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plc-wiz__unit-count {
+  flex: none;
+  margin-left: auto;
+  color: var(--bv-text-secondary);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

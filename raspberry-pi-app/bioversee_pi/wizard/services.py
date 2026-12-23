@@ -25,6 +25,8 @@ from bioversee_pi.config import (
     detect_controller_platform,
     detect_lan_ip,
     detect_service_user,
+    device_lock_message,
+    is_device_locked,
     is_revpi,
     load_local_config,
     read_hardware_model,
@@ -151,6 +153,11 @@ async def status(settings: AppSettings) -> dict[str, Any]:
             "active_agent_unit": cfg.active_agent_unit,
             "agent_service_ready": bool(cfg.agent_service_ready),
             "has_agent_service": _unit_path(cfg.active_agent_unit or _DEFAULT_AGENT_UNIT).exists(),
+            # Installed from the website: the unit is fixed, no device step.
+            "device_locked": is_device_locked(cfg),
+            "plc_id": cfg.plc_id,
+            "device_tag": cfg.device_tag,
+            "plant_name": cfg.plant_name,
         },
     }
 
@@ -248,6 +255,13 @@ async def sign_up(settings: AppSettings, email: str, password: str) -> dict[str,
     }
 
 
+def _refuse_if_locked() -> None:
+    """A PLC installed from the website keeps the unit the website chose."""
+    cfg = load_local_config()
+    if is_device_locked(cfg):
+        raise DevicesError(device_lock_message(cfg))
+
+
 async def list_devices(settings: AppSettings) -> list[dict[str, Any]]:
     ensure_project(settings)
     return await list_accessible_devices(settings)
@@ -260,6 +274,7 @@ async def create_device(
     device_type: str = "bioreactor",
     plant_id: str | None = None,
 ) -> dict[str, Any]:
+    _refuse_if_locked()
     ensure_project(settings)
     created = await create_device_api(
         settings, name=name, device_type=device_type, plant_id=plant_id
@@ -307,6 +322,7 @@ async def select_device(
     device_name: str | None = None,
     device_type: str | None = None,
 ) -> dict[str, Any]:
+    _refuse_if_locked()
     ensure_project(settings)
     minted = await mint_device_key(settings, device_id)
     api_key = minted.get("api_key")
