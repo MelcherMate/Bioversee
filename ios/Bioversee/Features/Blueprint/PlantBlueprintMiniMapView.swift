@@ -1113,10 +1113,6 @@ private struct PlantMapPainter {
             nozzle.addLine(to: end)
             ctx.stroke(nozzle, with: .color(Self.steel), style: StrokeStyle(lineWidth: pipeWidth(.water) + 2.6, lineCap: .butt))
         }
-        // Jacket around the lower part of the shell, orange while it runs.
-        let jacket = Path(roundedRect: box(-69, -22, 138, 99), cornerRadius: 27 * s, style: .continuous)
-        ctx.stroke(jacket, with: .color(ov?.jacketOn == true ? PlantBlueprintMiniMapView.pipeColor(for: .thermal) : Self.steel.opacity(0.35)),
-                   lineWidth: max(1.6, 4.2 * s))
         let shell = box(-63, -64, 126, 140)
         let shellPath = Path(roundedRect: shell, cornerRadius: 22 * s, style: .continuous)
         ctx.fill(shellPath, with: .linearGradient(
@@ -1132,7 +1128,7 @@ private struct PlantMapPainter {
             drawLiquid(ctx, clip: inner, region: tank, level: CGFloat(max(0, min(100, pct))) / 100,
                        mixing: mixing, aerating: aerating, centerX: o.x)
         }
-        // Agitator: motor on the lid, shaft, impeller that flexes while it turns.
+        // Agitator: shaft and an impeller that flexes while it turns.
         var shaft = Path()
         shaft.move(to: CGPoint(x: o.x, y: headerBottom))
         shaft.addLine(to: pt(0, 42))
@@ -1140,8 +1136,6 @@ private struct PlantMapPainter {
         let bladeW = (mixing ? 8 + 20 * abs(CGFloat(cos(time * 7))) : 26) * s
         ctx.fill(Path(roundedRect: CGRect(x: o.x - bladeW / 2, y: o.y + 39.5 * s, width: bladeW, height: 5 * s), cornerRadius: 2 * s),
                  with: .color(Color.black.opacity(mixing ? 0.32 : 0.17)))
-        ctx.fill(Path(roundedRect: box(-13, -77, 26, 12), cornerRadius: 3 * s),
-                 with: .color(mixing ? BVTheme.accent : Color(red: 0.30, green: 0.34, blue: 0.40)))
         var rim = Path()
         rim.move(to: CGPoint(x: inner.minX + 6 * s, y: headerBottom))
         rim.addLine(to: CGPoint(x: inner.maxX - 6 * s, y: headerBottom))
@@ -1208,7 +1202,9 @@ private struct PlantMapPainter {
             ctx.fill(Path(ellipseIn: CGRect(x: shell.maxX - pad - dot * 2, y: tagRect.midY - dot, width: dot * 2, height: dot * 2)),
                      with: .color(alert ? BVTheme.danger : BVTheme.accent))
         }
-        if s >= 0.5, !node.serviceTitle.isEmpty, node.serviceTitle.uppercased() != node.displayTag.uppercased() {
+        let title = node.serviceTitle.uppercased()
+        let repeatsTag = title == node.displayTag.uppercased() || title == node.tag.uppercased()
+        if s >= 0.5, !node.serviceTitle.isEmpty, !repeatsTag {
             let name = fitted(node.serviceTitle, size: 9 * ts, weight: .semibold, color: BVTheme.textSecondary, width: shell.width - pad * 2, ctx)
             if tagRect.maxY + 1 + name.measure(in: CGSize(width: 400, height: 60)).height <= tank.minY + 2 {
                 ctx.draw(name, at: CGPoint(x: shell.minX + pad + 1, y: tagRect.maxY + 1), anchor: .topLeading)
