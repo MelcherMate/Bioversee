@@ -11,9 +11,23 @@ struct BioverseeApp: App {
     @ObservedObject private var appearance = AppearanceStore.shared
     @Environment(\.scenePhase) private var scenePhase
 
+    @ViewBuilder
+    private var rootView: some View {
+        #if DEBUG
+        if BlueprintDemo.isEnabled {
+            // Sample plant, no login (simulator checks).
+            MainTabView()
+        } else {
+            RootView()
+        }
+        #else
+        RootView()
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup {
-            RootView()
+            rootView
                 .environmentObject(session)
                 .environmentObject(inbox)
                 .environmentObject(devicesStore)
@@ -24,6 +38,12 @@ struct BioverseeApp: App {
                 .preferredColorScheme(.light)
                 .id(appearance.accentHex)
                 .onAppear {
+                    #if DEBUG
+                    if BlueprintDemo.isEnabled {
+                        devicesStore.loadDemo()
+                        return
+                    }
+                    #endif
                     PushNotificationManager.shared.bind(session: session)
                     inbox.bind(session: session)
                     devicesStore.bind(session: session)
@@ -31,6 +51,9 @@ struct BioverseeApp: App {
                     Task { await appearance.loadFromCloud(userId: session.userId) }
                 }
                 .onOpenURL { url in
+                    #if DEBUG
+                    if BlueprintDemo.isEnabled { return }
+                    #endif
                     Task { await session.handleIncomingURL(url) }
                 }
                 .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in

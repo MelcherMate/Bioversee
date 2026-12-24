@@ -100,6 +100,9 @@ final class DeviceStore: ObservableObject {
     }
 
     func refresh(silent: Bool = false) async {
+        #if DEBUG
+        if BlueprintDemo.isEnabled { return }
+        #endif
         guard session?.session != nil || !(session?.accounts.isEmpty ?? true) else {
             devices = []
             overviews = [:]
@@ -125,6 +128,15 @@ final class DeviceStore: ObservableObject {
         }
         loading = false
     }
+
+    #if DEBUG
+    /// Sample plant for simulator checks (`-BVBlueprintDemo`).
+    func loadDemo() {
+        devices = BlueprintDemo.accessibleDevices()
+        overviews = BlueprintDemo.overviews()
+        loading = false
+    }
+    #endif
 
     func removeLocally(_ deviceId: UUID) {
         devices.removeAll { $0.id == deviceId }

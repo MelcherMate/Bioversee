@@ -19,12 +19,28 @@ struct DeviceListView: View {
 
     @State private var path: [DeviceNavDestination] = []
     @State private var selectedPlantId: UUID?
-    @State private var surfaceMode: SurfaceMode = .units
+    @State private var surfaceMode: SurfaceMode = Self.initialSurfaceMode
     @State private var showScanner = false
-    @State private var showFullScreenBlueprint = false
+    @State private var showFullScreenBlueprint = Self.opensFullScreenBlueprint
     @State private var devicePendingRemoval: AccessibleDevice?
     @State private var removing = false
     @State private var deepLinkErrorToast: String?
+    @Environment(\.tabBarClearance) private var tabBarClearance
+
+    private static var initialSurfaceMode: SurfaceMode {
+        #if DEBUG
+        if BlueprintDemo.isEnabled { return .blueprint }
+        #endif
+        return .units
+    }
+
+    private static var opensFullScreenBlueprint: Bool {
+        #if DEBUG
+        return BlueprintDemo.opensFullScreen
+        #else
+        return false
+        #endif
+    }
 
     private var allDevices: [AccessibleDevice] { devicesStore.devices }
 
@@ -97,8 +113,10 @@ struct DeviceListView: View {
                                     showFullScreenBlueprint = true
                                 }
                             )
-                            .padding(.horizontal, 14)
-                            .padding(.bottom, 12)
+                            .padding(.horizontal, 16)
+                            // The tab view's safe-area padding doesn't reach a non-scrolling view
+                            // inside this NavigationStack, so the card keeps the bar's room itself.
+                            .padding(.bottom, tabBarClearance)
                         } else {
                             List {
                                 if let bpPlant = activeBlueprintPlant {
@@ -219,7 +237,6 @@ struct DeviceListView: View {
                             showFullScreenBlueprint = false
                         }
                     )
-                    .ignoresSafeArea(edges: .bottom)
                 }
             }
             .confirmationDialog(
@@ -408,12 +425,12 @@ struct DeviceListView: View {
         .padding(.vertical, 10)
         .background(.ultraThinMaterial)
         .overlay(
-            RoundedRectangle(cornerRadius: BVTheme.radiusNav, style: .continuous)
-                .stroke(Color.white.opacity(0.55), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .stroke(Color.white.opacity(0.60), lineWidth: 1)
         )
-        .clipShape(RoundedRectangle(cornerRadius: BVTheme.radiusNav, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 16)
         .padding(.top, 8)
         .padding(.bottom, 10)
     }

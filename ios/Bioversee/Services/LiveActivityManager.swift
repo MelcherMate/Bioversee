@@ -30,7 +30,8 @@ final class LiveActivityManager: ObservableObject {
                 if let uuid = UUID(uuidString: activity.attributes.deviceId) {
                     active.insert(uuid)
                 }
-            case .ended, .dismissed:
+            case .pending, .ended, .dismissed:
+                // `pending` (iOS 26): scheduled but not started yet, so not pinned.
                 break
             @unknown default:
                 break

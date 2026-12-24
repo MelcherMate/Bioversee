@@ -39,35 +39,13 @@ struct MainTabView: View {
     @ObservedObject private var keyboard = KeyboardObserver.shared
     @State private var tab: AppTab = .devices
 
-    /// Space content needs so it isn't covered by the floating tab pill.
-    static let tabBarClearance: CGFloat = 92
+    /// Room content keeps above the bottom safe area so it ends clear of the
+    /// floating tab bar (Face ID iPhones; see `TabBarMetrics` for the rest).
+    static let tabBarClearance: CGFloat = TabBarMetrics(safeBottom: 34).contentClearance
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            BVTheme.surface.ignoresSafeArea()
-
-            Group {
-                switch tab {
-                case .devices:
-                    DeviceListView()
-                case .inbox:
-                    NotificationsView()
-                case .account:
-                    AccountView()
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            // Keep list/detail content clear of the floating tab bar.
-            .safeAreaPadding(.bottom, keyboard.isVisible ? 0 : Self.tabBarClearance)
-
-            if !keyboard.isVisible {
-                BVTabBar(selection: $tab, unread: inbox.unread)
-                    .padding(.horizontal, 14)
-                    // 8pt from the physical bottom edge (into the home-indicator area).
-                    .padding(.bottom, 8)
-                    .ignoresSafeArea(.container, edges: .bottom)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
+        GeometryReader { geo in
+            tabContent(TabBarMetrics(safeBottom: geo.safeAreaInsets.bottom))
         }
         .animation(.easeOut(duration: 0.22), value: keyboard.isVisible)
         // Don't let the system also pad for the keyboard on tab roots.
@@ -82,6 +60,67 @@ struct MainTabView: View {
                 }
             }
         }
+    }
+
+    private func tabContent(_ metrics: TabBarMetrics) -> some View {
+        ZStack(alignment: .bottom) {
+            BVTheme.surface.ignoresSafeArea()
+
+            Group {
+                switch tab {
+                case .devices:
+                    DeviceListView()
+                case .inbox:
+                    NotificationsView()
+                case .account:
+                    AccountView()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Keep content clear of the floating tab bar.
+            .safeAreaPadding(.bottom, keyboard.isVisible ? 0 : metrics.contentClearance)
+            .environment(\.tabBarClearance, keyboard.isVisible ? 0 : metrics.contentClearance)
+
+            if !keyboard.isVisible {
+                BVTabBar(selection: $tab, unread: inbox.unread)
+                    .frame(maxWidth: 440)
+                    .padding(.horizontal, metrics.sideInset)
+                    // Measured from the glass edge, not the safe area: the capsule's ends
+                    // then follow the screen's rounded corners.
+                    .padding(.bottom, max(0, metrics.bottomInset - metrics.safeBottom))
+                    .offset(y: max(0, metrics.safeBottom - metrics.bottomInset))
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+    }
+}
+
+/// Where the floating tab bar sits. On Face ID iPhones the display corners have a
+/// radius of about 55–62 pt; a 62 pt capsule inset ~26 pt from the side and bottom
+/// edges runs parallel to that curve instead of poking into it.
+struct TabBarMetrics {
+    static let barHeight: CGFloat = 62
+    /// Gap between content and the top of the bar.
+    static let gap: CGFloat = 12
+
+    let safeBottom: CGFloat
+
+    /// From the physical bottom edge.
+    var bottomInset: CGFloat { safeBottom >= 20 ? max(12, safeBottom - 8) : 12 }
+    var sideInset: CGFloat { max(16, bottomInset) }
+    /// Room content keeps above the bottom safe area.
+    var contentClearance: CGFloat { max(0, bottomInset + Self.barHeight + Self.gap - safeBottom) }
+}
+
+private struct TabBarClearanceKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
+extension EnvironmentValues {
+    /// Bottom room (above the safe area) that the floating tab bar takes; 0 outside the tab view.
+    var tabBarClearance: CGFloat {
+        get { self[TabBarClearanceKey.self] }
+        set { self[TabBarClearanceKey.self] = newValue }
     }
 }
 
@@ -107,14 +146,12 @@ private struct BVTabBar: View {
                 )
             }
         }
-        .padding(6)
+        .padding(5)
+        .frame(height: TabBarMetrics.barHeight)
         .background(.ultraThinMaterial)
-        .overlay(
-            RoundedRectangle(cornerRadius: BVTheme.radiusNav, style: .continuous)
-                .stroke(Color.white.opacity(0.55), lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: BVTheme.radiusNav, style: .continuous))
-        .shadow(color: .black.opacity(0.10), radius: 16, y: 6)
+        .overlay(Capsule().stroke(Color.white.opacity(0.60), lineWidth: 1))
+        .clipShape(Capsule())
+        .shadow(color: .black.opacity(0.10), radius: 14, y: 5)
     }
 
     private func tabButton(
@@ -125,12 +162,12 @@ private struct BVTabBar: View {
     ) -> some View {
         let active = selection == value
         return Button {
-            withAnimation(.easeInOut(duration: 0.38)) { selection = value }
+            withAnimation(.easeInOut(duration: 0.34)) { selection = value }
         } label: {
-            VStack(spacing: 4) {
+            VStack(spacing: 3) {
                 ZStack(alignment: .topTrailing) {
                     Image(systemName: systemImage)
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.system(size: 17, weight: .semibold))
                     if badge > 0 {
                         Text(badge > 9 ? "9+" : "\(badge)")
                             .font(.system(size: 9, weight: .bold))
@@ -139,18 +176,18 @@ private struct BVTabBar: View {
                             .padding(.vertical, 1)
                             .background(BVTheme.accent)
                             .clipShape(Capsule())
-                            .offset(x: 10, y: -8)
+                            .offset(x: 10, y: -7)
                     }
                 }
                 Text(title)
                     .font(.system(size: 11, weight: .semibold))
             }
             .foregroundStyle(active ? BVTheme.accent : BVTheme.textSecondary)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Capsule())
             .background {
                 if active {
-                    RoundedRectangle(cornerRadius: BVTheme.radiusPanel, style: .continuous)
+                    Capsule()
                         .fill(BVTheme.accentSoft)
                         .matchedGeometryEffect(id: "tabThumb", in: tabThumb)
                 }

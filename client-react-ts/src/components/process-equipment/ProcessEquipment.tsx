@@ -1182,8 +1182,9 @@ export type JacketUtilityMode = "idle" | "warm" | "cold";
 
 /**
  * Heat exchanger skid: plate HX with a jacket circulation pump. Plant jacket
- * pipes join straight onto its flanges — return inlet on the left flange face
- * (HEAT_EXCHANGER_INLET_DX), supply outlet on the right (HEAT_EXCHANGER_OUTLET_DX).
+ * pipes join straight onto its flanges — supply outlet on the left flange face
+ * (HEAT_EXCHANGER_OUTLET_DX = -62), return inlet on the right flange face
+ * (HEAT_EXCHANGER_INLET_DX = +68).
  */
 export function JacketUtilityGlyph({
   mode = "idle",
@@ -1214,18 +1215,18 @@ export function JacketUtilityGlyph({
         r={2}
       />
 
-      {/* Welded support feet for HX frame and circulation pump */}
-      <rect x={-58} y={42} width={9} height={14} fill={C.dark} />
-      <rect x={-9} y={42} width={9} height={14} fill={C.dark} />
-      <path d="M20 20H40L44 56H16Z" fill={C.dark} />
+      {/* Welded support feet for circulation pump (left) and HX frame (right) */}
+      <path d="M-40 20H-20L-16 56H-44Z" fill={C.dark} />
+      <rect x={0} y={42} width={9} height={14} fill={C.dark} />
+      <rect x={49} y={42} width={9} height={14} fill={C.dark} />
 
       {/* Internal suction bridge HX → pump volute */}
-      <VesselPipeStubH x={0} y={0} w={10} od={pipeOd} wallPad={3} />
+      <VesselPipeStubH x={-10} y={0} w={10} od={pipeOd} wallPad={3} />
 
-      {/* Left-center: Plate-and-frame heat exchanger */}
-      <rect x={-51} y={-38} width={43} height={76} fill={C.metal} />
+      {/* Right-center: Plate-and-frame heat exchanger */}
+      <rect x={8} y={-38} width={43} height={76} fill={C.metal} />
       <rect
-        x={-49}
+        x={10}
         y={-34}
         width={39}
         height={9}
@@ -1234,14 +1235,14 @@ export function JacketUtilityGlyph({
         stroke="none"
       />
       <path
-        d="M-43 -37V37M-36 -37V37M-22 -37V37M-15 -37V37"
+        d="M15 -37V37M22 -37V37M36 -37V37M43 -37V37"
         stroke={C.deep}
         strokeOpacity={0.45}
         strokeWidth={1.6}
       />
       {/* Thermal fluid sight channel glowing warm crimson / cold cyan */}
       <rect
-        x={-32.5}
+        x={25.5}
         y={-25}
         width={7}
         height={50}
@@ -1250,14 +1251,14 @@ export function JacketUtilityGlyph({
         opacity={active ? 0.95 : 0.42}
         stroke="none"
       />
-      {/* Front & rear HX compression plates */}
-      <rect x={-59} y={-42} width={8} height={86} rx={2} fill={C.dark} />
-      <rect x={-8} y={-42} width={8} height={86} rx={2} fill={C.dark} />
+      {/* Inner & outer HX compression plates */}
+      <rect x={0} y={-42} width={8} height={86} rx={2} fill={C.dark} />
+      <rect x={51} y={-42} width={8} height={86} rx={2} fill={C.dark} />
 
       {/* Top TCU digital temperature controller head */}
-      <rect x={-46} y={-58} width={34} height={16} rx={3} fill={C.metal} />
+      <rect x={12} y={-58} width={34} height={16} rx={3} fill={C.metal} />
       <rect
-        x={-42}
+        x={16}
         y={-54}
         width={17}
         height={8}
@@ -1265,26 +1266,26 @@ export function JacketUtilityGlyph({
         fill="#0f172a"
         stroke="none"
       />
-      <circle cx={-18} cy={-50} r={3.2} fill={active ? fluid : C.idle} stroke="none" />
+      <circle cx={40} cy={-50} r={3.2} fill={active ? fluid : C.idle} stroke="none" />
 
-      {/* Right-center: Finned vertical motor + centrifugal jacket circulation pump */}
-      <rect x={17} y={-60} width={26} height={6} rx={2} fill={C.dark} />
-      <rect x={14} y={-54} width={32} height={30} rx={4} fill={C.metal} />
+      {/* Left-center: Finned vertical motor + centrifugal jacket circulation pump */}
+      <rect x={-43} y={-60} width={26} height={6} rx={2} fill={C.dark} />
+      <rect x={-46} y={-54} width={32} height={30} rx={4} fill={C.metal} />
       <path
-        d="M19 -47H41M19 -40H41M19 -33H41"
+        d="M-41 -47H-19M-41 -40H-19M-41 -33H-19"
         stroke={C.deep}
         strokeOpacity={0.55}
         strokeWidth={1.7}
       />
-      <rect x={23} y={-24} width={14} height={8} fill={C.dark} />
+      <rect x={-37} y={-24} width={14} height={8} fill={C.dark} />
 
-      {/* Cast centrifugal volute casing on y = 0 centerline */}
+      {/* Cast centrifugal volute casing discharging left on y = 0 centerline */}
       <path
-        d="M30 -23C43 -23 52 -14 53 -9H54V9H53C52 14 43 23 30 23C17 23 7 13 7 0C7 -13 17 -23 30 -23Z"
+        d="M-30 -23C-43 -23 -52 -14 -53 -9H-54V9H-53C-52 14 -43 23 -30 23C-17 23 -7 13 -7 0C-7 -13 -17 -23 -30 -23Z"
         fill={C.metal}
       />
       <circle
-        cx={30}
+        cx={-30}
         cy={0}
         r={15.5}
         fill="none"
@@ -1292,8 +1293,8 @@ export function JacketUtilityGlyph({
         strokeWidth={3}
         opacity={0.48}
       />
-      <circle cx={30} cy={0} r={9.5} fill={C.dark} />
-      <g transform="translate(30 0)">
+      <circle cx={-30} cy={0} r={9.5} fill={C.dark} />
+      <g transform="translate(-30 0)">
         <g className={active ? "bv-rotor-spin" : undefined}>
           <path
             d="M-6.5 0H6.5M0 -6.5V6.5"
@@ -1305,15 +1306,15 @@ export function JacketUtilityGlyph({
         </g>
       </g>
 
-      {/* Bolted return & supply flanges */}
-      <rect x={-68} y={-19} width={9} height={38} rx={2} fill={C.dark} />
-      <rect x={53} y={-19} width={9} height={38} rx={2} fill={C.dark} />
+      {/* Bolted left supply (OUT) & right return (IN) flanges */}
+      <rect x={-62} y={-19} width={9} height={38} rx={2} fill={C.dark} />
+      <rect x={59} y={-19} width={9} height={38} rx={2} fill={C.dark} />
       <Bolts
         pts={[
-          [-63.5, -13],
-          [-63.5, 13],
-          [57.5, -13],
-          [57.5, 13],
+          [-57.5, -13],
+          [-57.5, 13],
+          [63.5, -13],
+          [63.5, 13],
         ]}
         r={1.6}
       />

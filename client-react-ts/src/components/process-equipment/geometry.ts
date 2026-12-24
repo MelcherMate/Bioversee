@@ -12,12 +12,13 @@ export const EQUIPMENT_HALF = EQUIPMENT_DRAW_SIZE / 2;
 /** X offset of the pump's top discharge nozzle relative to center (before flip/rotation). */
 export const PUMP_DISCHARGE_DX = -42;
 /**
- * Heat exchanger return inlet / supply outlet: the outer faces of its bolted
- * flanges, relative to center (before flip/rotation). Plant jacket pipes join
- * here directly — the unit has no pipe stubs of its own.
+ * Heat exchanger supply outlet / return inlet: the outer faces of its bolted
+ * flanges, relative to center (before flip/rotation). Default orientation is
+ * left out (-62) -> vessel left jacket_in, and right in (+68) <- vessel right
+ * jacket_out so under-vessel thermal loops connect without crossing pipes.
  */
-export const HEAT_EXCHANGER_INLET_DX = -68;
-export const HEAT_EXCHANGER_OUTLET_DX = 62;
+export const HEAT_EXCHANGER_OUTLET_DX = -62;
+export const HEAT_EXCHANGER_INLET_DX = 68;
 /** X offset of the dose skid ferrule tip relative to center (before flip/rotation). */
 export const DOSE_OUTLET_DX = 65;
 /**
