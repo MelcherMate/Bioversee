@@ -16,6 +16,7 @@
 #   bioversee-privileged apply-update             # update in place, prints JSON
 #   bioversee-privileged update-start             # update in its own unit, prints the unit name
 #   bioversee-privileged uninstall [user] [home]  # wipe Bioversee from this Pi
+#   bioversee-privileged uninstall-start [user] [home]  # the same in its own unit, prints the unit name
 
 set -euo pipefail
 
@@ -131,6 +132,21 @@ case "${cmd}" in
       /bin/bash "${PREFIX}/packaging/update.sh"
     echo "${unit}"
     ;;
+  uninstall-start)
+    # Remove Bioversee when the website asks (agent → sudo → here), before the
+    # plant is deleted. `uninstall` stops bioversee-agent, which ends everything
+    # in the agent's cgroup, so it runs in its own transient unit, from a copy
+    # of this script outside the install prefix it deletes.
+    copy="$(mktemp /tmp/bioversee-uninstall.XXXXXX)"
+    cp "$0" "${copy}"
+    chmod 700 "${copy}"
+    unit="bioversee-uninstall-$(date +%Y%m%d%H%M%S).service"
+    systemd-run --unit="${unit}" --collect --quiet \
+      --description="Remove Bioversee (asked by the website)" \
+      /bin/bash -c 'sleep 2; /bin/bash "$0" uninstall "$1" "$2"; [[ "$3" == /opt/* ]] && rm -rf "$3"; rm -f "$0"' \
+      "${copy}" "${1:-}" "${2:-}" "${DEFAULT_PREFIX}"
+    echo "${unit}"
+    ;;
   uninstall)
     # Wipe Bioversee install artifacts. Runs via NOPASSWD sudoers — never prompt.
     # Args: optional service user + home directory for Desktop/config cleanup.
@@ -195,7 +211,7 @@ case "${cmd}" in
     printf '%s\n' "${removed[@]+"${removed[@]}"}"
     ;;
   *)
-    echo "Usage: bioversee-privileged <restart-agents|daemon-reload|start|stop|restart|enable|disable|enable-now|disable-now|write-unit|remove-unit|apply-update|update-start|uninstall> [args…]" >&2
+    echo "Usage: bioversee-privileged <restart-agents|daemon-reload|start|stop|restart|enable|disable|enable-now|disable-now|write-unit|remove-unit|apply-update|update-start|uninstall|uninstall-start> [args…]" >&2
     exit 1
     ;;
 esac

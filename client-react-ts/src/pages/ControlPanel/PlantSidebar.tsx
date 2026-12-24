@@ -2,13 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { AddOutline, CreateOutline, TrashOutline } from "react-ionicons";
-import {
-  createMyPlant,
-  deleteMyPlant,
-  renameMyPlant,
-  type Plant,
-} from "../../lib/plants";
+import { createMyPlant, renameMyPlant, type Plant } from "../../lib/plants";
 import "../../components/DeviceContextMenu/DeviceContextMenu.css";
+import DeletePlantDialog from "./DeletePlantDialog";
 
 type PlantSidebarProps = {
   plants: Plant[];
@@ -47,10 +43,10 @@ export default function PlantSidebar({
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
+  /** The plant in the delete dialog. */
+  const [deleting, setDeleting] = useState<Plant | null>(null);
   const renameRef = useRef<HTMLInputElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
-
-  const ownedCount = plants.filter((p) => p.role === "owner").length;
 
   useEffect(() => {
     if (!renamingId) return;
@@ -110,31 +106,25 @@ export default function PlantSidebar({
     }
   };
 
-  const onDelete = async (plant: Plant) => {
+  const onDelete = (plant: Plant) => {
     setMenu(null);
     if (plant.role !== "owner") return;
-    if (ownedCount <= 1) {
-      setError(t("controlPanel.cannotDeleteOnlyPlant"));
-      return;
-    }
-    const ok = window.confirm(
-      t("controlPanel.deleteConfirm", { name: plant.name })
-    );
-    if (!ok) return;
-    const next =
-      activePlantId === plant.id
-        ? plants.find((p) => p.id !== plant.id) ?? null
-        : null;
-    setBusy(true);
     setError(null);
+    setDeleting(plant);
+  };
+
+  /** After the dialog deleted the plant: show another one (if any is left). */
+  const onDeleted = async (plantId: string) => {
+    const next =
+      activePlantId === plantId
+        ? (plants.find((p) => p.id !== plantId) ?? null)
+        : null;
+    setDeleting(null);
+    if (next) onSelect(next.id);
     try {
-      await deleteMyPlant(plant.id);
-      if (next) onSelect(next.id);
       await onRefresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
     }
   };
 
@@ -183,7 +173,7 @@ export default function PlantSidebar({
         {loading && plants.length === 0 ? (
           <li className="cp-plants__empty">{t("common.loading")}</li>
         ) : plants.length === 0 ? (
-          <li className="cp-plants__empty">{t("controlPanel.noPlant")}</li>
+          <li className="cp-plants__empty">{t("controlPanel.noPlants")}</li>
         ) : (
           plants.map((plant) => {
             const active = plant.id === activePlantId;
@@ -254,21 +244,25 @@ export default function PlantSidebar({
                 <CreateOutline color={iconColor} height="16px" width="16px" />
                 <span>{t("controlPanel.rename")}</span>
               </button>
-              {ownedCount > 1 ? (
-                <button
-                  type="button"
-                  className="device-ctx__item device-ctx__item--danger"
-                  role="menuitem"
-                  onClick={() => void onDelete(menu.plant)}
-                >
-                  <TrashOutline color={dangerColor} height="16px" width="16px" />
-                  <span>{t("controlPanel.deletePlant")}</span>
-                </button>
-              ) : null}
+              <button
+                type="button"
+                className="device-ctx__item device-ctx__item--danger"
+                role="menuitem"
+                onClick={() => onDelete(menu.plant)}
+              >
+                <TrashOutline color={dangerColor} height="16px" width="16px" />
+                <span>{t("controlPanel.deletePlant")}</span>
+              </button>
             </div>,
             document.body
           )
         : null}
+
+      <DeletePlantDialog
+        plant={deleting}
+        onClose={() => setDeleting(null)}
+        onDeleted={onDeleted}
+      />
     </div>
   );
 }

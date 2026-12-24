@@ -2208,9 +2208,6 @@ language plpgsql
 security definer
 set search_path = public
 as $$
-declare
-  v_count int;
-  v_other uuid;
 begin
   if auth.uid() is null then
     raise exception 'Not authenticated';
@@ -2218,30 +2215,14 @@ begin
   if not public.user_owns_plant(p_plant_id) then
     raise exception 'Plant not found';
   end if;
-
-  select count(*) into v_count
-  from public.plants
-  where owner_id = auth.uid();
-
-  if v_count <= 1 then
-    raise exception 'Cannot delete your only plant';
-  end if;
-
-  select id into v_other
-  from public.plants
-  where owner_id = auth.uid() and id <> p_plant_id
-  order by created_at asc
-  limit 1;
-
-  -- Move devices to another plant so ON DELETE RESTRICT succeeds.
-  update public.devices
-  set plant_id = v_other
-  where plant_id = p_plant_id;
-
+  -- Units first: devices.plant_id is ON DELETE RESTRICT.
+  delete from public.devices where plant_id = p_plant_id;
   delete from public.plants where id = p_plant_id;
 end;
 $$;
 
+-- Signed-in users only (Supabase also grants new functions to anon).
+revoke all on function public.delete_my_plant(uuid) from public, anon;
 grant execute on function public.delete_my_plant(uuid) to authenticated;
 
 grant execute on function public.create_my_device(

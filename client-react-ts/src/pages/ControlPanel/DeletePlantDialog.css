@@ -1,0 +1,154 @@
+/* Delete a plant: what goes with it, and what happens to its edge controllers. */
+.ctrl-modal__dialog.plant-del {
+  width: min(580px, 100%);
+}
+
+.plant-del__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 14px 18px;
+  overflow-y: auto;
+}
+
+.plant-del__lead {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.plant-del__undo {
+  margin: 6px 0 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--bv-danger);
+}
+
+.plant-del__list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--bv-line);
+  border-radius: 10px;
+  background: var(--bv-card);
+  overflow: hidden;
+}
+
+.plant-del__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+
+.plant-del__row + .plant-del__row {
+  border-top: 1px solid var(--bv-line);
+}
+
+.plant-del__tag {
+  flex: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.plant-del__unit {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--bv-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plant-del__state {
+  margin-left: auto;
+  color: var(--bv-text-secondary);
+  font-size: 11.5px;
+  text-align: right;
+}
+
+.plant-del__state.is-ok {
+  color: var(--bv-success);
+}
+
+.plant-del__state.is-warn {
+  color: color-mix(in srgb, #b45309 80%, var(--bv-text));
+}
+
+.plant-del__state.is-bad {
+  color: var(--bv-danger);
+}
+
+.plant-del__choices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.plant-del__choice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--bv-line);
+  border-radius: 10px;
+  background: var(--bv-card);
+  cursor: pointer;
+}
+
+.plant-del__choice.is-on {
+  border-color: var(--bv-accent);
+  background: var(--bv-accent-soft);
+}
+
+.plant-del__choice.is-disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.plant-del__choice input {
+  grid-row: span 2;
+  margin: 2px 0 0;
+  accent-color: var(--bv-accent);
+}
+
+.plant-del__choice strong {
+  font-size: 13px;
+}
+
+.plant-del__choice span {
+  color: var(--bv-text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.plant-del__stuck {
+  margin: 10px 0 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, #f59e0b 14%, transparent);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.plant-del__danger {
+  border: none;
+  border-radius: 10px;
+  padding: 8px 18px;
+  background: var(--bv-danger);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.plant-del__danger:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}

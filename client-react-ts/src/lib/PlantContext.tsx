@@ -8,11 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { DEVICES_CHANGED_EVENT } from "./onboarding";
-import {
-  ensureMyDefaultPlant,
-  listMyPlants,
-  type Plant,
-} from "./plants";
+import { listMyPlants, type Plant } from "./plants";
 
 const STORAGE_KEY = "bioversee.activePlantId";
 
@@ -56,14 +52,10 @@ export function PlantProvider({
   const [loading, setLoading] = useState(enabled);
   const [error, setError] = useState<string | null>(null);
 
+  // No plant is created here: after the owner deleted the last one the list
+  // stays empty. The first unit someone adds gets a plant (create_my_device).
   const refreshPlants = useCallback(async () => {
     const list = await listMyPlants();
-    if (list.length === 0) {
-      await ensureMyDefaultPlant();
-      const again = await listMyPlants();
-      setPlants(again);
-      return again;
-    }
     setPlants(list);
     return list;
   }, []);

@@ -56,15 +56,6 @@ export async function listMyPlants(): Promise<Plant[]> {
   );
 }
 
-export async function ensureMyDefaultPlant(): Promise<string> {
-  const { data, error } = await supabase.rpc("ensure_my_default_plant");
-  if (error) throw error;
-  if (!data || typeof data !== "string") {
-    throw new Error("Failed to ensure default plant");
-  }
-  return data;
-}
-
 export async function createMyPlant(name: string): Promise<string> {
   const { data, error } = await supabase.rpc("create_my_plant", {
     p_name: name,

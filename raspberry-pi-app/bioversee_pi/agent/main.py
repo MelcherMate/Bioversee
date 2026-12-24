@@ -25,6 +25,7 @@ from bioversee_pi.agent.offline_store import (
 from bioversee_pi.agent.plant_control import reactor_duty
 from bioversee_pi.agent.plant_runner import PlantModeFlag, run_plant_loop
 from bioversee_pi.agent.realtime_bridge import PlcRealtimeBridge
+from bioversee_pi.agent.remote_remove import handle_remove_request
 from bioversee_pi.agent.remote_shell import LivePtySession, RemoteShellManager
 from bioversee_pi.agent.service_sync import (
     activate_remote_service_unit,
@@ -337,6 +338,8 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
 
     last_meta_digest = ""
     last_service_rev = 0
+    # Last removal request from the website this agent carried out.
+    last_remove_id: str | None = None
     supports_sync_action = True
     wake_db_event = asyncio.Event()
 
@@ -1080,6 +1083,15 @@ async def run_loop(poll_seconds: float = 2.5) -> None:
                         else None,
                         last_service_rev,
                     )
+
+                    # The website deletes the plant and asked to remove Bioversee first.
+                    if sync_succeeded and isinstance(cfg_obj, dict):
+                        last_remove_id = await handle_remove_request(
+                            settings,
+                            cfg.api_key,  # type: ignore[arg-type]
+                            cfg_obj,
+                            last_remove_id,
+                        )
 
                     # Fallback command-shell execution when legacy terminal_req is sent
                     try:
