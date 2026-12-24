@@ -28,6 +28,8 @@ struct DeviceControlsView: View {
     @State private var levelTransferTask: Task<Void, Never>?
     @FocusState private var amountFieldFocused: Bool
     @ObservedObject private var keyboard = KeyboardObserver.shared
+    @ObservedObject private var liveActivities = LiveActivityManager.shared
+    @State private var showLoopCheck = false
     /// How far the scroll viewport sits above the physical screen bottom (home indicator, etc.).
     @State private var scrollBottomToScreen: CGFloat = 0
 
@@ -138,6 +140,9 @@ struct DeviceControlsView: View {
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
+        .navigationDestination(isPresented: $showLoopCheck) {
+            LoopCheckView(device: device)
+        }
         .task {
             await reloadAll()
             await listenForActuatorChanges()
@@ -165,6 +170,7 @@ struct DeviceControlsView: View {
                     await loadStates(includeWaterLevel: false)
                 }
                 await loadCharts()
+                await pushLiveActivitySnapshotIfPinned()
             }
         }
     }
@@ -218,7 +224,68 @@ struct DeviceControlsView: View {
                     .foregroundStyle(BVTheme.textSecondary)
                     .lineLimit(1)
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: 4)
+
+            if showsWaterLevelDose {
+                let pinned = liveActivities.isPinned(device.id)
+                Button {
+                    Task {
+                        await liveActivities.togglePin(
+                            device: device,
+                            overview: currentLiveOverview()
+                        )
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(
+                            systemName: pinned
+                                ? "iphone.radiowaves.left.and.right"
+                                : "pin"
+                        )
+                        .font(.system(size: 12, weight: .semibold))
+                        if pinned {
+                            Text("LIVE")
+                                .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                        }
+                    }
+                    .foregroundStyle(pinned ? .white : BVTheme.text)
+                    .padding(.horizontal, pinned ? 10 : 0)
+                    .frame(minWidth: 36, minHeight: 36)
+                    .background {
+                        if pinned {
+                            Capsule().fill(BVTheme.accent)
+                        } else {
+                            Circle().fill(.ultraThinMaterial)
+                        }
+                    }
+                    .overlay {
+                        if !pinned {
+                            Circle().stroke(Color.white.opacity(0.55), lineWidth: 1)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(
+                    pinned ? "Remove Live Activity from Lock Screen" : "Pin batch to Lock Screen Live Activity"
+                )
+            }
+
+            Button {
+                showLoopCheck = true
+            } label: {
+                Image(systemName: "cable.connector")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(BVTheme.text)
+                    .frame(width: 36, height: 36)
+                    .background(.ultraThinMaterial, in: Circle())
+                    .overlay(
+                        Circle()
+                            .stroke(Color.white.opacity(0.55), lineWidth: 1)
+                    )
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open I/O Loop Check")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -875,6 +942,40 @@ struct DeviceControlsView: View {
     private func reloadAll() async {
         await loadStates()
         await loadCharts()
+        await pushLiveActivitySnapshotIfPinned()
+    }
+
+    private func currentLiveOverview() -> DeviceOverview {
+        DeviceOverview(
+            temperature: chartPoints["temperature"]?.last?.value,
+            ph: chartPoints["ph"]?.last?.value,
+            pressure: chartPoints["pressure"]?.last?.value,
+            tmpKpa: chartPoints["tmp"]?.last?.value,
+            uvIrradiance: chartPoints["uvIrradiance"]?.last?.value,
+            turbidity: chartPoints["turbidity"]?.last?.value,
+            jacketOn: switchStates["switchJacketPump"]
+                ?? switchStates["switchWarmWaterPump"]
+                ?? switchStates["switchColdWaterPump"]
+                ?? false,
+            doseOn: switchStates["switchDoseControl"]
+                ?? switchStates["switchAcidPump"]
+                ?? switchStates["switchBasePump"]
+                ?? false,
+            acidOn: switchStates["switchAcidPump"] ?? false,
+            baseOn: switchStates["switchBasePump"] ?? false,
+            uvLampOn: switchStates["uvLamp"] ?? false,
+            permeatePumpOn: switchStates["permeatePump"] ?? false,
+            backwashOn: switchStates["backwashValve"] ?? false,
+            uvIntensityPercent: sliderStates["uvIntensity"] ?? 0,
+            rotorRpm: sliderStates["rotor"] ?? 0,
+            aeratorPercent: sliderStates["aerator"] ?? 0,
+            waterLevelPercent: showsWaterLevelDose ? waterLevelPercent : nil
+        )
+    }
+
+    private func pushLiveActivitySnapshotIfPinned() async {
+        guard liveActivities.isPinned(device.id) else { return }
+        await liveActivities.update(device: device, overview: currentLiveOverview())
     }
 
     /// Pull water level without waiting for the actuator ignore window.

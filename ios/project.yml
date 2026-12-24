@@ -16,6 +16,7 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: Bioversee
+      - path: Shared
     # Push (aps-environment) needs a paid Apple Developer Program team.
     # Re-add when enrolled — see ios/README.md.
     entitlements:
@@ -40,11 +41,38 @@ targets:
     dependencies:
       - package: Supabase
         product: Supabase
+      - target: BioverseeWidgets
+        embed: true
+  BioverseeWidgets:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: BioverseeWidgets
+      - path: Shared
+    entitlements:
+      path: BioverseeWidgets/BioverseeWidgets.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.bioversee.app.widgets
+        PRODUCT_NAME: BioverseeWidgets
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        INFOPLIST_FILE: BioverseeWidgets/Info.plist
+        GENERATE_INFOPLIST_FILE: false
+        CODE_SIGN_ENTITLEMENTS: BioverseeWidgets/BioverseeWidgets.entitlements
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: ""
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        SKIP_INSTALL: YES
 schemes:
   Bioversee:
     build:
       targets:
         Bioversee: all
+        BioverseeWidgets: all
     run:
       config: Debug
     archive:

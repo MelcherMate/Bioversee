@@ -230,6 +230,7 @@
     "saved": "Mentve",
     "saveName": "Név mentése",
     "deleteDevice": "Eszköz törlése",
+    "qrLabel": "QR címke",
     "couldNotSave": "Nem sikerült menteni",
     "geometry": "Tartály geometria",
     "geometryHint": "≈ {{liters}} L · H/D arány {{aspect}}",
@@ -1057,7 +1058,9 @@
     "reassignConfirm": "Minden jel új javasolt csatornát kapjon? A már bekötött csatornák is áthelyeződnek.",
     "print": "Bekötési lap nyomtatása",
     "downloadGuide": "Összeszerelési útmutató letöltése (PDF)",
-    "downloadGuideHint": "Illusztrált, lépésről lépésre 3D/2D bekötési útmutató ehhez a tervhez",
+    "downloadGuideHint": "Illusztrált, lépésről lépésre 3D/2D bekötési útmutató (QR készülékcímkékkel)",
+    "qrLabels": "QR címkék",
+    "qrLabelsHint": "Fizikai QR címkék nyomtatása a vezérlőszekrényhez (Hurokteszt) és a tartályokhoz",
     "installTitle": "Bioversee telepítése erre: {{platform}}",
     "installLede": "Ez a parancs telepíti a Bioversee szoftvert, és egyszer használható tokennel csatlakoztatja a vezérlőt ehhez: {{unit}}.",
     "installStep1": "Nyiss egy terminált a vezérlőn, közvetlenül vagy SSH-n.",
@@ -1334,6 +1337,7 @@
     "processUnit": "folyamatelem",
     "btnHardware": "Bekötés",
     "btnService": ".service",
+    "btnQr": "QR címke",
     "btnShell": "Remote Shell",
     "sectionTitle": "PLC vezérlők",
     "fieldDevice": "Csatlakoztatott eszköz",
@@ -1547,5 +1551,32 @@
       "turbidity_high": "Magas zavarosság",
       "plc_offline": "PLC offline"
     }
+  },
+  "qrLabel": {
+    "eyebrow": "Fizikai készülékjelölés",
+    "title": "Nyomtatható QR címkék tartályokhoz és szekrényekhez",
+    "lede": "Ragasszon QR címkéket a reaktorokra vagy a PLC szekrény ajtajára. A Bioversee iOS alkalmazással vagy iPhone kamerával beolvasva azonnal az egység vezérlése vagy a Hurokteszt nyílik meg.",
+    "destinationLabel": "iOS beolvasáskor megnyitás",
+    "targetControls": "Vezérlés",
+    "targetLoopCheck": "Hurokteszt",
+    "badgeControls": "EGYSÉG VEZÉRLÉS",
+    "badgeLoopCheck": "PLC HUROKTESZT",
+    "scanControls": "Scan -> Élő vezérlés",
+    "scanLoopCheck": "Scan -> I/O hurokteszt",
+    "copyLink": "Link másolása",
+    "copied": "Másolva",
+    "printSingle": "Címke nyomtatása",
+    "downloadSinglePdf": "Címke letöltése (PDF)",
+    "downloadAllPdf": "Mind a(z) {{count}} címke (PDF)",
+    "pdfTitle": "Fizikai QR címkék készülékekhez és PLC szekrényekhez",
+    "pdfSubtitle": "Vágja ki a szaggatott vonal mentén, és ragassza a tartályra vagy a PLC szekrényre."
+  },
+  "qrBridge": {
+    "titleControls": "Egység vezérlésének megnyitása…",
+    "titleLoopCheck": "PLC hurokteszt megnyitása…",
+    "body": "A fizikai QR címke átadása a Bioversee iOS alkalmazásnak.",
+    "missing": "A QR címkéből hiányzik az eszközazonosító.",
+    "openIosApp": "Megnyitás a Bioversee iOS appban",
+    "openWeb": "Folytatás a webes vezérlőpulton"
   }
 }

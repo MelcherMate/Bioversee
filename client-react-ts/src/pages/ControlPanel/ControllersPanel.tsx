@@ -3,10 +3,14 @@ import { useTranslation } from "react-i18next";
 import {
   AddOutline,
   HardwareChipOutline,
+  QrCodeOutline,
   SettingsOutline,
   TerminalOutline,
 } from "react-ionicons";
+import QrLabelModal from "../../components/QrLabelModal";
 import type { AccessibleDevice } from "../../lib/devices";
+import { usePlantContext } from "../../lib/PlantContext";
+import type { QrLabelItem } from "../../lib/qrCode";
 import type { ControllerModalTab } from "./ControllerSpecModal";
 import type { PlantControllerRow } from "./dashboardMetrics";
 
@@ -25,7 +29,35 @@ export default function ControllersPanel({
   onAddPlc,
 }: ControllersPanelProps) {
   const { t } = useTranslation();
+  const { plants } = usePlantContext();
   const [filter, setFilter] = useState<ControllerFilter>("all");
+  const [qrRow, setQrRow] = useState<PlantControllerRow | null>(null);
+
+  const qrItems = useMemo<QrLabelItem[]>(() => {
+    if (!qrRow) return [];
+    const plantName = plants.find((p) => p.id === qrRow.device.plant_id)?.name;
+    const items: QrLabelItem[] = [
+      {
+        deviceId: qrRow.device.id,
+        tag: qrRow.plcId ?? qrRow.device.name,
+        title: qrRow.cfg.tag?.service || qrRow.platform.label,
+        subtitle: qrRow.platform.shortLabel,
+        plantName,
+        target: "loopcheck",
+      },
+    ];
+    for (const unit of qrRow.connectedDevices) {
+      if (!unit.isProcessUnit) continue;
+      items.push({
+        deviceId: unit.id,
+        tag: unit.tag ?? unit.name,
+        title: unit.name,
+        plantName,
+        target: "controls",
+      });
+    }
+    return items;
+  }, [qrRow, plants]);
 
   const counts = useMemo(() => {
     let rpi = 0;
@@ -289,6 +321,19 @@ export default function ControllersPanel({
                   </button>
                   <button
                     type="button"
+                    className="cp-ctrl-card__btn"
+                    onClick={() => setQrRow(row)}
+                    title={t("plcWizard.qrLabelsHint")}
+                  >
+                    <QrCodeOutline
+                      color="currentColor"
+                      height="13px"
+                      width="13px"
+                    />
+                    <span>{t("controllerPanel.btnQr")}</span>
+                  </button>
+                  <button
+                    type="button"
                     className="cp-ctrl-card__btn cp-ctrl-card__btn--shell"
                     onClick={() => onConfigure(row.device, "terminal")}
                   >
@@ -305,6 +350,12 @@ export default function ControllersPanel({
           })}
         </div>
       )}
+      <QrLabelModal
+        open={qrRow !== null}
+        items={qrItems}
+        sheetStem={qrRow?.plcId ?? qrRow?.device.name ?? "controller"}
+        onClose={() => setQrRow(null)}
+      />
     </section>
   );
 }

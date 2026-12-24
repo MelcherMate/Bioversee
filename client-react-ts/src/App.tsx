@@ -32,6 +32,7 @@ import MembraneBioreactor from "./pages/MembraneBioreactor";
 import PiLogin from "./pages/PiLogin";
 import PiSetup from "./pages/PiSetup";
 import PressureVessel from "./pages/PressureVessel";
+import QrBridge from "./pages/QrBridge";
 import WaterPurifier from "./pages/WaterPurifier";
 
 // Internal design-system reference (unlinked, noindex). Lazy so it never
@@ -189,7 +190,7 @@ function AppShell({ user, devPanelOpen, setDevPanelOpen }: AppShellProps) {
   useMouseHistoryButtons();
   const addingAccount = pathname === "/add-account";
   const onInvite = pathname.startsWith("/invite/");
-  const onIosAuth = pathname === "/ios-auth";
+  const onIosAuth = pathname === "/ios-auth" || pathname === "/qr";
   const onLanding =
     pathname === "/about" ||
     pathname === "/pi-setup" ||
@@ -288,6 +289,7 @@ function AppShell({ user, devPanelOpen, setDevPanelOpen }: AppShellProps) {
             <Route path="/water-purifier" element={<LegacyProcessRedirect />} />
             <Route path="/invite/:token" element={<Invite user={user} />} />
             <Route path="/ios-auth" element={<IosAuthBridge />} />
+            <Route path="/qr" element={<QrBridge />} />
             <Route path="/about" element={<About />} />
             <Route path="/pi-setup" element={<PiSetup />} />
             <Route path="/pi-login" element={<PiLogin />} />

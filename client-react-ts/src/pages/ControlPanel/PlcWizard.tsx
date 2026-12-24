@@ -104,6 +104,8 @@ import {
   type PlantIoReport,
   type WiringSetupData,
 } from "../../lib/plcWiringPlan";
+import QrLabelModal from "../../components/QrLabelModal";
+import type { QrLabelItem } from "../../lib/qrCode";
 import "./ControllerSpecModal.css";
 import { ONLINE_MS } from "./dashboardMetrics";
 import "./PlcWizard.css";
@@ -259,6 +261,7 @@ export default function PlcWizard({
   const [newName, setNewName] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [guideBusy, setGuideBusy] = useState(false);
+  const [qrModalOpen, setQrModalOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [token, setToken] = useState<InstallToken | null>(null);
@@ -1115,6 +1118,53 @@ export default function PlcWizard({
     }
   };
 
+  const qrLabelItems: QrLabelItem[] = (() => {
+    const list: QrLabelItem[] = [];
+    const plcDeviceId = anchorId ?? targetId;
+    if (plcDeviceId) {
+      list.push({
+        deviceId: plcDeviceId,
+        tag: plcId,
+        title: idTag.service.trim() || platformMeta.label,
+        subtitle: platformMeta.shortLabel,
+        plantName: plant.name,
+        target: "loopcheck",
+      });
+    }
+    const seenUnits = new Set<string>();
+    const rows = plan?.rows ?? [];
+    for (const r of rows) {
+      const unitId = r.signal.deviceId;
+      if (seenUnits.has(unitId)) continue;
+      seenUnits.add(unitId);
+      const dev = plantDevices.find((d) => d.id === unitId);
+      if (!dev || dev.type === "pipe_fitting") continue;
+      const pTag = parsePlantTag(dev.config);
+      list.push({
+        deviceId: dev.id,
+        tag: pTag?.full || r.signal.tag || dev.name,
+        title: pTag?.service || dev.name,
+        plantName: plant.name,
+        target: "controls",
+      });
+    }
+    if (
+      targetDevice &&
+      targetDevice.type !== "pipe_fitting" &&
+      !seenUnits.has(targetDevice.id)
+    ) {
+      const pTag = parsePlantTag(targetDevice.config);
+      list.push({
+        deviceId: targetDevice.id,
+        tag: pTag?.full || targetDevice.name,
+        title: pTag?.service || targetDevice.name,
+        plantName: plant.name,
+        target: "controls",
+      });
+    }
+    return list;
+  })();
+
   const downloadGuidePdf = async () => {
     if (!plan || guideBusy) return;
     setGuideBusy(true);
@@ -1127,6 +1177,15 @@ export default function PlcWizard({
         platformLabel: platformMeta.label,
         language: i18n.resolvedLanguage ?? i18n.language,
         t: (key, params) => t(key, params as Record<string, unknown>) as string,
+        qrLabels: qrLabelItems,
+        qrCopy: {
+          sheetTitle: t("qrLabel.pdfTitle"),
+          sheetSubtitle: t("qrLabel.pdfSubtitle"),
+          controlsBadge: t("qrLabel.badgeControls"),
+          loopCheckBadge: t("qrLabel.badgeLoopCheck"),
+          scanHintControls: t("qrLabel.scanControls"),
+          scanHintLoopCheck: t("qrLabel.scanLoopCheck"),
+        },
       });
     } finally {
       setGuideBusy(false);
@@ -2367,6 +2426,16 @@ export default function PlcWizard({
             {report?.simulated ? (
               <span className="wire-tag">{t("wiring.simulated")}</span>
             ) : null}
+            {qrLabelItems.length > 0 ? (
+              <button
+                type="button"
+                className="plc-wiz__btn"
+                style={{ marginLeft: "auto" }}
+                onClick={() => setQrModalOpen(true)}
+              >
+                {t("plcWizard.qrLabels")}
+              </button>
+            ) : null}
           </div>
           {cloud.active ? null : (
             <p className="wire-hint">{t("wiring.loopInactive")}</p>
@@ -2670,6 +2739,16 @@ export default function PlcWizard({
                 </svg>
                 {t("plcWizard.downloadGuide")}
               </button>
+              {qrLabelItems.length > 0 ? (
+                <button
+                  type="button"
+                  className="plc-wiz__btn"
+                  title={t("plcWizard.qrLabelsHint")}
+                  onClick={() => setQrModalOpen(true)}
+                >
+                  {t("plcWizard.qrLabels")}
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="plc-wiz__btn"
@@ -2779,6 +2858,12 @@ export default function PlcWizard({
           </div>
         </div>
       </div>
+      <QrLabelModal
+        open={qrModalOpen}
+        items={qrLabelItems}
+        sheetStem={`${plant.name}-${plcId}`}
+        onClose={() => setQrModalOpen(false)}
+      />
     </div>,
     document.body,
   );

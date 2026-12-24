@@ -1,7 +1,9 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { TrashOutline } from "react-ionicons";
+import { QrCodeOutline, TrashOutline } from "react-ionicons";
+import { usePlantContext } from "../../lib/PlantContext";
+import QrLabelModal from "../QrLabelModal";
 import {
   canAdminDevice,
   renameMyDevice,
@@ -82,6 +84,7 @@ function DeviceSettingsPanel({
   plantDevices = [],
 }: DeviceSettingsPanelProps) {
   const { t } = useTranslation();
+  const { plants } = usePlantContext();
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const fitRef = useDialogFit({ enabled: open, ref: dialogRef });
   const numberInputRef = useRef<HTMLInputElement | null>(null);
@@ -94,6 +97,7 @@ function DeviceSettingsPanel({
   const [autoNumbered, setAutoNumbered] = useState(false);
 
   const [busy, setBusy] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [config, setConfig] = useState<BioreactorConfig>(() =>
     defaultBioreactorConfig()
@@ -474,6 +478,16 @@ function DeviceSettingsPanel({
       </div>
 
       <div className="device-settings__foot-actions">
+        <button
+          type="button"
+          className="device-settings__cancel"
+          disabled={busy}
+          onClick={() => setQrOpen(true)}
+          style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+        >
+          <QrCodeOutline color="currentColor" height="15px" width="15px" title="" />
+          {t("deviceSettings.qrLabel")}
+        </button>
         <button
           type="button"
           className="device-settings__cancel"
@@ -909,6 +923,21 @@ function DeviceSettingsPanel({
           {foot}
         </form>
       </div>
+      <QrLabelModal
+        open={qrOpen}
+        items={[
+          {
+            deviceId: device.id,
+            tag: fullTag || device.name,
+            title: service.trim() || device.name,
+            subtitle: headerTitle,
+            plantName: plants.find((p) => p.id === device.plant_id)?.name,
+            target: "controls",
+          },
+        ]}
+        sheetStem={fullTag || device.name}
+        onClose={() => setQrOpen(false)}
+      />
     </div>,
     document.body
   );

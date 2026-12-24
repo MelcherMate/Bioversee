@@ -35,6 +35,7 @@ enum AppTab: Hashable {
 
 struct MainTabView: View {
     @EnvironmentObject private var inbox: InboxStore
+    @EnvironmentObject private var deepLinkRouter: DeepLinkRouter
     @ObservedObject private var keyboard = KeyboardObserver.shared
     @State private var tab: AppTab = .devices
 
@@ -73,6 +74,13 @@ struct MainTabView: View {
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .task {
             await inbox.refresh(announceNew: false)
+        }
+        .onChange(of: deepLinkRouter.pendingRoute) { _, nextRoute in
+            if nextRoute != nil && tab != .devices {
+                withAnimation(.easeInOut(duration: 0.25)) {
+                    tab = .devices
+                }
+            }
         }
     }
 }

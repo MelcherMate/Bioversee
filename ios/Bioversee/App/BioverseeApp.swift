@@ -6,6 +6,8 @@ struct BioverseeApp: App {
     @StateObject private var session = AppSession()
     @StateObject private var inbox = InboxStore()
     @StateObject private var devicesStore = DeviceStore()
+    @ObservedObject private var deepLinkRouter = DeepLinkRouter.shared
+    @ObservedObject private var liveActivities = LiveActivityManager.shared
     @ObservedObject private var appearance = AppearanceStore.shared
     @Environment(\.scenePhase) private var scenePhase
 
@@ -15,6 +17,8 @@ struct BioverseeApp: App {
                 .environmentObject(session)
                 .environmentObject(inbox)
                 .environmentObject(devicesStore)
+                .environmentObject(deepLinkRouter)
+                .environmentObject(liveActivities)
                 .environmentObject(appearance)
                 .tint(appearance.accentColor)
                 .preferredColorScheme(.light)
@@ -28,6 +32,11 @@ struct BioverseeApp: App {
                 }
                 .onOpenURL { url in
                     Task { await session.handleIncomingURL(url) }
+                }
+                .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+                    if let url = activity.webpageURL {
+                        Task { await session.handleIncomingURL(url) }
+                    }
                 }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active {

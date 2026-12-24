@@ -55,6 +55,12 @@ supabase secrets set APNS_KEY_ID=... APNS_TEAM_ID=... APNS_BUNDLE_ID=com.biovers
 
 Until the webhook is live, the app still polls every 2s and shows local banners for new unread items across all accounts. Run `supabase/schema.sql` (or `supabase/changes/notifications_realtime.sql` on an older project) so web + iOS also get live inbox updates via Realtime.
 
+## Field-Operator UX (Live Activities, QR Tags & Blueprint Mini-Map)
+
+- **Live Activities & Lock Screen Widgets (`BioverseeWidgets`)**: Pin any active bioreactor or PMR batch to the Lock Screen & Dynamic Island (via the pin button in `DeviceControlsView` or leading swipe on a unit card) to monitor live **Temp**, **pH**, **Level / TMP**, active outputs, and **Alarm** status. Both `Bioversee` and `BioverseeWidgets` keep empty entitlements so Personal Team signing works out of the box.
+- **QR Code Physical Tagging & Native I/O Loop Check**: Print physical vessel & PLC cabinet QR stickers from the web dashboard (alongside the PDF assembly manual, PLC cards, or Device Settings). Scanning with the in-app QR scanner (`qrcode.viewfinder`) or the native iPhone Camera (`/qr` bridge → `com.bioversee.app://open?device=<uuid>&target=controls|loopcheck`) jumps straight to live **Unit Controls** or **I/O Loop Check** (including 5-second output pulse tests).
+- **Read-Only Plant Blueprint Mini-Map**: Switch between **Units** and **Blueprint** (or expand full-screen on iPhone/iPad) to inspect inline valve `%` alignments, pump/compressor states, reactor fill levels, and animated directional pipe flows across process, air, jacket, and dosing lines.
+
 ## Open / run
 
 ```bash

@@ -56,6 +56,12 @@
 	</array>
 	<key>UIRequiresFullScreen</key>
 	<true/>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
+	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Scan physical QR tags on vessels and PLC cabinets to open live unit controls or I/O Loop Check.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

@@ -15,6 +15,11 @@
  */
 import type { PlanRow, WiringPlan } from "../plcWiringPlan";
 import {
+  appendQrLabelsToPdfDoc,
+  type QrLabelItem,
+  type QrSheetLabelsCopy,
+} from "../qrCode";
+import {
   classifyPartIcon,
   drawHeroAssembly3d,
   drawIkeaTopPictograms,
@@ -34,6 +39,8 @@ export interface WiringManualMeta {
   language?: string;
   t?: (key: string, params?: Record<string, unknown>) => string;
   date?: string;
+  qrLabels?: readonly QrLabelItem[];
+  qrCopy?: Partial<QrSheetLabelsCopy>;
 }
 
 interface PinChip {
@@ -501,7 +508,15 @@ export function buildWiringManualPdf(
       return out && out !== key ? out : fallback;
     };
     const { plantName, plcId, platformLabel } = meta;
-    return buildPiManual(plan, { plantName, plcId, platformLabel, date }, tr).toBytes({
+    const piDoc = buildPiManual(
+      plan,
+      { plantName, plcId, platformLabel, date },
+      tr
+    );
+    if (meta.qrLabels && meta.qrLabels.length > 0) {
+      appendQrLabelsToPdfDoc(piDoc, meta.qrLabels, meta.qrCopy);
+    }
+    return piDoc.toBytes({
       title,
       author: "Bioversee",
     });
@@ -514,6 +529,9 @@ export function buildWiringManualPdf(
   renderIkeaStepPages(doc, plan, steps, fullMeta);
 
   drawCompanyFooters(doc.getPages(), fullMeta);
+  if (meta.qrLabels && meta.qrLabels.length > 0) {
+    appendQrLabelsToPdfDoc(doc, meta.qrLabels, meta.qrCopy);
+  }
 
   return doc.toBytes({
     title,

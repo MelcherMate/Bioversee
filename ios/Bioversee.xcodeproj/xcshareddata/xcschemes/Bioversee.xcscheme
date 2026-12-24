@@ -21,6 +21,20 @@
                ReferencedContainer = "container:Bioversee.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "YES"
+            buildForProfiling = "YES"
+            buildForArchiving = "YES"
+            buildForAnalyzing = "YES">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "32F318676EF7F78BA6BBB8AB"
+               BuildableName = "BioverseeWidgets.appex"
+               BlueprintName = "BioverseeWidgets"
+               ReferencedContainer = "container:Bioversee.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
    <TestAction

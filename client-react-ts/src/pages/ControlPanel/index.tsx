@@ -49,6 +49,27 @@ export default function ControlPanel({ user }: ControlPanelProps) {
     if (tab !== "blueprint" && editing) setEditing(false);
   }, [tab, editing]);
 
+  useEffect(() => {
+    const qrDevice = searchParams.get("qrDevice");
+    if (!qrDevice) return;
+    const qrTarget = searchParams.get("qrTarget");
+    if (qrTarget !== "loopcheck") {
+      setFocusDeviceId(qrDevice);
+    }
+    setSearchParams(
+      (params) => {
+        const updated = new URLSearchParams(params);
+        updated.delete("qrDevice");
+        updated.delete("qrTarget");
+        if (qrTarget !== "loopcheck") {
+          updated.set(VIEW_PARAM, BLUEPRINT_VIEW);
+        }
+        return updated;
+      },
+      { replace: true }
+    );
+  }, [searchParams, setSearchParams]);
+
   const onOpenBlueprint = useCallback(
     (deviceId?: string) => {
       setFocusDeviceId(deviceId ?? null);

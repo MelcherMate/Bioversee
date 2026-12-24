@@ -230,6 +230,7 @@
     "saved": "Saved",
     "saveName": "Save name",
     "deleteDevice": "Delete device",
+    "qrLabel": "QR label",
     "couldNotSave": "Could not save",
     "geometry": "Vessel geometry",
     "geometryHint": "≈ {{liters}} L · aspect H/D {{aspect}}",
@@ -1057,7 +1058,9 @@
     "reassignConfirm": "Give every signal a new suggested channel? Channels you already wired will move.",
     "print": "Print wiring sheet",
     "downloadGuide": "Download assembly guide (PDF)",
-    "downloadGuideHint": "Step-by-step illustrated 3D/2D wiring manual for this plan",
+    "downloadGuideHint": "Step-by-step illustrated 3D/2D wiring manual for this plan (includes QR equipment & cabinet labels)",
+    "qrLabels": "QR labels",
+    "qrLabelsHint": "Preview and print physical QR labels for the PLC cabinet (Loop Check) and connected vessels",
     "installTitle": "Install Bioversee on the {{platform}}",
     "installLede": "This command installs the Bioversee software and connects the controller to {{unit}} with a one-time token.",
     "installStep1": "Open a terminal on the controller, directly or over SSH.",
@@ -1334,6 +1337,7 @@
     "processUnit": "process unit",
     "btnHardware": "Wiring",
     "btnService": ".service",
+    "btnQr": "QR Tag",
     "btnShell": "Remote Shell",
     "sectionTitle": "PLC Controllers",
     "fieldDevice": "Connected device",
@@ -1547,5 +1551,32 @@
       "turbidity_high": "High turbidity",
       "plc_offline": "PLC offline"
     }
+  },
+  "qrLabel": {
+    "eyebrow": "Physical Equipment Tagging",
+    "title": "Printable QR Equipment & Cabinet Labels",
+    "lede": "Stick QR labels on vessels or PLC cabinet doors. Scanning with the Bioversee iOS app or iPhone Camera jumps straight to live Unit Controls or I/O Loop Check.",
+    "destinationLabel": "When scanned on iOS, open",
+    "targetControls": "Unit Controls",
+    "targetLoopCheck": "Loop Check",
+    "badgeControls": "UNIT CONTROLS",
+    "badgeLoopCheck": "PLC LOOP CHECK",
+    "scanControls": "Scan -> Live Unit Controls",
+    "scanLoopCheck": "Scan -> I/O Loop Check",
+    "copyLink": "Copy link",
+    "copied": "Copied",
+    "printSingle": "Print label",
+    "downloadSinglePdf": "Download label (PDF)",
+    "downloadAllPdf": "All {{count}} labels (PDF)",
+    "pdfTitle": "Physical Equipment & PLC Cabinet QR Labels",
+    "pdfSubtitle": "Cut along dashed lines and affix to vessels or PLC doors. Scan with Bioversee iOS or iPhone Camera."
+  },
+  "qrBridge": {
+    "titleControls": "Opening Unit Controls…",
+    "titleLoopCheck": "Opening PLC Loop Check…",
+    "body": "Handing off this physical equipment tag to the Bioversee iOS app.",
+    "missing": "This QR tag is missing a device identifier.",
+    "openIosApp": "Open in Bioversee iOS app",
+    "openWeb": "Continue in Web Dashboard"
   }
 }

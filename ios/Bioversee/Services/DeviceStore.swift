@@ -151,5 +151,6 @@ final class DeviceStore: ObservableObject {
             merged[id] = overview
         }
         overviews = merged
+        await LiveActivityManager.shared.syncAll(devices: devices, overviews: merged)
     }
 }

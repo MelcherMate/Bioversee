@@ -230,6 +230,7 @@
     "saved": "Gespeichert",
     "saveName": "Name speichern",
     "deleteDevice": "Gerät löschen",
+    "qrLabel": "QR-Etikett",
     "couldNotSave": "Speichern fehlgeschlagen",
     "geometry": "Behältergeometrie",
     "geometryHint": "≈ {{liters}} L · Aspekt H/D {{aspect}}",
@@ -1057,7 +1058,9 @@
     "reassignConfirm": "Jedem Signal einen neuen vorgeschlagenen Kanal geben? Bereits verdrahtete Kanäle verschieben sich.",
     "print": "Verdrahtungsblatt drucken",
     "downloadGuide": "Montageanleitung herunterladen (PDF)",
-    "downloadGuideHint": "Bebilderte Schritt-für-Schritt-Verdrahtungsanleitung (3D/2D) für diesen Plan",
+    "downloadGuideHint": "Bebilderte Schritt-für-Schritt-Verdrahtungsanleitung (3D/2D) für diesen Plan (inkl. QR-Etiketten)",
+    "qrLabels": "QR-Etiketten",
+    "qrLabelsHint": "Physische QR-Etiketten für Schaltschrank (Loop-Check) und Behälter drucken",
     "installTitle": "Bioversee auf dem {{platform}} installieren",
     "installLede": "Dieser Befehl installiert die Bioversee-Software und verbindet die Steuerung mit einem Einmal-Token mit {{unit}}.",
     "installStep1": "Öffne ein Terminal auf der Steuerung, direkt oder per SSH.",
@@ -1334,6 +1337,7 @@
     "processUnit": "Prozesseinheit",
     "btnHardware": "Verdrahtung",
     "btnService": ".service",
+    "btnQr": "QR-Etikett",
     "btnShell": "Remote Shell",
     "sectionTitle": "SPS-Controller",
     "fieldDevice": "Verbundenes Gerät",
@@ -1547,5 +1551,32 @@
       "turbidity_high": "Hohe Trübung",
       "plc_offline": "SPS offline"
     }
+  },
+  "qrLabel": {
+    "eyebrow": "Physische Anlagenkennzeichnung",
+    "title": "Druckbare QR-Etiketten für Behälter & Schaltschränke",
+    "lede": "Kleben Sie QR-Etiketten auf Reaktoren oder Schaltschranktüren. Beim Scannen mit der Bioversee iOS-App oder iPhone-Kamera öffnet sich direkt die Anlagensteuerung oder der I/O-Loop-Check.",
+    "destinationLabel": "Beim Scannen auf iOS öffnen",
+    "targetControls": "Steuerung",
+    "targetLoopCheck": "Loop-Check",
+    "badgeControls": "EINHEIT-STEUERUNG",
+    "badgeLoopCheck": "SPS LOOP-CHECK",
+    "scanControls": "Scan -> Live-Steuerung",
+    "scanLoopCheck": "Scan -> I/O-Loop-Check",
+    "copyLink": "Link kopieren",
+    "copied": "Kopiert",
+    "printSingle": "Etikett drucken",
+    "downloadSinglePdf": "Etikett laden (PDF)",
+    "downloadAllPdf": "Alle {{count}} Etiketten (PDF)",
+    "pdfTitle": "Physische QR-Etiketten für Anlagen & Schaltschränke",
+    "pdfSubtitle": "Entlang der gestrichelten Linien ausschneiden und auf Behälter oder Schaltschränke kleben."
+  },
+  "qrBridge": {
+    "titleControls": "Anlagensteuerung wird geöffnet…",
+    "titleLoopCheck": "SPS Loop-Check wird geöffnet…",
+    "body": "Weiterleitung dieses QR-Etiketts an die Bioversee iOS-App.",
+    "missing": "Diesem QR-Etikett fehlt eine Geräte-ID.",
+    "openIosApp": "In Bioversee iOS-App öffnen",
+    "openWeb": "Im Web-Dashboard fortfahren"
   }
 }

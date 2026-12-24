@@ -156,6 +156,11 @@ final class AppSession: ObservableObject {
     }
 
     func handleIncomingURL(_ url: URL) async {
+        if !DeepLinkRouter.isOAuthCallback(url) {
+            if DeepLinkRouter.shared.handle(url: url) {
+                return
+            }
+        }
         guard url.scheme == AppConfig.oauthCallbackScheme else { return }
         errorMessage = nil
         do {

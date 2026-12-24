@@ -18,6 +18,7 @@ enum BVTheme {
 
     static let cta = Color(red: 0.114, green: 0.114, blue: 0.122)
     static let danger = Color(red: 0.706, green: 0.137, blue: 0.094) // #b42318
+    static let warning = Color(red: 0.710, green: 0.278, blue: 0.031) // #b54708
     static let success = Color(red: 0.008, green: 0.478, blue: 0.282) // #027a48
 
     /// Matches website `--bv-radius-lg` (cards).
