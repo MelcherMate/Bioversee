@@ -1,11 +1,11 @@
 import { Position, type Rect, type XYPosition } from "@xyflow/react";
 
-/** Straight run past a unit's box before the route may turn (canvas units). */
+/** Straight run past a port tip before the route may turn (canvas units). */
 export const PIPE_ROUTE_OFFSET = 26;
 
 export type PipeEnd = XYPosition & {
   position: Position;
-  /** Box of the unit this end belongs to; the pipe leaves it before turning. */
+  /** Measured unit box; callers still pass it, routing no longer clears it. */
   box?: Rect | null;
 };
 
@@ -29,20 +29,6 @@ const DIRECTION: Record<Position, XYPosition> = {
 };
 
 const EPSILON = 1e-6;
-
-/** Pipe ends sit inside their unit's drawing, so the first turn waits until the box is cleared. */
-function leadOut({ x, y, position, box }: PipeEnd): number {
-  if (!box) return PIPE_ROUTE_OFFSET;
-  const inside =
-    position === Position.Left
-      ? x - box.x
-      : position === Position.Right
-        ? box.x + box.width - x
-        : position === Position.Top
-          ? y - box.y
-          : box.y + box.height - y;
-  return PIPE_ROUTE_OFFSET + Math.max(0, inside);
-}
 
 /**
  * Corner placement of React Flow's step edges (`getSmoothStepPath`), kept as
@@ -70,8 +56,8 @@ function stepPoints(source: PipeEnd, target: PipeEnd): XYPosition[] {
     ];
   }
 
-  const sourceOffset = leadOut(source);
-  const targetOffset = leadOut(target);
+  const sourceOffset = PIPE_ROUTE_OFFSET;
+  const targetOffset = PIPE_ROUTE_OFFSET;
   const sourceGapped = {
     x: source.x + sourceDir.x * sourceOffset,
     y: source.y + sourceDir.y * sourceOffset,

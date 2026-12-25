@@ -261,17 +261,9 @@ function alignPairPosition(
   }
 
   // Perpendicular 90° L-turn (e.g. Pump top discharge → Reactor left inlet):
-  // Ensure lead-out clearance on both axes so `routePipe` forms a crisp single
+  // Keep both ports' short lead-outs so `routePipe` forms a crisp single
   // 90° elbow instead of a 3-bend U-dogleg.
-  const anchorLead =
-    anchorPort.side === "left"
-      ? anchorPort.x + PIPE_ROUTE_OFFSET
-      : anchorPort.side === "right"
-        ? anchorGeom.width - anchorPort.x + PIPE_ROUTE_OFFSET
-        : anchorPort.side === "top"
-          ? anchorPort.y + PIPE_ROUTE_OFFSET
-          : anchorGeom.height - anchorPort.y + PIPE_ROUTE_OFFSET;
-  const elbowMargin = anchorLead + 24;
+  const elbowMargin = PIPE_ROUTE_OFFSET * 2 + 12;
 
   if (anchorPort.side === "top" && movingTipY > anchorTipY - elbowMargin) {
     nextY = anchorTipY - elbowMargin - movingPort.y;
