@@ -32,6 +32,16 @@ export function hexRgb(hex: string): Rgb {
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }
 
+/**
+ * Grey level of a colour on a black-and-white page: near-black inks and
+ * saturated accents print solid black, everything else keeps its lightness.
+ */
+function monoLevel([r, g, b]: Rgb): number {
+  const light = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+  return light < 0.2 || chroma > 0.2 ? 0 : light;
+}
+
 const fmt = (n: number): string => {
   if (!Number.isFinite(n)) return "0";
   const s = (Math.round(n * 100) / 100).toFixed(2).replace(/\.?0+$/, "");
@@ -273,7 +283,7 @@ export function wrapText(
   const paragraphs = text.split(/\n/);
   const lines: string[] = [];
   for (const para of paragraphs) {
-    const words = para.trim().split(/\s+/).filter(Boolean);
+    const words = para.split(/[ \t]+/).filter(Boolean); // keeps no-break spaces
     if (words.length === 0) {
       lines.push("");
       continue;
@@ -319,11 +329,13 @@ export interface SvgTransform {
 export class PdfPage {
   readonly width: number;
   readonly height: number;
+  private readonly mono: boolean;
   private ops: string[] = [];
 
-  constructor(width = A4_W, height = A4_H) {
+  constructor(width = A4_W, height = A4_H, mono = false) {
     this.width = width;
     this.height = height;
+    this.mono = mono;
     // Sensible defaults: round joins/caps for clean technical vectors
     this.ops.push("1 J 1 j");
   }
@@ -344,16 +356,19 @@ export class PdfPage {
     this.ops.push("Q");
   }
 
+  /** Colour operator; black-and-white pages only ever get a grey. */
+  private color(hex: string, target: "fill" | "stroke"): string {
+    const rgb = hexRgb(hex);
+    if (this.mono) return `${fmt(monoLevel(rgb))} ${target === "fill" ? "g" : "G"}`;
+    return `${rgb.map(fmt).join(" ")} ${target === "fill" ? "rg" : "RG"}`;
+  }
+
   private applyStyle(style: StrokeStyle): string {
     const hasFill = Boolean(style.fill);
     const hasStroke = Boolean(style.stroke) && (style.lineWidth ?? 1) > 0;
-    if (hasFill && style.fill) {
-      const [r, g, b] = hexRgb(style.fill);
-      this.ops.push(`${fmt(r)} ${fmt(g)} ${fmt(b)} rg`);
-    }
+    if (hasFill && style.fill) this.ops.push(this.color(style.fill, "fill"));
     if (hasStroke && style.stroke) {
-      const [r, g, b] = hexRgb(style.stroke);
-      this.ops.push(`${fmt(r)} ${fmt(g)} ${fmt(b)} RG`);
+      this.ops.push(this.color(style.stroke, "stroke"));
       this.ops.push(`${fmt(style.lineWidth ?? 1)} w`);
     }
     if (style.lineCap) {
@@ -666,8 +681,7 @@ export class PdfPage {
     const runs = tokenizeRuns(content, font);
     if (runs.length === 0) return;
 
-    const [r, g, b] = hexRgb(color);
-    const cmds = [`BT ${fmt(r)} ${fmt(g)} ${fmt(b)} rg ${fmt(drawX)} ${fmt(this.py(y))} Td`];
+    const cmds = [`BT ${this.color(color, "fill")} ${fmt(drawX)} ${fmt(this.py(y))} Td`];
     let inSub = false;
     for (const run of runs) {
       const runSize = run.sub ? size * 0.68 : size;
@@ -870,9 +884,15 @@ const WORDMARK_LETTERS_PATH =
 
 export class PdfDoc {
   private pages: PdfPage[] = [];
+  private readonly mono: boolean;
+
+  /** `mono`: every page prints in black, white and greys, whatever is drawn on it. */
+  constructor(opts: { mono?: boolean } = {}) {
+    this.mono = opts.mono ?? false;
+  }
 
   addPage(width = A4_W, height = A4_H): PdfPage {
-    const page = new PdfPage(width, height);
+    const page = new PdfPage(width, height, this.mono);
     this.pages.push(page);
     return page;
   }

@@ -1175,7 +1175,6 @@ export default function PlcWizard({
         plantName: plant.name,
         plcId,
         platformLabel: platformMeta.label,
-        language: i18n.resolvedLanguage ?? i18n.language,
         t: (key, params) => t(key, params as Record<string, unknown>) as string,
         qrLabels: qrLabelItems,
         qrCopy: {

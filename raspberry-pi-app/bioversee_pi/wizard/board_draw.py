@@ -398,7 +398,6 @@ def _terminal(p: Painter, x: float, y: float, w: float, poles: int, label: str) 
 def _draw_revpi(p: Painter, ctx: _Ctx, mod: BoardModule, spec: dict[str, Any]) -> float:
     row_h = 26
     hx, hw = CX - 50, 100
-    numbers = spec.get("pin_numbers") is not False
     top = spec.get("top")
     x2_channels = (top or {}).get("channels") or []
     y = 20.0
@@ -443,7 +442,7 @@ def _draw_revpi(p: Painter, ctx: _Ctx, mod: BoardModule, spec: dict[str, Any]) -
     def pin_row(pin: dict[str, Any], row_y: float, px: float, left: bool) -> None:
         lx = lx_l if left else lx_r
         anchor = "e" if left else "w"
-        line1 = f"{pin['n']} · {pin['name']}" if numbers and pin.get("n") else str(pin["name"])
+        line1 = f"{pin['n']} · {pin['name']}" if pin.get("n") else str(pin["name"])
         p.rect(px - 6, row_y - 6, 12, 12, fill="#e5e7eb")
         p.circle(px, row_y, 3.2, fill="#111827")
         p.rect(px - 13 if left else px + 9, row_y - 3, 4, 6, fill="#f97316")

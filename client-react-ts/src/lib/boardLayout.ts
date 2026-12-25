@@ -26,8 +26,9 @@ export type BoardPinRole =
   | "ldac";
 
 export type BoardPin = {
-  /** Printed pin number (null when the maker does not publish the order). */
-  n: number | null;
+  /** Pin or hole number (missing on plugs that only print the channel). */
+  n?: number;
+  /** Place on the board as you look at it: row 0 is the top one. */
   row: number;
   side: "L" | "R";
   name: string;
@@ -61,7 +62,6 @@ export type BoardSpec = {
   top?: BoardTerminal;
   bottom?: BoardTerminal;
   leds?: string[];
-  pin_numbers?: boolean;
 };
 
 const BOARDS = (pinouts as unknown as { boards: Record<string, BoardSpec> }).boards;

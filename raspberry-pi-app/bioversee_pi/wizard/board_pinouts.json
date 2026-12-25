@@ -324,228 +324,228 @@
    "cols": 2,
    "pins": [
     {
-     "n": 1,
+     "n": 28,
      "row": 0,
      "side": "L",
-     "role": "channel",
-     "ch": "I_1",
-     "name": "I 1"
-    },
-    {
-     "n": 2,
-     "row": 0,
-     "side": "R",
-     "role": "channel",
-     "ch": "I_2",
-     "name": "I 2"
-    },
-    {
-     "n": 3,
-     "row": 1,
-     "side": "L",
-     "role": "channel",
-     "ch": "I_3",
-     "name": "I 3"
-    },
-    {
-     "n": 4,
-     "row": 1,
-     "side": "R",
-     "role": "channel",
-     "ch": "I_4",
-     "name": "I 4"
-    },
-    {
-     "n": 5,
-     "row": 2,
-     "side": "L",
-     "role": "channel",
-     "ch": "I_5",
-     "name": "I 5"
-    },
-    {
-     "n": 6,
-     "row": 2,
-     "side": "R",
-     "role": "channel",
-     "ch": "I_6",
-     "name": "I 6"
-    },
-    {
-     "n": 7,
-     "row": 3,
-     "side": "L",
-     "role": "channel",
-     "ch": "I_7",
-     "name": "I 7"
-    },
-    {
-     "n": 8,
-     "row": 3,
-     "side": "R",
-     "role": "channel",
-     "ch": "I_8",
-     "name": "I 8"
-    },
-    {
-     "n": 9,
-     "row": 4,
-     "side": "L",
-     "role": "channel",
-     "ch": "I_9",
-     "name": "I 9"
-    },
-    {
-     "n": 10,
-     "row": 4,
-     "side": "R",
-     "role": "channel",
-     "ch": "I_10",
-     "name": "I 10"
-    },
-    {
-     "n": 11,
-     "row": 5,
-     "side": "L",
-     "role": "channel",
-     "ch": "I_11",
-     "name": "I 11"
-    },
-    {
-     "n": 12,
-     "row": 5,
-     "side": "R",
-     "role": "channel",
-     "ch": "I_12",
-     "name": "I 12"
-    },
-    {
-     "n": 13,
-     "row": 6,
-     "side": "L",
-     "role": "channel",
-     "ch": "I_13",
-     "name": "I 13"
-    },
-    {
-     "n": 14,
-     "row": 6,
-     "side": "R",
-     "role": "channel",
-     "ch": "I_14",
-     "name": "I 14"
-    },
-    {
-     "n": 15,
-     "row": 7,
-     "side": "L",
-     "role": "channel",
-     "ch": "O_1",
-     "name": "O 1"
-    },
-    {
-     "n": 16,
-     "row": 7,
-     "side": "R",
      "role": "channel",
      "ch": "O_2",
      "name": "O 2"
     },
     {
-     "n": 17,
-     "row": 8,
-     "side": "L",
+     "n": 27,
+     "row": 0,
+     "side": "R",
      "role": "channel",
-     "ch": "O_3",
-     "name": "O 3"
+     "ch": "O_1",
+     "name": "O 1"
     },
     {
-     "n": 18,
-     "row": 8,
-     "side": "R",
+     "n": 26,
+     "row": 1,
+     "side": "L",
      "role": "channel",
      "ch": "O_4",
      "name": "O 4"
     },
     {
-     "n": 19,
-     "row": 9,
-     "side": "L",
+     "n": 25,
+     "row": 1,
+     "side": "R",
      "role": "channel",
-     "ch": "O_5",
-     "name": "O 5"
+     "ch": "O_3",
+     "name": "O 3"
     },
     {
-     "n": 20,
-     "row": 9,
-     "side": "R",
+     "n": 24,
+     "row": 2,
+     "side": "L",
      "role": "channel",
      "ch": "O_6",
      "name": "O 6"
     },
     {
-     "n": 21,
-     "row": 10,
-     "side": "L",
+     "n": 23,
+     "row": 2,
+     "side": "R",
      "role": "channel",
-     "ch": "O_7",
-     "name": "O 7"
+     "ch": "O_5",
+     "name": "O 5"
     },
     {
      "n": 22,
-     "row": 10,
-     "side": "R",
+     "row": 3,
+     "side": "L",
      "role": "channel",
      "ch": "O_8",
      "name": "O 8"
     },
     {
-     "n": 23,
-     "row": 11,
-     "side": "L",
+     "n": 21,
+     "row": 3,
+     "side": "R",
      "role": "channel",
-     "ch": "O_9",
-     "name": "O 9"
+     "ch": "O_7",
+     "name": "O 7"
     },
     {
-     "n": 24,
-     "row": 11,
-     "side": "R",
+     "n": 20,
+     "row": 4,
+     "side": "L",
      "role": "channel",
      "ch": "O_10",
      "name": "O 10"
     },
     {
-     "n": 25,
-     "row": 12,
-     "side": "L",
+     "n": 19,
+     "row": 4,
+     "side": "R",
      "role": "channel",
-     "ch": "O_11",
-     "name": "O 11"
+     "ch": "O_9",
+     "name": "O 9"
     },
     {
-     "n": 26,
-     "row": 12,
-     "side": "R",
+     "n": 18,
+     "row": 5,
+     "side": "L",
      "role": "channel",
      "ch": "O_12",
      "name": "O 12"
     },
     {
-     "n": 27,
-     "row": 13,
+     "n": 17,
+     "row": 5,
+     "side": "R",
+     "role": "channel",
+     "ch": "O_11",
+     "name": "O 11"
+    },
+    {
+     "n": 16,
+     "row": 6,
      "side": "L",
+     "role": "channel",
+     "ch": "O_14",
+     "name": "O 14"
+    },
+    {
+     "n": 15,
+     "row": 6,
+     "side": "R",
      "role": "channel",
      "ch": "O_13",
      "name": "O 13"
     },
     {
-     "n": 28,
+     "n": 14,
+     "row": 7,
+     "side": "L",
+     "role": "channel",
+     "ch": "I_14",
+     "name": "I 14"
+    },
+    {
+     "n": 13,
+     "row": 7,
+     "side": "R",
+     "role": "channel",
+     "ch": "I_13",
+     "name": "I 13"
+    },
+    {
+     "n": 12,
+     "row": 8,
+     "side": "L",
+     "role": "channel",
+     "ch": "I_12",
+     "name": "I 12"
+    },
+    {
+     "n": 11,
+     "row": 8,
+     "side": "R",
+     "role": "channel",
+     "ch": "I_11",
+     "name": "I 11"
+    },
+    {
+     "n": 10,
+     "row": 9,
+     "side": "L",
+     "role": "channel",
+     "ch": "I_10",
+     "name": "I 10"
+    },
+    {
+     "n": 9,
+     "row": 9,
+     "side": "R",
+     "role": "channel",
+     "ch": "I_9",
+     "name": "I 9"
+    },
+    {
+     "n": 8,
+     "row": 10,
+     "side": "L",
+     "role": "channel",
+     "ch": "I_8",
+     "name": "I 8"
+    },
+    {
+     "n": 7,
+     "row": 10,
+     "side": "R",
+     "role": "channel",
+     "ch": "I_7",
+     "name": "I 7"
+    },
+    {
+     "n": 6,
+     "row": 11,
+     "side": "L",
+     "role": "channel",
+     "ch": "I_6",
+     "name": "I 6"
+    },
+    {
+     "n": 5,
+     "row": 11,
+     "side": "R",
+     "role": "channel",
+     "ch": "I_5",
+     "name": "I 5"
+    },
+    {
+     "n": 4,
+     "row": 12,
+     "side": "L",
+     "role": "channel",
+     "ch": "I_4",
+     "name": "I 4"
+    },
+    {
+     "n": 3,
+     "row": 12,
+     "side": "R",
+     "role": "channel",
+     "ch": "I_3",
+     "name": "I 3"
+    },
+    {
+     "n": 2,
+     "row": 13,
+     "side": "L",
+     "role": "channel",
+     "ch": "I_2",
+     "name": "I 2"
+    },
+    {
+     "n": 1,
      "row": 13,
      "side": "R",
      "role": "channel",
-     "ch": "O_14",
-     "name": "O 14"
+     "ch": "I_1",
+     "name": "I 1"
     }
    ],
    "top": {
@@ -553,8 +553,8 @@
     "pins": [
      "24V",
      "0V",
-     "24V",
-     "0V"
+     "0V",
+     "24V"
     ],
     "note": "supply_io"
    },
@@ -563,8 +563,8 @@
     "pins": [
      "24V",
      "0V",
-     "24V",
-     "0V"
+     "–",
+     "FE"
     ],
     "note": "supply_module"
    },
@@ -581,216 +581,216 @@
    "cols": 2,
    "pins": [
     {
-     "n": 1,
+     "n": 28,
      "row": 0,
      "side": "L",
-     "role": "channel",
-     "ch": "I_1",
-     "name": "I 1"
-    },
-    {
-     "n": 2,
-     "row": 0,
-     "side": "R",
-     "role": "channel",
-     "ch": "I_2",
-     "name": "I 2"
-    },
-    {
-     "n": 3,
-     "row": 1,
-     "side": "L",
-     "role": "channel",
-     "ch": "I_3",
-     "name": "I 3"
-    },
-    {
-     "n": 4,
-     "row": 1,
-     "side": "R",
-     "role": "channel",
-     "ch": "I_4",
-     "name": "I 4"
-    },
-    {
-     "n": 5,
-     "row": 2,
-     "side": "L",
-     "role": "channel",
-     "ch": "I_5",
-     "name": "I 5"
-    },
-    {
-     "n": 6,
-     "row": 2,
-     "side": "R",
-     "role": "channel",
-     "ch": "I_6",
-     "name": "I 6"
-    },
-    {
-     "n": 7,
-     "row": 3,
-     "side": "L",
-     "role": "channel",
-     "ch": "I_7",
-     "name": "I 7"
-    },
-    {
-     "n": 8,
-     "row": 3,
-     "side": "R",
-     "role": "channel",
-     "ch": "I_8",
-     "name": "I 8"
-    },
-    {
-     "n": 9,
-     "row": 4,
-     "side": "L",
-     "role": "channel",
-     "ch": "I_9",
-     "name": "I 9"
-    },
-    {
-     "n": 10,
-     "row": 4,
-     "side": "R",
-     "role": "channel",
-     "ch": "I_10",
-     "name": "I 10"
-    },
-    {
-     "n": 11,
-     "row": 5,
-     "side": "L",
-     "role": "channel",
-     "ch": "I_11",
-     "name": "I 11"
-    },
-    {
-     "n": 12,
-     "row": 5,
-     "side": "R",
-     "role": "channel",
-     "ch": "I_12",
-     "name": "I 12"
-    },
-    {
-     "n": 13,
-     "row": 6,
-     "side": "L",
-     "role": "channel",
-     "ch": "I_13",
-     "name": "I 13"
-    },
-    {
-     "n": 14,
-     "row": 6,
-     "side": "R",
-     "role": "channel",
-     "ch": "I_14",
-     "name": "I 14"
-    },
-    {
-     "n": 15,
-     "row": 7,
-     "side": "L",
-     "role": "channel",
-     "ch": "I_15",
-     "name": "I 15"
-    },
-    {
-     "n": 16,
-     "row": 7,
-     "side": "R",
-     "role": "channel",
-     "ch": "I_16",
-     "name": "I 16"
-    },
-    {
-     "n": 17,
-     "row": 8,
-     "side": "L",
-     "role": "unused",
-     "name": "—"
-    },
-    {
-     "n": 18,
-     "row": 8,
-     "side": "R",
-     "role": "unused",
-     "name": "—"
-    },
-    {
-     "n": 19,
-     "row": 9,
-     "side": "L",
-     "role": "unused",
-     "name": "—"
-    },
-    {
-     "n": 20,
-     "row": 9,
-     "side": "R",
-     "role": "unused",
-     "name": "—"
-    },
-    {
-     "n": 21,
-     "row": 10,
-     "side": "L",
-     "role": "unused",
-     "name": "—"
-    },
-    {
-     "n": 22,
-     "row": 10,
-     "side": "R",
-     "role": "unused",
-     "name": "—"
-    },
-    {
-     "n": 23,
-     "row": 11,
-     "side": "L",
-     "role": "unused",
-     "name": "—"
-    },
-    {
-     "n": 24,
-     "row": 11,
-     "side": "R",
-     "role": "unused",
-     "name": "—"
-    },
-    {
-     "n": 25,
-     "row": 12,
-     "side": "L",
-     "role": "unused",
-     "name": "—"
-    },
-    {
-     "n": 26,
-     "row": 12,
-     "side": "R",
      "role": "unused",
      "name": "—"
     },
     {
      "n": 27,
-     "row": 13,
+     "row": 0,
+     "side": "R",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 26,
+     "row": 1,
      "side": "L",
      "role": "unused",
      "name": "—"
     },
     {
-     "n": 28,
-     "row": 13,
+     "n": 25,
+     "row": 1,
      "side": "R",
      "role": "unused",
      "name": "—"
+    },
+    {
+     "n": 24,
+     "row": 2,
+     "side": "L",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 23,
+     "row": 2,
+     "side": "R",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 22,
+     "row": 3,
+     "side": "L",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 21,
+     "row": 3,
+     "side": "R",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 20,
+     "row": 4,
+     "side": "L",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 19,
+     "row": 4,
+     "side": "R",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 18,
+     "row": 5,
+     "side": "L",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 17,
+     "row": 5,
+     "side": "R",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 16,
+     "row": 6,
+     "side": "L",
+     "role": "channel",
+     "ch": "I_16",
+     "name": "I 16"
+    },
+    {
+     "n": 15,
+     "row": 6,
+     "side": "R",
+     "role": "channel",
+     "ch": "I_15",
+     "name": "I 15"
+    },
+    {
+     "n": 14,
+     "row": 7,
+     "side": "L",
+     "role": "channel",
+     "ch": "I_14",
+     "name": "I 14"
+    },
+    {
+     "n": 13,
+     "row": 7,
+     "side": "R",
+     "role": "channel",
+     "ch": "I_13",
+     "name": "I 13"
+    },
+    {
+     "n": 12,
+     "row": 8,
+     "side": "L",
+     "role": "channel",
+     "ch": "I_12",
+     "name": "I 12"
+    },
+    {
+     "n": 11,
+     "row": 8,
+     "side": "R",
+     "role": "channel",
+     "ch": "I_11",
+     "name": "I 11"
+    },
+    {
+     "n": 10,
+     "row": 9,
+     "side": "L",
+     "role": "channel",
+     "ch": "I_10",
+     "name": "I 10"
+    },
+    {
+     "n": 9,
+     "row": 9,
+     "side": "R",
+     "role": "channel",
+     "ch": "I_9",
+     "name": "I 9"
+    },
+    {
+     "n": 8,
+     "row": 10,
+     "side": "L",
+     "role": "channel",
+     "ch": "I_8",
+     "name": "I 8"
+    },
+    {
+     "n": 7,
+     "row": 10,
+     "side": "R",
+     "role": "channel",
+     "ch": "I_7",
+     "name": "I 7"
+    },
+    {
+     "n": 6,
+     "row": 11,
+     "side": "L",
+     "role": "channel",
+     "ch": "I_6",
+     "name": "I 6"
+    },
+    {
+     "n": 5,
+     "row": 11,
+     "side": "R",
+     "role": "channel",
+     "ch": "I_5",
+     "name": "I 5"
+    },
+    {
+     "n": 4,
+     "row": 12,
+     "side": "L",
+     "role": "channel",
+     "ch": "I_4",
+     "name": "I 4"
+    },
+    {
+     "n": 3,
+     "row": 12,
+     "side": "R",
+     "role": "channel",
+     "ch": "I_3",
+     "name": "I 3"
+    },
+    {
+     "n": 2,
+     "row": 13,
+     "side": "L",
+     "role": "channel",
+     "ch": "I_2",
+     "name": "I 2"
+    },
+    {
+     "n": 1,
+     "row": 13,
+     "side": "R",
+     "role": "channel",
+     "ch": "I_1",
+     "name": "I 1"
     }
    ],
    "top": {
@@ -798,8 +798,8 @@
     "pins": [
      "24V",
      "0V",
-     "24V",
-     "0V"
+     "–",
+     "–"
     ],
     "note": "supply_inputs"
    },
@@ -808,8 +808,8 @@
     "pins": [
      "24V",
      "0V",
-     "24V",
-     "0V"
+     "–",
+     "FE"
     ],
     "note": "supply_module"
    },
@@ -825,225 +825,225 @@
    "cols": 2,
    "pins": [
     {
-     "n": 1,
+     "n": 28,
      "row": 0,
      "side": "L",
-     "role": "unused",
-     "name": "—"
-    },
-    {
-     "n": 2,
-     "row": 0,
-     "side": "R",
-     "role": "unused",
-     "name": "—"
-    },
-    {
-     "n": 3,
-     "row": 1,
-     "side": "L",
-     "role": "unused",
-     "name": "—"
-    },
-    {
-     "n": 4,
-     "row": 1,
-     "side": "R",
-     "role": "unused",
-     "name": "—"
-    },
-    {
-     "n": 5,
-     "row": 2,
-     "side": "L",
-     "role": "unused",
-     "name": "—"
-    },
-    {
-     "n": 6,
-     "row": 2,
-     "side": "R",
-     "role": "unused",
-     "name": "—"
-    },
-    {
-     "n": 7,
-     "row": 3,
-     "side": "L",
-     "role": "unused",
-     "name": "—"
-    },
-    {
-     "n": 8,
-     "row": 3,
-     "side": "R",
-     "role": "unused",
-     "name": "—"
-    },
-    {
-     "n": 9,
-     "row": 4,
-     "side": "L",
-     "role": "unused",
-     "name": "—"
-    },
-    {
-     "n": 10,
-     "row": 4,
-     "side": "R",
-     "role": "unused",
-     "name": "—"
-    },
-    {
-     "n": 11,
-     "row": 5,
-     "side": "L",
-     "role": "unused",
-     "name": "—"
-    },
-    {
-     "n": 12,
-     "row": 5,
-     "side": "R",
-     "role": "unused",
-     "name": "—"
-    },
-    {
-     "n": 13,
-     "row": 6,
-     "side": "L",
-     "role": "channel",
-     "ch": "O_1",
-     "name": "O 1"
-    },
-    {
-     "n": 14,
-     "row": 6,
-     "side": "R",
      "role": "channel",
      "ch": "O_2",
      "name": "O 2"
     },
     {
-     "n": 15,
-     "row": 7,
-     "side": "L",
+     "n": 27,
+     "row": 0,
+     "side": "R",
      "role": "channel",
-     "ch": "O_3",
-     "name": "O 3"
+     "ch": "O_1",
+     "name": "O 1"
     },
     {
-     "n": 16,
-     "row": 7,
-     "side": "R",
+     "n": 26,
+     "row": 1,
+     "side": "L",
      "role": "channel",
      "ch": "O_4",
      "name": "O 4"
     },
     {
-     "n": 17,
-     "row": 8,
-     "side": "L",
+     "n": 25,
+     "row": 1,
+     "side": "R",
      "role": "channel",
-     "ch": "O_5",
-     "name": "O 5"
+     "ch": "O_3",
+     "name": "O 3"
     },
     {
-     "n": 18,
-     "row": 8,
-     "side": "R",
+     "n": 24,
+     "row": 2,
+     "side": "L",
      "role": "channel",
      "ch": "O_6",
      "name": "O 6"
     },
     {
-     "n": 19,
-     "row": 9,
-     "side": "L",
+     "n": 23,
+     "row": 2,
+     "side": "R",
      "role": "channel",
-     "ch": "O_7",
-     "name": "O 7"
+     "ch": "O_5",
+     "name": "O 5"
     },
     {
-     "n": 20,
-     "row": 9,
-     "side": "R",
+     "n": 22,
+     "row": 3,
+     "side": "L",
      "role": "channel",
      "ch": "O_8",
      "name": "O 8"
     },
     {
      "n": 21,
-     "row": 10,
-     "side": "L",
+     "row": 3,
+     "side": "R",
      "role": "channel",
-     "ch": "O_9",
-     "name": "O 9"
+     "ch": "O_7",
+     "name": "O 7"
     },
     {
-     "n": 22,
-     "row": 10,
-     "side": "R",
+     "n": 20,
+     "row": 4,
+     "side": "L",
      "role": "channel",
      "ch": "O_10",
      "name": "O 10"
     },
     {
-     "n": 23,
-     "row": 11,
-     "side": "L",
+     "n": 19,
+     "row": 4,
+     "side": "R",
      "role": "channel",
-     "ch": "O_11",
-     "name": "O 11"
+     "ch": "O_9",
+     "name": "O 9"
     },
     {
-     "n": 24,
-     "row": 11,
-     "side": "R",
+     "n": 18,
+     "row": 5,
+     "side": "L",
      "role": "channel",
      "ch": "O_12",
      "name": "O 12"
     },
     {
-     "n": 25,
-     "row": 12,
-     "side": "L",
+     "n": 17,
+     "row": 5,
+     "side": "R",
      "role": "channel",
-     "ch": "O_13",
-     "name": "O 13"
+     "ch": "O_11",
+     "name": "O 11"
     },
     {
-     "n": 26,
-     "row": 12,
-     "side": "R",
+     "n": 16,
+     "row": 6,
+     "side": "L",
      "role": "channel",
      "ch": "O_14",
      "name": "O 14"
     },
     {
-     "n": 27,
-     "row": 13,
+     "n": 15,
+     "row": 6,
+     "side": "R",
+     "role": "channel",
+     "ch": "O_13",
+     "name": "O 13"
+    },
+    {
+     "n": 14,
+     "row": 7,
      "side": "L",
+     "role": "channel",
+     "ch": "O_16",
+     "name": "O 16"
+    },
+    {
+     "n": 13,
+     "row": 7,
+     "side": "R",
      "role": "channel",
      "ch": "O_15",
      "name": "O 15"
     },
     {
-     "n": 28,
+     "n": 12,
+     "row": 8,
+     "side": "L",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 11,
+     "row": 8,
+     "side": "R",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 10,
+     "row": 9,
+     "side": "L",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 9,
+     "row": 9,
+     "side": "R",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 8,
+     "row": 10,
+     "side": "L",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 7,
+     "row": 10,
+     "side": "R",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 6,
+     "row": 11,
+     "side": "L",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 5,
+     "row": 11,
+     "side": "R",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 4,
+     "row": 12,
+     "side": "L",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 3,
+     "row": 12,
+     "side": "R",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 2,
+     "row": 13,
+     "side": "L",
+     "role": "unused",
+     "name": "—"
+    },
+    {
+     "n": 1,
      "row": 13,
      "side": "R",
-     "role": "channel",
-     "ch": "O_16",
-     "name": "O 16"
+     "role": "unused",
+     "name": "—"
     }
    ],
    "top": {
     "id": "X2",
     "pins": [
-     "24V",
+     "–",
+     "–",
      "0V",
-     "24V",
-     "0V"
+     "24V"
     ],
     "note": "supply_outputs"
    },
@@ -1052,8 +1052,8 @@
     "pins": [
      "24V",
      "0V",
-     "24V",
-     "0V"
+     "–",
+     "FE"
     ],
     "note": "supply_module"
    },
@@ -1069,57 +1069,203 @@
    "cols": 2,
    "pins": [
     {
-     "n": 1,
+     "n": 28,
      "row": 0,
      "side": "L",
      "role": "channel",
-     "ch": "AO1",
-     "name": "AO1 V+",
-     "part": "V+"
+     "ch": "AI1",
+     "name": "AI1 +",
+     "part": "+"
     },
     {
-     "n": 2,
+     "n": 27,
      "row": 0,
      "side": "R",
      "role": "channel",
-     "ch": "AO2",
-     "name": "AO2 V+",
-     "part": "V+"
+     "ch": "AI2",
+     "name": "AI2 +",
+     "part": "+"
     },
     {
-     "n": 3,
+     "n": 26,
      "row": 1,
      "side": "L",
      "role": "channel",
-     "ch": "AO1",
-     "name": "AO1 I+",
-     "part": "I+",
+     "ch": "AI1",
+     "name": "AI1 shunt",
+     "part": "shunt",
      "main": false
     },
     {
-     "n": 4,
+     "n": 25,
      "row": 1,
      "side": "R",
      "role": "channel",
-     "ch": "AO2",
-     "name": "AO2 I+",
-     "part": "I+",
+     "ch": "AI2",
+     "name": "AI2 shunt",
+     "part": "shunt",
      "main": false
     },
     {
-     "n": 5,
+     "n": 24,
      "row": 2,
      "side": "L",
      "role": "channel",
-     "ch": "AO1",
-     "name": "AO1 −",
+     "ch": "AI1",
+     "name": "AI1 −",
      "part": "-",
      "main": false
     },
     {
-     "n": 6,
+     "n": 23,
      "row": 2,
      "side": "R",
+     "role": "channel",
+     "ch": "AI2",
+     "name": "AI2 −",
+     "part": "-",
+     "main": false
+    },
+    {
+     "n": 22,
+     "row": 3,
+     "side": "L",
+     "role": "channel",
+     "ch": "RTD2",
+     "name": "RTD2 + (I)",
+     "part": "+I",
+     "main": false
+    },
+    {
+     "n": 21,
+     "row": 3,
+     "side": "R",
+     "role": "channel",
+     "ch": "AI3",
+     "name": "AI3 +",
+     "part": "+"
+    },
+    {
+     "n": 20,
+     "row": 4,
+     "side": "L",
+     "role": "channel",
+     "ch": "RTD2",
+     "name": "RTD2 +",
+     "part": "+"
+    },
+    {
+     "n": 19,
+     "row": 4,
+     "side": "R",
+     "role": "channel",
+     "ch": "AI3",
+     "name": "AI3 shunt",
+     "part": "shunt",
+     "main": false
+    },
+    {
+     "n": 18,
+     "row": 5,
+     "side": "L",
+     "role": "channel",
+     "ch": "RTD2",
+     "name": "RTD2 −",
+     "part": "-",
+     "main": false
+    },
+    {
+     "n": 17,
+     "row": 5,
+     "side": "R",
+     "role": "channel",
+     "ch": "AI3",
+     "name": "AI3 −",
+     "part": "-",
+     "main": false
+    },
+    {
+     "n": 16,
+     "row": 6,
+     "side": "L",
+     "role": "channel",
+     "ch": "RTD1",
+     "name": "RTD1 + (I)",
+     "part": "+I",
+     "main": false
+    },
+    {
+     "n": 15,
+     "row": 6,
+     "side": "R",
+     "role": "channel",
+     "ch": "AI4",
+     "name": "AI4 +",
+     "part": "+"
+    },
+    {
+     "n": 14,
+     "row": 7,
+     "side": "L",
+     "role": "channel",
+     "ch": "RTD1",
+     "name": "RTD1 +",
+     "part": "+"
+    },
+    {
+     "n": 13,
+     "row": 7,
+     "side": "R",
+     "role": "channel",
+     "ch": "AI4",
+     "name": "AI4 shunt",
+     "part": "shunt",
+     "main": false
+    },
+    {
+     "n": 12,
+     "row": 8,
+     "side": "L",
+     "role": "channel",
+     "ch": "RTD1",
+     "name": "RTD1 −",
+     "part": "-",
+     "main": false
+    },
+    {
+     "n": 11,
+     "row": 8,
+     "side": "R",
+     "role": "channel",
+     "ch": "AI4",
+     "name": "AI4 −",
+     "part": "-",
+     "main": false
+    },
+    {
+     "n": 10,
+     "row": 9,
+     "side": "L",
+     "role": "channel",
+     "ch": "RTD1",
+     "name": "RTD1 − (I)",
+     "part": "-I",
+     "main": false
+    },
+    {
+     "n": 9,
+     "row": 9,
+     "side": "R",
+     "role": "channel",
+     "ch": "RTD2",
+     "name": "RTD2 − (I)",
+     "part": "-I",
+     "main": false
+    },
+    {
+     "n": 8,
+     "row": 10,
+     "side": "L",
      "role": "channel",
      "ch": "AO2",
      "name": "AO2 −",
@@ -1128,8 +1274,8 @@
     },
     {
      "n": 7,
-     "row": 3,
-     "side": "L",
+     "row": 10,
+     "side": "R",
      "role": "channel",
      "ch": "AO1",
      "name": "AO1 −",
@@ -1137,9 +1283,9 @@
      "main": false
     },
     {
-     "n": 8,
-     "row": 3,
-     "side": "R",
+     "n": 6,
+     "row": 11,
+     "side": "L",
      "role": "channel",
      "ch": "AO2",
      "name": "AO2 −",
@@ -1147,198 +1293,52 @@
      "main": false
     },
     {
-     "n": 9,
-     "row": 4,
-     "side": "L",
-     "role": "channel",
-     "ch": "RTD2",
-     "name": "RTD2 − (I)",
-     "part": "-I",
-     "main": false
-    },
-    {
-     "n": 10,
-     "row": 4,
-     "side": "R",
-     "role": "channel",
-     "ch": "RTD1",
-     "name": "RTD1 − (I)",
-     "part": "-I",
-     "main": false
-    },
-    {
-     "n": 11,
-     "row": 5,
-     "side": "L",
-     "role": "channel",
-     "ch": "AI4",
-     "name": "AI4 −",
-     "part": "-",
-     "main": false
-    },
-    {
-     "n": 12,
-     "row": 5,
-     "side": "R",
-     "role": "channel",
-     "ch": "RTD1",
-     "name": "RTD1 −",
-     "part": "-",
-     "main": false
-    },
-    {
-     "n": 13,
-     "row": 6,
-     "side": "L",
-     "role": "channel",
-     "ch": "AI4",
-     "name": "AI4 shunt",
-     "part": "shunt",
-     "main": false
-    },
-    {
-     "n": 14,
-     "row": 6,
-     "side": "R",
-     "role": "channel",
-     "ch": "RTD1",
-     "name": "RTD1 +",
-     "part": "+"
-    },
-    {
-     "n": 15,
-     "row": 7,
-     "side": "L",
-     "role": "channel",
-     "ch": "AI4",
-     "name": "AI4 +",
-     "part": "+"
-    },
-    {
-     "n": 16,
-     "row": 7,
-     "side": "R",
-     "role": "channel",
-     "ch": "RTD1",
-     "name": "RTD1 + (I)",
-     "part": "+I",
-     "main": false
-    },
-    {
-     "n": 17,
-     "row": 8,
-     "side": "L",
-     "role": "channel",
-     "ch": "AI3",
-     "name": "AI3 −",
-     "part": "-",
-     "main": false
-    },
-    {
-     "n": 18,
-     "row": 8,
-     "side": "R",
-     "role": "channel",
-     "ch": "RTD2",
-     "name": "RTD2 −",
-     "part": "-",
-     "main": false
-    },
-    {
-     "n": 19,
-     "row": 9,
-     "side": "L",
-     "role": "channel",
-     "ch": "AI3",
-     "name": "AI3 shunt",
-     "part": "shunt",
-     "main": false
-    },
-    {
-     "n": 20,
-     "row": 9,
-     "side": "R",
-     "role": "channel",
-     "ch": "RTD2",
-     "name": "RTD2 +",
-     "part": "+"
-    },
-    {
-     "n": 21,
-     "row": 10,
-     "side": "L",
-     "role": "channel",
-     "ch": "AI3",
-     "name": "AI3 +",
-     "part": "+"
-    },
-    {
-     "n": 22,
-     "row": 10,
-     "side": "R",
-     "role": "channel",
-     "ch": "RTD2",
-     "name": "RTD2 + (I)",
-     "part": "+I",
-     "main": false
-    },
-    {
-     "n": 23,
-     "row": 11,
-     "side": "L",
-     "role": "channel",
-     "ch": "AI2",
-     "name": "AI2 −",
-     "part": "-",
-     "main": false
-    },
-    {
-     "n": 24,
+     "n": 5,
      "row": 11,
      "side": "R",
      "role": "channel",
-     "ch": "AI1",
-     "name": "AI1 −",
+     "ch": "AO1",
+     "name": "AO1 −",
      "part": "-",
      "main": false
     },
     {
-     "n": 25,
+     "n": 4,
      "row": 12,
      "side": "L",
      "role": "channel",
-     "ch": "AI2",
-     "name": "AI2 shunt",
-     "part": "shunt",
+     "ch": "AO2",
+     "name": "AO2 I+",
+     "part": "I+",
      "main": false
     },
     {
-     "n": 26,
+     "n": 3,
      "row": 12,
      "side": "R",
      "role": "channel",
-     "ch": "AI1",
-     "name": "AI1 shunt",
-     "part": "shunt",
+     "ch": "AO1",
+     "name": "AO1 I+",
+     "part": "I+",
      "main": false
     },
     {
-     "n": 27,
+     "n": 2,
      "row": 13,
      "side": "L",
      "role": "channel",
-     "ch": "AI2",
-     "name": "AI2 +",
-     "part": "+"
+     "ch": "AO2",
+     "name": "AO2 V+",
+     "part": "V+"
     },
     {
-     "n": 28,
+     "n": 1,
      "row": 13,
      "side": "R",
      "role": "channel",
-     "ch": "AI1",
-     "name": "AI1 +",
-     "part": "+"
+     "ch": "AO1",
+     "name": "AO1 V+",
+     "part": "V+"
     }
    ],
    "bottom": {
@@ -1346,8 +1346,8 @@
     "pins": [
      "24V",
      "0V",
-     "24V",
-     "0V"
+     "–",
+     "FE"
     ],
     "note": "supply_module"
    },
@@ -1364,119 +1364,113 @@
    "cols": 2,
    "pins": [
     {
-     "n": null,
+     "n": 28,
      "row": 0,
      "side": "L",
      "role": "channel",
-     "ch": "AI1",
-     "name": "AI 1"
+     "ch": "AO8",
+     "name": "AO 8"
     },
     {
-     "n": null,
+     "n": 27,
      "row": 0,
-     "side": "R",
-     "role": "channel",
-     "ch": "AO1",
-     "name": "AO 1"
-    },
-    {
-     "n": null,
-     "row": 1,
-     "side": "L",
-     "role": "channel",
-     "ch": "AI2",
-     "name": "AI 2"
-    },
-    {
-     "n": null,
-     "row": 1,
-     "side": "R",
-     "role": "channel",
-     "ch": "AO2",
-     "name": "AO 2"
-    },
-    {
-     "n": null,
-     "row": 2,
-     "side": "L",
-     "role": "channel",
-     "ch": "AI3",
-     "name": "AI 3"
-    },
-    {
-     "n": null,
-     "row": 2,
-     "side": "R",
-     "role": "channel",
-     "ch": "AO3",
-     "name": "AO 3"
-    },
-    {
-     "n": null,
-     "row": 3,
-     "side": "L",
-     "role": "channel",
-     "ch": "AI4",
-     "name": "AI 4"
-    },
-    {
-     "n": null,
-     "row": 3,
-     "side": "R",
-     "role": "channel",
-     "ch": "AO4",
-     "name": "AO 4"
-    },
-    {
-     "n": null,
-     "row": 4,
-     "side": "L",
-     "role": "channel",
-     "ch": "AI5",
-     "name": "AI 5"
-    },
-    {
-     "n": null,
-     "row": 4,
-     "side": "R",
-     "role": "channel",
-     "ch": "AO5",
-     "name": "AO 5"
-    },
-    {
-     "n": null,
-     "row": 5,
-     "side": "L",
-     "role": "channel",
-     "ch": "AI6",
-     "name": "AI 6"
-    },
-    {
-     "n": null,
-     "row": 5,
-     "side": "R",
-     "role": "channel",
-     "ch": "AO6",
-     "name": "AO 6"
-    },
-    {
-     "n": null,
-     "row": 6,
-     "side": "L",
-     "role": "channel",
-     "ch": "AI7",
-     "name": "AI 7"
-    },
-    {
-     "n": null,
-     "row": 6,
      "side": "R",
      "role": "channel",
      "ch": "AO7",
      "name": "AO 7"
     },
     {
-     "n": null,
+     "n": 26,
+     "row": 1,
+     "side": "L",
+     "role": "gnd",
+     "name": "GND"
+    },
+    {
+     "n": 25,
+     "row": 1,
+     "side": "R",
+     "role": "gnd",
+     "name": "GND"
+    },
+    {
+     "n": 24,
+     "row": 2,
+     "side": "L",
+     "role": "channel",
+     "ch": "AO6",
+     "name": "AO 6"
+    },
+    {
+     "n": 23,
+     "row": 2,
+     "side": "R",
+     "role": "channel",
+     "ch": "AO5",
+     "name": "AO 5"
+    },
+    {
+     "n": 22,
+     "row": 3,
+     "side": "L",
+     "role": "gnd",
+     "name": "GND"
+    },
+    {
+     "n": 21,
+     "row": 3,
+     "side": "R",
+     "role": "gnd",
+     "name": "GND"
+    },
+    {
+     "n": 20,
+     "row": 4,
+     "side": "L",
+     "role": "channel",
+     "ch": "AO4",
+     "name": "AO 4"
+    },
+    {
+     "n": 19,
+     "row": 4,
+     "side": "R",
+     "role": "channel",
+     "ch": "AO3",
+     "name": "AO 3"
+    },
+    {
+     "n": 18,
+     "row": 5,
+     "side": "L",
+     "role": "gnd",
+     "name": "GND"
+    },
+    {
+     "n": 17,
+     "row": 5,
+     "side": "R",
+     "role": "gnd",
+     "name": "GND"
+    },
+    {
+     "n": 16,
+     "row": 6,
+     "side": "L",
+     "role": "channel",
+     "ch": "AO2",
+     "name": "AO 2"
+    },
+    {
+     "n": 15,
+     "row": 6,
+     "side": "R",
+     "role": "channel",
+     "ch": "AO1",
+     "name": "AO 1"
+    },
+    {
+     "n": 14,
      "row": 7,
      "side": "L",
      "role": "channel",
@@ -1484,96 +1478,102 @@
      "name": "AI 8"
     },
     {
-     "n": null,
+     "n": 13,
      "row": 7,
      "side": "R",
      "role": "channel",
-     "ch": "AO8",
-     "name": "AO 8"
+     "ch": "AI7",
+     "name": "AI 7"
     },
     {
-     "n": null,
+     "n": 12,
      "row": 8,
      "side": "L",
      "role": "gnd",
      "name": "GND"
     },
     {
-     "n": null,
+     "n": 11,
      "row": 8,
      "side": "R",
      "role": "gnd",
      "name": "GND"
     },
     {
-     "n": null,
+     "n": 10,
      "row": 9,
      "side": "L",
-     "role": "gnd",
-     "name": "GND"
+     "role": "channel",
+     "ch": "AI6",
+     "name": "AI 6"
     },
     {
-     "n": null,
+     "n": 9,
      "row": 9,
      "side": "R",
-     "role": "gnd",
-     "name": "GND"
+     "role": "channel",
+     "ch": "AI5",
+     "name": "AI 5"
     },
     {
-     "n": null,
+     "n": 8,
      "row": 10,
      "side": "L",
      "role": "gnd",
      "name": "GND"
     },
     {
-     "n": null,
+     "n": 7,
      "row": 10,
      "side": "R",
      "role": "gnd",
      "name": "GND"
     },
     {
-     "n": null,
+     "n": 6,
      "row": 11,
      "side": "L",
-     "role": "gnd",
-     "name": "GND"
+     "role": "channel",
+     "ch": "AI4",
+     "name": "AI 4"
     },
     {
-     "n": null,
+     "n": 5,
      "row": 11,
      "side": "R",
-     "role": "gnd",
-     "name": "GND"
+     "role": "channel",
+     "ch": "AI3",
+     "name": "AI 3"
     },
     {
-     "n": null,
+     "n": 4,
      "row": 12,
      "side": "L",
      "role": "gnd",
      "name": "GND"
     },
     {
-     "n": null,
+     "n": 3,
      "row": 12,
      "side": "R",
      "role": "gnd",
      "name": "GND"
     },
     {
-     "n": null,
+     "n": 2,
      "row": 13,
      "side": "L",
-     "role": "gnd",
-     "name": "GND"
+     "role": "channel",
+     "ch": "AI2",
+     "name": "AI 2"
     },
     {
-     "n": null,
+     "n": 1,
      "row": 13,
      "side": "R",
-     "role": "gnd",
-     "name": "GND"
+     "role": "channel",
+     "ch": "AI1",
+     "name": "AI 1"
     }
    ],
    "top": {
@@ -1608,8 +1608,8 @@
     "pins": [
      "24V",
      "0V",
-     "24V",
-     "0V"
+     "–",
+     "FE"
     ],
     "note": "supply_module"
    },
@@ -1617,8 +1617,7 @@
     "POWER",
     "IN",
     "OUT"
-   ],
-   "pin_numbers": false
+   ]
   },
   "ads1115": {
    "style": "breakout",

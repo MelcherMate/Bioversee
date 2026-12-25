@@ -359,7 +359,6 @@ function RevPiDrawing({ ctx, mod, spec }: { ctx: Ctx; mod: PlanModule; spec: Boa
   const rowH = 26;
   const hx = CX - 50;
   const hw = 100;
-  const showNumbers = spec.pin_numbers !== false;
   const x2Channels = spec.top?.channels ?? [];
   let y = 14;
   const parts: ReactNode[] = [];
@@ -395,7 +394,7 @@ function RevPiDrawing({ ctx, mod, spec }: { ctx: Ctx; mod: PlanModule; spec: Boa
   const pinRow = (p: BoardPin, rowY: number, px: number, left: boolean, key: string) => {
     const lx = left ? lxL : lxR;
     const anchor = left ? "end" : "start";
-    const line1 = showNumbers && p.n ? `${p.n} · ${p.name}` : p.name;
+    const line1 = p.n ? `${p.n} · ${p.name}` : p.name;
     const hole = (
       <>
         <rect x={px - 6} y={rowY - 6} width={12} height={12} rx={1.5} fill="#e5e7eb" />
@@ -522,7 +521,7 @@ function RevPiDrawing({ ctx, mod, spec }: { ctx: Ctx; mod: PlanModule; spec: Boa
           {x2Channels.map((p, i) => pinRow(p, x2Top + 9 + i * rowH, CX + 6, false, `x2-${i}`))}
         </g>
       ) : null}
-      {/* 28-pin I/O plug: odd pins left, even pins right */}
+      {/* 28-hole I/O plug as printed: 28 / 27 at the top, 2 / 1 at the bottom */}
       <rect x={CX - 30} y={plugTop} width={60} height={plugH} rx={4} fill="#3b4249" stroke="#1f2428" />
       {spec.pins.map((p, i) => {
         const rowY = plugTop + 15 + p.row * rowH;
@@ -776,7 +775,9 @@ function RevPiRail({ ctx, platform, modules }: { ctx: Ctx; platform: PlanPlatfor
   const modW = 36;
   const gap = 4;
   const x0 = 14;
-  const width = Math.max(W, x0 * 2 + baseW + io.length * (modW + gap));
+  // I/O modules go to the left of the base: the one side every RevPi accepts.
+  const baseX = x0 + io.length * (modW + gap);
+  const width = Math.max(W, baseX + baseW + x0);
   return (
     <section className="wire-board__module wb-rail">
       <header className="wire-board__head">
@@ -788,25 +789,25 @@ function RevPiRail({ ctx, platform, modules }: { ctx: Ctx; platform: PlanPlatfor
         {Array.from({ length: Math.floor(width / 26) }, (_, i) => (
           <rect key={i} x={8 + i * 26} y={65} width={14} height={6} rx={3} fill="#8b949e" />
         ))}
-        <rect x={x0} y={14} width={baseW} height={104} rx={5} fill="#d6dade" stroke="#8b949e" strokeWidth={1.5} />
-        <rect x={x0 + 10} y={26} width={baseW - 20} height={16} rx={2} fill="#3b4249" />
-        <rect x={x0 + 16} y={86} width={24} height={18} rx={2} fill="#9ca3af" stroke="#4b5563" />
-        <rect x={x0 + 50} y={86} width={24} height={18} rx={2} fill="#9ca3af" stroke="#4b5563" />
-        <text className="wb-model" x={x0 + baseW / 2} y={64} textAnchor="middle">
+        <rect x={baseX} y={14} width={baseW} height={104} rx={5} fill="#d6dade" stroke="#8b949e" strokeWidth={1.5} />
+        <rect x={baseX + 10} y={26} width={baseW - 20} height={16} rx={2} fill="#3b4249" />
+        <rect x={baseX + 16} y={86} width={24} height={18} rx={2} fill="#9ca3af" stroke="#4b5563" />
+        <rect x={baseX + 50} y={86} width={24} height={18} rx={2} fill="#9ca3af" stroke="#4b5563" />
+        <text className="wb-model" x={baseX + baseW / 2} y={64} textAnchor="middle">
           {base}
         </text>
         {io.map((m, i) => {
-          const x = x0 + baseW + gap + i * (modW + gap);
+          const x = x0 + i * (modW + gap);
           const spec = boardSpec(m.type);
           return (
             <g key={m.key} className={m.extra ? "wb-rail-extra" : undefined}>
-              {/* PiBridge plug to the left neighbour */}
-              <rect x={x - gap - 6} y={10} width={gap + 12} height={7} rx={1.5} fill="#1f2937" />
               <rect x={x} y={14} width={modW} height={104} rx={4} fill="#e3e6e9" stroke="#8b949e" strokeWidth={1.5} strokeDasharray={m.extra ? "4 3" : undefined} />
               <rect x={x + 6} y={40} width={modW - 12} height={60} rx={2} fill="#3b4249" />
               <text className="wb-rail-name" transform={`translate(${x + modW / 2 + 3} 70) rotate(-90)`} textAnchor="middle">
                 {`${(spec?.model ?? m.label).replace("RevPi ", "")} #${moduleIndex(m.key)}`}
               </text>
+              {/* PiBridge plug to the right neighbour */}
+              <rect x={x + modW - 6} y={10} width={gap + 12} height={7} rx={1.5} fill="#1f2937" />
             </g>
           );
         })}

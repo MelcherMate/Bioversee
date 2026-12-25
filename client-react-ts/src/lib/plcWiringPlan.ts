@@ -874,6 +874,8 @@ function buildParts(
     push("DS18B20 waterproof temperature probe", probes);
     push("4.7 kΩ pull-up resistor (1-Wire data to 3.3 V)", probes > 0 ? 1 : 0);
     push("2-wire 4–20 mA transmitter with 24 V loop supply", counts.ai);
+    // Current loops, 24 V inputs and the 0–10 V converters run on it.
+    push("24 V DC power supply", counts.ai + counts.di + pwm > 0 ? 1 : 0);
     return parts;
   }
   const meta: Record<string, string> = {

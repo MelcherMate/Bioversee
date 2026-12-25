@@ -92,9 +92,20 @@ class PinTableTest(unittest.TestCase):
         self.assertEqual((aio[1]["ch"], aio[1]["part"]), ("AO1", "V+"))
         self.assertEqual((aio[14]["ch"], aio[20]["ch"]), ("RTD1", "RTD2"))
         do = {p["n"]: p for p in bd.board_spec("revpi_do")["pins"]}
-        self.assertEqual((do[12]["role"], do[13]["ch"], do[28]["ch"]), ("unused", "O_1", "O_16"))
+        self.assertEqual((do[12]["role"], do[13]["ch"], do[28]["ch"]), ("unused", "O_15", "O_2"))
         di = {p["n"]: p for p in bd.board_spec("revpi_di")["pins"]}
         self.assertEqual((di[1]["ch"], di[16]["ch"], di[17]["role"]), ("I_1", "I_16", "unused"))
+        # The DIO housing prints "O2 O1" above its plug and "I2 I1" below it.
+        dio = {(p["row"], p["side"]): p for p in bd.board_spec("revpi_dio")["pins"]}
+        self.assertEqual([dio[0, s]["ch"] for s in "LR"], ["O_2", "O_1"])
+        self.assertEqual([dio[13, s]["ch"] for s in "LR"], ["I_2", "I_1"])
+        mio = {p["n"]: p for p in bd.board_spec("revpi_mio")["pins"]}
+        self.assertEqual((mio[1]["ch"], mio[15]["ch"], mio[28]["ch"], mio[3]["role"]), ("AI1", "AO1", "AO8", "gnd"))
+
+    def test_every_revpi_plug_has_hole_28_top_left(self) -> None:
+        for kind in ("dio", "di", "do", "aio", "mio"):
+            for p in bd.board_spec(f"revpi_{kind}")["pins"]:
+                self.assertEqual(p["n"], 28 - 2 * p["row"] - (p["side"] == "R"), kind)
 
 
 class CaptionTest(unittest.TestCase):
@@ -119,8 +130,9 @@ class CaptionTest(unittest.TestCase):
     def test_revpi_modules_show_signals_and_extra_leads(self) -> None:
         texts = draw(sample_plan())
         dio = texts["revpi_dio#1"]
-        self.assertEqual(after(dio, "15 · O 1"), "BR-101 Warm water pump")
-        self.assertIn("X4 · 24V / 0V / 24V / 0V", dio)
+        self.assertEqual(after(dio, "27 · O 1"), "BR-101 Warm water pump")
+        self.assertIn("X2 · 24V / 0V / 0V / 24V", dio)
+        self.assertIn("X4 · 24V / 0V / – / FE", dio)
         aio = texts["revpi_aio#1"]
         self.assertEqual(after(aio, "26 · AI1 shunt"), "for mA: bridge to pin 28")
         self.assertEqual(after(aio, "16 · RTD1 + (I)"), "4-wire RTD only")
@@ -164,8 +176,8 @@ class SheetBoardsTest(unittest.TestCase):
         self.sheet._on_pick("br:warmPump", "revpi_dio#1|O_9")  # noqa: SLF001
         self.root.update()
         dio = self.canvases()[0].drawn_texts
-        self.assertEqual(after(dio, "23 · O 9"), "BR-101 Warm water pump")
-        self.assertEqual(after(dio, "15 · O 1"), "free")
+        self.assertEqual(after(dio, "19 · O 9"), "BR-101 Warm water pump")
+        self.assertEqual(after(dio, "27 · O 1"), "free")
         self.assertEqual(plan_edit.find_row(self.sheet.draft, "br:warmPump")["channel_id"], "O_9")
 
 

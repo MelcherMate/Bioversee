@@ -1,13 +1,13 @@
 /**
  * Monochrome IKEA-style isometric 3D-to-2D projection, solid extrusion,
- * 3D routed wires, assembly motion arrows, and 3D-to-2D circular magnifiers.
+ * 3D routed wires and assembly motion arrows.
  *
  * Strictly monochrome ink & whisper-grey paper shading:
  *   - Context / already-assembled parts recede into soft grey linework ("ghost").
  *   - Active parts being assembled/wired in the current step stand out in crisp
  *     white/paper fills with bold black ink outlines ("focus" / "part" / "ink").
  */
-import { measureText, type PdfPage } from "./pdfWriter";
+import { type PdfPage } from "./pdfWriter";
 
 export type Pt2 = [number, number];
 export type Pt3 = [number, number, number];
@@ -896,110 +896,3 @@ export function drawScrewdriverCue3d(page: PdfPage, cam: IsoCamera, at: Pt3): vo
   );
 }
 
-/** Minimal monochrome pin/number callout badge. */
-export function drawCalloutBadge(
-  page: PdfPage,
-  target: Pt2,
-  badge: Pt2,
-  label: string
-): void {
-  page.line(target[0], target[1], badge[0], badge[1], {
-    stroke: "#FFFFFF",
-    lineWidth: 2.0,
-  });
-  page.line(target[0], target[1], badge[0], badge[1], {
-    stroke: "#1D1D1F",
-    lineWidth: 0.7,
-  });
-  page.circle(target[0], target[1], 1.7, {
-    fill: "#FFFFFF",
-    stroke: "#1D1D1F",
-    lineWidth: 0.85,
-  });
-
-  if (label.length <= 2) {
-    page.circle(badge[0], badge[1], 6.4, {
-      fill: "#1D1D1F",
-      stroke: "#FFFFFF",
-      lineWidth: 0.8,
-    });
-    page.text(label, badge[0], badge[1] + 2.4, {
-      size: 7.2,
-      font: "bold",
-      color: "#FFFFFF",
-      align: "center",
-    });
-  } else {
-    const w = measureText(label, 6.6, "bold") + 9;
-    const h = 11.5;
-    page.roundRect(badge[0] - w / 2, badge[1] - h / 2, w, h, 5.7, {
-      fill: "#FFFFFF",
-      stroke: "#1D1D1F",
-      lineWidth: 0.85,
-    });
-    page.text(label, badge[0], badge[1] + 2.3, {
-      size: 6.6,
-      font: "bold",
-      color: "#1D1D1F",
-      align: "center",
-    });
-  }
-}
-
-/**
- * Monochrome IKEA 3D-to-2D circular magnifier callout (zero prose captions!).
- */
-export function drawMagnifier2d(
-  page: PdfPage,
-  opts: {
-    target: Pt2;
-    targetR?: number;
-    cx: number;
-    cy: number;
-    r: number;
-    drawInside: (page: PdfPage, cx: number, cy: number, r: number) => void;
-  }
-): void {
-  const tr = opts.targetR ?? 7.5;
-  const { target, cx, cy, r } = opts;
-
-  const dx = cx - target[0];
-  const dy = cy - target[1];
-  const dist = Math.hypot(dx, dy) || 1;
-  const nx = -dy / dist;
-  const ny = dx / dist;
-
-  const tA: Pt2 = [target[0] + nx * tr * 0.85, target[1] + ny * tr * 0.85];
-  const tB: Pt2 = [target[0] - nx * tr * 0.85, target[1] - ny * tr * 0.85];
-  const cA: Pt2 = [cx + nx * r * 0.82, cy + ny * r * 0.82];
-  const cB: Pt2 = [cx - nx * r * 0.82, cy - ny * r * 0.82];
-
-  // Focus circle on the 3D object
-  page.circle(target[0], target[1], tr, { stroke: "#FFFFFF", lineWidth: 2.2 });
-  page.circle(target[0], target[1], tr, { stroke: "#1D1D1F", lineWidth: 1.05 });
-
-  // Clean monochrome dashed zoom cone
-  page.line(tA[0], tA[1], cA[0], cA[1], { stroke: "#FFFFFF", lineWidth: 2.0 });
-  page.line(tB[0], tB[1], cB[0], cB[1], { stroke: "#FFFFFF", lineWidth: 2.0 });
-  page.line(tA[0], tA[1], cA[0], cA[1], {
-    stroke: "#52525B",
-    lineWidth: 0.75,
-    dash: [2.8, 2.2],
-  });
-  page.line(tB[0], tB[1], cB[0], cB[1], {
-    stroke: "#52525B",
-    lineWidth: 0.75,
-    dash: [2.8, 2.2],
-  });
-
-  // Soft grey paper shadow + crisp white circle
-  page.circle(cx + 1.5, cy + 1.8, r + 0.4, { fill: "#EAEAEF" });
-  page.circle(cx, cy, r, { fill: "#FFFFFF" });
-
-  page.clipCircle(cx, cy, r - 1.2, () => {
-    opts.drawInside(page, cx, cy, r - 2);
-  });
-
-  page.circle(cx, cy, r - 2.4, { stroke: "#E4E4E9", lineWidth: 0.55 });
-  page.circle(cx, cy, r, { stroke: "#1D1D1F", lineWidth: 1.35 });
-}

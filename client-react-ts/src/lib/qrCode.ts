@@ -12,6 +12,7 @@ import {
   A4_W,
   PdfDoc,
   type PdfPage,
+  measureText,
   truncateText,
 } from "./wiringManual/pdfWriter";
 
@@ -731,8 +732,8 @@ const DEFAULT_SHEET_COPY: QrSheetLabelsCopy = {
     "Cut along dashed lines and affix to vessels or PLC doors. Scan with Bioversee iOS or iPhone Camera.",
   controlsBadge: "UNIT CONTROLS",
   loopCheckBadge: "PLC LOOP CHECK",
-  scanHintControls: "Scan -> Live Unit Controls",
-  scanHintLoopCheck: "Scan -> I/O Loop Check",
+  scanHintControls: "Scan → Live Unit Controls",
+  scanHintLoopCheck: "Scan → I/O Loop Check",
 };
 
 /**
@@ -748,7 +749,7 @@ export function appendQrLabelsToPdfDoc(
   const text = { ...DEFAULT_SHEET_COPY, ...copy };
 
   const marginX = 34;
-  const topY = 88;
+  const topY = 94;
   const gapX = 14;
   const gapY = 14;
   const cols = 2;
@@ -762,13 +763,13 @@ export function appendQrLabelsToPdfDoc(
     const page = doc.addPage();
     // Header
     page.bioverseeWordmark(marginX, 30, 88, "#111315");
-    page.text(text.sheetTitle, marginX, 58, {
+    page.text(text.sheetTitle, marginX, 65, {
       size: 13,
       font: "bold",
       color: "#111315",
       maxWidth: A4_W - marginX * 2,
     });
-    page.text(text.sheetSubtitle, marginX, 72, {
+    page.text(text.sheetSubtitle, marginX, 79, {
       size: 8.2,
       font: "regular",
       color: "#5F6672",
@@ -822,8 +823,10 @@ export function appendQrLabelsToPdfDoc(
 
       // Large P&ID Tag plate
       const tagStr = (item.tag || item.title || "UNIT").toUpperCase();
-      page.text(truncateText(tagStr, textMaxW, 16, "mono"), leftX, y + 49, {
-        size: 16,
+      // Long tags shrink instead of losing their last characters.
+      const tagSize = Math.max(8, Math.min(16, (15.8 * textMaxW) / measureText(tagStr, 16, "mono")));
+      page.text(truncateText(tagStr, textMaxW, tagSize, "mono"), leftX, y + 49, {
+        size: tagSize,
         font: "mono",
         color: "#111315",
       });
