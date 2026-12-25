@@ -1342,7 +1342,7 @@
     "forProcess": "For {{unit}}",
     "processUnit": "process unit",
     "btnHardware": "Wiring",
-    "btnService": ".service",
+    "btnService": "Service",
     "btnQr": "QR Tag",
     "btnShell": "Remote Shell",
     "sectionTitle": "PLC Controllers",

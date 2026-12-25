@@ -1342,7 +1342,7 @@
     "forProcess": "{{unit}} számára",
     "processUnit": "folyamatelem",
     "btnHardware": "Bekötés",
-    "btnService": ".service",
+    "btnService": "Szolgáltatás",
     "btnQr": "QR címke",
     "btnShell": "Remote Shell",
     "sectionTitle": "PLC vezérlők",

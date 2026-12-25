@@ -1342,7 +1342,7 @@
     "forProcess": "Für {{unit}}",
     "processUnit": "Prozesseinheit",
     "btnHardware": "Verdrahtung",
-    "btnService": ".service",
+    "btnService": "Dienst",
     "btnQr": "QR-Etikett",
     "btnShell": "Remote Shell",
     "sectionTitle": "SPS-Controller",

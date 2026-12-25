@@ -1989,6 +1989,7 @@
   background: var(--bv-card);
   box-shadow: 0 6px 20px rgba(15, 23, 42, 0.035);
   color: var(--bv-text);
+  container-type: inline-size;
 }
 
 .cp-ctrl-card.is-offline {
@@ -2179,30 +2180,29 @@
 }
 
 .cp-ctrl-card__actions {
-  display: flex;
-  align-items: center;
-  gap: 7px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
   margin-top: auto;
   padding-top: 2px;
 }
 
 .cp-ctrl-card__btn {
-  flex: 1 1 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 7px;
   min-width: 0;
-  height: 35px;
-  padding: 0 8px;
+  min-height: 38px;
+  padding: 8px 10px;
   border: 1px solid var(--bv-line);
   border-radius: 10px;
   background: var(--bv-surface-elevated, #fff);
   color: var(--bv-text-secondary);
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 650;
-  white-space: nowrap;
+  line-height: 1.2;
   cursor: pointer;
   box-shadow: 0 1px 0 color-mix(in srgb, var(--bv-text) 4%, transparent);
   transition:
@@ -2216,8 +2216,8 @@
 }
 
 .cp-ctrl-card__btn span {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 0;
+  text-align: center;
   white-space: nowrap;
 }
 
@@ -2227,8 +2227,12 @@
   color: var(--bv-text);
 }
 
+.cp-ctrl-card__btn:focus-visible {
+  outline: 2px solid var(--bv-accent);
+  outline-offset: 2px;
+}
+
 .cp-ctrl-card__btn--shell {
-  flex: 1.24 1 0;
   border-color: color-mix(in srgb, var(--bv-accent) 28%, var(--bv-line));
   background: var(--bv-accent-soft);
   color: var(--bv-accent-hover);
@@ -2241,12 +2245,19 @@
   color: var(--bv-accent-hover);
 }
 
-@media (max-width: 440px) {
+@container (min-width: 520px) {
   .cp-ctrl-card__actions {
-    flex-wrap: wrap;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
-  .cp-ctrl-card__btn--shell {
-    flex-basis: 100%;
+}
+
+@container (max-width: 250px) {
+  .cp-ctrl-card__actions {
+    grid-template-columns: 1fr;
+  }
+
+  .cp-ctrl-card__btn span {
+    white-space: normal;
   }
 }
 

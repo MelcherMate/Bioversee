@@ -302,8 +302,8 @@ export default function ControllersPanel({
                   >
                     <HardwareChipOutline
                       color="currentColor"
-                      height="13px"
-                      width="13px"
+                      height="14px"
+                      width="14px"
                     />
                     <span>{t("controllerPanel.btnHardware")}</span>
                   </button>
@@ -314,8 +314,8 @@ export default function ControllersPanel({
                   >
                     <SettingsOutline
                       color="currentColor"
-                      height="13px"
-                      width="13px"
+                      height="14px"
+                      width="14px"
                     />
                     <span>{t("controllerPanel.btnService")}</span>
                   </button>
@@ -327,8 +327,8 @@ export default function ControllersPanel({
                   >
                     <QrCodeOutline
                       color="currentColor"
-                      height="13px"
-                      width="13px"
+                      height="14px"
+                      width="14px"
                     />
                     <span>{t("controllerPanel.btnQr")}</span>
                   </button>
@@ -339,8 +339,8 @@ export default function ControllersPanel({
                   >
                     <TerminalOutline
                       color="currentColor"
-                      height="13px"
-                      width="13px"
+                      height="14px"
+                      width="14px"
                     />
                     <span>{t("controllerPanel.btnShell")}</span>
                   </button>
