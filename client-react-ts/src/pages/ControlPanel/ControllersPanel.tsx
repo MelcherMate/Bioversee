@@ -295,61 +295,55 @@ export default function ControllersPanel({
                 </dl>
 
                 <footer className="cp-ctrl-card__actions">
-                  <button
-                    type="button"
-                    className="cp-ctrl-card__btn"
-                    onClick={() => onConfigure(row.device, "hardware")}
-                  >
-                    <span className="cp-ctrl-card__btn-icon" aria-hidden>
+                  <div className="cp-ctrl-card__ports">
+                    <button
+                      type="button"
+                      className="cp-ctrl-card__port"
+                      onClick={() => onConfigure(row.device, "hardware")}
+                    >
                       <HardwareChipOutline
                         color="currentColor"
-                        height="15px"
-                        width="15px"
+                        height="16px"
+                        width="16px"
                       />
-                    </span>
-                    <span>{t("controllerPanel.btnHardware")}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="cp-ctrl-card__btn"
-                    onClick={() => onConfigure(row.device, "service")}
-                  >
-                    <span className="cp-ctrl-card__btn-icon" aria-hidden>
+                      <span>{t("controllerPanel.btnHardware")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="cp-ctrl-card__port"
+                      onClick={() => onConfigure(row.device, "service")}
+                    >
                       <SettingsOutline
                         color="currentColor"
-                        height="15px"
-                        width="15px"
+                        height="16px"
+                        width="16px"
                       />
-                    </span>
-                    <span>{t("controllerPanel.btnService")}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="cp-ctrl-card__btn"
-                    onClick={() => setQrRow(row)}
-                    title={t("plcWizard.qrLabelsHint")}
-                  >
-                    <span className="cp-ctrl-card__btn-icon" aria-hidden>
+                      <span>{t("controllerPanel.btnService")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="cp-ctrl-card__port"
+                      onClick={() => setQrRow(row)}
+                      title={t("plcWizard.qrLabelsHint")}
+                    >
                       <QrCodeOutline
                         color="currentColor"
-                        height="15px"
-                        width="15px"
+                        height="16px"
+                        width="16px"
                       />
-                    </span>
-                    <span>{t("controllerPanel.btnQr")}</span>
-                  </button>
+                      <span>{t("controllerPanel.btnQr")}</span>
+                    </button>
+                  </div>
                   <button
                     type="button"
-                    className="cp-ctrl-card__btn cp-ctrl-card__btn--shell"
+                    className="cp-ctrl-card__shell"
                     onClick={() => onConfigure(row.device, "terminal")}
                   >
-                    <span className="cp-ctrl-card__btn-icon" aria-hidden>
-                      <TerminalOutline
-                        color="currentColor"
-                        height="15px"
-                        width="15px"
-                      />
-                    </span>
+                    <TerminalOutline
+                      color="currentColor"
+                      height="16px"
+                      width="16px"
+                    />
                     <span>{t("controllerPanel.btnShell")}</span>
                   </button>
                 </footer>
