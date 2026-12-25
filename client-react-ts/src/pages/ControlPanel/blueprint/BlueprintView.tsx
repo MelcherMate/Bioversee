@@ -701,6 +701,7 @@ function BlueprintInner({
     null,
   );
   const [tagDevice, setTagDevice] = useState<AccessibleDevice | null>(null);
+  const [pendingTagId, setPendingTagId] = useState<string | null>(null);
   const [reactorJacketModes, setReactorJacketModes] = useState(
     () => new Map<string, JacketMode>(),
   );
@@ -922,8 +923,17 @@ function BlueprintInner({
       setContextMenu(null);
       setSettingsDevice(null);
       setTagDevice(null);
+      setPendingTagId(null);
     }
   }, [editing]);
+
+  useEffect(() => {
+    if (!pendingTagId) return;
+    const dev = nodes.find((n) => n.id === pendingTagId)?.data.device;
+    if (!dev) return;
+    setTagDevice(dev);
+    setPendingTagId(null);
+  }, [pendingTagId, nodes]);
 
   const computeSensorSnap = useCallback(
     (flowX: number, flowY: number, excludeNodeId?: string) =>
@@ -1046,6 +1056,7 @@ function BlueprintInner({
           setSelectedIds([deviceId]);
           setSelectedPipeId(null);
           notifyDevicesChanged();
+          setPendingTagId(deviceId);
 
           historyRecordRef.current({
             label: name,
@@ -1137,6 +1148,7 @@ function BlueprintInner({
             setSelectedId(deviceId);
             setSelectedIds([deviceId]);
             notifyDevicesChanged();
+            setPendingTagId(deviceId);
             historyRecordRef.current({
               label: name,
               undo: async () => {
@@ -1200,6 +1212,7 @@ function BlueprintInner({
             await updateMyDeviceConfig(deviceId, configPatch);
             await upsertPlantLayout({ plantId, deviceId, x, y });
             notifyDevicesChanged();
+            setPendingTagId(deviceId);
             historyRecordRef.current({
               label: name,
               undo: async () => {
@@ -1374,6 +1387,16 @@ function BlueprintInner({
     };
   }, [rebuild]);
 
+  const toAlignableNodes = useCallback(
+    (list: Node<BlueprintNodeData>[]) =>
+      list.map((n) => ({
+        id: n.id,
+        position: n.position,
+        device: n.data.device,
+      })),
+    [],
+  );
+
   const onNodeDragStart: OnNodeDrag = useCallback((_event, _node, dragged) => {
     dragOriginRef.current = new Map(
       dragged.map((n) => [n.id, { x: n.position.x, y: n.position.y }]),
@@ -1531,9 +1554,24 @@ function BlueprintInner({
       }
 
       const after = new Map<string, { x: number; y: number }>();
+      const alignNodes = toAlignableNodes(nodesRef.current);
       for (const n of dragged) {
         const start = before.get(n.id);
-        const end = { x: n.position.x, y: n.position.y };
+        let end = { x: n.position.x, y: n.position.y };
+        if (editingRef.current && dragged.length === 1) {
+          end = snapNodePositionToConnectedPorts(
+            n.id,
+            end,
+            alignNodes,
+            edgesRef.current,
+            11,
+          );
+        }
+        if (
+          Math.hypot(end.x - n.position.x, end.y - n.position.y) > 0.05
+        ) {
+          void applyPositionsDirect(new Map([[n.id, end]]));
+        }
         if (start && Math.hypot(end.x - start.x, end.y - start.y) > 0.5) {
           after.set(n.id, end);
         }
@@ -1574,6 +1612,7 @@ function BlueprintInner({
       push,
       recreatePipeDirect,
       t,
+      toAlignableNodes,
     ],
   );
 
@@ -2336,30 +2375,22 @@ function BlueprintInner({
     return map;
   }, [nodes, edges, reactorAirModes]);
 
-  const toAlignableNodes = useCallback(
-    (list: Node<BlueprintNodeData>[]) =>
-      list.map((n) => ({
-        id: n.id,
-        position: n.position,
-        device: n.data.device,
-      })),
-    [],
-  );
-
   // Magnetic port-to-port snap while dragging so `snapToGrid` never leaves a 6px S-jog.
   // Skip while multi-dragging so peers stay locked to the same delta.
   const handleNodesChange = useCallback(
     (changes: Parameters<typeof onNodesChange>[0]) => {
-      const draggingCount = changes.filter(
-        (c) => c.type === "position" && c.dragging && c.position,
+      const movingCount = changes.filter(
+        (c) => c.type === "position" && c.position,
       ).length;
-      if (!editing || edgesRef.current.length === 0 || draggingCount > 1) {
+      if (!editing || edgesRef.current.length === 0 || movingCount > 1) {
         onNodesChange(changes);
         return;
       }
       const alignNodes = toAlignableNodes(nodesRef.current);
       const nextChanges = changes.map((change) => {
-        if (change.type === "position" && change.dragging && change.position) {
+        // Align on the release frame too. Grid snap runs first, and leaving
+        // that position in place drops a connected port a few px off the pipe.
+        if (change.type === "position" && change.position) {
           return {
             ...change,
             position: snapNodePositionToConnectedPorts(
@@ -2958,6 +2989,7 @@ function BlueprintInner({
                   await updateMyDeviceConfig(deviceId, configPatch);
                   await upsertPlantLayout({ plantId, deviceId, x, y });
                   notifyDevicesChanged();
+                  setPendingTagId(deviceId);
                   historyRecordRef.current({
                     label: name,
                     undo: async () => {
