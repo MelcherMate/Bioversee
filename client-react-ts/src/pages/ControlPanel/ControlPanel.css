@@ -1990,7 +1990,6 @@
   box-shadow: 0 6px 20px rgba(15, 23, 42, 0.035);
   color: var(--bv-text);
   container-type: inline-size;
-  overflow: hidden;
 }
 
 .cp-ctrl-card.is-offline {
@@ -2182,16 +2181,19 @@
 
 .cp-ctrl-card__actions {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  margin: 1px -16px -16px;
+  grid-template-columns: 1fr;
+  gap: 4px;
   margin-top: auto;
-  border-top: 1px solid var(--bv-line);
-  background: color-mix(in srgb, var(--bv-fill) 64%, var(--bv-card));
+  padding: 4px;
+  border: 1px solid var(--bv-line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bv-fill) 72%, transparent);
 }
 
 .cp-ctrl-card__ports {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
   min-width: 0;
 }
 
@@ -2201,12 +2203,13 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
-  min-height: 64px;
+  min-height: 52px;
   margin: 0;
-  padding: 10px 6px 11px;
+  padding: 8px 4px;
   border: 0;
+  border-radius: 9px;
   background: transparent;
   font: inherit;
   cursor: pointer;
@@ -2216,21 +2219,21 @@
 }
 
 .cp-ctrl-card__port {
-  border-right: 1px solid var(--bv-line);
   color: var(--bv-text-secondary);
 }
 
-.cp-ctrl-card__port:last-child {
-  border-right: 0;
+.cp-ctrl-card__port svg,
+.cp-ctrl-card__shell svg {
+  display: block;
+  flex-shrink: 0;
 }
 
 .cp-ctrl-card__port span,
 .cp-ctrl-card__shell span {
   max-width: 100%;
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 650;
   line-height: 1.15;
-  letter-spacing: 0.01em;
   text-align: center;
 }
 
@@ -2239,7 +2242,11 @@
 }
 
 .cp-ctrl-card__port:hover {
-  background: color-mix(in srgb, var(--bv-accent) 8%, transparent);
+  background: var(--bv-accent-soft);
+  color: var(--bv-accent-hover);
+}
+
+.cp-ctrl-card__port:hover span {
   color: var(--bv-accent-hover);
 }
 
@@ -2250,8 +2257,10 @@
 }
 
 .cp-ctrl-card__shell {
-  min-width: 112px;
-  padding-inline: 14px;
+  flex-direction: row;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 12px;
   background: var(--bv-accent);
   color: #fff;
 }
@@ -2265,31 +2274,35 @@
   background: var(--bv-accent-hover);
 }
 
-@container (min-width: 500px) {
+@container (min-width: 430px) {
+  .cp-ctrl-card__actions {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
   .cp-ctrl-card__port,
   .cp-ctrl-card__shell {
-    flex-direction: row;
-    gap: 7px;
-    min-height: 48px;
-    padding: 8px 10px;
+    flex-direction: column;
+    min-height: 52px;
   }
 
   .cp-ctrl-card__shell {
-    min-width: 156px;
-    padding-inline: 16px;
+    min-width: 118px;
+    padding: 8px 12px;
   }
 }
 
-@container (max-width: 280px) {
-  .cp-ctrl-card__actions {
-    grid-template-columns: 1fr;
+@container (min-width: 560px) {
+  .cp-ctrl-card__port,
+  .cp-ctrl-card__shell {
+    flex-direction: row;
+    gap: 6px;
+    min-height: 36px;
+    padding: 6px 10px;
   }
 
   .cp-ctrl-card__shell {
-    flex-direction: row;
-    gap: 8px;
-    min-height: 42px;
-    border-top: 1px solid color-mix(in srgb, #fff 18%, transparent);
+    min-width: 0;
+    padding-inline: 12px;
   }
 }
 
