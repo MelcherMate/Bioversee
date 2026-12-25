@@ -27,9 +27,17 @@ import {
   type PipeFittingCatalogItem,
   type PipeFittingTileKind,
 } from "../../../lib/pipeFittings";
+import {
+  PORT_SENSOR_ITEMS,
+  PORT_SENSOR_UNITS,
+  type PortSensorKind,
+  type PortSensorMeta,
+} from "../../../lib/reactorPorts";
 import MembraneLibraryPreview from "../../../components/membrane-bioreactor/MembraneLibraryPreview";
 import PipeFittingSkeleton from "../../../components/PipeFittingSkeleton";
+import { PipeSensorLibraryPreview } from "../../../components/PipeSensorGlyph";
 import BioreactorLibraryPreview from "../../../components/VesselShapeSkeleton/BioreactorLibraryPreview";
+import { setActiveLibraryDragPayload } from "./pipeSensorDropMath";
 import "./DeviceLibrary.css";
 
 export const DEVICE_LIBRARY_MIME = "application/x-bioversee-device";
@@ -37,9 +45,10 @@ export const DEVICE_LIBRARY_MIME = "application/x-bioversee-device";
 export type DeviceLibraryPayload =
   | { type: "bioreactor"; vesselShape: VesselShapeId }
   | { type: "membrane_bioreactor"; architecture: MembraneArchitecture }
-  | { type: "pipe_fitting"; kind: PipeFittingTileKind; bore: PipeBore };
+  | { type: "pipe_fitting"; kind: PipeFittingTileKind; bore: PipeBore }
+  | { type: "pipe_sensor"; sensorKind: PortSensorKind };
 
-type LibraryCategory = "reactors" | "equipment" | "piping";
+type LibraryCategory = "reactors" | "equipment" | "piping" | "sensors";
 type DockMode = "bottom" | "left" | "right" | "free";
 type SnapPreview = "left" | "right" | "bottom" | null;
 
@@ -89,6 +98,7 @@ function saveWindowState(next: StoredWindowState) {
 type DeviceLibraryProps = {
   open: boolean;
   onPlacePayload?: (payload: DeviceLibraryPayload) => void;
+  onDragEndPayload?: () => void;
 };
 
 const stopCanvasEvent = (event: SyntheticEvent) => {
@@ -120,7 +130,11 @@ function DockIcon({ side }: { side: "left" | "bottom" | "right" }) {
   );
 }
 
-function DeviceLibrary({ open, onPlacePayload }: DeviceLibraryProps) {
+function DeviceLibrary({
+  open,
+  onPlacePayload,
+  onDragEndPayload,
+}: DeviceLibraryProps) {
   const { t } = useTranslation();
   const bioreactorMeta = DEVICE_TYPE_META.bioreactor;
   const membraneMeta = DEVICE_TYPE_META.membrane_bioreactor;
@@ -277,6 +291,7 @@ function DeviceLibrary({ open, onPlacePayload }: DeviceLibraryProps) {
       type: "bioreactor",
       vesselShape,
     };
+    setActiveLibraryDragPayload(payload);
     event.dataTransfer.setData(DEVICE_LIBRARY_MIME, JSON.stringify(payload));
     event.dataTransfer.setData("text/plain", vesselShape);
     event.dataTransfer.effectAllowed = "copy";
@@ -291,6 +306,7 @@ function DeviceLibrary({ open, onPlacePayload }: DeviceLibraryProps) {
       type: "membrane_bioreactor",
       architecture,
     };
+    setActiveLibraryDragPayload(payload);
     event.dataTransfer.setData(DEVICE_LIBRARY_MIME, JSON.stringify(payload));
     event.dataTransfer.setData("text/plain", `membrane_bioreactor:${architecture}`);
     event.dataTransfer.effectAllowed = "copy";
@@ -307,14 +323,32 @@ function DeviceLibrary({ open, onPlacePayload }: DeviceLibraryProps) {
       kind,
       bore,
     };
+    setActiveLibraryDragPayload(payload);
     event.dataTransfer.setData(DEVICE_LIBRARY_MIME, JSON.stringify(payload));
     event.dataTransfer.setData("text/plain", `pipe_fitting:${kind}:${bore}`);
     event.dataTransfer.effectAllowed = "copy";
     event.currentTarget.classList.add("is-dragging");
   };
 
+  const onSensorDragStart = (
+    event: DragEvent<HTMLButtonElement>,
+    sensorKind: PortSensorKind
+  ) => {
+    const payload: DeviceLibraryPayload = {
+      type: "pipe_sensor",
+      sensorKind,
+    };
+    setActiveLibraryDragPayload(payload);
+    event.dataTransfer.setData(DEVICE_LIBRARY_MIME, JSON.stringify(payload));
+    event.dataTransfer.setData("text/plain", `pipe_sensor:${sensorKind}`);
+    event.dataTransfer.effectAllowed = "copy";
+    event.currentTarget.classList.add("is-dragging");
+  };
+
   const onTileDragEnd = (event: DragEvent<HTMLButtonElement>) => {
     event.currentTarget.classList.remove("is-dragging");
+    setActiveLibraryDragPayload(null);
+    onDragEndPayload?.();
   };
 
   const renderFittingTiles = (items: PipeFittingCatalogItem[]) => (
@@ -351,6 +385,46 @@ function DeviceLibrary({ open, onPlacePayload }: DeviceLibraryProps) {
         </button>
       ))}
     </div>
+  );
+
+  const renderSensorGroup = (items: PortSensorMeta[], startIndex: number) =>
+    items.map((item, idx) => {
+      const unit = PORT_SENSOR_UNITS[item.kind].unit;
+      return (
+        <button
+          key={item.kind}
+          type="button"
+          role="listitem"
+          className="bp-library__tile bp-library__tile--sensor"
+          style={{ "--bp-tile-i": startIndex + idx } as CSSProperties}
+          draggable={interactive}
+          tabIndex={interactive ? 0 : -1}
+          onDragStart={(event) => onSensorDragStart(event, item.kind)}
+          onDragEnd={onTileDragEnd}
+          onClick={() =>
+            onPlacePayload?.({
+              type: "pipe_sensor",
+              sensorKind: item.kind,
+            })
+          }
+          aria-label={t(item.labelKey)}
+          title={t("piping.pipeSensorDropHint", { sensor: t(item.labelKey) })}
+        >
+          <span className="bp-library__tile-figure">
+            <PipeSensorLibraryPreview sensorKind={item.kind} height={66} />
+          </span>
+          <span className="bp-library__tile-name">{t(item.labelKey)}</span>
+          <span className="bp-library__tile-meta">
+            {item.short}
+            {unit ? ` · ${unit}` : ""}
+          </span>
+        </button>
+      );
+    });
+
+  const probeSensors = PORT_SENSOR_ITEMS.filter((m) => m.mount === "probe");
+  const pressureAndLevelSensors = PORT_SENSOR_ITEMS.filter(
+    (m) => m.mount !== "probe"
   );
 
   const freeStyle: CSSProperties | undefined =
@@ -504,6 +578,16 @@ function DeviceLibrary({ open, onPlacePayload }: DeviceLibraryProps) {
                   >
                     {t("piping.section")}
                   </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={category === "sensors"}
+                    className={`bp-library__tab ${category === "sensors" ? "is-active" : ""}`}
+                    tabIndex={interactive ? 0 : -1}
+                    onClick={() => setCategory("sensors")}
+                  >
+                    {t("piping.sensorsSection")}
+                  </button>
                 </div>
               </div>
 
@@ -593,8 +677,25 @@ function DeviceLibrary({ open, onPlacePayload }: DeviceLibraryProps) {
                   </div>
                 ) : category === "equipment" ? (
                   renderFittingTiles(PROCESS_EQUIPMENT_TILES)
-                ) : (
+                ) : category === "piping" ? (
                   renderFittingTiles(PIPE_FITTING_TILES)
+                ) : (
+                  <div className="bp-library__tiles" role="list">
+                    <p className="bp-library__drop-banner" role="note">
+                      {t("piping.pipeSensorBanner")}
+                    </p>
+                    <p className="bp-library__group-label" role="presentation">
+                      {t("ports.group.probe")}
+                    </p>
+                    {renderSensorGroup(probeSensors, 0)}
+                    <p className="bp-library__group-label" role="presentation">
+                      {t("piping.sensorsPressureLevelGroup")}
+                    </p>
+                    {renderSensorGroup(
+                      pressureAndLevelSensors,
+                      probeSensors.length
+                    )}
+                  </div>
                 )}
               </div>
             </div>

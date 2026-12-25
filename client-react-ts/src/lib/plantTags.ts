@@ -3,6 +3,59 @@ import {
   parsePipeFittingConfig,
   type InlineDeviceLike,
 } from "./pipeFittings";
+import type { PortSensorKind } from "./reactorPorts";
+
+function defaultSensorTagType(kind: PortSensorKind | undefined): string {
+  switch (kind) {
+    case "temperature":
+      return "TT";
+    case "pressure":
+      return "PT";
+    case "conductivity":
+      return "CT";
+    case "level":
+    case "levelHydrostatic":
+      return "LT";
+    case "floatLevel":
+      return "LS";
+    case "ph":
+    case "dissolvedOxygen":
+    case "orp":
+    case "turbidity":
+    case "ammonia":
+    case "nitrate":
+    case "chlorine":
+    case "cod":
+    default:
+      return "AT";
+  }
+}
+
+function sensorTagPresets(kind: PortSensorKind | undefined): string[] {
+  switch (kind) {
+    case "temperature":
+      return ["TT", "TI", "TIT", "TE"];
+    case "pressure":
+      return ["PT", "PI", "PIT", "PS"];
+    case "conductivity":
+      return ["CT", "AT", "CIT", "EC"];
+    case "level":
+    case "levelHydrostatic":
+      return ["LT", "LI", "LIT", "LE"];
+    case "floatLevel":
+      return ["LS", "LSH", "LSL", "LI"];
+    case "ph":
+      return ["AT", "PH", "AIT", "AE"];
+    case "dissolvedOxygen":
+      return ["AT", "DO", "AIT", "AE"];
+    case "orp":
+      return ["AT", "ORP", "AIT", "AE"];
+    case "turbidity":
+      return ["AT", "TU", "AIT", "AE"];
+    default:
+      return ["AT", "AIT", "AI", "AE"];
+  }
+}
 
 export type PlantDeviceTag = {
   /** Optional plant area / unit prefix (e.g. "100", "U1"). */
@@ -224,6 +277,8 @@ export function defaultTagTypeForDevice(device: InlineDeviceLike): string {
         return "SP";
       case "membrane_cell":
         return "MC";
+      case "sensor":
+        return defaultSensorTagType(cfg.sensorKind);
     }
   }
   switch (device.type) {
@@ -260,6 +315,8 @@ export function tagTypePresetsForDevice(device: InlineDeviceLike): string[] {
         return ["SP", "MAN"];
       case "membrane_cell":
         return ["MC", "MF", "UF", "PMR"];
+      case "sensor":
+        return sensorTagPresets(cfg.sensorKind);
     }
   }
   if (device.type === "bioreactor") {

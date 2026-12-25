@@ -322,3 +322,50 @@ export function airCompressorsLinkedToReactor(
 
   return [...ids];
 }
+
+/**
+ * Every inline fitting (including passive sensors, valves, tees) reachable
+ * along an open utility pipe path from one or more reactor handles. Used so
+ * intermediate inline sensors and edges on thermal / air / dose lines inherit
+ * the reactor's active utility stream state.
+ */
+export function fittingsLinkedToReactorHandles(
+  reactorId: string,
+  startHandles: readonly string[],
+  devices: NetworkDevice[],
+  edges: NetworkEdge[]
+): string[] {
+  const devicesById = new Map(devices.map((d) => [d.id, d]));
+  const adj = buildAdjacency(edges);
+  const ids = new Set<string>();
+
+  for (const startHandle of startHandles) {
+    const visited = new Set<string>();
+    const queue: Array<{ deviceId: string; handleId: string }> = [
+      { deviceId: reactorId, handleId: startHandle },
+    ];
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      const key = `${cur.deviceId}::${cur.handleId}`;
+      if (visited.has(key)) continue;
+      visited.add(key);
+      for (const link of adj.get(cur.deviceId) ?? []) {
+        if (link.selfHandle !== cur.handleId) continue;
+        const other = devicesById.get(link.otherDeviceId);
+        if (!other || isReactorType(other.type)) continue;
+        if (!isInlineFittingDevice(other)) continue;
+        const cfg = parsePipeFittingConfig(other.config, other);
+        if (cfg.kind === "valve" && cfg.open === false) continue;
+        if (cfg.kind === "air_compressor" && cfg.running === false) continue;
+        ids.add(other.id);
+        if (isUtilitySourceKind(cfg.kind)) continue;
+        for (const portId of fittingPortIds(cfg)) {
+          if (portId === link.otherHandle) continue;
+          queue.push({ deviceId: other.id, handleId: portId });
+        }
+      }
+    }
+  }
+
+  return [...ids];
+}

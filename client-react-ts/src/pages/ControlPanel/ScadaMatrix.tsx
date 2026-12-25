@@ -6,6 +6,7 @@ import { DEVICE_TYPE_META } from "../../lib/deviceIcons";
 import {
   fittingDisplayNameKey,
   isInlineFittingDevice,
+  isInlineSensorDevice,
   parsePipeFittingConfig,
 } from "../../lib/pipeFittings";
 import { parsePlantTag } from "../../lib/plantTags";
@@ -158,6 +159,7 @@ export default function ScadaMatrix({
           <tbody>
             {rows.map((dev) => {
               const inline = isInlineFittingDevice(dev);
+              const inlineSensor = isInlineSensorDevice(dev);
               const snap = snapById.get(dev.id);
               const metrics = extractMetricMap(snap);
               const tag = parsePlantTag(dev.config);
@@ -199,7 +201,7 @@ export default function ScadaMatrix({
                   </td>
                   <td className="cp-scada__mono">{pipeSpec || "—"}</td>
                   <td>
-                    {inline ? (
+                    {inline && !inlineSensor ? (
                       <span className="cp-scada__badge is-inline">Inline</span>
                     ) : (
                       <span

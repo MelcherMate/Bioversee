@@ -1,14 +1,17 @@
 import { PIPE_FILL, PIPE_METAL } from "../pressure-vessel/pipe-style";
+import { PipeSensorLibraryPreview } from "../PipeSensorGlyph";
 import { EquipmentLibraryPreview } from "../process-equipment/ProcessEquipment";
 import {
   isEquipmentKind,
   type PipeBore,
   type PipeFittingTileKind,
 } from "../../lib/pipeFittings";
+import type { PortSensorKind } from "../../lib/reactorPorts";
 
 type PipeFittingSkeletonProps = {
   kind: PipeFittingTileKind;
   bore?: PipeBore;
+  sensorKind?: PortSensorKind;
   height?: number;
 };
 
@@ -135,8 +138,12 @@ function ForkPreview({
 export default function PipeFittingSkeleton({
   kind,
   bore = "thin",
+  sensorKind = "temperature",
   height = 72,
 }: PipeFittingSkeletonProps) {
+  if (kind === "sensor") {
+    return <PipeSensorLibraryPreview sensorKind={sensorKind} height={height} />;
+  }
   if (isEquipmentKind(kind)) {
     return <EquipmentLibraryPreview kind={kind} height={height} />;
   }

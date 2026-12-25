@@ -170,7 +170,7 @@ export function inferPipeNetwork(
       if (!config) continue;
       if (config.kind === "reducer") {
         assign(portKey(deviceId, handleId === "wide" ? "thin" : "wide"), opposite(role));
-      } else if (config.kind === "valve") {
+      } else if (config.kind === "valve" || config.kind === "sensor") {
         if (handleId === "inlet" || handleId === "outlet") {
           assign(
             portKey(deviceId, handleId === "inlet" ? "outlet" : "inlet"),

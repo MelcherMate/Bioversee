@@ -321,6 +321,12 @@
   pointer-events: none;
 }
 
+.bp-pipe.is-sensor-drop-target .bp-pipe__halo {
+  stroke: var(--cp-edit);
+  stroke-opacity: 0.55;
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--cp-edit, #eab308) 65%, transparent));
+}
+
 .bp-pipe__hit {
   fill: none;
   stroke: #000;

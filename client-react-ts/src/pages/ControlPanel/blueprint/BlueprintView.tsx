@@ -72,18 +72,25 @@ import {
 } from "../../../lib/onboarding";
 import {
   defaultPipeFittingConfig,
+  defaultPipeSensorConfig,
   fittingDisplayNameKey,
   fittingDrawSize,
   isInlineFittingDevice,
+  isInlineSensorDevice,
   isPipeFittingKind,
   isSourceOnlyKind,
   mergeFittingPatch,
   parsePipeFittingConfig,
   pipeFittingConfigPatch,
+  SENSOR_FITTING_DRAW_SIZE,
   type PipeBore,
   type PipeFittingConfig,
   type PipeFittingTileKind,
 } from "../../../lib/pipeFittings";
+import {
+  isPortSensorKind,
+  type PortSensorKind,
+} from "../../../lib/reactorPorts";
 import {
   mediaFamiliesCompatible,
   mediaFromEndpoint,
@@ -117,6 +124,7 @@ import {
   airCompressorsLinkedToReactor,
   buildReactorUtilityMap,
   doseUtilitiesLinkedToReactor,
+  fittingsLinkedToReactorHandles,
   jacketUtilitiesLinkedToReactor,
 } from "../../../lib/reactorUtilitySupply";
 import { leavePlant } from "../../../lib/sharing";
@@ -134,13 +142,20 @@ import {
 import {
   ALL_LAYERS_VISIBLE,
   hiddenLayerClasses,
-  layerForFittingKind,
+  layerForFittingConfig,
 } from "./canvasLayers";
 import CanvasToolbar, { CANVAS_GRID_GAP } from "./CanvasToolbar";
 import DeviceLibrary, {
   DEVICE_LIBRARY_MIME,
   type DeviceLibraryPayload,
 } from "./DeviceLibrary";
+import { PipeSensorSnapGhost } from "./pipeSensorDrop";
+import {
+  clearActiveLibraryDragPayload,
+  findPipeSensorSnapTarget,
+  getActiveLibraryDragPayload,
+  type PipeSensorSnapTarget,
+} from "./pipeSensorDropMath";
 import MembraneReactorNode from "./MembraneReactorNode";
 import {
   alignAllPipelines,
@@ -216,6 +231,12 @@ function parseLibraryPayload(raw: string): DeviceLibraryPayload | null {
       (parsed.bore === "wide" || parsed.bore === "thin")
     ) {
       return { type: "pipe_fitting", kind: parsed.kind, bore: parsed.bore };
+    }
+    if (
+      parsed.type === "pipe_sensor" &&
+      isPortSensorKind(parsed.sensorKind)
+    ) {
+      return { type: "pipe_sensor", sensorKind: parsed.sensorKind };
     }
     return null;
   } catch {
@@ -332,6 +353,9 @@ function deviceHasCharts(device: AccessibleDevice): boolean {
     return hasMembraneReactorCharts(
       parseMembraneReactorConfig(device.config).equipment,
     );
+  }
+  if (isInlineSensorDevice(device)) {
+    return true;
   }
   return false;
 }
@@ -659,6 +683,15 @@ function BlueprintInner({
   } | null>(null);
   const [editReducerId, setEditReducerId] = useState<string | null>(null);
   const droppingFitting = useRef(false);
+  const [sensorSnapPreview, setSensorSnapPreview] = useState<{
+    snap: PipeSensorSnapTarget;
+    sensorKind: PortSensorKind;
+  } | null>(null);
+  const sensorSnapPreviewRef = useRef<{
+    snap: PipeSensorSnapTarget;
+    sensorKind: PortSensorKind;
+  } | null>(null);
+  sensorSnapPreviewRef.current = sensorSnapPreview;
   const [contextMenu, setContextMenu] = useState<{
     device: AccessibleDevice;
     x: number;
@@ -885,19 +918,260 @@ function BlueprintInner({
       setPendingDrop(null);
       setPendingReducer(null);
       setEditReducerId(null);
+      setSensorSnapPreview(null);
       setContextMenu(null);
       setSettingsDevice(null);
       setTagDevice(null);
     }
   }, [editing]);
 
-  const onLibraryDragOver = useCallback((event: ReactDragEvent) => {
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "copy";
+  const computeSensorSnap = useCallback(
+    (flowX: number, flowY: number, excludeNodeId?: string) =>
+      findPipeSensorSnapTarget({
+        cursorFlow: { x: flowX, y: flowY },
+        edges: edgesRef.current,
+        getInternalNode: getInternalNodeRef.current,
+        pipeNetwork: pipeNetworkRef.current,
+        layers: displayOptions.layers,
+        existingNodes: nodesRef.current.map((n) => ({
+          id: n.id,
+          position: n.position,
+          device: n.data.device,
+        })),
+        excludeNodeId,
+      }),
+    [displayOptions.layers],
+  );
+
+  const onLibraryDragOver = useCallback(
+    (event: ReactDragEvent) => {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+      const active = getActiveLibraryDragPayload();
+      if (!active || active.type !== "pipe_sensor") {
+        if (sensorSnapPreviewRef.current) setSensorSnapPreview(null);
+        return;
+      }
+      const flow = screenToFlowPosition({
+        x: event.clientX,
+        y: event.clientY,
+      });
+      const snap = computeSensorSnap(flow.x, flow.y);
+      if (!snap) {
+        if (sensorSnapPreviewRef.current) setSensorSnapPreview(null);
+        return;
+      }
+      const prev = sensorSnapPreviewRef.current;
+      if (
+        prev &&
+        prev.sensorKind === active.sensorKind &&
+        prev.snap.edgeId === snap.edgeId &&
+        Math.abs(prev.snap.snapX - snap.snapX) < 0.5 &&
+        Math.abs(prev.snap.snapY - snap.snapY) < 0.5
+      ) {
+        return;
+      }
+      setSensorSnapPreview({ snap, sensorKind: active.sensorKind });
+    },
+    [computeSensorSnap, screenToFlowPosition],
+  );
+
+  const onLibraryDragLeave = useCallback((event: ReactDragEvent) => {
+    const related = event.relatedTarget as globalThis.Node | null;
+    if (related && event.currentTarget.contains(related)) return;
+    if (sensorSnapPreviewRef.current) setSensorSnapPreview(null);
   }, []);
+
+  const spliceNewSensorIntoPipe = useCallback(
+    (sensorKind: PortSensorKind, snap: PipeSensorSnapTarget) => {
+      if (droppingFitting.current) return;
+      const targetEdge = edgesRef.current.find(
+        (e) => String(e.id) === snap.edgeId,
+      );
+      if (!targetEdge) return;
+
+      droppingFitting.current = true;
+      const origEdgeId = String(targetEdge.id);
+      const origSrc = targetEdge.source;
+      const origTgt = targetEdge.target;
+      const origSrcH = targetEdge.sourceHandle || "outlet";
+      const origTgtH = targetEdge.targetHandle || "inlet";
+      const firstSensorH = snap.alongSource ? "inlet" : "outlet";
+      const secondSensorH = snap.alongSource ? "outlet" : "inlet";
+
+      const config = defaultPipeSensorConfig(sensorKind, {
+        bore: snap.bore,
+        rotation: snap.rotation,
+        flip: snap.flip,
+        lineOd: snap.lineOd,
+        lineMedia: snap.lineMedia,
+      });
+      const configPatch = pipeFittingConfigPatch(config);
+      const name = t(fittingDisplayNameKey(config));
+      const { nodeX: x, nodeY: y } = snap;
+      const state = { restoredEdgeId: origEdgeId };
+
+      void (async () => {
+        try {
+          const deviceId = await createMyDevice({
+            type: "pipe_fitting",
+            name,
+            plantId,
+          });
+          await updateMyDeviceConfig(deviceId, configPatch);
+          await upsertPlantLayout({ plantId, deviceId, x, y });
+
+          // Replace original pipe with the two inline-spliced halves.
+          await deletePlantConnection(origEdgeId);
+          await Promise.all([
+            createPlantConnection({
+              plantId,
+              sourceDeviceId: origSrc,
+              targetDeviceId: deviceId,
+              sourceHandle: origSrcH,
+              targetHandle: firstSensorH,
+            }),
+            createPlantConnection({
+              plantId,
+              sourceDeviceId: deviceId,
+              targetDeviceId: origTgt,
+              sourceHandle: secondSensorH,
+              targetHandle: origTgtH,
+            }),
+          ]);
+
+          // Keep camera steady while selecting the newly spliced pipe sensor.
+          knownIds.current?.add(deviceId);
+          setSelectedId(deviceId);
+          setSelectedIds([deviceId]);
+          setSelectedPipeId(null);
+          notifyDevicesChanged();
+
+          historyRecordRef.current({
+            label: name,
+            undo: async () => {
+              const curId = resolveDeviceId(deviceId);
+              setSelectedId((c) => (c === curId ? null : c));
+              setSelectedIds((ids) => ids.filter((id) => id !== curId));
+              await deleteMyDevice(curId);
+              const restored = await createPlantConnection({
+                plantId,
+                sourceDeviceId: resolveDeviceId(origSrc),
+                targetDeviceId: resolveDeviceId(origTgt),
+                sourceHandle: origSrcH,
+                targetHandle: origTgtH,
+              });
+              state.restoredEdgeId = restored.id;
+              notifyDevicesChanged();
+            },
+            redo: async () => {
+              await deletePlantConnection(state.restoredEdgeId).catch(() => {});
+              const newId = await createMyDevice({
+                type: "pipe_fitting",
+                name,
+                plantId,
+              });
+              idAliasRef.current.set(deviceId, newId);
+              await updateMyDeviceConfig(newId, configPatch);
+              await upsertPlantLayout({ plantId, deviceId: newId, x, y });
+              await Promise.all([
+                createPlantConnection({
+                  plantId,
+                  sourceDeviceId: resolveDeviceId(origSrc),
+                  targetDeviceId: newId,
+                  sourceHandle: origSrcH,
+                  targetHandle: firstSensorH,
+                }),
+                createPlantConnection({
+                  plantId,
+                  sourceDeviceId: newId,
+                  targetDeviceId: resolveDeviceId(origTgt),
+                  sourceHandle: secondSensorH,
+                  targetHandle: origTgtH,
+                }),
+              ]);
+              knownIds.current?.add(newId);
+              notifyDevicesChanged();
+            },
+          });
+        } catch (err) {
+          push(
+            "error",
+            t("piping.placeFailed"),
+            err instanceof Error ? err.message : String(err),
+          );
+        } finally {
+          droppingFitting.current = false;
+        }
+      })();
+    },
+    [plantId, push, resolveDeviceId, t],
+  );
 
   const placePayloadAt = useCallback(
     (payload: DeviceLibraryPayload, flowX: number, flowY: number) => {
+      if (payload.type === "pipe_sensor") {
+        const snap = computeSensorSnap(flowX, flowY);
+        if (snap) {
+          spliceNewSensorIntoPipe(payload.sensorKind, snap);
+          return;
+        }
+        if (droppingFitting.current) return;
+        droppingFitting.current = true;
+        const dropSpan = SENSOR_FITTING_DRAW_SIZE * REACTOR_SCALE;
+        const x = flowX - dropSpan / 2;
+        const y = flowY - dropSpan / 2;
+        const config = defaultPipeSensorConfig(payload.sensorKind);
+        const configPatch = pipeFittingConfigPatch(config);
+        const name = t(fittingDisplayNameKey(config));
+        void (async () => {
+          try {
+            const deviceId = await createMyDevice({
+              type: "pipe_fitting",
+              name,
+              plantId,
+            });
+            await updateMyDeviceConfig(deviceId, configPatch);
+            await upsertPlantLayout({ plantId, deviceId, x, y });
+            knownIds.current?.add(deviceId);
+            setSelectedId(deviceId);
+            setSelectedIds([deviceId]);
+            notifyDevicesChanged();
+            historyRecordRef.current({
+              label: name,
+              undo: async () => {
+                const curId = resolveDeviceId(deviceId);
+                setSelectedId((c) => (c === curId ? null : c));
+                setSelectedIds((ids) => ids.filter((id) => id !== curId));
+                await deleteMyDevice(curId);
+                notifyDevicesChanged();
+              },
+              redo: async () => {
+                const newId = await createMyDevice({
+                  type: "pipe_fitting",
+                  name,
+                  plantId,
+                });
+                idAliasRef.current.set(deviceId, newId);
+                await updateMyDeviceConfig(newId, configPatch);
+                await upsertPlantLayout({ plantId, deviceId: newId, x, y });
+                knownIds.current?.add(newId);
+                notifyDevicesChanged();
+              },
+            });
+          } catch (err) {
+            push(
+              "error",
+              t("piping.placeFailed"),
+              err instanceof Error ? err.message : String(err),
+            );
+          } finally {
+            droppingFitting.current = false;
+          }
+        })();
+        return;
+      }
+
       if (payload.type === "pipe_fitting") {
         if (payload.kind === "reducer") {
           const dropSpan = fittingDrawSize({ kind: "reducer" }) * REACTOR_SCALE;
@@ -977,24 +1251,38 @@ function BlueprintInner({
         y: flowY - DROP_NODE_H / 2,
       });
     },
-    [plantId, push, resolveDeviceId, t],
+    [
+      computeSensorSnap,
+      plantId,
+      push,
+      resolveDeviceId,
+      spliceNewSensorIntoPipe,
+      t,
+    ],
   );
 
   const onLibraryDrop = useCallback(
     (event: ReactDragEvent) => {
+      clearActiveLibraryDragPayload();
+      setSensorSnapPreview(null);
       if (!editing) return;
       const raw = event.dataTransfer.getData(DEVICE_LIBRARY_MIME);
       const plain = event.dataTransfer.getData("text/plain");
       const plainArch = plain.startsWith("membrane_bioreactor:")
         ? plain.slice("membrane_bioreactor:".length)
         : "";
+      const plainSensor = plain.startsWith("pipe_sensor:")
+        ? plain.slice("pipe_sensor:".length)
+        : "";
       const payload =
         parseLibraryPayload(raw) ??
-        (isMembraneArchitecture(plainArch)
-          ? { type: "membrane_bioreactor" as const, architecture: plainArch }
-          : isVesselShapeId(plain)
-            ? { type: "bioreactor" as const, vesselShape: plain }
-            : null);
+        (isPortSensorKind(plainSensor)
+          ? { type: "pipe_sensor" as const, sensorKind: plainSensor }
+          : isMembraneArchitecture(plainArch)
+            ? { type: "membrane_bioreactor" as const, architecture: plainArch }
+            : isVesselShapeId(plain)
+              ? { type: "bioreactor" as const, vesselShape: plain }
+              : null);
       if (!payload) return;
       event.preventDefault();
       const flow = screenToFlowPosition({
@@ -1092,10 +1380,156 @@ function BlueprintInner({
     );
   }, []);
 
+  const onNodeDrag: OnNodeDrag = useCallback(
+    (_event, node, dragged) => {
+      if (!editingRef.current || dragged.length !== 1) {
+        if (sensorSnapPreviewRef.current) setSensorSnapPreview(null);
+        return;
+      }
+      const dev = (node.data as BlueprintNodeData | undefined)?.device;
+      if (!dev || !isInlineSensorDevice(dev)) {
+        if (sensorSnapPreviewRef.current) setSensorSnapPreview(null);
+        return;
+      }
+      const hasAnyEdge = edgesRef.current.some(
+        (e) => e.source === node.id || e.target === node.id,
+      );
+      if (hasAnyEdge) {
+        if (sensorSnapPreviewRef.current) setSensorSnapPreview(null);
+        return;
+      }
+      const halfSpan = (SENSOR_FITTING_DRAW_SIZE * REACTOR_SCALE) / 2;
+      const snap = computeSensorSnap(
+        node.position.x + halfSpan,
+        node.position.y + halfSpan,
+        node.id,
+      );
+      if (!snap) {
+        if (sensorSnapPreviewRef.current) setSensorSnapPreview(null);
+        return;
+      }
+      const cfg = parsePipeFittingConfig(dev.config, dev);
+      const sk = cfg.sensorKind ?? "temperature";
+      const prev = sensorSnapPreviewRef.current;
+      if (
+        prev &&
+        prev.sensorKind === sk &&
+        prev.snap.edgeId === snap.edgeId &&
+        Math.abs(prev.snap.snapX - snap.snapX) < 0.5 &&
+        Math.abs(prev.snap.snapY - snap.snapY) < 0.5
+      ) {
+        return;
+      }
+      setSensorSnapPreview({ snap, sensorKind: sk });
+    },
+    [computeSensorSnap],
+  );
+
   const onNodeDragStop: OnNodeDrag = useCallback(
-    async (_event, _node, dragged) => {
+    async (_event, node, dragged) => {
       const before = new Map(dragOriginRef.current);
       dragOriginRef.current.clear();
+      const activeSnap = sensorSnapPreviewRef.current;
+      if (activeSnap) setSensorSnapPreview(null);
+
+      // Dragging an unconnected inline sensor node onto a pipe splices it inline!
+      const singleDev =
+        dragged.length === 1
+          ? (node.data as BlueprintNodeData | undefined)?.device
+          : undefined;
+      if (
+        editingRef.current &&
+        activeSnap &&
+        singleDev &&
+        isInlineSensorDevice(singleDev) &&
+        !edgesRef.current.some(
+          (e) => e.source === node.id || e.target === node.id,
+        )
+      ) {
+        const targetEdge = edgesRef.current.find(
+          (e) => String(e.id) === activeSnap.snap.edgeId,
+        );
+        if (targetEdge) {
+          const snap = activeSnap.snap;
+          const origEdgeId = String(targetEdge.id);
+          const origSrc = targetEdge.source;
+          const origTgt = targetEdge.target;
+          const origSrcH = targetEdge.sourceHandle || "outlet";
+          const origTgtH = targetEdge.targetHandle || "inlet";
+          const firstSensorH = snap.alongSource ? "inlet" : "outlet";
+          const secondSensorH = snap.alongSource ? "outlet" : "inlet";
+          const startPos = before.get(node.id) ?? { ...node.position };
+          const prevFullCfg = { ...singleDev.config };
+          const prevCfg = parsePipeFittingConfig(singleDev.config, singleDev);
+          const prevPatch = pipeFittingConfigPatch(prevCfg);
+          const nextCfg = mergeFittingPatch(prevCfg, {
+            bore: snap.bore,
+            rotation: snap.rotation,
+            flip: snap.flip,
+            lineOd: snap.lineOd,
+            lineMedia: snap.lineMedia,
+          });
+          const nextPatch = pipeFittingConfigPatch(nextCfg);
+          const nextFullCfg = { ...singleDev.config, ...nextPatch };
+          const state = {
+            restoredEdgeId: origEdgeId,
+            halfAId: "",
+            halfBId: "",
+          };
+
+          try {
+            await applyPositionsDirect(
+              new Map([[node.id, { x: snap.nodeX, y: snap.nodeY }]]),
+            );
+            await applyConfigDirect(node.id, nextFullCfg, nextPatch);
+            await deletePipeDirect(origEdgeId);
+            const [halfA, halfB] = await Promise.all([
+              recreatePipeDirect(origSrc, node.id, origSrcH, firstSensorH),
+              recreatePipeDirect(node.id, origTgt, secondSensorH, origTgtH),
+            ]);
+            state.halfAId = halfA;
+            state.halfBId = halfB;
+            historyRecordRef.current({
+              label: singleDev.name,
+              undo: async () => {
+                await Promise.all([
+                  deletePipeDirect(state.halfAId).catch(() => {}),
+                  deletePipeDirect(state.halfBId).catch(() => {}),
+                ]);
+                await applyPositionsDirect(new Map([[node.id, startPos]]));
+                await applyConfigDirect(node.id, prevFullCfg, prevPatch);
+                state.restoredEdgeId = await recreatePipeDirect(
+                  origSrc,
+                  origTgt,
+                  origSrcH,
+                  origTgtH,
+                );
+              },
+              redo: async () => {
+                await deletePipeDirect(state.restoredEdgeId).catch(() => {});
+                await applyPositionsDirect(
+                  new Map([[node.id, { x: snap.nodeX, y: snap.nodeY }]]),
+                );
+                await applyConfigDirect(node.id, nextFullCfg, nextPatch);
+                const [rA, rB] = await Promise.all([
+                  recreatePipeDirect(origSrc, node.id, origSrcH, firstSensorH),
+                  recreatePipeDirect(node.id, origTgt, secondSensorH, origTgtH),
+                ]);
+                state.halfAId = rA;
+                state.halfBId = rB;
+              },
+            });
+            return;
+          } catch (err) {
+            push(
+              "error",
+              t("piping.placeFailed"),
+              err instanceof Error ? err.message : String(err),
+            );
+          }
+        }
+      }
+
       const after = new Map<string, { x: number; y: number }>();
       for (const n of dragged) {
         const start = before.get(n.id);
@@ -1132,7 +1566,15 @@ function BlueprintInner({
         }
       }
     },
-    [applyPositionsDirect, plantId, t],
+    [
+      applyConfigDirect,
+      applyPositionsDirect,
+      deletePipeDirect,
+      plantId,
+      push,
+      recreatePipeDirect,
+      t,
+    ],
   );
 
   const onSelectionChange: OnSelectionChangeFunc = useCallback(
@@ -1352,8 +1794,58 @@ function BlueprintInner({
           targetHandle: e.targetHandle || "inlet",
         }));
 
+      // When deleting an inline pipe sensor spliced between two pipes, heal the
+      // host pipe automatically so the pipeline stays connected.
+      let healSpec: {
+        source: string;
+        target: string;
+        sourceHandle: string;
+        targetHandle: string;
+      } | null = null;
+      if (isInlineSensorDevice(device) && incidentPipes.length === 2) {
+        const [p1, p2] = incidentPipes;
+        if (p1 && p2) {
+          const end1 =
+            p1.source === origId
+              ? { id: p1.target, handle: p1.targetHandle, asSource: false }
+              : { id: p1.source, handle: p1.sourceHandle, asSource: true };
+          const end2 =
+            p2.source === origId
+              ? { id: p2.target, handle: p2.targetHandle, asSource: false }
+              : { id: p2.source, handle: p2.sourceHandle, asSource: true };
+          if (end1.id !== end2.id) {
+            if (end1.asSource && !end2.asSource) {
+              healSpec = {
+                source: end1.id,
+                sourceHandle: end1.handle,
+                target: end2.id,
+                targetHandle: end2.handle,
+              };
+            } else if (end2.asSource && !end1.asSource) {
+              healSpec = {
+                source: end2.id,
+                sourceHandle: end2.handle,
+                target: end1.id,
+                targetHandle: end1.handle,
+              };
+            }
+          }
+        }
+      }
+      const healState = { edgeId: "" };
+
       try {
         await deleteMyDevice(origId);
+        if (healSpec) {
+          const healed = await createPlantConnection({
+            plantId,
+            sourceDeviceId: healSpec.source,
+            targetDeviceId: healSpec.target,
+            sourceHandle: healSpec.sourceHandle,
+            targetHandle: healSpec.targetHandle,
+          }).catch(() => null);
+          if (healed) healState.edgeId = healed.id;
+        }
         setSettingsDevice(null);
         setSelectedId((current) => (current === origId ? null : current));
         setSelectedIds((ids) => ids.filter((id) => id !== origId));
@@ -1363,6 +1855,10 @@ function BlueprintInner({
           historyRecordRef.current({
             label: snapName,
             undo: async () => {
+              if (healState.edgeId) {
+                await deletePlantConnection(healState.edgeId).catch(() => {});
+                healState.edgeId = "";
+              }
               const newId = await createMyDevice({
                 type: snapType,
                 name: snapName,
@@ -1387,6 +1883,7 @@ function BlueprintInner({
                   targetHandle: p.targetHandle,
                 }).catch(() => {});
               }
+              knownIds.current?.add(newId);
               notifyDevicesChanged();
             },
             redo: async () => {
@@ -1394,6 +1891,16 @@ function BlueprintInner({
               setSelectedId((current) => (current === curId ? null : current));
               setSelectedIds((ids) => ids.filter((id) => id !== curId));
               await deleteMyDevice(curId);
+              if (healSpec) {
+                const healed = await createPlantConnection({
+                  plantId,
+                  sourceDeviceId: resolveDeviceId(healSpec.source),
+                  targetDeviceId: resolveDeviceId(healSpec.target),
+                  sourceHandle: healSpec.sourceHandle,
+                  targetHandle: healSpec.targetHandle,
+                }).catch(() => null);
+                if (healed) healState.edgeId = healed.id;
+              }
               notifyDevicesChanged();
             },
           });
@@ -1709,8 +2216,8 @@ function BlueprintInner({
     return nodes.map((node) => {
       const device = node.data.device;
       if (!isInlineFittingDevice(device)) return node;
-      const layer = layerForFittingKind(
-        parsePipeFittingConfig(device.config, device).kind,
+      const layer = layerForFittingConfig(
+        parsePipeFittingConfig(device.config, device),
       );
       const hidden = layer != null && !layers[layer];
       return hidden === Boolean(node.hidden) ? node : { ...node, hidden };
@@ -1735,11 +2242,16 @@ function BlueprintInner({
     const netEdges = toNetworkEdges(edges);
     const map = new Map<string, JacketMode>();
     for (const [reactorId, mode] of reactorJacketModes) {
-      for (const utilId of jacketUtilitiesLinkedToReactor(
-        reactorId,
-        devices,
-        netEdges,
-      )) {
+      const linked = [
+        ...jacketUtilitiesLinkedToReactor(reactorId, devices, netEdges),
+        ...fittingsLinkedToReactorHandles(
+          reactorId,
+          ["jacket_in", "jacket_out"],
+          devices,
+          netEdges,
+        ),
+      ];
+      for (const utilId of linked) {
         const prev = map.get(utilId);
         if (!prev || prev === "idle" || mode !== "idle") {
           map.set(utilId, mode);
@@ -1754,11 +2266,16 @@ function BlueprintInner({
     const netEdges = toNetworkEdges(edges);
     const map = new Map<string, string>();
     for (const [reactorId] of reactorJacketModes) {
-      for (const utilId of jacketUtilitiesLinkedToReactor(
-        reactorId,
-        devices,
-        netEdges,
-      )) {
+      const linked = [
+        ...jacketUtilitiesLinkedToReactor(reactorId, devices, netEdges),
+        ...fittingsLinkedToReactorHandles(
+          reactorId,
+          ["jacket_in", "jacket_out"],
+          devices,
+          netEdges,
+        ),
+      ];
+      for (const utilId of linked) {
         if (!map.has(utilId)) map.set(utilId, reactorId);
       }
     }
@@ -1778,11 +2295,16 @@ function BlueprintInner({
     const netEdges = toNetworkEdges(edges);
     const map = new Map<string, DoseMode>();
     for (const [reactorId, mode] of reactorDoseModes) {
-      for (const utilId of doseUtilitiesLinkedToReactor(
-        reactorId,
-        devices,
-        netEdges,
-      )) {
+      const linked = [
+        ...doseUtilitiesLinkedToReactor(reactorId, devices, netEdges),
+        ...fittingsLinkedToReactorHandles(
+          reactorId,
+          ["dose"],
+          devices,
+          netEdges,
+        ),
+      ];
+      for (const utilId of linked) {
         const prev = map.get(utilId);
         if (!prev || prev === "idle" || mode !== "idle") {
           map.set(utilId, mode);
@@ -1798,11 +2320,16 @@ function BlueprintInner({
     const map = new Map<string, boolean>();
     for (const [reactorId, active] of reactorAirModes) {
       if (!active) continue;
-      for (const utilId of airCompressorsLinkedToReactor(
-        reactorId,
-        devices,
-        netEdges,
-      )) {
+      const linked = [
+        ...airCompressorsLinkedToReactor(reactorId, devices, netEdges),
+        ...fittingsLinkedToReactorHandles(
+          reactorId,
+          ["air"],
+          devices,
+          netEdges,
+        ),
+      ];
+      for (const utilId of linked) {
         map.set(utilId, true);
       }
     }
@@ -2135,6 +2662,7 @@ function BlueprintInner({
       reactorAirModes,
       reportAirMode,
       airCompressorModes,
+      sensorDropEdgeId: sensorSnapPreview?.snap.edgeId ?? null,
       push,
     }),
     [
@@ -2167,6 +2695,7 @@ function BlueprintInner({
       reactorAirModes,
       reportAirMode,
       airCompressorModes,
+      sensorSnapPreview?.snap.edgeId,
       push,
     ],
   );
@@ -2246,6 +2775,7 @@ function BlueprintInner({
             onNodesChange={handleNodesChange}
             onEdgesChange={onEdgesChange}
             onNodeDragStart={onNodeDragStart}
+            onNodeDrag={onNodeDrag}
             onNodeDragStop={onNodeDragStop}
             onSelectionChange={onSelectionChange}
             onNodeClick={(_event, node) => {
@@ -2270,6 +2800,7 @@ function BlueprintInner({
             connectionMode={ConnectionMode.Loose}
             connectOnClick={editing}
             onDragOver={editing ? onLibraryDragOver : undefined}
+            onDragLeave={editing ? onLibraryDragLeave : undefined}
             onDrop={editing ? onLibraryDrop : undefined}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
@@ -2301,6 +2832,14 @@ function BlueprintInner({
               }
             />
             <PlantFlowOverlay />
+            {editing && sensorSnapPreview ? (
+              <ViewportPortal>
+                <PipeSensorSnapGhost
+                  snap={sensorSnapPreview.snap}
+                  sensorKind={sensorSnapPreview.sensorKind}
+                />
+              </ViewportPortal>
+            ) : null}
           </ReactFlow>
 
           {editing ? (
@@ -2344,7 +2883,11 @@ function BlueprintInner({
             </div>
           ) : null}
 
-          <DeviceLibrary open={editing} onPlacePayload={onQuickPlacePayload} />
+          <DeviceLibrary
+            open={editing}
+            onPlacePayload={onQuickPlacePayload}
+            onDragEndPayload={() => setSensorSnapPreview(null)}
+          />
 
           <AddDevicePanel
             open={Boolean(pendingDrop)}

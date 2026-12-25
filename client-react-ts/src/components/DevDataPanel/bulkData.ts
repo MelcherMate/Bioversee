@@ -10,6 +10,10 @@ import {
   type DeviceType,
 } from "../../lib/devices";
 import { parseMembraneReactorConfig } from "../../lib/membraneReactorConfig";
+import {
+  isInlineSensorDevice,
+  parsePipeFittingConfig,
+} from "../../lib/pipeFittings";
 import { parsePlantTag } from "../../lib/plantTags";
 import {
   portSensors,
@@ -176,9 +180,12 @@ const PORT_SENSOR_SPECS: Record<PortSensorKind, SensorSpec> = {
   },
 };
 
-/** Only main process vessels belong in the bulk data uploader (not pipe elbows/valves). */
+/** Main process vessels and inline pipe sensors belong in the bulk data uploader. */
 export function isBulkTargetDevice(device: AccessibleDevice): boolean {
-  return device.type !== "pipe_fitting";
+  if (device.type === "pipe_fitting") {
+    return isInlineSensorDevice(device);
+  }
+  return true;
 }
 
 export function deviceTagString(device: AccessibleDevice): string | null {
@@ -656,6 +663,29 @@ export function getDeviceChannelCatalog(
           installed: true,
         },
       ],
+    };
+  }
+
+  if (device.type === "pipe_fitting" && isInlineSensorDevice(device)) {
+    const cfg = parsePipeFittingConfig(device.config, device);
+    const kind = cfg.sensorKind ?? "temperature";
+    const spec = PORT_SENSOR_SPECS[kind];
+    return {
+      sensors: [
+        {
+          name: kind,
+          label: spec.defaultLabel,
+          unit: spec.unit,
+          sample: spec.sample,
+          min: spec.min,
+          max: spec.max,
+          step: spec.step,
+          decimals: spec.decimals,
+          installed: true,
+        },
+      ],
+      sliders: [],
+      switches: [],
     };
   }
 

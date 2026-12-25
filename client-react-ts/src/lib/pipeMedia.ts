@@ -329,6 +329,14 @@ export function mediaFromEndpoint(
       ? "permeate"
       : "water";
   }
+  if (kind === "sensor") {
+    const lineMedia = device.config?.lineMedia;
+    if (lineMedia === "air") return "air";
+    if (lineMedia === "dose") return "dose_idle";
+    if (lineMedia === "thermal") return "thermal_idle";
+    if (lineMedia === "permeate") return "permeate";
+    return null;
+  }
   return mediaFromFittingKind(kind);
 }
 

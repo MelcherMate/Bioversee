@@ -53,6 +53,23 @@ function stepPoints(source: PipeEnd, target: PipeEnd): XYPosition[] {
   const targetPosition = target.position;
   const sourceDir = DIRECTION[sourcePosition];
   const targetDir = DIRECTION[targetPosition];
+  const horizontal = sourcePosition === Position.Left || sourcePosition === Position.Right;
+  const axis = horizontal ? "x" : "y";
+  const cross = horizontal ? "y" : "x";
+
+  // Collinear opposite-facing ports (e.g. adjacent inline sensors / valves on
+  // one straight pipe run) join directly without lead-out foldback.
+  if (
+    sourceDir[axis] * targetDir[axis] === -1 &&
+    Math.abs(source[cross] - target[cross]) < 0.75 &&
+    (target[axis] - source[axis]) * sourceDir[axis] >= -0.75
+  ) {
+    return [
+      { x: source.x, y: source.y },
+      { x: target.x, y: target.y },
+    ];
+  }
+
   const sourceOffset = leadOut(source);
   const targetOffset = leadOut(target);
   const sourceGapped = {
@@ -63,9 +80,6 @@ function stepPoints(source: PipeEnd, target: PipeEnd): XYPosition[] {
     x: target.x + targetDir.x * targetOffset,
     y: target.y + targetDir.y * targetOffset,
   };
-  const horizontal = sourcePosition === Position.Left || sourcePosition === Position.Right;
-  const axis = horizontal ? "x" : "y";
-  const cross = horizontal ? "y" : "x";
   const heading = sourceGapped[axis] < targetGapped[axis] ? 1 : -1;
 
   let corners: XYPosition[];

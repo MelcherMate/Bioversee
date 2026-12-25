@@ -327,6 +327,12 @@
   "piping": {
     "section": "Csövezés",
     "equipmentSection": "Szerelvények",
+    "sensorsSection": "Szenzorok",
+    "sensorsPressureLevelGroup": "Nyomás és szint",
+    "pipeSensorBanner": "Húzzon bármely szenzort közvetlenül egy csővezetékre a csőközti beépítéshez, vagy helyezze a vászonra.",
+    "pipeSensorDropHint": "{{sensor}} — húzza közvetlenül egy csőre a beépítéshez, vagy tegye a vászonra",
+    "pipeSensorFlipSide": "Szenzor oldalának átfordítása a csövön",
+    "pipeSensorKindLabel": "Csőközti szenzor",
     "boreSelect": "Csőméret",
     "widePipe": "Széles cső",
     "thinPipe": "Vékony cső",

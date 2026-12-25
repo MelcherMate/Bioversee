@@ -79,6 +79,8 @@ export type BlueprintContextValue = {
   reportAirMode: (reactorId: string, active: boolean) => void;
   /** Air compressors driven by their linked reactor's aeration demand. */
   airCompressorModes: Map<string, boolean>;
+  /** Edge currently targeted while dragging an inline pipe sensor over a pipe. */
+  sensorDropEdgeId: string | null;
   push: PushToast;
 };
 

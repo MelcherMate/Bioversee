@@ -327,6 +327,12 @@
   "piping": {
     "section": "Piping",
     "equipmentSection": "Equipment",
+    "sensorsSection": "Sensors",
+    "sensorsPressureLevelGroup": "Pressure & level",
+    "pipeSensorBanner": "Drag any sensor directly onto a pipe to mount it inline, or place it on the canvas and wire pipes to it.",
+    "pipeSensorDropHint": "{{sensor}} — drag onto a pipe to splice inline, or drop onto the canvas",
+    "pipeSensorFlipSide": "Flip sensor side on pipe",
+    "pipeSensorKindLabel": "Inline pipe sensor",
     "boreSelect": "Pipe size",
     "widePipe": "Wide pipe",
     "thinPipe": "Thin pipe",

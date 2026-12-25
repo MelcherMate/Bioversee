@@ -35,7 +35,7 @@ DEFAULT_PH_SETPOINT = 7.0
 JACKET_KINDS = ("jacket_utility", "hot_water_source", "cold_water_source")
 DOSE_KINDS = ("dose_utility", "acid_source", "base_source")
 # Fittings air / utility pipes run through on their way to a reactor.
-PASS_THROUGH_KINDS = ("cross", "fork2", "fork3", "reducer", "valve")
+PASS_THROUGH_KINDS = ("cross", "fork2", "fork3", "reducer", "valve", "sensor")
 
 # Reactor outputs that must stop when the tank is nearly empty.
 # warmPump / coldPump / acidPump / basePump are legacy reactor rows from plans

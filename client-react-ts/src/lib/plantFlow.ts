@@ -279,6 +279,11 @@ export function fittingExitHandles(
       if (arrived === "outlet") return ["inlet"];
       return [];
     }
+    case "sensor": {
+      if (arrived === "inlet") return ["outlet"];
+      if (arrived === "outlet") return ["inlet"];
+      return [];
+    }
     case "pump": {
       if (config.running === false) return [];
       if (arrived === "inlet") return ["outlet"];

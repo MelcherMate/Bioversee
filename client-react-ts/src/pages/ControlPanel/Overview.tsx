@@ -28,7 +28,7 @@ import {
 import { notifyControllerStatus } from "../../lib/notifications";
 import { emitNotificationsChanged } from "../../lib/notificationsSync";
 import { DEVICES_CHANGED_EVENT, notifyDevicesChanged } from "../../lib/onboarding";
-import { isInlineFittingDevice } from "../../lib/pipeFittings";
+import { isInlineFittingDevice, isInlineSensorDevice } from "../../lib/pipeFittings";
 import { listPlantConnections, type PlantConnection } from "../../lib/plantGraph";
 import { canAdminPlant, type Plant } from "../../lib/plants";
 import { subscribePlcLive, type PlcLiveSnapshot } from "../../lib/plcLive";
@@ -125,9 +125,13 @@ export default function Overview({
       const liveDevices = nextDevices.filter(
         (d) => !isInlineFittingDevice(d)
       );
+      const snapshotDevices = nextDevices.filter(
+        (d) => !isInlineFittingDevice(d) || isInlineSensorDevice(d)
+      );
       const liveIds = liveDevices.map((d) => d.id);
+      const snapshotIds = snapshotDevices.map((d) => d.id);
       const [nextSnaps, nextCreds] = await Promise.all([
-        fetchDeviceCardSnapshots(liveIds),
+        fetchDeviceCardSnapshots(snapshotIds),
         fetchPlantDeviceCredentials(liveIds),
       ]);
       setDevices(nextDevices);
@@ -180,6 +184,14 @@ export default function Overview({
 
   const processDevices = useMemo(
     () => devices.filter((d) => !isInlineFittingDevice(d)),
+    [devices]
+  );
+
+  const telemetryDevices = useMemo(
+    () =>
+      devices.filter(
+        (d) => !isInlineFittingDevice(d) || isInlineSensorDevice(d)
+      ),
     [devices]
   );
 
@@ -464,7 +476,7 @@ export default function Overview({
 
                 <div className="cp-analytics-split">
                   <MultiUnitChart
-                    devices={processDevices}
+                    devices={telemetryDevices}
                     refreshTick={refreshTick}
                   />
 

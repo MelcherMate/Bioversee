@@ -327,6 +327,12 @@
   "piping": {
     "section": "Verrohrung",
     "equipmentSection": "Armaturen",
+    "sensorsSection": "Sensoren",
+    "sensorsPressureLevelGroup": "Druck & Füllstand",
+    "pipeSensorBanner": "Ziehen Sie einen Sensor direkt auf eine Rohrleitung zur Inline-Montage oder legen Sie ihn auf der Arbeitsfläche ab.",
+    "pipeSensorDropHint": "{{sensor}} — direkt auf ein Rohr ziehen oder frei platzieren",
+    "pipeSensorFlipSide": "Sensorseite am Rohr wechseln",
+    "pipeSensorKindLabel": "Inline-Rohrsensor",
     "boreSelect": "Rohrgröße",
     "widePipe": "Weites Rohr",
     "thinPipe": "Dünnes Rohr",

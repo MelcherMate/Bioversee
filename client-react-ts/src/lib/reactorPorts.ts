@@ -79,8 +79,66 @@ export const PORT_ITEM_BY_KIND: Record<PortItemKind, PortItemMeta> = Object.from
   PORT_ITEMS.map((m) => [m.kind, m])
 ) as Record<PortItemKind, PortItemMeta>;
 
+export type PortSensorMeta = Omit<PortItemMeta, "kind"> & {
+  kind: PortSensorKind;
+};
+
+/** All sensor items from the reactor catalog (excludes the acid/base dose valve). */
+export const PORT_SENSOR_ITEMS: PortSensorMeta[] = PORT_ITEMS.filter(
+  (m): m is PortSensorMeta => m.kind !== "dose"
+);
+
+export const PORT_SENSOR_BY_KIND: Record<PortSensorKind, PortSensorMeta> =
+  Object.fromEntries(PORT_SENSOR_ITEMS.map((m) => [m.kind, m])) as Record<
+    PortSensorKind,
+    PortSensorMeta
+  >;
+
+export type PortSensorEngineeringSpec = {
+  unit: string;
+  decimals: number;
+};
+
+/** Canonical engineering units and display precision shared by reactor & pipe sensors. */
+export const PORT_SENSOR_UNITS: Record<PortSensorKind, PortSensorEngineeringSpec> = {
+  temperature: { unit: "°C", decimals: 1 },
+  ph: { unit: "pH", decimals: 2 },
+  dissolvedOxygen: { unit: "mg/L", decimals: 2 },
+  orp: { unit: "mV", decimals: 0 },
+  conductivity: { unit: "µS/cm", decimals: 0 },
+  turbidity: { unit: "NTU", decimals: 1 },
+  ammonia: { unit: "mg/L", decimals: 2 },
+  nitrate: { unit: "mg/L", decimals: 2 },
+  chlorine: { unit: "mg/L", decimals: 2 },
+  cod: { unit: "mg/L", decimals: 1 },
+  pressure: { unit: "psi", decimals: 1 },
+  level: { unit: "%", decimals: 1 },
+  levelHydrostatic: { unit: "%", decimals: 1 },
+  floatLevel: { unit: "", decimals: 0 },
+};
+
+export function formatPortSensorValue(
+  kind: PortSensorKind,
+  value: number
+): string {
+  if (kind === "floatLevel") {
+    return value >= 0.5 ? "HIGH" : "LOW";
+  }
+  const spec = PORT_SENSOR_UNITS[kind];
+  const num = value.toFixed(spec.decimals);
+  return spec.unit ? `${num} ${spec.unit}` : num;
+}
+
 export function isPortItemKind(value: unknown): value is PortItemKind {
   return typeof value === "string" && value in PORT_ITEM_BY_KIND;
+}
+
+export function isPortSensorKind(value: unknown): value is PortSensorKind {
+  return (
+    typeof value === "string" &&
+    value !== "dose" &&
+    value in PORT_ITEM_BY_KIND
+  );
 }
 
 export const PORT_MIN = 4;

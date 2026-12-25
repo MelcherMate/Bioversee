@@ -18,6 +18,11 @@ import {
   THERMAL_PIPE_OD,
 } from "./pipeMedia";
 import {
+  isPortSensorKind,
+  PORT_ITEM_BY_KIND,
+  type PortSensorKind,
+} from "./reactorPorts";
+import {
   defaultReducerSpec,
   findPipeSize,
   isPipeStandardId,
@@ -52,7 +57,8 @@ export type PipeFittingKind =
   | "acid_source"
   /** @deprecated Prefer `dose_utility` (dual tank + metering head). */
   | "base_source"
-  | "membrane_cell";
+  | "membrane_cell"
+  | "sensor";
 
 export type ProcessEquipmentKind =
   | "valve"
@@ -74,6 +80,25 @@ export type PipeBore = "wide" | "thin";
 
 export type PipeFittingRotation = 0 | 90 | 180 | 270;
 
+export type PipeSensorLineMedia =
+  | "water"
+  | "permeate"
+  | "air"
+  | "dose"
+  | "thermal";
+
+export function isPipeSensorLineMedia(
+  value: unknown
+): value is PipeSensorLineMedia {
+  return (
+    value === "water" ||
+    value === "permeate" ||
+    value === "air" ||
+    value === "dose" ||
+    value === "thermal"
+  );
+}
+
 export type PipeFittingConfig = {
   kind: PipeFittingKind;
   /** Bore for cross and inline equipment; forks use wide stem / thin branches. */
@@ -81,9 +106,7 @@ export type PipeFittingConfig = {
   rotation: PipeFittingRotation;
   /**
    * Fork drawn mirrored top↔bottom before rotation (legacy merger);
-   * pump / jacket utility mirrored left↔right before rotation — and for
-   * jacket utility, inlet/outlet seats swap sides so the loop can be
-   * rewired without crossing supply and return.
+   * pump / jacket utility / inline sensor mirrored left↔right before rotation.
    */
   flip?: boolean;
   /**
@@ -100,6 +123,12 @@ export type PipeFittingConfig = {
   largeSize?: string;
   smallSize?: string;
   reducerType?: ReducerType;
+  /** Inline pipe sensor measurement kind (same catalog as reactor lid sensors). */
+  sensorKind?: PortSensorKind;
+  /** Host pipe outside diameter in drawing px when spliced onto an existing line. */
+  lineOd?: number;
+  /** Host pipe media family when spliced onto a process or utility line. */
+  lineMedia?: PipeSensorLineMedia;
 };
 
 /** Kinds shown as tiles in the device library. */
@@ -296,8 +325,22 @@ export function isPipeFittingKind(value: unknown): value is PipeFittingKind {
     value === "dose_utility" ||
     value === "acid_source" ||
     value === "base_source" ||
-    value === "membrane_cell"
+    value === "membrane_cell" ||
+    value === "sensor"
   );
+}
+
+export function isSensorFittingKind(
+  kind: PipeFittingKind
+): kind is "sensor" {
+  return kind === "sensor";
+}
+
+export function isInlineSensorDevice(
+  device: InlineDeviceLike | null | undefined
+): boolean {
+  if (!device || !isInlineFittingDevice(device)) return false;
+  return parsePipeFittingConfig(device.config, device).kind === "sensor";
 }
 
 function normalizeKindAlias(raw: unknown): PipeFittingKind | null {
@@ -394,7 +437,33 @@ export function defaultPipeFittingConfig(
   if (kind === "reducer") {
     return { kind, rotation: 0, ...defaultReducerSpec("DIN") };
   }
+  if (kind === "sensor") {
+    return { kind, bore, rotation: 0, sensorKind: "temperature" };
+  }
   return { kind, rotation: 0 };
+}
+
+export function defaultPipeSensorConfig(
+  sensorKind: PortSensorKind,
+  options?: {
+    bore?: PipeBore;
+    rotation?: PipeFittingRotation;
+    flip?: boolean;
+    lineOd?: number;
+    lineMedia?: PipeSensorLineMedia;
+  }
+): PipeFittingConfig {
+  return {
+    kind: "sensor",
+    sensorKind,
+    bore: options?.bore ?? "wide",
+    rotation: options?.rotation ?? 0,
+    ...(options?.flip ? { flip: true } : {}),
+    ...(options?.lineOd && Number.isFinite(options.lineOd) && options.lineOd > 0
+      ? { lineOd: options.lineOd }
+      : {}),
+    ...(options?.lineMedia ? { lineMedia: options.lineMedia } : {}),
+  };
 }
 
 export function parsePipeFittingConfig(
@@ -423,7 +492,8 @@ export function parsePipeFittingConfig(
     kind === "water_source" ||
     kind === "water_sink" ||
     isJacketUtilityKind(kind) ||
-    kind === "membrane_cell";
+    kind === "membrane_cell" ||
+    kind === "sensor";
   const flip = canFlip && (legacyMerge || raw?.flip === true);
   const openKinds =
     kind === "valve" ||
@@ -447,7 +517,26 @@ export function parsePipeFittingConfig(
           : true
       : undefined;
 
-  const usesBore = kind === "cross" || equipmentUsesSelectableBore(kind);
+  const usesBore =
+    kind === "cross" || kind === "sensor" || equipmentUsesSelectableBore(kind);
+
+  const sensorSpec = (() => {
+    if (kind !== "sensor") return {};
+    const sensorKind: PortSensorKind = isPortSensorKind(raw?.sensorKind)
+      ? raw.sensorKind
+      : "temperature";
+    const rawOd = Number(raw?.lineOd);
+    const lineOd =
+      Number.isFinite(rawOd) && rawOd >= 2 && rawOd <= 80 ? rawOd : undefined;
+    const lineMedia = isPipeSensorLineMedia(raw?.lineMedia)
+      ? raw.lineMedia
+      : undefined;
+    return {
+      sensorKind,
+      ...(lineOd !== undefined ? { lineOd } : {}),
+      ...(lineMedia !== undefined ? { lineMedia } : {}),
+    };
+  })();
 
   const reducerSpec = (() => {
     if (kind !== "reducer") return {};
@@ -493,6 +582,7 @@ export function parsePipeFittingConfig(
         : {}),
     ...(running !== undefined ? { running } : {}),
     ...reducerSpec,
+    ...sensorSpec,
   };
 }
 
@@ -534,14 +624,17 @@ export function pipeFittingConfigPatch(
   config: PipeFittingConfig
 ): Record<string, unknown> {
   const usesBore =
-    config.kind === "cross" || equipmentUsesSelectableBore(config.kind);
+    config.kind === "cross" ||
+    config.kind === "sensor" ||
+    equipmentUsesSelectableBore(config.kind);
   const canFlip =
     isForkKind(config.kind) ||
     config.kind === "pump" ||
     config.kind === "water_source" ||
     config.kind === "water_sink" ||
     isJacketUtilityKind(config.kind) ||
-    config.kind === "membrane_cell";
+    config.kind === "membrane_cell" ||
+    config.kind === "sensor";
   const openKinds =
     config.kind === "valve" ||
     config.kind === "water_source" ||
@@ -574,6 +667,16 @@ export function pipeFittingConfigPatch(
           reducerType: config.reducerType ?? "concentric",
         }
       : {}),
+    ...(config.kind === "sensor"
+      ? {
+          sensorKind: config.sensorKind ?? "temperature",
+          lineOd:
+            config.lineOd && Number.isFinite(config.lineOd) && config.lineOd > 0
+              ? config.lineOd
+              : null,
+          lineMedia: config.lineMedia ?? null,
+        }
+      : {}),
   };
 }
 
@@ -596,6 +699,7 @@ export function fittingPortIds(config: PipeFittingConfig): string[] {
       return ["stem", ...forkBranchIds(config)];
     case "valve":
     case "pump":
+    case "sensor":
     case "jacket_utility":
     case "hot_water_source":
     case "cold_water_source":
@@ -631,6 +735,19 @@ export function fittingHandleOd(
   if (isForkKind(config.kind)) {
     return handleId === "stem" ? OUTFLOW_PIPE_OD : FILL_PIPE_OD;
   }
+  if (config.kind === "sensor") {
+    if (
+      typeof config.lineOd === "number" &&
+      Number.isFinite(config.lineOd) &&
+      config.lineOd > 0
+    ) {
+      return config.lineOd;
+    }
+    if (config.lineMedia === "air") return AIR_PIPE_OD;
+    if (config.lineMedia === "dose") return DOSE_PIPE_OD;
+    if (config.lineMedia === "thermal") return THERMAL_PIPE_OD;
+    return boreOd(config.bore ?? "wide");
+  }
   if (config.kind === "air_compressor") return AIR_PIPE_OD;
   if (isDoseUtilityKind(config.kind)) return DOSE_PIPE_OD;
   if (isJacketUtilityKind(config.kind)) {
@@ -650,8 +767,14 @@ export function nextFittingRotation(
 
 /** Authoring size of a standard pipe junction drawing (cross / fork / reducer). */
 export const FITTING_DRAW_SIZE = 160;
+/**
+ * Compact authoring box for an inline pipe sensor (120 × 0.6 = 72 px = 4 × 18 px
+ * grid units; ports sit at ±36 px = 2 × 18 px grid units).
+ */
+export const SENSOR_FITTING_DRAW_SIZE = 120;
 
 export function fittingDrawSize(config: { kind: PipeFittingKind }): number {
+  if (config.kind === "sensor") return SENSOR_FITTING_DRAW_SIZE;
   return isEquipmentKind(config.kind) ? EQUIPMENT_DRAW_SIZE : FITTING_DRAW_SIZE;
 }
 
@@ -754,6 +877,13 @@ export function fittingPortSeats(config: PipeFittingConfig): FittingPortPoint[] 
         { id: "inlet", x: 0, y: cy },
         { id: "outlet", x: size, y: cy },
       ];
+    case "sensor": {
+      const flipX = (x: number) => (config.flip ? size - x : x);
+      return [
+        { id: "inlet", x: flipX(0), y: cy },
+        { id: "outlet", x: flipX(size), y: cy },
+      ];
+    }
     case "jacket_utility":
     case "hot_water_source":
     case "cold_water_source": {
@@ -895,5 +1025,7 @@ export function fittingDisplayNameKey(config: PipeFittingConfig): string {
       return "piping.nameDoseUtility";
     case "membrane_cell":
       return "piping.nameMembraneCell";
+    case "sensor":
+      return PORT_ITEM_BY_KIND[config.sensorKind ?? "temperature"].labelKey;
   }
 }

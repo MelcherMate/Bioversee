@@ -346,6 +346,10 @@
   overscroll-behavior: contain;
 }
 
+.bp-library.is-horizontal .bp-library__stage {
+  max-height: min(264px, 34vh);
+}
+
 .bp-library.is-vertical .bp-library__stage {
   max-height: calc(100vh - 260px);
   overflow-x: hidden;
@@ -374,6 +378,28 @@
 
 .bp-library__group-label:first-child {
   margin-top: 0;
+}
+
+.bp-library__drop-banner {
+  grid-column: 1 / -1;
+  margin: 0 0 2px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px dashed color-mix(in srgb, var(--cp-edit, #eab308) 55%, var(--bv-line, #cbd5e1));
+  background: color-mix(in srgb, var(--cp-edit-soft, rgba(234, 179, 8, 0.14)) 55%, transparent);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--bv-text-secondary, #475569);
+}
+
+.bp-library__tile-meta {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--bv-text-tertiary, #64748b);
+  line-height: 1.15;
 }
 
 .bp-library__tile {

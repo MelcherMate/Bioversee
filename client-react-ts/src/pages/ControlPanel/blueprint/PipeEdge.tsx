@@ -424,6 +424,7 @@ export default function PipeEdge({
     doseUtilityModes,
     reactorAirModes,
     airCompressorModes,
+    sensorDropEdgeId,
     displayOptions,
   } = useBlueprint();
   const sourceNode = useInternalNode(source);
@@ -492,6 +493,7 @@ export default function PipeEdge({
               ? targetOd
               : Math.min(sourceOd, targetOd);
   const selected = editing && selectedPipeId === id;
+  const sensorDropTarget = editing && sensorDropEdgeId === id;
   const hasBend = route.points.length > 2;
   const plantFlow = usePlantFlowVisual();
   const edgeRate = plantFlow?.flow.edgeRates[id] ?? 0;
@@ -635,7 +637,8 @@ export default function PipeEdge({
         scale={REACTOR_SCALE}
         sourceJoint={false}
         targetJoint={false}
-        selected={selected}
+        selected={selected || sensorDropTarget}
+        className={sensorDropTarget ? "is-sensor-drop-target" : undefined}
         flow={flow}
         media={paintMedia}
       />

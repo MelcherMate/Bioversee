@@ -215,3 +215,28 @@
   font-variant-numeric: tabular-nums;
   color: var(--bv-text, #1e293b);
 }
+
+.bp-fitting__reading {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--bv-glass-border, rgba(148, 163, 184, 0.36));
+  background: color-mix(in srgb, var(--bv-card, #ffffff) 92%, transparent);
+  color: var(--bv-text, #0f172a);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+  pointer-events: none;
+}
+
+.bp-fitting__reading.is-alarm {
+  border-color: color-mix(in srgb, var(--bv-danger, #dc2626) 55%, transparent);
+  background: color-mix(in srgb, var(--bv-danger, #dc2626) 14%, var(--bv-card, #ffffff));
+  color: var(--bv-danger, #b42318);
+}

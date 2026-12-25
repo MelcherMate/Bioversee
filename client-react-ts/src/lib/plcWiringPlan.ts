@@ -13,7 +13,7 @@ import {
 import { parseBioreactorConfig } from "./bioreactorGeometry";
 import { parseMembraneReactorConfig } from "./membraneReactorConfig";
 import { parsePlantTag } from "./plantTags";
-import { portSensors } from "./reactorPorts";
+import { PORT_ITEM_BY_KIND, portSensors } from "./reactorPorts";
 
 /** Electrical class of a signal, as seen from the controller. */
 export type ElectricalClass = "do" | "di" | "ao" | "ai" | "rtd";
@@ -156,7 +156,20 @@ function signalDefsFor(device: AccessibleDevice): SignalDef[] {
     ];
   }
   if (device.type === "pipe_fitting") {
-    const kind = parsePipeFittingConfig(device.config, device).kind;
+    const cfg = parsePipeFittingConfig(device.config, device);
+    const kind = cfg.kind;
+    if (kind === "sensor") {
+      const sk = cfg.sensorKind ?? "temperature";
+      const meta = PORT_ITEM_BY_KIND[sk] ?? PORT_ITEM_BY_KIND.temperature;
+      return [
+        {
+          key: sk,
+          agentName: sk,
+          cls: meta.cls ?? "ai",
+          labelKey: `wiring.sig.${sk}`,
+        },
+      ];
+    }
     if (kind === "valve") {
       return [
         def("position", "ao", "valvePosition"),

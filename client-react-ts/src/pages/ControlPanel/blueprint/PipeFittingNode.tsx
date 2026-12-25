@@ -7,7 +7,9 @@ import {
   useState,
   type CSSProperties,
   type MouseEvent,
+  type SyntheticEvent,
 } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import {
   Handle,
@@ -19,6 +21,9 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import { waterWidthForOd } from "../../../components/Canvas/bioreactorLayout";
+import "../../../components/Canvas/LidPorts.css";
+import Chart from "../../../components/Chart";
+import { PipeSensorInlineMount } from "../../../components/PipeSensorGlyph";
 import { APPLE_DEPTH_COLORS } from "../../../components/pressure-vessel/apple-depth-style";
 import { PIPE_FILL, PIPE_METAL } from "../../../components/pressure-vessel/pipe-style";
 import {
@@ -59,6 +64,19 @@ import {
   canOperateDevice,
   type AccessibleDevice,
 } from "../../../lib/devices";
+import {
+  getLatestSensorReading,
+  SENSORS_CHANGED_EVENT,
+} from "../../../lib/actuators";
+import { subscribePlcLive } from "../../../lib/plcLive";
+import {
+  formatPortSensorValue,
+  PORT_ITEM_BY_KIND,
+  PORT_SENSOR_UNITS,
+  type PortSensorKind,
+} from "../../../lib/reactorPorts";
+import { supabase } from "../../../lib/supabase";
+import { checkSignal } from "../../../../../supabase/functions/_shared/alarmRules.ts";
 import { fittingStepKey } from "../../../lib/plantFlow";
 import type { PlantTransferSnapshot } from "../../../lib/plantTransferJobs";
 import {
@@ -80,13 +98,17 @@ import {
   type PipeFittingRotation,
 } from "../../../lib/pipeFittings";
 import {
+  DOSE_FLOW_WIDTH,
   DOSE_PIPE_OD,
+  AIR_FLOW_WIDTH,
+  PIPE_MEDIA_PAINT,
   THERMAL_FLOW_CYCLE,
   THERMAL_FLOW_CYCLE_SECONDS,
   THERMAL_FLOW_DASH,
   THERMAL_FLOW_DASH_COLOR,
   THERMAL_FLOW_DASH_WIDTH,
   THERMAL_FLOW_GAP,
+  THERMAL_FLOW_WIDTH,
   THERMAL_PIPE_OD,
   thermalFlowDashDelayMs,
 } from "../../../lib/pipeMedia";
@@ -95,6 +117,7 @@ import { formatReducerCallout } from "../../../lib/pipeStandards";
 import { parsePlantTag } from "../../../lib/plantTags";
 import {
   thermalFieldColorAt,
+  thermalFieldColorStops,
   type ThermalLoopField,
 } from "../../../lib/thermalLoopColor";
 import { useBlueprint } from "./BlueprintContext";
@@ -268,7 +291,7 @@ function corridorPath(
     }
   }
 
-  if (config.kind === "valve") {
+  if (config.kind === "valve" || config.kind === "sensor") {
     if (
       (from === "inlet" && to === "outlet") ||
       (from === "outlet" && to === "inlet")
@@ -665,6 +688,10 @@ function FittingDrawing({
   jacketUtilSpan = null,
   doseMode = "idle",
   airActive = false,
+  sensorAlarm = false,
+  showTooltips = false,
+  onSensorEnter,
+  onSensorLeave,
 }: {
   config: PipeFittingConfig;
   mode: ForkMode | null;
@@ -677,6 +704,10 @@ function FittingDrawing({
   } | null;
   doseMode?: DoseUtilityMode;
   airActive?: boolean;
+  sensorAlarm?: boolean;
+  showTooltips?: boolean;
+  onSensorEnter?: (e: MouseEvent<SVGGElement>) => void;
+  onSensorLeave?: () => void;
 }) {
   const size = fittingDrawSize(config);
   const cx = size / 2;
@@ -692,13 +723,14 @@ function FittingDrawing({
   const wide = fittingHandleOd(config, "wide");
   const thin = fittingHandleOd(config, "thin");
 
-  // Legacy merger forks mirror top↔bottom; pumps / sources / sinks / jacket skids mirror left↔right.
+  // Legacy merger forks mirror top↔bottom; pumps / sources / sinks / jacket skids / inline sensors mirror left↔right.
   const flipTransform =
     fork && config.flip
       ? `matrix(1 0 0 -1 0 ${2 * cy})`
       : (config.kind === "pump" ||
             config.kind === "water_source" ||
             config.kind === "water_sink" ||
+            config.kind === "sensor" ||
             isJacketUtilityKind(config.kind)) &&
           config.flip
         ? `matrix(-1 0 0 1 ${2 * cx} 0)`
@@ -726,12 +758,6 @@ function FittingDrawing({
     />
   ));
 
-  const doseDutyMedia =
-    doseMode === "acid"
-      ? ("dose_acid" as const)
-      : doseMode === "base"
-        ? ("dose_base" as const)
-        : null;
   const doseSeq = useDoseSkidSequence(
     isDoseUtilityKind(config.kind) ? doseMode : "idle"
   );
@@ -935,6 +961,135 @@ function FittingDrawing({
                 </g>
               ) : null}
             </>
+          ) : config.kind === "sensor" ? (
+            (() => {
+              const sensorOd = fittingHandleOd(config, "inlet");
+              const sensorKind = config.sensorKind ?? "temperature";
+              const lineMedia = config.lineMedia ?? "water";
+              const pipeD = `M 0 ${cy} H ${size}`;
+              const thermalStops =
+                lineMedia === "thermal" && jacketField
+                  ? thermalFieldColorStops(jacketField, 0.35, 0.45, 6)
+                  : undefined;
+              const thermalColor =
+                jacketMode === "warm"
+                  ? PIPE_MEDIA_PAINT.thermal_hot.liquid
+                  : jacketMode === "cold"
+                    ? PIPE_MEDIA_PAINT.thermal_cold.liquid
+                    : PIPE_MEDIA_PAINT.thermal_idle.liquid;
+              const doseColor =
+                doseMode === "acid"
+                  ? PIPE_MEDIA_PAINT.dose_acid.liquid
+                  : doseMode === "base"
+                    ? PIPE_MEDIA_PAINT.dose_base.liquid
+                    : null;
+
+              return (
+                <>
+                  {/* 1. Host pipe barrel matching process or utility media */}
+                  {lineMedia === "dose" ? (
+                    <g>
+                      <path
+                        d={pipeD}
+                        fill="none"
+                        stroke="#94a3b8"
+                        strokeWidth={sensorOd + 1.5}
+                        strokeLinecap="butt"
+                        opacity={0.55}
+                      />
+                      <path
+                        d={pipeD}
+                        fill="none"
+                        stroke="#e2e8f0"
+                        strokeWidth={sensorOd}
+                        strokeLinecap="butt"
+                      />
+                    </g>
+                  ) : lineMedia === "thermal" || lineMedia === "air" ? (
+                    <g filter={metalShadow}>
+                      <path
+                        d={pipeD}
+                        fill="none"
+                        stroke={PIPE_METAL.stroke}
+                        strokeWidth={
+                          sensorOd + (lineMedia === "air" ? 2 : 3)
+                        }
+                        strokeLinecap="butt"
+                      />
+                      <path
+                        d={pipeD}
+                        fill="none"
+                        stroke={PIPE_FILL}
+                        strokeWidth={sensorOd}
+                        strokeLinecap="butt"
+                      />
+                    </g>
+                  ) : (
+                    <g filter={metalShadow}>
+                      <CoaxialRun d={pipeD} od={sensorOd} />
+                      <PortCollar x={3} y={cy} od={sensorOd} orient="h" />
+                      <PortCollar
+                        x={size - 3}
+                        y={cy}
+                        od={sensorOd}
+                        orient="h"
+                      />
+                    </g>
+                  )}
+
+                  {/* 2. Live fluid / utility stream passing behind the sight-flow window */}
+                  {lineMedia === "thermal" &&
+                  (jacketMode !== "idle" || Boolean(jacketField)) ? (
+                    <FittingWaterStroke
+                      d={pipeD}
+                      head01={1}
+                      tail01={0}
+                      waterW={THERMAL_FLOW_WIDTH}
+                      linecap="round"
+                      color={thermalColor}
+                      colorStops={thermalStops}
+                      flowDashes={jacketMode !== "idle"}
+                    />
+                  ) : lineMedia === "air" && airActive ? (
+                    <FittingWaterStroke
+                      d={pipeD}
+                      head01={1}
+                      tail01={0}
+                      waterW={AIR_FLOW_WIDTH}
+                      linecap="butt"
+                      color={PIPE_MEDIA_PAINT.air.liquid}
+                    />
+                  ) : lineMedia === "dose" && doseColor ? (
+                    <FittingWaterStroke
+                      d={pipeD}
+                      head01={1}
+                      tail01={0}
+                      waterW={DOSE_FLOW_WIDTH}
+                      linecap="round"
+                      color={doseColor}
+                    />
+                  ) : (
+                    waterElements
+                  )}
+
+                  {/* 3. Inline sanitary saddle tee, immersed probe tip, and gold transmitter */}
+                  <g filter={metalShadow}>
+                    <PipeSensorInlineMount
+                      sensorKind={sensorKind}
+                      cx={cx}
+                      cy={cy}
+                      pipeOd={sensorOd}
+                      alarm={sensorAlarm}
+                      rotation={config.rotation}
+                      flipped={Boolean(config.flip)}
+                      hoverable={showTooltips}
+                      onMouseEnter={onSensorEnter}
+                      onMouseLeave={onSensorLeave}
+                    />
+                  </g>
+                </>
+              );
+            })()
           ) : (
             waterElements
           )}
@@ -1020,6 +1175,93 @@ function FittingPort({
   );
 }
 
+const stopDockEvent = (event: SyntheticEvent) => event.stopPropagation();
+
+/**
+ * Live latest reading + alarm state for an inline pipe sensor (`kind === "sensor"`).
+ * No-ops on passive fittings / equipment so valves, pumps, and tees do zero DB calls.
+ */
+function useInlineSensorReading(
+  deviceId: string,
+  sensorKind: PortSensorKind,
+  enabled: boolean
+): { value: number | null; alarm: boolean } {
+  const [value, setValue] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!enabled || !deviceId) {
+      setValue(null);
+      return;
+    }
+    let cancelled = false;
+
+    const loadLatest = () => {
+      getLatestSensorReading(deviceId, sensorKind)
+        .then((val) => {
+          if (!cancelled && val != null && Number.isFinite(val)) {
+            setValue(val);
+          }
+        })
+        .catch(() => {});
+    };
+
+    loadLatest();
+
+    const unsubLive = subscribePlcLive(deviceId, (snap) => {
+      if (cancelled) return;
+      if (sensorKind in snap.sensors) {
+        const v = snap.sensors[sensorKind];
+        if (typeof v === "number" && Number.isFinite(v)) {
+          setValue(v);
+        }
+      }
+    });
+
+    const channel = supabase
+      .channel(`pipe-sensor:${deviceId}:${sensorKind}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "sensors",
+          filter: `device_id=eq.${deviceId}`,
+        },
+        (payload) => {
+          const row = payload.new as { name?: string; value?: number | string };
+          if (row?.name === sensorKind && row.value != null) {
+            const num = Number(row.value);
+            if (!cancelled && Number.isFinite(num)) setValue(num);
+          }
+        }
+      )
+      .subscribe();
+
+    const onSensorsChanged = (event: Event) => {
+      const ids = (event as CustomEvent<{ deviceIds?: string[] }>).detail
+        ?.deviceIds;
+      if (!ids || ids.includes(deviceId)) {
+        loadLatest();
+      }
+    };
+    window.addEventListener(SENSORS_CHANGED_EVENT, onSensorsChanged);
+
+    return () => {
+      cancelled = true;
+      unsubLive();
+      window.removeEventListener(SENSORS_CHANGED_EVENT, onSensorsChanged);
+      void supabase.removeChannel(channel);
+    };
+  }, [deviceId, sensorKind, enabled]);
+
+  const alarm = useMemo(() => {
+    if (value == null || !Number.isFinite(value)) return false;
+    return checkSignal(sensorKind, value).some((c) => c.raise);
+  }, [sensorKind, value]);
+
+  return { value, alarm };
+}
+
 export default function PipeFittingNode({
   id,
   data,
@@ -1029,6 +1271,8 @@ export default function PipeFittingNode({
     editing,
     selectedId,
     selectedIds,
+    dockedId,
+    chartsDock,
     displayOptions,
     pipeNetwork,
     jacketUtilityModes,
@@ -1114,6 +1358,16 @@ export default function PipeFittingNode({
 
   const onFlip = (event: MouseEvent) => {
     event.stopPropagation();
+    // When an inline pipe sensor is already connected, flipping by 180° + !flip
+    // moves the transmitter head to the opposite side of the pipe while keeping
+    // inlet and outlet on the exact same ends (so pipes never cross).
+    if (config.kind === "sensor" && hasLinks) {
+      dispatchPatch({
+        rotation: ((config.rotation + 180) % 360) as PipeFittingRotation,
+        flip: !config.flip,
+      });
+      return;
+    }
     dispatchPatch({ flip: !config.flip });
   };
 
@@ -1166,7 +1420,50 @@ export default function PipeFittingNode({
   const isCompressor = config.kind === "air_compressor";
   const isJacket = isJacketUtilityKind(config.kind);
   const isDose = isDoseUtilityKind(config.kind);
-  const airActive = isCompressor && config.running !== false && airDemand;
+  const isSensor = config.kind === "sensor";
+  const sensorKind: PortSensorKind = config.sensorKind ?? "temperature";
+  const sensorMeta = PORT_ITEM_BY_KIND[sensorKind] ?? PORT_ITEM_BY_KIND.temperature;
+  const sensorSpec = PORT_SENSOR_UNITS[sensorKind];
+  const { value: liveSensorValue, alarm: sensorAlarm } = useInlineSensorReading(
+    id,
+    sensorKind,
+    isSensor
+  );
+  const liveValueLabel =
+    isSensor && liveSensorValue != null
+      ? formatPortSensorValue(sensorKind, liveSensorValue)
+      : null;
+
+  const [sensorHover, setSensorHover] = useState<{
+    x: number;
+    y: number;
+  } | null>(null);
+  const sensorTipsOn =
+    isSensor && displayOptions.showTooltips && sensorHover != null;
+
+  useEffect(() => {
+    if (!sensorTipsOn) return;
+    const clear = () => setSensorHover(null);
+    window.addEventListener("wheel", clear, { passive: true });
+    window.addEventListener("pointerdown", clear);
+    window.addEventListener("scroll", clear, true);
+    return () => {
+      window.removeEventListener("wheel", clear);
+      window.removeEventListener("pointerdown", clear);
+      window.removeEventListener("scroll", clear, true);
+    };
+  }, [sensorTipsOn]);
+
+  const onSensorEnter = (e: MouseEvent<SVGGElement>) => {
+    if (!displayOptions.showTooltips) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    setSensorHover({ x: r.left + r.width / 2, y: r.top });
+  };
+  const onSensorLeave = () => setSensorHover(null);
+
+  const airActive = isCompressor
+    ? config.running !== false && airDemand
+    : isSensor && airDemand;
 
   const activeState =
     isValve || isWaterSource || isMembraneCell
@@ -1199,7 +1496,9 @@ export default function PipeFittingNode({
     config.kind === "water_source" ||
     config.kind === "water_sink" ||
     isJacketUtilityKind(config.kind) ||
-    config.kind === "membrane_cell";
+    config.kind === "membrane_cell" ||
+    config.kind === "sensor";
+  const docked = dockedId === id;
   const showTools =
     editing &&
     isPrimary &&
@@ -1230,6 +1529,10 @@ export default function PipeFittingNode({
         jacketUtilSpan={jacketUtilSpan ?? null}
         doseMode={doseMode}
         airActive={airActive}
+        sensorAlarm={sensorAlarm}
+        showTooltips={isSensor && displayOptions.showTooltips}
+        onSensorEnter={onSensorEnter}
+        onSensorLeave={onSensorLeave}
       />
 
       {seats.map((seat) => (
@@ -1275,6 +1578,14 @@ export default function PipeFittingNode({
           </button>
         ) : null}
 
+        {!editing && isSensor && liveValueLabel ? (
+          <span
+            className={`bp-fitting__reading${sensorAlarm ? " is-alarm" : ""}`}
+          >
+            {liveValueLabel}
+          </span>
+        ) : null}
+
         {displayOptions.showTags && tag ? (
           editing && canAdmin ? (
             <button
@@ -1316,8 +1627,16 @@ export default function PipeFittingNode({
                 type="button"
                 className="bp-fitting__rotate"
                 onClick={onFlip}
-                title={t("piping.flip")}
-                aria-label={t("piping.flip")}
+                title={
+                  isSensor && hasLinks
+                    ? t("piping.pipeSensorFlipSide")
+                    : t("piping.flip")
+                }
+                aria-label={
+                  isSensor && hasLinks
+                    ? t("piping.pipeSensorFlipSide")
+                    : t("piping.flip")
+                }
               >
                 ⇄
               </button>
@@ -1390,6 +1709,50 @@ export default function PipeFittingNode({
           </div>
         ) : null}
       </div>
+
+      {sensorTipsOn && sensorHover
+        ? createPortal(
+            <div
+              className="br-port-tip"
+              role="tooltip"
+              style={{ left: sensorHover.x, top: sensorHover.y }}
+            >
+              <span className="br-port-tip__name">
+                {t(sensorMeta.labelKey)}
+                {liveValueLabel ? ` · ${liveValueLabel}` : ""}
+              </span>
+              <span className="br-port-tip__port">
+                {tag ? tag.full : t("piping.pipeSensorKindLabel")}
+              </span>
+            </div>,
+            document.body
+          )
+        : null}
+
+      {docked && isSensor && chartsDock
+        ? createPortal(
+            <div
+              className="bp-dock__portal"
+              onKeyDown={stopDockEvent}
+              onKeyUp={stopDockEvent}
+              onClick={stopDockEvent}
+              onDoubleClick={stopDockEvent}
+              onMouseDown={stopDockEvent}
+              onPointerDown={stopDockEvent}
+              onContextMenu={stopDockEvent}
+            >
+              <div className="chartBox">
+                <Chart
+                  deviceId={id}
+                  name={sensorKind}
+                  label={t(sensorMeta.labelKey)}
+                  unit={sensorSpec.unit || undefined}
+                />
+              </div>
+            </div>,
+            chartsDock
+          )
+        : null}
     </div>
   );
 }

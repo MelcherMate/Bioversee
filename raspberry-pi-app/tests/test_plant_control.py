@@ -207,6 +207,27 @@ class PlantControlTest(unittest.TestCase):
         out = self.run_plant(sliders={"aerator": 50})
         self.assertTrue(out.values["K101_run"])
 
+    def test_inline_sensor_passes_utility_demand(self):
+        self.devices = [
+            *self.devices,
+            device("pt1", "pipe_fitting", "PT-101", {"kind": "sensor", "sensorKind": "pressure"}),
+            device("tt1", "pipe_fitting", "TT-101", {"kind": "sensor", "sensorKind": "temperature"}),
+        ]
+        self.connections = [
+            conn("k1", "outlet", "pt1", "inlet"),
+            conn("pt1", "outlet", "br", "air"),
+            conn("hx", "outlet", "tt1", "inlet"),
+            conn("tt1", "outlet", "br", "jacket_in"),
+            conn("br", "jacket_out", "hx", "inlet"),
+        ]
+        out = self.run_plant(
+            switches={"switchJacketPump": True},
+            sliders={"aerator": 60, "temperature_setpoint": 37.0},
+            readings={("br", "temperature"): 25.0},
+        )
+        self.assertTrue(out.values["K101_run"])
+        self.assertTrue(out.values["TCU101_enable"])
+
     def test_safe_outputs(self):
         safe = safe_outputs(self.points)
         self.assertEqual(safe["BR101_rotor"], 0.0)

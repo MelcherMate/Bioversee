@@ -51,6 +51,16 @@ import {
   toPlantTagPatch,
   type PlantDeviceTag,
 } from "../../lib/plantTags";
+import {
+  isInlineSensorDevice,
+  parsePipeFittingConfig,
+} from "../../lib/pipeFittings";
+import {
+  PORT_ITEM_BY_KIND,
+  PORT_SENSOR_ITEMS,
+  type PortSensorKind,
+} from "../../lib/reactorPorts";
+import { PipeSensorLibraryPreview } from "../PipeSensorGlyph";
 import { notifyDeviceUpdated } from "../../lib/deviceEvents";
 import EquipmentChecklist, {
   type EquipmentChecklistOption,
@@ -113,6 +123,8 @@ function DeviceSettingsPanel({
   const [suppressedGhostKey, setSuppressedGhostKey] = useState<string | null>(
     null
   );
+  const [inlineSensorKind, setInlineSensorKind] =
+    useState<PortSensorKind>("temperature");
 
   useEffect(() => {
     if (!open || !device) return;
@@ -152,6 +164,12 @@ function DeviceSettingsPanel({
         setService(parsedTag?.service ?? "");
         setAutoNumbered(true);
       }
+    }
+
+    if (isInlineSensorDevice(device)) {
+      const fitCfg = parsePipeFittingConfig(device.config, device);
+      setInlineSensorKind(fitCfg.sensorKind ?? "temperature");
+      return;
     }
 
     if (device.type === "membrane_bioreactor") {
@@ -255,23 +273,34 @@ function DeviceSettingsPanel({
   const isBioreactor = device.type === "bioreactor";
   const isMembraneReactor = device.type === "membrane_bioreactor";
   const isReactor = isBioreactor || isMembraneReactor;
+  const isInlineSensor = isInlineSensorDevice(device);
   const activeUnit = isMembraneReactor
     ? pmrConfig.volume_unit
     : config.volume_unit;
 
-  const tagPresets = tagTypePresetsForDevice(device);
+  const effectiveDeviceForTag = isInlineSensor
+    ? {
+        ...device,
+        config: { ...device.config, kind: "sensor", sensorKind: inlineSensorKind },
+      }
+    : device;
+  const tagPresets = tagTypePresetsForDevice(effectiveDeviceForTag);
   const volumePlaceholder =
     activeUnit === "L"
       ? t("deviceSettings.volumePlaceholderL")
       : t("deviceSettings.volumePlaceholderM3");
 
-  const headerTitle = isMembraneReactor
-    ? t(MEMBRANE_ARCHITECTURE_PRESETS[pmrConfig.architecture].labelKey)
-    : isBioreactor
-      ? `${t(DEVICE_TYPE_META.bioreactor.labelKey)} · ${t(
-          vesselShapePreset(config.vessel_shape).labelKey
-        )}`
-      : t(meta.labelKey);
+  const headerTitle = isInlineSensor
+    ? `${t("piping.pipeSensorKindLabel")} · ${t(
+        PORT_ITEM_BY_KIND[inlineSensorKind].labelKey
+      )}`
+    : isMembraneReactor
+      ? t(MEMBRANE_ARCHITECTURE_PRESETS[pmrConfig.architecture].labelKey)
+      : isBioreactor
+        ? `${t(DEVICE_TYPE_META.bioreactor.labelKey)} · ${t(
+            vesselShapePreset(config.vessel_shape).labelKey
+          )}`
+        : t(meta.labelKey);
 
   const setVolumeUnit = (unit: VolumeUnit) => {
     setVolumeText("");
@@ -418,7 +447,9 @@ function DeviceSettingsPanel({
         ? toMembraneReactorConfigPatch(pmrConfig)
         : isBioreactor
           ? toBioreactorConfigPatch(config)
-          : {};
+          : isInlineSensor
+            ? { sensorKind: inlineSensorKind }
+            : {};
       await updateMyDeviceConfig(device.id, {
         ...basePatch,
         ...toPlantTagPatch(nextTag),
@@ -733,6 +764,62 @@ function DeviceSettingsPanel({
                   </div>
                 ) : null}
               </section>
+
+              {isInlineSensor ? (
+                <section className="device-settings__section">
+                  <p className="device-settings__label">
+                    {t("piping.sensorsSection")}
+                  </p>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 14,
+                    }}
+                  >
+                    <div style={{ flexShrink: 0 }}>
+                      <PipeSensorLibraryPreview
+                        sensorKind={inlineSensorKind}
+                        height={64}
+                      />
+                    </div>
+                    <select
+                      className="device-settings__input"
+                      value={inlineSensorKind}
+                      disabled={!canRename || busy}
+                      onChange={(e) => {
+                        const nextKind = e.target.value as PortSensorKind;
+                        setInlineSensorKind(nextKind);
+                        if (autoNumbered) {
+                          const nextCode = defaultTagTypeForDevice({
+                            ...device,
+                            config: {
+                              ...device.config,
+                              kind: "sensor",
+                              sensorKind: nextKind,
+                            },
+                          });
+                          setTagType(nextCode);
+                          setTagNumber(
+                            nextAvailableTagNumber(
+                              plantDevices,
+                              nextCode,
+                              area,
+                              device.id
+                            )
+                          );
+                        }
+                      }}
+                    >
+                      {PORT_SENSOR_ITEMS.map((item) => (
+                        <option key={item.kind} value={item.kind}>
+                          {t(item.labelKey)} ({item.short})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </section>
+              ) : null}
 
               {isBioreactor ? (
                 <section className="device-settings__section">
