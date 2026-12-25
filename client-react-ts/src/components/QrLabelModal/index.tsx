@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { LOGO_MARK_SMALL } from "../BrandLogo/logoSvgs";
 import {
   buildPhysicalQrUrl,
   downloadQrLabelsPdf,
@@ -224,6 +225,11 @@ export default function QrLabelModal({
                   />
                   <path d={qrData.svg.path} fill="#111315" />
                 </svg>
+                <span
+                  className="qr-sticker__logo"
+                  aria-hidden
+                  dangerouslySetInnerHTML={{ __html: LOGO_MARK_SMALL }}
+                />
               </div>
             </div>
           </div>

@@ -1,7 +1,10 @@
 /**
- * Zero-dependency ISO/IEC 18004 QR Code encoder (Byte mode, ECC Level M,
+ * Zero-dependency ISO/IEC 18004 QR Code encoder (Byte mode, ECC Level H,
  * Versions 1–10) + vector SVG & A4 PDF physical equipment/cabinet sticker sheet
  * generator powered by Bioversee's PdfDoc engine.
+ *
+ * Level H recovers about 30% of the symbol, which leaves room for the
+ * Bioversee mark in the centre of printed and on-screen labels.
  */
 
 import {
@@ -70,10 +73,10 @@ export function buildNativeAppQrUrl(
 }
 
 // ---------------------------------------------------------------------------
-// ISO/IEC 18004 QR Code Matrix Encoder (Byte Mode, ECC Level M, Versions 1..10)
+// ISO/IEC 18004 QR Code Matrix Encoder (Byte Mode, ECC Level H, Versions 1..10)
 // ---------------------------------------------------------------------------
 
-interface VersionSpecM {
+interface VersionSpec {
   version: number;
   ecCodewordsPerBlock: number;
   numBlocksGroup1: number;
@@ -83,96 +86,96 @@ interface VersionSpecM {
   alignmentCenters: readonly number[];
 }
 
-/** ISO/IEC 18004 Table 9 & Annex E specs for Error Correction Level M (15%). */
-const VERSION_SPECS_M: readonly VersionSpecM[] = [
+/** ISO/IEC 18004 Table 9 specs for Error Correction Level H (30%). */
+const VERSION_SPECS_H: readonly VersionSpec[] = [
   {
     version: 1,
-    ecCodewordsPerBlock: 10,
+    ecCodewordsPerBlock: 17,
     numBlocksGroup1: 1,
-    dataCodewordsGroup1: 16,
+    dataCodewordsGroup1: 9,
     numBlocksGroup2: 0,
     dataCodewordsGroup2: 0,
     alignmentCenters: [],
   },
   {
     version: 2,
-    ecCodewordsPerBlock: 16,
+    ecCodewordsPerBlock: 28,
     numBlocksGroup1: 1,
-    dataCodewordsGroup1: 28,
+    dataCodewordsGroup1: 16,
     numBlocksGroup2: 0,
     dataCodewordsGroup2: 0,
     alignmentCenters: [6, 18],
   },
   {
     version: 3,
-    ecCodewordsPerBlock: 26,
-    numBlocksGroup1: 1,
-    dataCodewordsGroup1: 44,
+    ecCodewordsPerBlock: 22,
+    numBlocksGroup1: 2,
+    dataCodewordsGroup1: 13,
     numBlocksGroup2: 0,
     dataCodewordsGroup2: 0,
     alignmentCenters: [6, 22],
   },
   {
     version: 4,
-    ecCodewordsPerBlock: 18,
-    numBlocksGroup1: 2,
-    dataCodewordsGroup1: 32,
+    ecCodewordsPerBlock: 16,
+    numBlocksGroup1: 4,
+    dataCodewordsGroup1: 9,
     numBlocksGroup2: 0,
     dataCodewordsGroup2: 0,
     alignmentCenters: [6, 26],
   },
   {
     version: 5,
-    ecCodewordsPerBlock: 24,
+    ecCodewordsPerBlock: 22,
     numBlocksGroup1: 2,
-    dataCodewordsGroup1: 43,
-    numBlocksGroup2: 0,
-    dataCodewordsGroup2: 0,
+    dataCodewordsGroup1: 11,
+    numBlocksGroup2: 2,
+    dataCodewordsGroup2: 12,
     alignmentCenters: [6, 30],
   },
   {
     version: 6,
-    ecCodewordsPerBlock: 16,
+    ecCodewordsPerBlock: 28,
     numBlocksGroup1: 4,
-    dataCodewordsGroup1: 27,
+    dataCodewordsGroup1: 15,
     numBlocksGroup2: 0,
     dataCodewordsGroup2: 0,
     alignmentCenters: [6, 34],
   },
   {
     version: 7,
-    ecCodewordsPerBlock: 18,
+    ecCodewordsPerBlock: 26,
     numBlocksGroup1: 4,
-    dataCodewordsGroup1: 31,
-    numBlocksGroup2: 0,
-    dataCodewordsGroup2: 0,
+    dataCodewordsGroup1: 13,
+    numBlocksGroup2: 1,
+    dataCodewordsGroup2: 14,
     alignmentCenters: [6, 22, 38],
   },
   {
     version: 8,
-    ecCodewordsPerBlock: 22,
-    numBlocksGroup1: 2,
-    dataCodewordsGroup1: 38,
+    ecCodewordsPerBlock: 26,
+    numBlocksGroup1: 4,
+    dataCodewordsGroup1: 14,
     numBlocksGroup2: 2,
-    dataCodewordsGroup2: 39,
+    dataCodewordsGroup2: 15,
     alignmentCenters: [6, 24, 42],
   },
   {
     version: 9,
-    ecCodewordsPerBlock: 22,
-    numBlocksGroup1: 3,
-    dataCodewordsGroup1: 36,
-    numBlocksGroup2: 2,
-    dataCodewordsGroup2: 37,
+    ecCodewordsPerBlock: 24,
+    numBlocksGroup1: 4,
+    dataCodewordsGroup1: 12,
+    numBlocksGroup2: 4,
+    dataCodewordsGroup2: 13,
     alignmentCenters: [6, 26, 46],
   },
   {
     version: 10,
-    ecCodewordsPerBlock: 26,
-    numBlocksGroup1: 4,
-    dataCodewordsGroup1: 43,
-    numBlocksGroup2: 1,
-    dataCodewordsGroup2: 44,
+    ecCodewordsPerBlock: 28,
+    numBlocksGroup1: 6,
+    dataCodewordsGroup1: 15,
+    numBlocksGroup2: 2,
+    dataCodewordsGroup2: 16,
     alignmentCenters: [6, 28, 50],
   },
 ];
@@ -225,8 +228,8 @@ function appendBits(bits: number[], val: number, len: number): void {
   }
 }
 
-function pickVersionSpec(byteLen: number): VersionSpecM {
-  for (const spec of VERSION_SPECS_M) {
+function pickVersionSpec(byteLen: number): VersionSpec {
+  for (const spec of VERSION_SPECS_H) {
     const totalDataCodewords =
       spec.numBlocksGroup1 * spec.dataCodewordsGroup1 +
       spec.numBlocksGroup2 * spec.dataCodewordsGroup2;
@@ -236,10 +239,10 @@ function pickVersionSpec(byteLen: number): VersionSpecM {
       return spec;
     }
   }
-  throw new Error(`QR payload too long (${byteLen} bytes; max 213 bytes).`);
+  throw new Error(`QR payload too long (${byteLen} bytes; max 119 bytes).`);
 }
 
-function encodeCodewords(payload: Uint8Array, spec: VersionSpecM): Uint8Array {
+function encodeCodewords(payload: Uint8Array, spec: VersionSpec): Uint8Array {
   const totalDataCodewords =
     spec.numBlocksGroup1 * spec.dataCodewordsGroup1 +
     spec.numBlocksGroup2 * spec.dataCodewordsGroup2;
@@ -403,8 +406,8 @@ function drawFunctionPatterns(
 
 function drawFormatBits(modules: boolean[][], mask: number): void {
   const size = modules.length;
-  // Level M format indicator in ISO 18004 Table 25 = 0b00
-  const data = (0b00 << 3) | mask;
+  // Level H format indicator in ISO 18004 Table 25 = 0b10
+  const data = (0b10 << 3) | mask;
   let rem = data;
   for (let i = 0; i < 10; i += 1) {
     rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
@@ -676,6 +679,41 @@ export function drawQrMatrixOnPdf(
       c += run;
     }
   }
+
+  drawQrCenterMark(page, x, y, size);
+}
+
+/** White plate plus the small Bioversee mark, centred on a drawn QR. */
+function drawQrCenterMark(
+  page: PdfPage,
+  x: number,
+  y: number,
+  size: number
+): void {
+  const plate = size * 0.24;
+  const plateX = x + (size - plate) / 2;
+  const plateY = y + (size - plate) / 2;
+  page.roundRect(plateX, plateY, plate, plate, plate * 0.22, {
+    fill: "#FFFFFF",
+  });
+
+  const mark = plate * 0.74;
+  const scale = mark / 64;
+  const tx = {
+    x: x + (size - mark) / 2,
+    y: y + (size - mark) / 2,
+    scale,
+  };
+  page.svgPath(
+    "M15.03 48.97A24 24 0 1 1 48.97 48.97",
+    { stroke: "#0D9488", lineWidth: 8 * scale, lineCap: "round" },
+    tx
+  );
+  page.circle(tx.x + 32 * scale, tx.y + 32 * scale, 13.5 * scale, {
+    stroke: "#1D1D1F",
+    lineWidth: 5 * scale,
+  });
+  page.svgPath("M21 32H43A11 11 0 0 1 21 32Z", { fill: "#0D9488" }, tx);
 }
 
 export interface QrSheetLabelsCopy {

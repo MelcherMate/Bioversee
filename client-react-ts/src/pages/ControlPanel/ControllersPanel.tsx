@@ -300,11 +300,13 @@ export default function ControllersPanel({
                     className="cp-ctrl-card__btn"
                     onClick={() => onConfigure(row.device, "hardware")}
                   >
-                    <HardwareChipOutline
-                      color="currentColor"
-                      height="14px"
-                      width="14px"
-                    />
+                    <span className="cp-ctrl-card__btn-icon" aria-hidden>
+                      <HardwareChipOutline
+                        color="currentColor"
+                        height="15px"
+                        width="15px"
+                      />
+                    </span>
                     <span>{t("controllerPanel.btnHardware")}</span>
                   </button>
                   <button
@@ -312,11 +314,13 @@ export default function ControllersPanel({
                     className="cp-ctrl-card__btn"
                     onClick={() => onConfigure(row.device, "service")}
                   >
-                    <SettingsOutline
-                      color="currentColor"
-                      height="14px"
-                      width="14px"
-                    />
+                    <span className="cp-ctrl-card__btn-icon" aria-hidden>
+                      <SettingsOutline
+                        color="currentColor"
+                        height="15px"
+                        width="15px"
+                      />
+                    </span>
                     <span>{t("controllerPanel.btnService")}</span>
                   </button>
                   <button
@@ -325,11 +329,13 @@ export default function ControllersPanel({
                     onClick={() => setQrRow(row)}
                     title={t("plcWizard.qrLabelsHint")}
                   >
-                    <QrCodeOutline
-                      color="currentColor"
-                      height="14px"
-                      width="14px"
-                    />
+                    <span className="cp-ctrl-card__btn-icon" aria-hidden>
+                      <QrCodeOutline
+                        color="currentColor"
+                        height="15px"
+                        width="15px"
+                      />
+                    </span>
                     <span>{t("controllerPanel.btnQr")}</span>
                   </button>
                   <button
@@ -337,11 +343,13 @@ export default function ControllersPanel({
                     className="cp-ctrl-card__btn cp-ctrl-card__btn--shell"
                     onClick={() => onConfigure(row.device, "terminal")}
                   >
-                    <TerminalOutline
-                      color="currentColor"
-                      height="14px"
-                      width="14px"
-                    />
+                    <span className="cp-ctrl-card__btn-icon" aria-hidden>
+                      <TerminalOutline
+                        color="currentColor"
+                        height="15px"
+                        width="15px"
+                      />
+                    </span>
                     <span>{t("controllerPanel.btnShell")}</span>
                   </button>
                 </footer>
