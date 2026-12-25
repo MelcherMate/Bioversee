@@ -2,7 +2,8 @@
  * Drawing kit of the beginner wiring cards: thick wires you can follow with a
  * finger, terminal strips, lever clips, relays and the front of the PLC
  * modules hole by hole. Black and white only: wires differ by their filling
- * (black = +24 V, white = 0 V, grey = signal, striped = earth).
+ * (black = +24 V, white = 0 V, grey = signal, striped = earth). A hole is only
+ * an outline until a wire ends in it, so the eye finds the ones in use.
  */
 import { boardSpec, type BoardPin } from "../boardLayout";
 import type { PlanModuleType, PlanPlatform } from "../plcWiringPlan";
@@ -46,9 +47,22 @@ const WIRE_CORE: Record<WireLook, string | null> = {
 
 export const WIRE_W = 4.8;
 
-/** Corners of a path rounded with radius `r`. */
-export function bend(pts: readonly P2[], r: number): P2[] {
-  if (pts.length < 3) return [...pts];
+const towards = ([x, y]: P2, [tx, ty]: P2, by: number): P2 => {
+  const l = Math.hypot(tx - x, ty - y) || 1;
+  const k = Math.min(by, l / 2) / l;
+  return [x + (tx - x) * k, y + (ty - y) * k];
+};
+
+/** Corners of a path rounded with radius `r`; a step of a few points becomes a gentle slope. */
+export function bend(path: readonly P2[], r: number): P2[] {
+  if (path.length < 3) return [...path];
+  const pts = [...path];
+  for (let i = 1; i + 2 < pts.length; i++) {
+    const [a, b, c, d] = [pts[i - 1]!, pts[i]!, pts[i + 1]!, pts[i + 2]!];
+    if (Math.hypot(c[0] - b[0], c[1] - b[1]) > 7) continue;
+    pts[i] = towards(b, a, 11);
+    pts[i + 1] = towards(c, d, 11);
+  }
   const out: P2[] = [pts[0]!];
   for (let i = 1; i < pts.length - 1; i++) {
     const [px, py] = pts[i - 1]!;
@@ -145,6 +159,16 @@ function drawJumperPlug(page: PdfPage, tip: P2, from: P2, w: number): void {
   page.line(c[0], c[1], d[0], d[1], { stroke: GREY, lineWidth: 1.2, lineCap: "butt" });
 }
 
+/** Hole nobody uses in this picture. */
+function drawFreeHole(page: PdfPage, cx: number, cy: number, r: number): void {
+  page.circle(cx, cy, r, { fill: PAPER, stroke: GREY, lineWidth: 0.7 });
+}
+
+/** Hole a wire ends in. */
+export function drawUsedHole(page: PdfPage, at: P2, r = 3.7): void {
+  page.circle(at[0], at[1], r, { fill: INK });
+}
+
 /** What a wire end wears: a ferrule in a hole, or a jumper plug on a pin. */
 export type LeadEnd = boolean | "pin";
 
@@ -167,6 +191,8 @@ export function drawLead(
   };
   if (ends.start) path[0] = pull(pts[0]!, pts[1]!);
   if (ends.end) path[n - 1] = pull(pts[n - 1]!, pts[n - 2]!);
+  if (ends.start === true) drawUsedHole(page, pts[0]!);
+  if (ends.end === true) drawUsedHole(page, pts[n - 1]!);
   drawWire(page, path, look, w);
   const finish = (kind: LeadEnd | undefined, tip: P2, from: P2) => {
     if (kind === "pin") drawJumperPlug(page, tip, from, w);
@@ -266,11 +292,11 @@ export function drawStrip(
   const by = both ? y + STRIP_H / 2 : opts.entry === "bottom" ? y + 9 : y + STRIP_H - 9;
   const hx = (i: number) => hx0 + (i + 0.5) * STRIP_PITCH;
   for (let i = 0; i < opts.holes; i++) {
-    if (i) page.line(hx0 + i * STRIP_PITCH, y + 1, hx0 + i * STRIP_PITCH, y + STRIP_H - 1, { stroke: GREY, lineWidth: 0.7 });
-    for (const hy of rows) page.circle(hx(i), hy, 3.7, { fill: INK });
+    if (i) page.line(hx0 + i * STRIP_PITCH, y + 1, hx0 + i * STRIP_PITCH, y + STRIP_H - 1, { stroke: GREY_LIGHT, lineWidth: 0.7 });
+    for (const hy of rows) drawFreeHole(page, hx(i), hy, 3.5);
   }
   // The bar that joins all holes.
-  const bar = both ? 3.2 : 5;
+  const bar = both ? 3 : 4;
   const from = hx(0) - 3;
   const to = hx(opts.holes - 1) + 3;
   page.line(from, by, to, by, { stroke: INK, lineWidth: bar, lineCap: "round" });
@@ -328,7 +354,7 @@ export function drawClip(page: PdfPage, cx: number, y: number, ports = 3): P2[] 
   const at: P2[] = [];
   for (let i = 0; i < ports; i++) {
     const px = x + 2.5 + (i + 0.5) * CLIP_PITCH;
-    page.circle(px, y + 6.2, 3.7, { fill: INK });
+    drawFreeHole(page, px, y + 6.2, 3.5);
     page.roundRect(px - 4.8, y + 12.5, 9.6, 14.5, 2, { fill: FILL_DARK, stroke: INK, lineWidth: 0.9 });
     page.line(px - 2.4, y + 23.4, px + 2.4, y + 23.4, { stroke: INK, lineWidth: 0.8 });
     at.push([px, y + 6.2]);
@@ -405,15 +431,18 @@ export function drawRelay(page: PdfPage, x: number, y: number, toPlc: "left" | "
 // ---------------------------------------------------------------------------
 
 export const MODULE_W = 84;
+/** Plug or pin header of a board. */
+export const PLUG_FILL = "#E6E6EA";
+const TAB_FILL = "#CFCFD4";
 const PLUG_X = 17;
 const PLUG_W = 50;
 const HOLE_PITCH = 10.8;
 /** Hole centres of the left and right column from the module's left edge. */
 const HOLE_X = { L: PLUG_X + 8, R: PLUG_X + PLUG_W / 2 + 8 } as const;
-const PLUG_TOP = 43;
+const PLUG_TOP = 40;
 
 export function moduleHeight(pitch = HOLE_PITCH): number {
-  return PLUG_TOP + 14 * pitch + 3 + 31;
+  return PLUG_TOP + 14 * pitch + 3 + 28;
 }
 
 export interface ModuleFront {
@@ -452,25 +481,27 @@ function cornerPrints(type: PlanModuleType): { top: [string, string]; bottom: [s
   return { top: ["28", "27"], bottom: ["2", "1"] };
 }
 
-/** Four-pole screw plug with the text printed on the housing next to it. */
-function drawScrewPlug(page: PdfPage, x: number, y: number, prints: readonly string[], printY: number): void {
+/** Four-pole screw plug with the text printed on the housing next to it; dark when the wires go there. */
+function drawScrewPlug(page: PdfPage, x: number, y: number, prints: readonly string[], printY: number, active: boolean): void {
   const h = 14;
-  page.roundRect(x + 5, y, MODULE_W - 10, h, 2, { fill: INK_SOFT, stroke: INK, lineWidth: 0.9 });
+  page.roundRect(x + 5, y, MODULE_W - 10, h, 2, { fill: active ? INK_SOFT : FILL_DARK, stroke: active ? INK : GREY, lineWidth: active ? 0.9 : 0.7 });
   for (let i = 0; i < 4; i++) {
     const cx = x + 14 + i * 18.6;
-    page.circle(cx, y + h / 2, 4.2, { fill: GREY, stroke: INK, lineWidth: 0.7 });
-    page.line(cx - 2.6, y + h / 2 + 1.8, cx + 2.6, y + h / 2 - 1.8, { stroke: INK, lineWidth: 1 });
-    page.text(prints[i] ?? "", cx, printY, { size: 5.2, font: "bold", color: INK, align: "center" });
+    page.circle(cx, y + h / 2, 4.2, { fill: active ? GREY : PAPER, stroke: active ? INK : GREY, lineWidth: 0.7 });
+    page.line(cx - 2.6, y + h / 2 + 1.8, cx + 2.6, y + h / 2 - 1.8, { stroke: active ? INK : GREY, lineWidth: active ? 1 : 0.7 });
+    page.text(prints[i] ?? "", cx, printY, { size: 5.2, font: active ? "bold" : "regular", color: active ? INK : GREY_DARK, align: "center" });
   }
 }
 
+/** `plug`: the screw plug the wires of this picture go to, when it is not the big one. */
 export function drawModuleFront(
   page: PdfPage,
   x: number,
   y: number,
   type: PlanModuleType,
   number: number | null,
-  pitch = HOLE_PITCH
+  pitch = HOLE_PITCH,
+  plug?: "x2" | "x4"
 ): ModuleFront {
   const h = moduleHeight(pitch);
   const spec = boardSpec(type);
@@ -480,31 +511,31 @@ export function drawModuleFront(
 
   // Plug or cover at the top, supply plug at the bottom.
   const top = spec?.top;
-  if (top) drawScrewPlug(page, x, y + 1.5, top.pins.length ? top.pins : ["4", "3", "2", "1"], y + 20.4);
-  else page.roundRect(x + 5, y + 1.5, MODULE_W - 10, 14, 2, { fill: GREY_LIGHT, stroke: GREY, lineWidth: 0.8 });
-  drawScrewPlug(page, x, y + h - 15.5, spec?.bottom?.pins ?? [], y + h - 17.2);
+  if (top) drawScrewPlug(page, x, y + 1.5, top.pins.length ? top.pins : ["4", "3", "2", "1"], y + 20.4, plug === "x2");
+  else page.roundRect(x + 5, y + 1.5, MODULE_W - 10, 14, 2, { fill: FILL_DARK, stroke: GREY, lineWidth: 0.7 });
+  drawScrewPlug(page, x, y + h - 15.5, spec?.bottom?.pins ?? [], y + h - 17.2, plug === "x4");
 
   // Lights and name.
-  page.rect(x + 7, y + 25, 3.4, 11, { fill: INK });
-  page.text("RevPi", x + 33, y + 28.4, { size: 6, font: "bold", color: INK });
-  page.text(spec?.model?.replace("RevPi ", "") ?? "", x + 33, y + 36, { size: 8.4, font: "bold", color: INK });
+  page.rect(x + 7, y + 24, 3.4, 10, { fill: GREY });
+  page.text("RevPi", x + 33, y + 26.6, { size: 5.6, font: "bold", color: INK });
+  page.text(spec?.model?.replace("RevPi ", "") ?? "", x + 33, y + 34, { size: 8.4, font: "bold", color: INK });
   if (number !== null) {
-    page.circle(x + 70, y + 30, 6.6, { fill: PAPER, stroke: INK, lineWidth: 1.1 });
-    page.text(String(number), x + 70, y + 33.4, { size: 9.6, font: "bold", color: INK, align: "center" });
+    page.circle(x + 70, y + 28.6, 6.2, { fill: PAPER, stroke: INK, lineWidth: 1.1 });
+    page.text(String(number), x + 70, y + 31.8, { size: 9, font: "bold", color: INK, align: "center" });
   }
 
   // Plug with 2 × 14 holes: a round hole for the wire, its release tab at the right.
   const plugY = y + PLUG_TOP;
   const plugH = 14 * pitch + 3;
-  page.rect(x + PLUG_X, plugY, PLUG_W, plugH, { fill: "#D2D2D7", stroke: INK, lineWidth: 1 });
-  page.line(x + PLUG_X + PLUG_W / 2, plugY, x + PLUG_X + PLUG_W / 2, plugY + plugH, { stroke: GREY_DARK, lineWidth: 0.9 });
+  page.rect(x + PLUG_X, plugY, PLUG_W, plugH, { fill: PLUG_FILL, stroke: GREY_DARK, lineWidth: 0.9 });
+  page.line(x + PLUG_X + PLUG_W / 2, plugY, x + PLUG_X + PLUG_W / 2, plugY + plugH, { stroke: GREY, lineWidth: 0.7 });
   const rowY = (row: number) => plugY + 1.5 + (row + 0.5) * pitch;
   const tabH = Math.min(7, pitch - 4);
   for (const pin of pins) {
     const cy = rowY(pin.row);
     const cx = x + HOLE_X[pin.side];
-    page.circle(cx, cy, Math.min(3.9, pitch * 0.36), { fill: INK });
-    page.rect(cx + 6.4, cy - tabH / 2, 7, tabH, { fill: GREY, stroke: GREY_DARK, lineWidth: 0.5 });
+    drawFreeHole(page, cx, cy, Math.min(3.7, pitch * 0.35));
+    page.rect(cx + 6.4, cy - tabH / 2, 7, tabH, { fill: TAB_FILL });
     const label = holeName(type, pin);
     if (label) {
       page.text(label, pin.side === "L" ? x + PLUG_X / 2 : x + MODULE_W - PLUG_X / 2, cy + 2.2, {

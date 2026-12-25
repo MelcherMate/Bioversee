@@ -33,7 +33,7 @@ import {
 } from "./guideKit";
 import { drawFront, frontWidth } from "./guidePiKit";
 import { drawWarning } from "./manualPictos";
-import { FILL, FILL_DARK, GREY, INK, INK_SOFT, PAPER, fillTextSafe } from "./manualStyle";
+import { FILL, FILL_DARK, INK, INK_SOFT, PAPER, fillTextSafe } from "./manualStyle";
 import { wrapText, type PdfPage } from "./pdfWriter";
 
 export type Translate = (key: string, params?: Record<string, unknown>) => string;
@@ -77,7 +77,8 @@ export interface GuideCard {
   modules: readonly string[];
   title: string;
   subtitle: string;
-  badge: string;
+  /** Plug the wires go to, when it is not the big one of the module. */
+  badge?: string;
   wires: WireLine[];
   note?: string;
   /** The same wires again on each of these modules, one tick box each. */
@@ -89,7 +90,10 @@ export interface GuideCard {
 }
 
 /** Height of every card picture. */
-export const PICTURE_H = 228;
+export const PICTURE_H = 222;
+/** Baseline of the name under a device, and where the device stands. */
+const CAPTION_Y = PICTURE_H - 7;
+const DEVICE_FLOOR = PICTURE_H - 22;
 
 export const g = (t: Translate, key: string, params?: Record<string, unknown>): string =>
   t(`wiring.guide.${key}`, params);
@@ -153,19 +157,17 @@ export class Stage {
     });
   }
 
-  module(m: Pick<PlanModule, "key" | "type">, opts: { x?: number; y?: number; pitch?: number } = {}): ModuleFront {
+  module(m: Pick<PlanModule, "key" | "type">, opts: { x?: number; y?: number; pitch?: number; plug?: "x2" } = {}): ModuleFront {
     const w = frontWidth(m.type);
     const b = this.box(opts.x ?? this.b.w - w, opts.y ?? 0, w, 0);
-    return drawFront(this.page, b.x, b.y, m, PICTURE_H - (opts.y ?? 0), opts.pitch);
+    return drawFront(this.page, b.x, b.y, m, PICTURE_H - (opts.y ?? 0), opts.pitch, opts.plug);
   }
 
-  /** The device with its cable up and over to (x, y), where the wires come out. */
-  device(kind: DeviceKind, box: [number, number, number, number], path: readonly [number, number][]): void {
-    const b = this.box(...box);
-    const exit = drawDevice(this.page, kind, b);
-    const [first] = path;
-    if (!first) return;
-    drawCable(this.page, [exit, [exit[0], this.b.y + first[1]], ...path.map(([x, y]) => this.p(x, y))]);
+  /** The device from `y` down to its name, with its cable up and over to the end of `path`, where the wires come out. */
+  device(t: Translate, kind: DeviceKind, [x, y, w]: [number, number, number], path: readonly [[number, number], ...[number, number][]]): void {
+    const exit = drawDevice(this.page, kind, this.box(x, y, w, DEVICE_FLOOR - y));
+    drawCable(this.page, [exit, [exit[0], this.b.y + path[0][1]], ...path.map(([px, py]) => this.p(px, py))]);
+    this.caption(x + w / 2, CAPTION_Y, g(t, `dev.${kind}`));
   }
 }
 
@@ -264,11 +266,10 @@ function currentLoopCard(t: Translate, row: PlanRow, m: PlanModule): CardBody {
       const yPlus = plc.hole(plus)[1];
       const yShunt = plc.hole(shunt)[1];
       const yMinus = plc.hole(minus)[1];
-      const clipY = Math.min(yShunt - b.y + 34, 156);
+      const clipY = Math.min(yShunt - b.y + 34, 150);
       const ports = drawClip(page, s.x(318), b.y + clipY);
       if (s.flip) ports.reverse();
-      s.device(kind, [0, 88, 116, 118], [[142, 72]]);
-      s.caption(58, 221, g(t, `dev.${kind}`));
+      s.device(t, kind, [0, 88, 116], [[142, 72]]);
 
       const [a, c, d] = ports as [P2, P2, P2];
       const up = p24.hole(1);
@@ -326,21 +327,20 @@ function pt100Card(t: Translate, row: PlanRow, m: PlanModule): CardBody {
       const yA = plc.hole(twinA)[1] - b.y;
       const yB = plc.hole(twinB)[1] - b.y;
       const mid = around ? yA + 8 : yA;
-      s.device("probe", [0, 52, 132, 154], [
+      s.device(t, "probe", [0, 52, 132], [
         [172, 34],
         [172, mid],
         [212, mid],
       ]);
-      s.caption(66, 221, g(t, "dev.probe"));
       const fan = (dy: number, y: number): P2[] => [s.p(212, mid + dy), s.p(232, mid + dy), s.p(248, y)];
       drawLead(page, [...fan(-3.6, yS), plc.hole(single)], "signal", { end: true });
       drawLead(page, [...fan(0, yA), plc.hole(twinA)], "twin", { end: true });
+      const under = plc.box.y + plc.box.h - 20;
       if (around) {
         // This hole is in the other column: pass below the plug and come back.
-        const under = plc.box.y + plc.box.h - 20;
         const side = s.flip ? plc.box.x - 11 : plc.box.x + MODULE_W + 11;
-        // It runs where the names of X4 are printed; this card does not need them.
-        page.rect(plc.box.x + 1, under - 4, MODULE_W - 2, 8, { fill: FILL });
+        // It runs over the print below the plug; this card does not need it.
+        page.rect(plc.box.x + 1, under - 6.4, MODULE_W - 2, 9.8, { fill: FILL });
         drawLead(
           page,
           [s.p(212, mid + 3.6), s.p(236, mid + 3.6), [s.x(236), under], [side, under], [side, plc.hole(twinB)[1]], plc.hole(twinB)],
@@ -354,7 +354,7 @@ function pt100Card(t: Translate, row: PlanRow, m: PlanModule): CardBody {
       discs(s, [
         [1, 268, yS],
         [2, 282, yA],
-        [3, 268, around ? 208 : yB],
+        [3, 268, around ? under - b.y : yB],
       ], 5.6);
       plcDiscs(s, plc, around ? [[1, single], [2, twinA]] : [[1, single], [2, twinA], [3, twinB]]);
       if (around) drawDisc(page, [s.flip ? plc.box.x - 11 : plc.box.x + MODULE_W + 11, b.y + yB + 26], 3, 5.6);
@@ -371,7 +371,6 @@ export function ownPowerNote(s: Stage, t: Translate, x: number, y: number, w: nu
   const { page } = s;
   const lines = wrapText(g(t, "ownPower"), w - 50, 9);
   const b = s.box(x, y, w, Math.max(46, lines.length * 11.4 + 14));
-  page.roundRect(b.x, b.y, b.w, b.h, 5, { fill: PAPER, stroke: GREY, lineWidth: 0.9, dash: [3, 2.4] });
   const cx = b.x + 21;
   const cy = b.y + b.h / 2;
   page.line(cx - 14, cy, cx - 5, cy, { stroke: INK, lineWidth: 2 });
@@ -404,12 +403,11 @@ function voltageOutputCard(t: Translate, row: PlanRow, m: PlanModule, minus: num
       if (Math.min(yOut, yGnd ?? yOut) >= 80) ownPowerNote(s, t, 190, 4, 208);
       else if (yGnd !== null) ownPowerNote(s, t, 190, under, 208);
       else ownPowerNote(s, t, 266, under, 144);
-      s.device(kind, [0, 58, 138, 148], [
+      s.device(t, kind, [0, 58, 138], [
         [168, 40],
         [168, mid],
         [206, mid],
       ]);
-      s.caption(69, 221, g(t, `dev.${kind}`));
       const below = yGnd === null || yOut > yGnd ? 1 : -1;
       if (yGnd !== null) {
         drawLead(page, [s.p(206, mid - below * 3.4), s.p(224, mid - below * 3.4), s.p(240, yGnd), plc.hole(minus!)], "minus", { end: true });
@@ -458,8 +456,7 @@ function voltageInputCard(t: Translate, row: PlanRow, m: PlanModule, minus: numb
       const s = new Stage(page, b, hole % 2 === 1);
       const plc = s.module(m);
       const p24 = s.strip(150, 2, "strip24", 6, "plc");
-      s.device(kind, [0, 88, 116, 118], [[142, 72]]);
-      s.caption(58, 221, g(t, `dev.${kind}`));
+      s.device(t, kind, [0, 88, 116], [[142, 72]]);
       const up = p24.hole(1);
       drawLead(page, [s.p(142, 67), [up[0], b.y + 67], up], "plus", { end: true });
       const y = plc.hole(hole)[1];
@@ -535,7 +532,7 @@ function digitalPoint(t: Translate, row: PlanRow, m: PlanModule): DigitalPoint {
     end: { kind: "plug", text: row.terminal, where: g(t, "x2Pole", { count: index + 1, ordinal: true }) },
     flip: false,
     draw: (s) => {
-      const plc = s.module(m, { y: 25, pitch: 9 });
+      const plc = s.module(m, { y: 25, pitch: 9, plug: "x2" });
       const at = plc.pole("x2", index);
       const y = s.b.y + 11;
       return {
@@ -568,8 +565,7 @@ function contactCard(t: Translate, row: PlanRow, m: PlanModule): CardBody {
       const s = new Stage(page, b, point.flip);
       const plc = point.draw(s);
       const p24 = s.strip(170, 2, "strip24", 5, "plc");
-      s.device(kind, [0, 80, 134, 126], [[162, 72]]);
-      s.caption(67, 221, g(t, `dev.${kind}`));
+      s.device(t, kind, [0, 80, 134], [[162, 72]]);
       const up = p24.hole(1);
       const lane = s.x(336);
       drawLead(page, [s.p(162, 67), [up[0], b.y + 67], up], "plus", { end: true });
@@ -587,11 +583,13 @@ function contactCard(t: Translate, row: PlanRow, m: PlanModule): CardBody {
 // Digital outputs: the PLC switches a relay, the relay switches the device
 // ---------------------------------------------------------------------------
 
+export const ELECTRICIAN_FILL = "#EBEBEE";
+
 /** Grey area with the wires only an electrician may touch. */
 export function electricianArea(s: Stage, t: Translate, w: number, h: number, text = g(t, "earthNote")): void {
   const { page } = s;
-  const b = s.box(-4, -2, w, h);
-  page.roundRect(b.x, b.y, b.w, b.h, 6, { fill: "#EDEDF0", stroke: GREY, lineWidth: 0.9, dash: [4, 3] });
+  const b = s.box(0, -2, w + 4, h);
+  page.roundRect(b.x, b.y, b.w, b.h, 6, { fill: ELECTRICIAN_FILL });
   // The words stay on the outer side; the supply box sits next to the relay.
   const tx = s.flip ? b.x + b.w - 130 : b.x + 9;
   drawWarning(page, tx + 9, b.y + 15.5, 8.5);
@@ -640,8 +638,7 @@ export function drawSwitchedDevice(s: Stage, t: Translate, kind: DeviceKind, fir
   const relay = s.box(246, 44, RELAY_W, 0);
   const port = drawRelay(page, relay.x, relay.y, s.flip ? "left" : "right", names);
   const supply = drawDeviceSupply(s, 140, 8);
-  s.device(kind, [2, 88, 124, 118], [[142, 80]]);
-  s.caption(64, 221, g(t, `dev.${kind}`));
+  s.device(t, kind, [2, 88, 124], [[142, 80]]);
   drawLead(page, [supply.l, [supply.l[0], port.c11[1]], port.c11], "plus", { start: true, end: true });
   drawLead(page, [s.p(142, 75), [supply.n[0], b.y + 75], supply.n], "minus", { end: true });
   drawLead(page, [port.c14, s.p(200, port.c14[1] - b.y), s.p(186, 84), s.p(142, 84)], "plus", { start: true });
@@ -716,7 +713,6 @@ export function deviceCards(t: Translate, m: PlanModule): GuideCard[] {
       modules: [m.key],
       title: row.signal.tag,
       subtitle: t(row.signal.labelKey, row.signal.labelParams),
-      badge: moduleName(m),
       ...body,
     };
   });

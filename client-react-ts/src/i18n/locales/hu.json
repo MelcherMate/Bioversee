@@ -961,11 +961,8 @@
         "lightsPiText": "A Raspberry Pi-n ég egy kis fény. Ha egy panel sötét marad, vagy az app nem találja, nézd át újra a {{from}}–{{to}}. kártyát."
       },
       "map": {
-        "title": "{{module}}: minden készülék",
-        "sub": "Mi csatlakozik ehhez a modulhoz",
         "hint": "Egy vonal egy kábel. A szám az a kártya, amelyik az ereit mutatja.",
         "relay": "= közte egy relé van",
-        "subPi": "Mi csatlakozik ide",
         "input": "= közte egy bemeneti panel van",
         "converter": "= közte egy 0–10 V átalakító van"
       },
@@ -1007,7 +1004,8 @@
         "link": "Kösd össze a GND-t és a 0 V-ot",
         "linkSub": "Egy rövid ér, könnyű elfelejteni",
         "linkNote": "Enélkül az ér nélkül a Raspberry Pi rossz értékeket olvas, és az átalakítók sem működnek.",
-        "pullup": "Egy ellenállás az összes érzékelőhöz"
+        "pullup": "Egy ellenállás az összes érzékelőhöz",
+        "before": "Csak akkor kezdd el, ha minden korábbi kártya ki van pipálva. Semmi ne legyen bedugva."
       },
       "part": {
         "rail": "DIN-sín, 35 mm",

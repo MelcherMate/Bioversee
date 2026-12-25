@@ -2,8 +2,8 @@
  * Big pictures of the guide: the cover (devices with their cables to the PLC),
  * how the PLC is put together, and the parts.
  */
-import type { PlanModule, PlanRow, WiringPlan } from "../plcWiringPlan";
-import { g, moduleName, STRIPS, stripName, type GuideCard, type StripKind, type Translate } from "./guideCards";
+import type { PlanRow, WiringPlan } from "../plcWiringPlan";
+import { g, STRIPS, stripName, type GuideCard, type StripKind, type Translate } from "./guideCards";
 import { deviceKind, drawDevice, type DeviceKind } from "./guideDevices";
 import {
   drawCable,
@@ -20,6 +20,7 @@ import {
 } from "./guideKit";
 import { piBoards, piLayout, type BoardKind } from "./guidePiCards";
 import { platformName } from "./guidePower";
+import { drawRail, railModules } from "./guideWhere";
 import {
   classifyPartIcon,
   drawDinRailPiece,
@@ -33,13 +34,11 @@ import {
 } from "./hardwareDrawings";
 import { drawHexPrism, drawScrewTerminalBlock3d, drawSlab, fitIsoBounds, iso, type Pt3 } from "./isoEngine";
 import { drawCart, drawCrimper, drawFerruleWire, drawJumper, drawScrewdriver, drawStripper, scaled } from "./manualPictos";
-import { FILL, FILL_DARK, fillTextSafe, GREY, GREY_LIGHT, INK, INK_SOFT, PAPER } from "./manualStyle";
+import { fillTextSafe, GREY, INK, INK_SOFT, PAPER } from "./manualStyle";
 import { measureText, wrapText, type PdfPage } from "./pdfWriter";
 
-const ioModules = (plan: WiringPlan): PlanModule[] => plan.modules.filter((m) => m.type.startsWith("revpi_"));
-
 function drawStack(page: PdfPage, box: Box, plan: WiringPlan, opts: { extras: boolean; explode?: boolean }) {
-  const n = ioModules(plan).length;
+  const n = railModules(plan).length;
   const baseW = plan.platform === "revpi_compact" ? 54 : plan.platform === "revpi_core" ? 11 : 21;
   const relays = opts.extras && plan.counts.do > 0;
   const span = (opts.extras ? 20.3 : 0) + n * 11 + baseW + (relays ? 17 : 0);
@@ -65,7 +64,7 @@ function drawStack(page: PdfPage, box: Box, plan: WiringPlan, opts: { extras: bo
 
 /** Signals by the module or board their cable goes to. */
 function rowsByTarget(plan: WiringPlan): PlanRow[][] {
-  if (plan.platform !== "raspberry_pi") return ioModules(plan).map((m) => m.rows);
+  if (plan.platform !== "raspberry_pi") return railModules(plan).map((m) => m.rows);
   const out = new Map<string, PlanRow[]>();
   for (const row of plan.rows) out.set(piTarget(row), [...(out.get(piTarget(row)) ?? []), row]);
   return [...out.values()];
@@ -224,7 +223,7 @@ export function drawPlace(page: PdfPage, area: Box, plan: WiringPlan, t: Transla
   const namesH = 24 + rows * cellH + 6;
   const listH = steps.length * 24;
   const pic: Box = { x: area.x, y: area.y, w: area.w, h: area.h - listH - 14 };
-  page.roundRect(pic.x, pic.y, pic.w, pic.h, 8, { fill: PAPER, stroke: INK, lineWidth: 1.1 });
+  page.roundRect(pic.x, pic.y, pic.w, pic.h, 8, { stroke: GREY, lineWidth: 0.8 });
   drawPiAssembly(page, { x: pic.x + 24, y: pic.y + 12, w: pic.w - 48, h: pic.h - namesH - 22 }, plan);
   const top = pic.y + pic.h - namesH;
   page.line(pic.x, top, pic.x + pic.w, top, { stroke: INK, lineWidth: 0.8 });
@@ -249,52 +248,15 @@ export function drawPlace(page: PdfPage, area: Box, plan: WiringPlan, t: Transla
 // ---------------------------------------------------------------------------
 
 /** Front view with the names, modules left of the PLC. */
-function drawRailFront(page: PdfPage, b: Box, plan: WiringPlan): void {
-  const io = ioModules(plan);
-  const baseUnits = plan.platform === "revpi_core" ? 1 : plan.platform === "revpi_compact" ? 5.2 : 2;
-  const unit = Math.min(48, (b.w - 40) / (io.length + baseUnits));
-  const w = unit * (io.length + baseUnits);
-  const x0 = b.x + (b.w - w) / 2;
-  const mid = b.y + b.h / 2;
-  page.rect(x0 - 20, mid - 9, w + 40, 18, { fill: GREY_LIGHT, stroke: INK, lineWidth: 1 });
-  io.forEach((m, i) => {
-    const x = x0 + i * unit;
-    page.roundRect(x + 0.8, b.y, unit - 1.6, b.h, 3, { fill: FILL, stroke: INK, lineWidth: 1.2 });
-    page.rect(x + unit * 0.24, b.y + 30, unit * 0.52, b.h - 46, { fill: FILL_DARK, stroke: GREY, lineWidth: 0.8 });
-    fillTextSafe(page, moduleName(m), x + unit / 2, b.y + 20, {
-      size: 11,
-      minSize: 5.5,
-      font: "bold",
-      align: "center",
-      maxWidth: unit - 5,
-    });
-    page.rect(x + unit - Math.min(9, unit * 0.22), b.y - 4, Math.min(18, unit * 0.44), 7, { fill: INK });
-  });
-  const bx = x0 + io.length * unit;
-  const bw = unit * baseUnits;
-  page.roundRect(bx + 0.8, b.y, bw - 1.6, b.h, 3, { fill: FILL, stroke: INK, lineWidth: 1.2 });
-  fillTextSafe(page, platformName(plan.platform), bx + bw / 2, b.y + 20, {
-    size: 11,
-    minSize: 5.5,
-    font: "bold",
-    align: "center",
-    maxWidth: bw - 5,
-  });
-  const s = Math.min(15, bw * 0.3);
-  page.rect(bx + bw * 0.16, b.y + 34, s, s, { fill: GREY });
-  if (baseUnits > 1) page.rect(bx + bw * 0.16 + s + 5, b.y + 34, s, s, { fill: GREY });
-  page.rect(bx + bw * 0.16, b.y + 40 + s, s, s * 0.4, { fill: GREY });
-}
-
 export function drawMount(page: PdfPage, area: Box, plan: WiringPlan, t: Translate): void {
-  const n = ioModules(plan).length;
+  const n = railModules(plan).length;
   const steps = n ? ["one", "two", "three", "four", "five"] : ["baseOne", "five"];
   const listH = steps.length * 24;
   const frontH = 96;
   const pic: Box = { x: area.x, y: area.y, w: area.w, h: area.h - listH - 14 };
-  page.roundRect(pic.x, pic.y, pic.w, pic.h, 8, { fill: PAPER, stroke: INK, lineWidth: 1.1 });
+  page.roundRect(pic.x, pic.y, pic.w, pic.h, 8, { stroke: GREY, lineWidth: 0.8 });
   drawStack(page, { x: pic.x + 24, y: pic.y + 14, w: pic.w - 48, h: pic.h - frontH - 58 }, plan, { extras: false, explode: n > 0 });
-  drawRailFront(page, { x: pic.x + 14, y: pic.y + pic.h - frontH - 18, w: pic.w - 28, h: frontH }, plan);
+  drawRail(page, { x: pic.x + 14, y: pic.y + pic.h - frontH - 18, w: pic.w - 28, h: frontH }, "center", plan);
   steps.forEach((key, i) => {
     const y = pic.y + pic.h + 14 + i * 24 + 10;
     drawDisc(page, [area.x + 10, y], i + 1, 8.6);
@@ -489,7 +451,7 @@ export function drawParts(page: PdfPage, area: Box, plan: WiringPlan, cards: rea
   items.forEach((item, i) => {
     const x = area.x + (i % cols) * (w + gap);
     const y = area.y + Math.floor(i / cols) * (h + gap);
-    page.roundRect(x, y, w, h, 6, { fill: PAPER, stroke: GREY, lineWidth: 0.9 });
+    page.roundRect(x, y, w, h, 6, { stroke: GREY, lineWidth: 0.8 });
     const iw = 70;
     item.draw(page, { x: x + 7, y: y + 9, w: iw, h: h - 18 });
     const tx = x + iw + 14;

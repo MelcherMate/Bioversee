@@ -203,7 +203,6 @@ export function supplyCard(t: Translate): GuideCard {
     modules: [],
     title: g(t, "power.supply"),
     subtitle: g(t, "power.supplySub"),
-    badge: "",
     wires: [
       { look: "plus", from: psu("+V"), to: strip(t, "strip24") },
       { look: "minus", from: psu("−V"), to: strip(t, "strip0") },

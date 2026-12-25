@@ -2,11 +2,10 @@
  * Overview of one module or board: every device on it with its cable to the
  * PLC. The number at each device is the card that shows its wires one by one.
  */
-import { boardSpec } from "../boardLayout";
 import type { PlanModule } from "../plcWiringPlan";
 import { g, type GuideCard, type Translate } from "./guideCards";
 import { deviceKind, drawDevice } from "./guideDevices";
-import { drawHoleTags, drawWire, laneSlots, moduleHeight, pinLookup, type Box, type P2 } from "./guideKit";
+import { drawHoleTags, drawUsedHole, drawWire, laneSlots, moduleHeight, pinLookup, type Box, type P2 } from "./guideKit";
 import { drawFront, frontWidth } from "./guidePiKit";
 import { fillTextSafe, FILL_DARK, INK, INK_SOFT, PAPER } from "./manualStyle";
 import type { PdfPage } from "./pdfWriter";
@@ -48,11 +47,6 @@ function sortKey(m: PlanModule, e: Entry): number {
   return pinLookup(m.type)(e.hole!).row;
 }
 
-export function mapNeedsPage(m: PlanModule, cards: readonly GuideCard[]): boolean {
-  const list = entriesOf(m, cards, 1);
-  return Math.max(...(["L", "R"] as const).map((s) => list.filter((e) => e.side === s).length)) > 7;
-}
-
 function drawViaMark(page: PdfPage, via: Via, cx: number, cy: number): void {
   page.roundRect(cx - 9.5, cy - 7, 19, 14, 2, { fill: FILL_DARK, stroke: INK, lineWidth: 1 });
   if (via !== "relay") {
@@ -74,42 +68,33 @@ export function drawModuleMap(
 ): void {
   const all = entriesOf(m, cards, firstNum);
   const legend = (["relay", "input", "converter"] as const).filter((via) => all.some((e) => e.via === via));
-  const text = g(t, "map.hint");
-  page.text(text, b.x, b.y + 9, { size: 9.5, color: INK });
   legend.forEach((via, i) => {
     const x = b.x + (i * b.w) / legend.length;
     const y = b.y + b.h - 8;
     drawViaMark(page, via, x + 10, y);
     fillTextSafe(page, g(t, `map.${via}`), x + 23, y + 3.2, { size: 9, minSize: 6.5, color: INK, maxWidth: b.w / legend.length - 26 });
   });
-  const area: Box = { x: b.x, y: b.y + 18, w: b.w, h: b.h - 18 - (legend.length ? 20 : 4) };
+  const area: Box = { x: b.x, y: b.y, w: b.w, h: b.h - (legend.length ? 24 : 4) };
   const topRoom = all.some((e) => e.pole !== undefined) ? 34 : 0;
-  const big = area.h > 420;
-  const pitch = big ? 21 : 10.8;
+  const pitch = 21;
   const revpi = m.type.startsWith("revpi_");
-  const h = revpi ? moduleHeight(pitch) : Math.min(area.h - 4, big ? 420 : 236);
+  const h = revpi ? moduleHeight(pitch) : Math.min(area.h - 4, 420);
   const w = frontWidth(m.type);
-  // A board with one row of pins stands at the left: all cables come from the right.
-  const front = drawFront(
-    page,
-    boardSpec(m.type)?.cols === 1 ? b.x + 70 : b.x + (b.w - w) / 2,
-    area.y + topRoom + Math.max(0, (area.h - topRoom - h) / 2),
-    m,
-    h,
-    pitch
-  );
-
   const bySide = { L: [] as Entry[], R: [] as Entry[] };
   for (const e of all) bySide[e.side].push(e);
+  // With all cables on one side, the module stands at the other.
+  const x0 = !bySide.L.length ? b.x + 70 : !bySide.R.length ? b.x + b.w - 70 - w : b.x + (b.w - w) / 2;
+  const front = drawFront(page, x0, area.y + topRoom + Math.max(0, (area.h - topRoom - h) / 2), m, h, pitch);
   const most = Math.max(bySide.L.length, bySide.R.length);
-  const roomy = most <= 3;
+  const roomy = most <= 5;
+  // Same size on both sides.
+  const step = Math.min(roomy ? 132 : 86, area.h / most);
 
   for (const side of ["L", "R"] as const) {
     const list = bySide[side].sort((p, q) => sortKey(m, p) - sortKey(m, q));
     if (!list.length) continue;
     const x = (v: number) => (side === "L" ? b.x + v : b.x + b.w - v);
-    const step = Math.min(roomy ? 118 : 56, area.h / list.length);
-    const icon: Box = roomy ? { x: TILE + 6, y: 0, w: 80, h: step - 38 } : { x: TILE + 102, y: 0, w: ICON, h: Math.min(ICON, step - 7) };
+    const icon: Box = roomy ? { x: TILE + 4, y: 0, w: 92, h: step - 44 } : { x: TILE + 94, y: 0, w: ICON, h: Math.min(ICON, step - 7) };
     const y0 = area.y + (area.h - step * list.length) / 2;
     const target = (e: Entry): P2 => (e.pole !== undefined ? front.pole("x2", e.pole) : front.hole(e.hole!));
 
@@ -145,7 +130,7 @@ export function drawModuleMap(
       } else if (Math.abs(at[1] - y) < 0.6) path.push(at);
       else path.push([lx, y], [lx, at[1]], at);
       drawWire(page, path, "signal", w);
-      page.circle(at[0], at[1], 3.2, { fill: INK });
+      drawUsedHole(page, at);
       if (e.via) drawViaMark(page, e.via, x(icon.x + icon.w + 13), y);
     });
     list.forEach((e, i) => {
@@ -158,12 +143,13 @@ export function drawModuleMap(
       page.text(label, tx + TILE / 2, midY + size * 0.36, { size, font: "bold", color: PAPER, align: "center" });
       const text = (str: string, dy: number, opts: { size: number; font?: "bold"; color?: string }) => {
         if (roomy) fillTextSafe(page, str, x(icon.x + icon.w / 2), top + icon.h + 11 + dy, { ...opts, minSize: 6.4, maxWidth: 126, align: "center" });
-        else fillTextSafe(page, str, x(TILE + 5 + (side === "L" ? 0 : 92)), midY - 1.6 + dy, { ...opts, minSize: 6.4, maxWidth: 92 });
+        else fillTextSafe(page, str, x(TILE + 5 + (side === "L" ? 0 : 86)), midY - 1.6 + dy, { ...opts, minSize: 6.4, maxWidth: 86 });
       };
       text(e.card.title, 0, { size: roomy ? 10.4 : 9.6, font: "bold" });
       text(e.card.subtitle, roomy ? 11.4 : 10.6, { size: roomy ? 9.4 : 8.6, color: INK_SOFT });
     });
   }
   const tagged = all.flatMap((e) => e.card.holes ?? []);
-  if (tagged.length) drawHoleTags(page, front, tagged);
+  tagged.forEach((n) => drawUsedHole(page, front.hole(n)));
+  drawHoleTags(page, front, tagged);
 }

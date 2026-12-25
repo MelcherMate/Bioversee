@@ -967,11 +967,8 @@
         "lightsPiText": "A small light on the Raspberry Pi is on. If a board stays dark or is not found in the app, check cards {{from}}–{{to}} again."
       },
       "map": {
-        "title": "{{module}}: all devices",
-        "sub": "What is connected to this module",
         "hint": "One line is one cable. The number is the card that shows its wires.",
         "relay": "= a relay sits in between",
-        "subPi": "What is connected here",
         "input": "= an input board sits in between",
         "converter": "= a 0–10 V converter sits in between"
       },
@@ -1015,7 +1012,8 @@
         "link": "Join GND and 0 V",
         "linkSub": "One short wire, easy to forget",
         "linkNote": "Without this wire the Raspberry Pi reads wrong values and the converters do not work.",
-        "pullup": "One resistor for all probes"
+        "pullup": "One resistor for all probes",
+        "before": "Start here only when every card before this page is ticked. Everything stays unplugged."
       },
       "part": {
         "rail": "DIN rail, 35 mm",

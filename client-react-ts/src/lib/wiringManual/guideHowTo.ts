@@ -4,7 +4,7 @@
  * short sentences.
  */
 import type { WiringPlan } from "../plcWiringPlan";
-import { g, type Translate } from "./guideCards";
+import { ELECTRICIAN_FILL, g, type Translate } from "./guideCards";
 import {
   drawCable,
   drawClip,
@@ -145,7 +145,7 @@ function sameNumber(t: Translate, page: PdfPage, b: Box): void {
 function electricianPicture(t: Translate, page: PdfPage, b: Box): void {
   const w = Math.min(190, b.w - 10);
   const x = b.x + (b.w - w) / 2;
-  page.roundRect(x, b.y + 4, w, b.h - 8, 7, { fill: "#EDEDF0", stroke: GREY, lineWidth: 1.2, dash: [5, 4] });
+  page.roundRect(x, b.y + 4, w, b.h - 8, 7, { fill: ELECTRICIAN_FILL });
   drawWarning(page, x + 40, b.y + b.h / 2 + 2, 22);
   page.text("230 V", x + 76, b.y + b.h / 2 - 1, { size: 21, font: "bold", color: INK });
   page.text(g(t, "electricianOnly"), x + 76, b.y + b.h / 2 + 15, { size: 9.5, font: "bold", color: INK, maxWidth: w - 80 });
@@ -528,7 +528,7 @@ export function drawPanels(page: PdfPage, area: Box, panels: readonly Panel[], g
   panels.forEach((panel, i) => {
     const x = area.x + (i % 2) * (w + gap);
     const y = area.y + Math.floor(i / 2) * (h + gap);
-    page.roundRect(x, y, w, h, 7, { fill: PAPER, stroke: INK, lineWidth: 1 });
+    page.roundRect(x, y, w, h, 7, { stroke: GREY, lineWidth: 0.8 });
     panel.draw(page, { x: x + 10, y: y + 10, w: w - 20, h: h - textH - 16 });
     let tx = x + 12;
     const ty = y + h - textH + 11;

@@ -958,11 +958,8 @@
         "lightsPiText": "Ein kleines Licht am Raspberry Pi leuchtet. Bleibt eine Platine dunkel oder findet die App sie nicht, prüf die Karten {{from}}–{{to}} noch einmal."
       },
       "map": {
-        "title": "{{module}}: alle Geräte",
-        "sub": "Was an diesem Modul hängt",
         "hint": "Eine Linie ist ein Kabel. Die Zahl ist die Karte, die seine Adern zeigt.",
         "relay": "= dazwischen sitzt ein Relais",
-        "subPi": "Was hier angeschlossen ist",
         "input": "= dazwischen sitzt eine Eingangsplatine",
         "converter": "= dazwischen sitzt ein 0–10-V-Wandler"
       },
@@ -1003,7 +1000,8 @@
         "link": "GND und 0 V verbinden",
         "linkSub": "Eine kurze Ader, leicht zu vergessen",
         "linkNote": "Ohne diese Ader liest der Raspberry Pi falsche Werte und die Wandler funktionieren nicht.",
-        "pullup": "Ein Widerstand für alle Fühler"
+        "pullup": "Ein Widerstand für alle Fühler",
+        "before": "Fang hier erst an, wenn alle Karten vor dieser Seite abgehakt sind. Alles bleibt ausgesteckt."
       },
       "part": {
         "rail": "Hutschiene, 35 mm",

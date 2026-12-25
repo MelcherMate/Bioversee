@@ -120,7 +120,7 @@ export function piBoards(t: Translate, plan: WiringPlan): PiBoard[] {
 
 type BoardRef = Pick<PlanModule, "key" | "type">;
 
-const PI: BoardRef = { key: "gpio#1", type: "gpio" };
+export const PI: BoardRef = { key: "gpio#1", type: "gpio" };
 
 /** Fed from the Pi's left column, from the top: 3.3 V, SDA, SCL, DATA, GND. */
 const PI_STRIPS: readonly { pin: number; strip: StripKind }[] = [
@@ -213,8 +213,7 @@ function inputBoardCard({ t, layout, m }: Context, row: PlanRow): CardBody {
       const s = new Stage(page, b, flipFor(m.type, pin));
       const front = s.module(m);
       const p24 = s.strip(170, 2, "strip24", 5, "plc");
-      s.device(kind, [0, 80, 134, 126], [[162, 72]]);
-      s.caption(67, 221, g(t, `dev.${kind}`));
+      s.device(t, kind, [0, 80, 134], [[162, 72]]);
       const [input, output] = drawUnit(page, s.box(212, 118, 104, 58), [name], [
         { x: s.flip ? "right" : "left", y: 20, label: `IN${channel}` },
         { x: s.flip ? "left" : "right", y: 20, label: `OUT${channel}` },
@@ -258,12 +257,11 @@ function converterCard({ t, layout, m }: Context, row: PlanRow): CardBody {
         { x: far, y: 33, label: "PWM" },
       ]) as [P2, P2, P2];
       const mid = pwm[1] - b.y;
-      s.device(kind, [0, 58, 138, 148], [
+      s.device(t, kind, [0, 58, 138], [
         [164, 40],
         [164, mid],
         [194, mid],
       ]);
-      s.caption(69, 221, g(t, `dev.${kind}`));
       const fan = (dy: number, y: number): P2[] => [s.p(194, mid + dy), s.p(206, mid + dy), [s.x(218), y]];
       drawLead(page, [...fan(-3.4, out[1]), out], "signal", { end: true });
       drawLead(page, [...fan(3.4, gnd[1]), gnd], "minus", { end: true });
@@ -300,12 +298,11 @@ function dacCard({ t, m }: Context, row: PlanRow): CardBody {
       // The signal wire runs straight into its pin.
       const mid = Math.min(at[1] - b.y - 3.4, 202);
       ownPowerNote(s, t, 184, 4, 208);
-      s.device(kind, [0, 58, 138, 148], [
+      s.device(t, kind, [0, 58, 138], [
         [168, 40],
         [168, mid],
         [206, mid],
       ]);
-      s.caption(69, 221, g(t, `dev.${kind}`));
       const gnd = s.strip(250, 66, "stripGnd", 5, "plc", "bottom");
       const up = gnd.hole(1);
       drawLead(page, [s.p(206, mid - 3.4), [up[0], b.y + mid - 3.4], up], "minus", { end: true });
@@ -345,8 +342,7 @@ function loopCard({ t, m }: Context, row: PlanRow): CardBody {
       const ports = drawClip(page, s.x(284), b.y + clipY);
       if (s.flip) ports.reverse();
       const [a, c, d] = ports as [P2, P2, P2];
-      s.device(kind, [0, 88, 116, 118], [[142, 72]]);
-      s.caption(58, 221, g(t, `dev.${kind}`));
+      s.device(t, kind, [0, 88, 116], [[142, 72]]);
       s.caption(220, clipY + 20, g(t, "clip"), 72);
 
       const up = p24.hole(1);
@@ -373,7 +369,7 @@ function loopCard({ t, m }: Context, row: PlanRow): CardBody {
 }
 
 /** DS18B20 probe: all probes share the same three strips. */
-function probeCard({ t, m, stripCard }: Context, row: PlanRow): CardBody {
+function probeCard({ t, m, stripCard }: Context): CardBody {
   const e = ends(t);
   return {
     wires: [
@@ -399,12 +395,11 @@ function probeCard({ t, m, stripCard }: Context, row: PlanRow): CardBody {
       later(edge(data), 384, PI_BUS_PINS.owData.pin);
       later(edge(gnd), 392, PI_BUS_PINS.owGnd.pin);
 
-      s.device(deviceKind(row), [0, 52, 132, 154], [
+      s.device(t, "probe", [0, 52, 132], [
         [168, 34],
         [168, mid],
         [204, mid],
       ]);
-      s.caption(66, 221, g(t, "dev.probe"));
       const [h1, h2, h3] = [plus.hole(1), data.hole(1), gnd.hole(1)];
       drawLead(page, [s.p(204, mid - 3.6), [h1[0], b.y + mid - 3.6], h1], "low", { end: true });
       drawLead(page, [s.p(204, mid), [h2[0], b.y + mid], h2], "signal", { end: true });
@@ -424,14 +419,13 @@ export function piDeviceCards(t: Translate, plan: WiringPlan, m: PlanModule): Gu
     let body: CardBody;
     if (row.cls === "do") body = relayBoardCard(context, row);
     else if (row.cls === "di") body = inputBoardCard(context, row);
-    else if (row.cls === "rtd") body = probeCard(context, row);
+    else if (row.cls === "rtd") body = probeCard(context);
     else if (row.cls === "ai") body = loopCard(context, row);
     else body = slot ? converterCard(context, row) : dacCard(context, row);
     return {
       modules: [m.type === "onewire" ? PI.key : m.key, ...(slot ? [`${slot.kind}#${slot.board}`] : [])],
       title: row.signal.tag,
       subtitle: t(row.signal.labelKey, row.signal.labelParams),
-      badge: "",
       ...body,
     };
   });
@@ -493,7 +487,6 @@ function piStripsCard(t: Translate, used: ReadonlySet<StripKind>): GuideCard {
     modules: [PI.key],
     title: moduleName(PI),
     subtitle: g(t, "power.piStrips"),
-    badge: "",
     wires: list.map(({ pin, strip }) => ({ look: STRIPS[strip].look, from: pinEnd(t, PI, pin), to: ends(t).strip(strip) })),
     draw: (page, b) => {
       const s = new Stage(page, b, false);
@@ -521,7 +514,6 @@ function pullupCard(t: Translate): GuideCard {
     modules: [PI.key],
     title: g(t, "section.probes"),
     subtitle: g(t, "power.pullup"),
-    badge: "",
     wires: [
       { look: "signal", from: e.strip("strip33"), to: { ...e.strip("stripData"), where: g(t, "viaResistor", { ohm: "4.7 kΩ" }) } },
     ],
@@ -555,7 +547,6 @@ function breakoutCard(t: Translate, m: PlanModule): GuideCard {
     modules: [m.key],
     title: moduleName(m),
     subtitle: g(t, "power.board"),
-    badge: "",
     wires: fanWires(t, m, list),
     // Every MCP4728 leaves the factory with the same address.
     ...(m.type === "mcp4728" && index > 1 ? { note: g(t, "power.dacAddress", { address: m.address }) } : {}),
@@ -583,7 +574,6 @@ function expanderCards(t: Translate, m: PlanModule): GuideCard[] {
     modules: [m.key],
     title: moduleName(m),
     subtitle: g(t, key),
-    badge: "",
     wires: fanWires(t, m, list),
     draw: (page, b) => {
       const s = new Stage(page, b, flip);
@@ -606,7 +596,6 @@ function relaySupplyCard(t: Translate, layout: PiLayout, n: number): GuideCard {
     modules: pin ? [PI.key, `relay#${n}`] : [`relay#${n}`],
     title: name,
     subtitle: g(t, "power.relayBoard"),
-    badge: "",
     wires: [
       { look: "low", from: terminal("pin", name, "VCC"), to: pin ? pinEnd(t, PI, pin) : terminal("screw", extra, "+") },
       { look: "minus", from: terminal("pin", name, "GND"), to: e.strip("stripGnd") },
@@ -660,7 +649,6 @@ function feedCard(
     modules: names.map((_, i) => `${kind}#${i + 1}`),
     title: names.length > 1 ? `${base} 1–${names.length}` : base,
     subtitle: g(t, kind === "input" ? "power.inputBoard" : "power.converter"),
-    badge: "",
     wires: ports.map(({ label, strip, end }) => ({
       look: STRIPS[strip].look,
       from: ends(t).strip(strip),
@@ -694,7 +682,6 @@ function linkCard(t: Translate): GuideCard {
     modules: [],
     title: g(t, "power.link"),
     subtitle: g(t, "power.linkSub"),
-    badge: "",
     wires: [{ look: "minus", from: e.strip("stripGnd"), to: e.strip0() }],
     note: g(t, "power.linkNote"),
     draw: (page, b) => {
