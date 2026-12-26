@@ -50,6 +50,14 @@ import {
   type BioreactorPiping,
   type VesselShapeId,
 } from "../../../lib/bioreactorGeometry";
+import {
+  ALARM_RULES,
+  type AlarmRule,
+} from "../../../../../supabase/functions/_shared/alarmRules.ts";
+import {
+  getPlantAlarmRules,
+  PLANT_ALARM_RULES_CHANGED_EVENT,
+} from "../../../lib/alarms";
 import { notifyDeviceUpdated } from "../../../lib/deviceEvents";
 import {
   canAdminDevice,
@@ -694,6 +702,38 @@ function BlueprintInner({
     snap: PipeSensorSnapTarget;
     sensorKind: PortSensorKind;
   } | null>(null);
+  const [alarmRules, setAlarmRules] =
+    useState<readonly AlarmRule[]>(ALARM_RULES);
+
+  useEffect(() => {
+    let cancelled = false;
+    const refreshRules = () => {
+      if (!plantId) {
+        setAlarmRules(ALARM_RULES);
+        return;
+      }
+      getPlantAlarmRules(plantId)
+        .then((next) => {
+          if (!cancelled) setAlarmRules(next);
+        })
+        .catch(() => {
+          if (!cancelled) setAlarmRules(ALARM_RULES);
+        });
+    };
+    refreshRules();
+    const onRulesChanged = (e: Event) => {
+      const pid = (e as CustomEvent<{ plantId?: string }>).detail?.plantId;
+      if (!pid || pid === plantId) refreshRules();
+    };
+    window.addEventListener(PLANT_ALARM_RULES_CHANGED_EVENT, onRulesChanged);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(
+        PLANT_ALARM_RULES_CHANGED_EVENT,
+        onRulesChanged,
+      );
+    };
+  }, [plantId]);
   const sensorSnapPreviewRef = useRef<{
     snap: PipeSensorSnapTarget;
     sensorKind: PortSensorKind;
@@ -2704,6 +2744,7 @@ function BlueprintInner({
       reportAirMode,
       airCompressorModes,
       sensorDropEdgeId: sensorSnapPreview?.snap.edgeId ?? null,
+      alarmRules,
       push,
     }),
     [
@@ -2737,6 +2778,7 @@ function BlueprintInner({
       reportAirMode,
       airCompressorModes,
       sensorSnapPreview?.snap.edgeId,
+      alarmRules,
       push,
     ],
   );

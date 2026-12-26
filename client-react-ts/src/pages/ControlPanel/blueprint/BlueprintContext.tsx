@@ -12,6 +12,7 @@ import type {
   ThermalLoopField,
 } from "../../../lib/thermalLoopColor";
 import type { ThermalLoopLayout } from "../../../lib/thermalLoopTopology";
+import type { AlarmRule } from "../../../../../supabase/functions/_shared/alarmRules.ts";
 import type { AppUser } from "../../../lib/user";
 import type { CanvasLayerVisibility } from "./canvasLayers";
 
@@ -81,6 +82,8 @@ export type BlueprintContextValue = {
   airCompressorModes: Map<string, boolean>;
   /** Edge currently targeted while dragging an inline pipe sensor over a pipe. */
   sensorDropEdgeId: string | null;
+  /** Active plant's resolved alarm thresholds. */
+  alarmRules: readonly AlarmRule[];
   push: PushToast;
 };
 

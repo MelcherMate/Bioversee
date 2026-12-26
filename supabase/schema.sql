@@ -5393,6 +5393,64 @@ revoke all on function public.save_alarm_webhook(uuid, text, text, boolean, uuid
 revoke all on function public.delete_alarm_webhook(uuid) from public, anon;
 revoke all on function public.test_alarm_webhook(uuid) from public, anon;
 
+-- Per-plant alarm limit overrides (JSON map keyed by alarm rule kind).
+alter table public.plants
+  add column if not exists alarm_rules jsonb not null default '{}'::jsonb;
+
+create or replace function public.get_plant_alarm_rules(p_plant_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_rules jsonb;
+begin
+  if auth.uid() is null or not public.user_is_plant_member(p_plant_id) then
+    raise exception 'Not authorized to view plant alarm limits';
+  end if;
+  select coalesce(p.alarm_rules, '{}'::jsonb)
+  into v_rules
+  from public.plants p
+  where p.id = p_plant_id;
+  return coalesce(v_rules, '{}'::jsonb);
+end;
+$$;
+
+create or replace function public.save_plant_alarm_rules(
+  p_plant_id uuid,
+  p_rules jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_clean jsonb := case
+    when p_rules is not null and jsonb_typeof(p_rules) = 'object' then p_rules
+    else '{}'::jsonb
+  end;
+  v_saved jsonb;
+begin
+  if auth.uid() is null or not public.user_can_admin_plant(p_plant_id) then
+    raise exception 'Only plant owners and admins can change alarm limits';
+  end if;
+  update public.plants
+  set alarm_rules = v_clean
+  where id = p_plant_id
+  returning alarm_rules into v_saved;
+  if not found then
+    raise exception 'Plant not found';
+  end if;
+  return coalesce(v_saved, '{}'::jsonb);
+end;
+$$;
+
+revoke all on function public.get_plant_alarm_rules(uuid) from public, anon;
+revoke all on function public.save_plant_alarm_rules(uuid, jsonb) from public, anon;
+
 grant execute on function public.list_plant_alarms(uuid) to authenticated;
 grant execute on function public.acknowledge_alarm(uuid) to authenticated;
 grant execute on function public.get_alarm_policy() to authenticated;
@@ -5400,6 +5458,8 @@ grant execute on function public.list_alarm_webhooks(uuid) to authenticated;
 grant execute on function public.save_alarm_webhook(uuid, text, text, boolean, uuid) to authenticated;
 grant execute on function public.delete_alarm_webhook(uuid) to authenticated;
 grant execute on function public.test_alarm_webhook(uuid) to authenticated;
+grant execute on function public.get_plant_alarm_rules(uuid) to authenticated;
+grant execute on function public.save_plant_alarm_rules(uuid, jsonb) to authenticated;
 -- ===========================================================================
 -- PLC tag sync: a unit's new tag reaches the controllers by itself
 -- ===========================================================================

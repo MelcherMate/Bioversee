@@ -26,6 +26,8 @@ export type AlarmChannel = "tmp" | "water_level" | "temperature" | "ph" | "turbi
 export type AlarmRule = {
   kind: ProcessAlarmKind;
   channel: AlarmChannel;
+  /** False disables this rule for the plant (default true). */
+  enabled?: boolean;
   /** Alarm above this value. */
   high?: number;
   /** Danger above this value. */
@@ -41,6 +43,20 @@ export type AlarmRule = {
   /** Readings at or below this are not judged (no probe, empty reading). */
   ignoreAtOrBelow?: number;
 };
+
+export type PlantAlarmRuleOverride = {
+  enabled?: boolean;
+  high?: number | null;
+  highHigh?: number | null;
+  low?: number | null;
+  lowLow?: number | null;
+  clearHigh?: number | null;
+  clearLow?: number | null;
+};
+
+export type PlantAlarmRulesMap = Partial<
+  Record<ProcessAlarmKind, PlantAlarmRuleOverride>
+>;
 
 /** The limits, in the order the dashboard lists them. */
 export const ALARM_RULES: readonly AlarmRule[] = [
@@ -77,6 +93,215 @@ export const ALARM_UNITS: Record<AlarmChannel, string> = {
   ph: "pH",
   turbidity: "NTU",
 };
+
+function mergeNumField(
+  overrideVal: unknown,
+  fallback: number | undefined,
+): number | undefined {
+  if (overrideVal === null) return undefined;
+  if (typeof overrideVal === "number" && Number.isFinite(overrideVal)) {
+    return overrideVal;
+  }
+  return fallback;
+}
+
+/**
+ * Merges a plant's stored `alarm_rules` JSON overrides onto `ALARM_RULES`,
+ * keeping safe deadband bounds even if partial overrides were stored.
+ */
+export function resolveAlarmRules(rawOverrides?: unknown): AlarmRule[] {
+  const map =
+    rawOverrides && typeof rawOverrides === "object" && !Array.isArray(rawOverrides)
+      ? (rawOverrides as Record<string, unknown>)
+      : null;
+  return ALARM_RULES.map((base) => {
+    const raw = map?.[base.kind];
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return { ...base, enabled: base.enabled !== false };
+    }
+    const ov = raw as Record<string, unknown>;
+    const enabled = typeof ov.enabled === "boolean" ? ov.enabled : true;
+    const high = mergeNumField(ov.high, base.high);
+    const highHigh =
+      high !== undefined ? mergeNumField(ov.highHigh, base.highHigh) : undefined;
+    const low = mergeNumField(ov.low, base.low);
+    const lowLow =
+      low !== undefined ? mergeNumField(ov.lowLow, base.lowLow) : undefined;
+    let clearHigh =
+      high !== undefined ? mergeNumField(ov.clearHigh, base.clearHigh) : undefined;
+    let clearLow =
+      low !== undefined ? mergeNumField(ov.clearLow, base.clearLow) : undefined;
+
+    if (high !== undefined && clearHigh !== undefined && clearHigh > high) {
+      clearHigh = high;
+    }
+    if (low !== undefined && clearLow !== undefined && clearLow < low) {
+      clearLow = low;
+    }
+    if (
+      highHigh !== undefined &&
+      high !== undefined &&
+      highHigh < high
+    ) {
+      return {
+        ...base,
+        enabled,
+        high,
+        highHigh: high,
+        low,
+        lowLow,
+        clearHigh,
+        clearLow,
+      };
+    }
+    if (lowLow !== undefined && low !== undefined && lowLow > low) {
+      return {
+        ...base,
+        enabled,
+        high,
+        highHigh,
+        low,
+        lowLow: low,
+        clearHigh,
+        clearLow,
+      };
+    }
+
+    return {
+      ...base,
+      enabled,
+      high,
+      highHigh,
+      low,
+      lowLow,
+      clearHigh,
+      clearLow,
+    };
+  });
+}
+
+function sameOptNum(a: number | undefined, b: number | undefined): boolean {
+  if (a === undefined && b === undefined) return true;
+  if (a === undefined || b === undefined) return false;
+  return Math.abs(a - b) < 1e-6;
+}
+
+export function areAlarmRulesDefault(rules: readonly AlarmRule[]): boolean {
+  if (rules.length !== ALARM_RULES.length) return false;
+  for (const base of ALARM_RULES) {
+    const cur = rules.find((r) => r.kind === base.kind);
+    if (!cur) return false;
+    if ((cur.enabled !== false) !== (base.enabled !== false)) return false;
+    if (
+      !sameOptNum(cur.high, base.high) ||
+      !sameOptNum(cur.highHigh, base.highHigh) ||
+      !sameOptNum(cur.low, base.low) ||
+      !sameOptNum(cur.lowLow, base.lowLow) ||
+      !sameOptNum(cur.clearHigh, base.clearHigh) ||
+      !sameOptNum(cur.clearLow, base.clearLow)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Compact JSON payload stored in `plants.alarm_rules`. */
+export function alarmRulesToOverrides(
+  rules: readonly AlarmRule[],
+): PlantAlarmRulesMap {
+  const out: PlantAlarmRulesMap = {};
+  for (const base of ALARM_RULES) {
+    const cur = rules.find((r) => r.kind === base.kind);
+    if (!cur) continue;
+    const encode = (
+      val: number | undefined,
+      def: number | undefined,
+    ): number | null | undefined => {
+      if (sameOptNum(val, def)) return undefined;
+      return val === undefined ? null : val;
+    };
+    const patch: PlantAlarmRuleOverride = {};
+    if (cur.enabled === false) patch.enabled = false;
+    const high = encode(cur.high, base.high);
+    const highHigh = encode(cur.highHigh, base.highHigh);
+    const low = encode(cur.low, base.low);
+    const lowLow = encode(cur.lowLow, base.lowLow);
+    const clearHigh = encode(cur.clearHigh, base.clearHigh);
+    const clearLow = encode(cur.clearLow, base.clearLow);
+    if (high !== undefined) patch.high = high;
+    if (highHigh !== undefined) patch.highHigh = highHigh;
+    if (low !== undefined) patch.low = low;
+    if (lowLow !== undefined) patch.lowLow = lowLow;
+    if (clearHigh !== undefined) patch.clearHigh = clearHigh;
+    if (clearLow !== undefined) patch.clearLow = clearLow;
+    if (Object.keys(patch).length > 0) {
+      out[base.kind] = patch;
+    }
+  }
+  return out;
+}
+
+export type AlarmRuleValidationIssue =
+  | "missing_limit"
+  | "band_inverted"
+  | "danger_high_below_caution"
+  | "danger_low_above_caution"
+  | "clear_high_above_caution"
+  | "clear_low_below_caution"
+  | "clear_band_inverted";
+
+export function validateAlarmRule(
+  rule: AlarmRule,
+): AlarmRuleValidationIssue | null {
+  if (rule.enabled === false) return null;
+  if (rule.high === undefined && rule.low === undefined) {
+    return "missing_limit";
+  }
+  if (
+    rule.low !== undefined &&
+    rule.high !== undefined &&
+    rule.low >= rule.high
+  ) {
+    return "band_inverted";
+  }
+  if (
+    rule.high !== undefined &&
+    rule.highHigh !== undefined &&
+    rule.highHigh < rule.high
+  ) {
+    return "danger_high_below_caution";
+  }
+  if (
+    rule.low !== undefined &&
+    rule.lowLow !== undefined &&
+    rule.lowLow > rule.low
+  ) {
+    return "danger_low_above_caution";
+  }
+  if (
+    rule.high !== undefined &&
+    rule.clearHigh !== undefined &&
+    rule.clearHigh > rule.high
+  ) {
+    return "clear_high_above_caution";
+  }
+  if (
+    rule.low !== undefined &&
+    rule.clearLow !== undefined &&
+    rule.clearLow < rule.low
+  ) {
+    return "clear_low_below_caution";
+  }
+  if (
+    rule.clearLow !== undefined &&
+    rule.clearHigh !== undefined &&
+    rule.clearLow > rule.clearHigh
+  ) {
+    return "clear_band_inverted";
+  }
+  return null;
+}
 
 const SEVERITY_RANK: Record<AlarmSeverity, number> = { caution: 1, warning: 2, danger: 3 };
 
@@ -126,6 +351,9 @@ export function formatAlarmValue(channel: AlarmChannel, value: number): string {
 export type RuleResult = { raise: boolean; clear: boolean; severity: AlarmSeverity };
 
 export function checkRule(rule: AlarmRule, value: number): RuleResult {
+  if (rule.enabled === false) {
+    return { raise: false, clear: true, severity: "caution" };
+  }
   if (rule.ignoreAtOrBelow !== undefined && value <= rule.ignoreAtOrBelow) {
     return { raise: false, clear: false, severity: "caution" };
   }
@@ -151,13 +379,17 @@ export type AlarmCheck = RuleResult & {
 };
 
 /** Every limit check for one reading (none when the stream has no limits). */
-export function checkSignal(name: string, value: number): AlarmCheck[] {
+export function checkSignal(
+  name: string,
+  value: number,
+  rules: readonly AlarmRule[] = ALARM_RULES,
+): AlarmCheck[] {
   if (!Number.isFinite(value)) return [];
   const channel = alarmChannel(name);
   if (!channel) return [];
   const port = portOf(name);
   const label = formatAlarmValue(channel, value) + (port !== null ? ` · N${port}` : "");
-  return ALARM_RULES.filter((r) => r.channel === channel).map((rule) => ({
+  return rules.filter((r) => r.channel === channel).map((rule) => ({
     ...checkRule(rule, value),
     kind: rule.kind,
     signal: name,
@@ -189,10 +421,11 @@ export function buildAlarmSamples(
   readings: readonly AlarmReading[],
   nowMs: number,
   maxAgeMs = 15 * 60 * 1000,
+  rules: readonly AlarmRule[] = ALARM_RULES,
 ): AlarmSample[] {
   const latest = new Map<string, { value: number; at: number }>();
   for (const r of readings) {
-    const name = typeof r?.name === "string" ? r.name.trim() : "";
+    const name = typeof r?.name === "string" ? r?.name.trim() : "";
     const value = Number(r?.value);
     if (!name || !Number.isFinite(value) || !alarmChannel(name)) continue;
     const parsed = typeof r.created_at === "string" ? Date.parse(r.created_at) : NaN;
@@ -203,7 +436,7 @@ export function buildAlarmSamples(
   }
   const samples: AlarmSample[] = [];
   for (const [name, { value }] of latest) {
-    for (const c of checkSignal(name, value)) {
+    for (const c of checkSignal(name, value, rules)) {
       samples.push({
         kind: c.kind,
         signal: c.signal,

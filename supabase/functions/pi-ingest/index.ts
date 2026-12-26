@@ -27,7 +27,12 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { dispatchAlarmDeliveries, type AlarmDb } from "../_shared/alarmDispatch.ts";
-import { buildAlarmSamples } from "../_shared/alarmRules.ts";
+import {
+  ALARM_RULES,
+  buildAlarmSamples,
+  resolveAlarmRules,
+  type AlarmRule,
+} from "../_shared/alarmRules.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -254,6 +259,50 @@ declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | unde
 
 /** Set once ingest_alarm_samples is missing (alarms.sql not run yet). */
 let alarmsMissing = false;
+/** Short TTL cache of resolved per-plant alarm rules by deviceId. */
+const deviceAlarmRulesCache = new Map<
+  string,
+  { rules: readonly AlarmRule[]; expiresAt: number }
+>();
+
+async function loadDeviceAlarmRules(
+  // deno-lint-ignore no-explicit-any
+  db: any,
+  deviceId: string,
+): Promise<readonly AlarmRule[]> {
+  const now = Date.now();
+  const hit = deviceAlarmRulesCache.get(deviceId);
+  if (hit && hit.expiresAt > now) return hit.rules;
+  try {
+    const { data: dev } = await db
+      .from("devices")
+      .select("plant_id")
+      .eq("id", deviceId)
+      .maybeSingle();
+    const plantId = (dev as { plant_id?: string | null } | null)?.plant_id;
+    if (plantId) {
+      const { data: plant, error } = await db
+        .from("plants")
+        .select("alarm_rules")
+        .eq("id", plantId)
+        .maybeSingle();
+      if (!error) {
+        const rules = resolveAlarmRules(
+          (plant as { alarm_rules?: unknown } | null)?.alarm_rules,
+        );
+        deviceAlarmRulesCache.set(deviceId, { rules, expiresAt: now + 30_000 });
+        return rules;
+      }
+    }
+  } catch {
+    /* fall back to factory rules */
+  }
+  deviceAlarmRulesCache.set(deviceId, {
+    rules: ALARM_RULES,
+    expiresAt: now + 30_000,
+  });
+  return ALARM_RULES;
+}
 
 /**
  * Checks the newest readings of one unit against the alarm limits. New
@@ -266,7 +315,8 @@ async function checkAlarms(
   rawReadings: unknown,
 ): Promise<void> {
   if (alarmsMissing || !Array.isArray(rawReadings)) return;
-  const samples = buildAlarmSamples(rawReadings, Date.now());
+  const rules = await loadDeviceAlarmRules(db, deviceId);
+  const samples = buildAlarmSamples(rawReadings, Date.now(), undefined, rules);
   if (!samples.length) return;
   try {
     const { data, error } = await db.rpc("ingest_alarm_samples", {

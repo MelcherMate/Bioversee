@@ -76,7 +76,11 @@ import {
   type PortSensorKind,
 } from "../../../lib/reactorPorts";
 import { supabase } from "../../../lib/supabase";
-import { checkSignal } from "../../../../../supabase/functions/_shared/alarmRules.ts";
+import {
+  ALARM_RULES,
+  checkSignal,
+  type AlarmRule,
+} from "../../../../../supabase/functions/_shared/alarmRules.ts";
 import { fittingStepKey } from "../../../lib/plantFlow";
 import type { PlantTransferSnapshot } from "../../../lib/plantTransferJobs";
 import {
@@ -1071,7 +1075,8 @@ const stopDockEvent = (event: SyntheticEvent) => event.stopPropagation();
 function useInlineSensorReading(
   deviceId: string,
   sensorKind: PortSensorKind,
-  enabled: boolean
+  enabled: boolean,
+  alarmRules: readonly AlarmRule[] = ALARM_RULES
 ): { value: number | null; alarm: boolean } {
   const [value, setValue] = useState<number | null>(null);
 
@@ -1143,8 +1148,8 @@ function useInlineSensorReading(
 
   const alarm = useMemo(() => {
     if (value == null || !Number.isFinite(value)) return false;
-    return checkSignal(sensorKind, value).some((c) => c.raise);
-  }, [sensorKind, value]);
+    return checkSignal(sensorKind, value, alarmRules).some((c) => c.raise);
+  }, [sensorKind, value, alarmRules]);
 
   return { value, alarm };
 }
@@ -1168,6 +1173,7 @@ export default function PipeFittingNode({
     jacketUtilToReactor,
     doseUtilityModes,
     airCompressorModes,
+    alarmRules,
     alignNode,
     openAssignTag,
   } = useBlueprint();
@@ -1314,7 +1320,8 @@ export default function PipeFittingNode({
   const { value: liveSensorValue, alarm: sensorAlarm } = useInlineSensorReading(
     id,
     sensorKind,
-    isSensor
+    isSensor,
+    alarmRules
   );
   const liveValueLabel =
     isSensor && liveSensorValue != null

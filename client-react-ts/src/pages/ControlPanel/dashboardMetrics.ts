@@ -35,6 +35,7 @@ import type { PlantAlarm } from "../../lib/alarms";
 import {
   ALARM_RULES,
   checkSignal,
+  type AlarmRule,
   type ProcessAlarmKind,
 } from "../../../../supabase/functions/_shared/alarmRules.ts";
 
@@ -278,12 +279,13 @@ const RULE_ORDER = new Map<string, number>(
  */
 export function evaluateUnitAlerts(
   device: AccessibleDevice,
-  snapshot: DeviceCardSnapshot | undefined
+  snapshot: DeviceCardSnapshot | undefined,
+  alarmRules: readonly AlarmRule[] = ALARM_RULES,
 ): ProcessAlert[] {
   const tag = deviceDisplayTag(device);
   const alerts: ProcessAlert[] = [];
   for (const [name, value] of latestPerStream(snapshot)) {
-    for (const check of checkSignal(name, value)) {
+    for (const check of checkSignal(name, value, alarmRules)) {
       if (!check.raise) continue;
       alerts.push({
         id: `${device.id}-${check.kind}-${name}`,
@@ -505,6 +507,7 @@ export function evaluatePlantDiagnostics(
   unitControllers: PlantControllerRow[],
   snapById: Map<string, DeviceCardSnapshot>,
   serverAlarms: PlantAlarm[] | null = null,
+  alarmRules: readonly AlarmRule[] = ALARM_RULES,
 ): PlantDiagnostic[] {
   const diagnostics: PlantDiagnostic[] = [];
   const coveredByPlan = new Set<string>();
@@ -610,6 +613,7 @@ export function evaluatePlantDiagnostics(
       const unitAlerts = evaluateUnitAlerts(
         row.device,
         snapById.get(row.device.id),
+        alarmRules,
       );
       for (const alert of unitAlerts) {
         diagnostics.push({

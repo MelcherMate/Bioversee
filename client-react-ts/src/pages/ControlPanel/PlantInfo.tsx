@@ -6,7 +6,6 @@ import {
   CloseCircleOutline,
   GitNetworkOutline,
   InformationCircleOutline,
-  NotificationsOutline,
   PeopleOutline,
   WarningOutline,
 } from "react-ionicons";
@@ -46,7 +45,6 @@ type PlantInfoProps = {
   onInspectDiagnostic: (diagnostic: PlantDiagnostic) => void;
   /** Acknowledge a server alarm. */
   onAckAlarm: (alarmId: string) => Promise<void>;
-  onOpenAlarmSettings: () => void;
 };
 
 function formatLiters(liters: number): string {
@@ -67,7 +65,6 @@ export default function PlantInfo({
   onOpenBlueprint,
   onInspectDiagnostic,
   onAckAlarm,
-  onOpenAlarmSettings,
 }: PlantInfoProps) {
   const { t } = useTranslation();
   const [ackBusy, setAckBusy] = useState<string | null>(null);
@@ -99,18 +96,6 @@ export default function PlantInfo({
     count: diagnostics.filter((d) => d.severity === level).length,
   })).filter((c) => c.count > 0);
   const healthClass = levelCounts[0] ? `is-${levelCounts[0].level}` : "is-nominal";
-
-  const settingsButton = (
-    <button
-      type="button"
-      className="cp-diag-settings"
-      title={t("alarms.settings")}
-      aria-label={t("alarms.settings")}
-      onClick={onOpenAlarmSettings}
-    >
-      <NotificationsOutline color="currentColor" height="13px" width="13px" />
-    </button>
-  );
 
   return (
     <section
@@ -155,29 +140,50 @@ export default function PlantInfo({
         }`}
       >
         <div className="cp-kpi">
-          <span className="cp-kpi__label">{t("controlPanel.dashKpiUnits")}</span>
-          <span className="cp-kpi__value">
-            {liveCount}
-            <span className="cp-kpi__muted"> / {processUnits.length}</span>
-          </span>
-          <span className="cp-kpi__sub">
-            {inlineUnits > 0
-              ? t("controlPanel.dashInlineCount", { count: inlineUnits })
-              : t("controlPanel.dashOnlineNow")}
-          </span>
+          <div className="cp-kpi__head">
+            <span className="cp-kpi__label">
+              {t("controlPanel.dashKpiUnits")}
+            </span>
+          </div>
+          <div className="cp-kpi__value">
+            <span>{liveCount}</span>
+            <span className="cp-kpi__sep" aria-hidden>
+              /
+            </span>
+            <span className="cp-kpi__muted">{processUnits.length}</span>
+          </div>
+          <div className="cp-kpi__foot">
+            <span className="cp-kpi__sub">
+              {inlineUnits > 0
+                ? t("controlPanel.dashInlineCount", { count: inlineUnits })
+                : t("controlPanel.dashOnlineNow")}
+            </span>
+          </div>
         </div>
 
         <div className="cp-kpi">
-          <span className="cp-kpi__label">{t("controlPanel.dashKpiHoldup")}</span>
-          <span className="cp-kpi__value">
-            {formatLiters(totalHoldUpL)}
-            <span className="cp-kpi__muted"> / {formatLiters(totalCapacityL)}</span>
-          </span>
-          <div className="cp-kpi__bar" aria-hidden>
-            <div
-              className="cp-kpi__bar-fill"
-              style={{ width: `${holdupPct}%` }}
-            />
+          <div className="cp-kpi__head">
+            <span className="cp-kpi__label">
+              {t("controlPanel.dashKpiHoldup")}
+            </span>
+          </div>
+          <div className="cp-kpi__value">
+            <span>{formatLiters(totalHoldUpL)}</span>
+            <span className="cp-kpi__sep" aria-hidden>
+              /
+            </span>
+            <span className="cp-kpi__muted">
+              {formatLiters(totalCapacityL)}
+            </span>
+          </div>
+          <div className="cp-kpi__foot cp-kpi__foot--bar">
+            <div className="cp-kpi__bar" aria-hidden>
+              <div
+                className="cp-kpi__bar-fill"
+                style={{ width: `${holdupPct}%` }}
+              />
+            </div>
+            <span className="cp-kpi__pct">{holdupPct}%</span>
           </div>
         </div>
 
@@ -192,19 +198,22 @@ export default function PlantInfo({
                 <span className="cp-kpi__label">
                   {t("controlPanel.dashKpiHealth")}
                 </span>
-                {settingsButton}
               </div>
-              <span className="cp-kpi__value cp-kpi__health">
-                <CheckmarkCircleOutline
-                  color="currentColor"
-                  height="18px"
-                  width="18px"
-                />
+              <div className="cp-kpi__value cp-kpi__health">
+                <span className="cp-kpi__health-icon" aria-hidden>
+                  <CheckmarkCircleOutline
+                    color="currentColor"
+                    height="19px"
+                    width="19px"
+                  />
+                </span>
                 <span>{t("controlPanel.dashNominal")}</span>
-              </span>
-              <span className="cp-kpi__sub">
-                {t("controlPanel.dashWithinBands")}
-              </span>
+              </div>
+              <div className="cp-kpi__foot">
+                <span className="cp-kpi__sub">
+                  {t("controlPanel.dashWithinBands")}
+                </span>
+              </div>
             </>
           ) : (
             <>
@@ -217,13 +226,14 @@ export default function PlantInfo({
                     const Icon = LEVEL_ICON[level];
                     return (
                       <span key={level} className={`cp-diag-count is-${level}`}>
-                        <Icon color="currentColor" height="12px" width="12px" />
+                        <span className="cp-diag-count__icon" aria-hidden>
+                          <Icon color="currentColor" height="12px" width="12px" />
+                        </span>
                         <span>{t(`controlPanel.diagLevel.${level}`)}</span>
                         <span className="cp-diag-count__n">{count}</span>
                       </span>
                     );
                   })}
-                  {settingsButton}
                 </div>
               </div>
               <div className="cp-diag-list">
@@ -292,11 +302,19 @@ export default function PlantInfo({
         </div>
 
         <div className="cp-kpi">
-          <span className="cp-kpi__label">{t("controlPanel.dashKpiLines")}</span>
-          <span className="cp-kpi__value">{connections.length}</span>
-          <span className="cp-kpi__sub">
-            {t("controlPanel.dashProcessStreams")}
-          </span>
+          <div className="cp-kpi__head">
+            <span className="cp-kpi__label">
+              {t("controlPanel.dashKpiLines")}
+            </span>
+          </div>
+          <div className="cp-kpi__value">
+            <span>{connections.length}</span>
+          </div>
+          <div className="cp-kpi__foot">
+            <span className="cp-kpi__sub">
+              {t("controlPanel.dashProcessStreams")}
+            </span>
+          </div>
         </div>
       </div>
     </section>

@@ -68,6 +68,7 @@ export type Database = {
           id: string;
           owner_id: string;
           name: string;
+          alarm_rules: Json;
           created_at: string;
           updated_at: string;
         };
@@ -75,6 +76,7 @@ export type Database = {
           id?: string;
           owner_id: string;
           name: string;
+          alarm_rules?: Json;
           created_at?: string;
           updated_at?: string;
         };
@@ -82,6 +84,7 @@ export type Database = {
           id?: string;
           owner_id?: string;
           name?: string;
+          alarm_rules?: Json;
           created_at?: string;
           updated_at?: string;
         };
@@ -832,6 +835,14 @@ export type Database = {
       test_alarm_webhook: {
         Args: { p_id: string };
         Returns: string;
+      };
+      get_plant_alarm_rules: {
+        Args: { p_plant_id: string };
+        Returns: Json;
+      };
+      save_plant_alarm_rules: {
+        Args: { p_plant_id: string; p_rules: Json };
+        Returns: Json;
       };
     };
     Enums: {

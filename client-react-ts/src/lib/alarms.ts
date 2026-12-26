@@ -2,8 +2,16 @@
  * Server-side alarms (supabase/changes/alarms.sql): open alarms of a plant,
  * acknowledge (ACK), the alarm policy, and plant webhooks.
  */
-import type { AlarmKind, AlarmSeverity } from "../../../supabase/functions/_shared/alarmRules.ts";
+import {
+  alarmRulesToOverrides,
+  resolveAlarmRules,
+  type AlarmKind,
+  type AlarmRule,
+  type AlarmSeverity,
+} from "../../../supabase/functions/_shared/alarmRules.ts";
 import { supabase } from "./supabase";
+
+export const PLANT_ALARM_RULES_CHANGED_EVENT = "bv:plant-alarm-rules-changed";
 
 export type PlantAlarm = {
   id: string;
@@ -49,8 +57,86 @@ export function isAlarmsMissing(error: unknown): boolean {
   return (
     e.code === "PGRST202" ||
     e.code === "42883" ||
-    /list_plant_alarms|could not find the function/i.test(e.message ?? "")
+    e.code === "42703" ||
+    /list_plant_alarms|get_plant_alarm_rules|save_plant_alarm_rules|could not find the function/i.test(
+      e.message ?? "",
+    )
   );
+}
+
+function localRulesStorageKey(plantId: string): string {
+  return `bv:plant-alarm-rules:${plantId}`;
+}
+
+function readCachedPlantRuleOverrides(plantId: string): unknown {
+  if (typeof window === "undefined" || !plantId) return null;
+  try {
+    const raw = window.localStorage.getItem(localRulesStorageKey(plantId));
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedPlantRuleOverrides(plantId: string, overrides: unknown): void {
+  if (typeof window === "undefined" || !plantId) return;
+  try {
+    const empty =
+      !overrides ||
+      typeof overrides !== "object" ||
+      Object.keys(overrides as Record<string, unknown>).length === 0;
+    if (empty) {
+      window.localStorage.removeItem(localRulesStorageKey(plantId));
+    } else {
+      window.localStorage.setItem(
+        localRulesStorageKey(plantId),
+        JSON.stringify(overrides),
+      );
+    }
+  } catch {
+    /* ignore storage quota errors */
+  }
+}
+
+/** Resolved alarm rules for a plant (merges per-plant overrides onto defaults). */
+export async function getPlantAlarmRules(plantId: string): Promise<AlarmRule[]> {
+  if (!plantId) return resolveAlarmRules(null);
+  const { data, error } = await supabase.rpc("get_plant_alarm_rules", {
+    p_plant_id: plantId,
+  });
+  if (!error) {
+    writeCachedPlantRuleOverrides(plantId, data);
+    return resolveAlarmRules(data);
+  }
+  if (!isAlarmsMissing(error)) throw error;
+  return resolveAlarmRules(readCachedPlantRuleOverrides(plantId));
+}
+
+/** Saves a plant's custom alarm thresholds (owners & admins). */
+export async function savePlantAlarmRules(
+  plantId: string,
+  rules: readonly AlarmRule[],
+): Promise<AlarmRule[]> {
+  const overrides = alarmRulesToOverrides(rules);
+  const resolved = resolveAlarmRules(overrides);
+  const { data, error } = await supabase.rpc("save_plant_alarm_rules", {
+    p_plant_id: plantId,
+    p_rules: overrides,
+  });
+  if (error) {
+    if (!isAlarmsMissing(error)) throw error;
+    writeCachedPlantRuleOverrides(plantId, overrides);
+  } else {
+    writeCachedPlantRuleOverrides(plantId, data ?? overrides);
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent(PLANT_ALARM_RULES_CHANGED_EVENT, {
+        detail: { plantId },
+      }),
+    );
+  }
+  return error ? resolved : resolveAlarmRules(data ?? overrides);
 }
 
 /** Open (raised) alarms of the plant's units, newest first. Null: alarms not installed. */

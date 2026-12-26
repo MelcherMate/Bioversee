@@ -3,8 +3,13 @@ import { useTranslation } from "react-i18next";
 import {
   ArrowForwardOutline,
   HardwareChipOutline,
+  NotificationsOutline,
   PulseOutline,
 } from "react-ionicons";
+import {
+  ALARM_RULES,
+  type AlarmRule,
+} from "../../../../supabase/functions/_shared/alarmRules.ts";
 import SegmentedControl from "../../components/SegmentedControl";
 import DeviceSettingsPanel from "../../components/DeviceSettingsPanel";
 import SharePanel from "../../components/SharePanel";
@@ -22,6 +27,7 @@ import {
 } from "../../lib/edgeController";
 import {
   acknowledgeAlarm,
+  getPlantAlarmRules,
   listPlantAlarms,
   type PlantAlarm,
 } from "../../lib/alarms";
@@ -35,7 +41,7 @@ import { subscribePlcLive, type PlcLiveSnapshot } from "../../lib/plcLive";
 import { plantControllerIds } from "../../lib/plcTags";
 import { listPlantRoster } from "../../lib/sharing";
 import type { AppUser } from "../../lib/user";
-import AlarmSettingsDialog from "./AlarmSettingsDialog";
+import AlarmsPanel from "./AlarmsPanel";
 import ControllerSpecModal, { type ControllerModalTab } from "./ControllerSpecModal";
 import ControllersPanel from "./ControllersPanel";
 import MultiUnitChart from "./MultiUnitChart";
@@ -50,7 +56,7 @@ import {
   type PlantDiagnostic,
 } from "./dashboardMetrics";
 
-type DashboardSection = "process" | "controllers";
+type DashboardSection = "process" | "controllers" | "alarms";
 
 type OverviewProps = {
   plant: Plant | null;
@@ -75,7 +81,8 @@ export default function Overview({
   /** Open server alarms; null while the alarm SQL isn't installed. */
   const [alarms, setAlarms] = useState<PlantAlarm[] | null>(null);
   const alarmsRef = useRef<PlantAlarm[] | null>(null);
-  const [alarmSettingsOpen, setAlarmSettingsOpen] = useState(false);
+  const [alarmRules, setAlarmRules] =
+    useState<readonly AlarmRule[]>(ALARM_RULES);
   const [liveByDevice, setLiveByDevice] = useState<
     Record<string, PlcLiveSnapshot>
   >({});
@@ -110,18 +117,21 @@ export default function Overview({
       setCredentials([]);
       setAlarms(null);
       alarmsRef.current = null;
+      setAlarmRules(ALARM_RULES);
       setPeopleCount(1);
       setLoading(false);
       return;
     }
     try {
-      const [nextDevices, nextConns, roster, nextAlarms] = await Promise.all([
-        listAccessibleDevicesInPlant(plantId),
-        listPlantConnections(plantId).catch(() => []),
-        listPlantRoster(plantId).catch(() => []),
-        // A failed fetch keeps the last list (undefined), it does not empty it.
-        listPlantAlarms(plantId).catch(() => undefined),
-      ]);
+      const [nextDevices, nextConns, roster, nextAlarms, nextRules] =
+        await Promise.all([
+          listAccessibleDevicesInPlant(plantId),
+          listPlantConnections(plantId).catch(() => []),
+          listPlantRoster(plantId).catch(() => []),
+          // A failed fetch keeps the last list (undefined), it does not empty it.
+          listPlantAlarms(plantId).catch(() => undefined),
+          getPlantAlarmRules(plantId).catch(() => undefined),
+        ]);
       const liveDevices = nextDevices.filter(
         (d) => !isInlineFittingDevice(d)
       );
@@ -141,6 +151,9 @@ export default function Overview({
       if (nextAlarms !== undefined) {
         setAlarms(nextAlarms);
         alarmsRef.current = nextAlarms;
+      }
+      if (nextRules !== undefined) {
+        setAlarmRules(nextRules);
       }
       setPeopleCount(roster.length > 0 ? roster.length : 1);
       setRefreshTick((n) => n + 1);
@@ -311,8 +324,19 @@ export default function Overview({
   }, [plcControllers, push, t]);
 
   const diagnostics = useMemo<PlantDiagnostic[]>(
-    () => evaluatePlantDiagnostics(unitControllers, snapById, alarms),
-    [unitControllers, snapById, alarms],
+    () =>
+      evaluatePlantDiagnostics(unitControllers, snapById, alarms, alarmRules),
+    [unitControllers, snapById, alarms, alarmRules],
+  );
+  const activeAlarmCount = useMemo(
+    () =>
+      diagnostics.filter(
+        (d) =>
+          d.severity === "danger" ||
+          d.severity === "warning" ||
+          d.severity === "caution",
+      ).length,
+    [diagnostics],
   );
 
   const handleAckAlarm = useCallback(
@@ -404,161 +428,203 @@ export default function Overview({
         onOpenBlueprint={onOpenBlueprint}
         onInspectDiagnostic={handleInspectDiagnostic}
         onAckAlarm={handleAckAlarm}
-        onOpenAlarmSettings={() => setAlarmSettingsOpen(true)}
       />
 
-      {devices.length === 0 ? (
-        <div className="cp-empty cp-empty--inline">
-          <p className="cp-empty__eyebrow">{t("controlPanel.emptyEyebrow")}</p>
-          <h2 className="cp-empty__title">{t("controlPanel.emptyTitle")}</h2>
-          <p className="cp-empty__body">{t("controlPanel.emptyBody")}</p>
-        </div>
-      ) : (
-        <>
-          <div className="cp-dash-nav">
-            <SegmentedControl<DashboardSection>
-              className="cp-dash-segment"
-              shape="rounded"
-              accent
-              aria-label={t("controlPanel.tabs")}
-              value={section}
-              onChange={setSection}
-              options={[
-                {
-                  value: "process",
-                  ariaLabel: t("controlPanel.dashTabProcess"),
-                  label: (
-                    <span className="cp-seg-label">
-                      <PulseOutline color="currentColor" height="15px" width="15px" />
-                      <span>{t("controlPanel.dashTabProcess")}</span>
-                      <span className="cp-dash-tab__count">{processDevices.length}</span>
-                    </span>
-                  ),
-                },
-                {
-                  value: "controllers",
-                  ariaLabel: t("controlPanel.dashTabControllers"),
-                  label: (
-                    <span className="cp-seg-label">
-                      <HardwareChipOutline color="currentColor" height="15px" width="15px" />
-                      <span>{t("controlPanel.dashTabControllers")}</span>
-                      <span className="cp-dash-tab__count">{plcControllers.length}</span>
-                    </span>
-                  ),
-                },
-              ]}
-            />
-          </div>
+      <div className="cp-dash-nav">
+        <SegmentedControl<DashboardSection>
+          className="cp-dash-segment"
+          shape="rounded"
+          accent
+          aria-label={t("controlPanel.tabs")}
+          value={section}
+          onChange={setSection}
+          options={[
+            {
+              value: "process",
+              ariaLabel: t("controlPanel.dashTabProcess"),
+              label: (
+                <span className="cp-seg-label">
+                  <PulseOutline color="currentColor" height="15px" width="15px" />
+                  <span>{t("controlPanel.dashTabProcess")}</span>
+                  <span className="cp-dash-tab__count">
+                    {processDevices.length}
+                  </span>
+                </span>
+              ),
+            },
+            {
+              value: "controllers",
+              ariaLabel: t("controlPanel.dashTabControllers"),
+              label: (
+                <span className="cp-seg-label">
+                  <HardwareChipOutline
+                    color="currentColor"
+                    height="15px"
+                    width="15px"
+                  />
+                  <span>{t("controlPanel.dashTabControllers")}</span>
+                  <span className="cp-dash-tab__count">
+                    {plcControllers.length}
+                  </span>
+                </span>
+              ),
+            },
+            {
+              value: "alarms",
+              ariaLabel: t("controlPanel.dashTabAlarms"),
+              label: (
+                <span className="cp-seg-label">
+                  <NotificationsOutline
+                    color="currentColor"
+                    height="15px"
+                    width="15px"
+                  />
+                  <span>{t("controlPanel.dashTabAlarms")}</span>
+                  <span
+                    className={`cp-dash-tab__count${
+                      activeAlarmCount > 0 ? " is-alert" : ""
+                    }`}
+                  >
+                    {activeAlarmCount > 0
+                      ? activeAlarmCount
+                      : alarmRules.filter((r) => r.enabled !== false).length}
+                  </span>
+                </span>
+              ),
+            },
+          ]}
+        />
+      </div>
 
-          <div className="cp-overview__content">
-            {section === "process" ? (
-              <div className="cp-process-stack">
-                <section
-                  className="cp-panel"
-                  aria-label={t("controlPanel.deviceCards")}
-                >
+      <div className="cp-overview__content">
+        {section === "process" ? (
+          devices.length === 0 ? (
+            <div className="cp-empty cp-empty--inline">
+              <p className="cp-empty__eyebrow">
+                {t("controlPanel.emptyEyebrow")}
+              </p>
+              <h2 className="cp-empty__title">
+                {t("controlPanel.emptyTitle")}
+              </h2>
+              <p className="cp-empty__body">{t("controlPanel.emptyBody")}</p>
+            </div>
+          ) : (
+            <div className="cp-process-stack">
+              <section
+                className="cp-panel"
+                aria-label={t("controlPanel.deviceCards")}
+              >
+                <div className="cp-panel__head">
+                  <div className="cp-panel__title-group">
+                    <h3 className="cp-panel__title">
+                      {t("controlPanel.liveCards")}
+                    </h3>
+                    <span className="cp-panel__unit">
+                      {processDevices.length}
+                    </span>
+                  </div>
+                </div>
+
+                <ScadaMatrix
+                  devices={devices}
+                  snapshots={snapshots}
+                  onInspect={onOpenBlueprint}
+                  onSettings={setSettingsDevice}
+                />
+              </section>
+
+              <div className="cp-analytics-split">
+                <MultiUnitChart
+                  devices={telemetryDevices}
+                  refreshTick={refreshTick}
+                />
+
+                <section className="cp-panel cp-panel--streams">
                   <div className="cp-panel__head">
                     <div className="cp-panel__title-group">
                       <h3 className="cp-panel__title">
-                        {t("controlPanel.liveCards")}
+                        {t("controlPanel.dashFlowLines")}
                       </h3>
-                      <span className="cp-panel__unit">{processDevices.length}</span>
+                      <span className="cp-panel__unit">
+                        {flowLines.length}
+                      </span>
                     </div>
+                    <button
+                      type="button"
+                      className="cp-panel__link"
+                      onClick={() => onOpenBlueprint()}
+                    >
+                      <span>{t("controlPanel.dashEditStreams")}</span>
+                      <ArrowForwardOutline
+                        color="currentColor"
+                        height="13px"
+                        width="13px"
+                      />
+                    </button>
                   </div>
 
-                  <ScadaMatrix
-                    devices={devices}
-                    snapshots={snapshots}
-                    onInspect={onOpenBlueprint}
-                    onSettings={setSettingsDevice}
-                  />
-                </section>
-
-                <div className="cp-analytics-split">
-                  <MultiUnitChart
-                    devices={telemetryDevices}
-                    refreshTick={refreshTick}
-                  />
-
-                  <section className="cp-panel cp-panel--streams">
-                    <div className="cp-panel__head">
-                      <div className="cp-panel__title-group">
-                        <h3 className="cp-panel__title">
-                          {t("controlPanel.dashFlowLines")}
-                        </h3>
-                        <span className="cp-panel__unit">{flowLines.length}</span>
-                      </div>
-                      <button
-                        type="button"
-                        className="cp-panel__link"
-                        onClick={() => onOpenBlueprint()}
-                      >
-                        <span>{t("controlPanel.dashEditStreams")}</span>
-                        <ArrowForwardOutline
-                          color="currentColor"
-                          height="13px"
-                          width="13px"
-                        />
-                      </button>
+                  {flowLines.length === 0 ? (
+                    <div className="cp-panel__empty">
+                      <p>{t("controlPanel.dashNoLines")}</p>
                     </div>
-
-                    {flowLines.length === 0 ? (
-                      <div className="cp-panel__empty">
-                        <p>{t("controlPanel.dashNoLines")}</p>
-                      </div>
-                    ) : (
-                      <ul className="cp-streams">
-                        {flowLines.map((line) => (
-                          <li key={line.id}>
-                            <button
-                              type="button"
-                              className="cp-stream-row"
-                              onClick={() => onOpenBlueprint(line.sourceDeviceId)}
-                            >
-                              <span className="cp-card__tag">{line.sourceTag}</span>
-                              <span className="cp-stream-row__arrow" aria-hidden>
-                                →
-                              </span>
-                              <span className="cp-card__tag">{line.targetTag}</span>
-                              <span className="cp-stream-row__spec">
-                                {line.specLabel}
-                              </span>
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </section>
-                </div>
+                  ) : (
+                    <ul className="cp-streams">
+                      {flowLines.map((line) => (
+                        <li key={line.id}>
+                          <button
+                            type="button"
+                            className="cp-stream-row"
+                            onClick={() =>
+                              onOpenBlueprint(line.sourceDeviceId)
+                            }
+                          >
+                            <span className="cp-card__tag">
+                              {line.sourceTag}
+                            </span>
+                            <span className="cp-stream-row__arrow" aria-hidden>
+                              →
+                            </span>
+                            <span className="cp-card__tag">
+                              {line.targetTag}
+                            </span>
+                            <span className="cp-stream-row__spec">
+                              {line.specLabel}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
               </div>
-            ) : (
-              <ControllersPanel
-                rows={plcControllers}
-                onConfigure={(dev, tab = "hardware") => {
-                  if (tab === "hardware") {
-                    setWizard({ device: dev });
-                    return;
-                  }
-                  setControllerTab(tab);
-                  setControllerDevice(dev);
-                }}
-                onAddPlc={
-                  canAdminPlant(plant.role)
-                    ? () => setWizard({ device: null })
-                    : undefined
-                }
-              />
-            )}
-          </div>
-        </>
-      )}
-
-      <AlarmSettingsDialog
-        plant={plant}
-        open={alarmSettingsOpen}
-        installed={alarms !== null}
-        onClose={() => setAlarmSettingsOpen(false)}
-      />
+            </div>
+          )
+        ) : section === "controllers" ? (
+          <ControllersPanel
+            rows={plcControllers}
+            onConfigure={(dev, tab = "hardware") => {
+              if (tab === "hardware") {
+                setWizard({ device: dev });
+                return;
+              }
+              setControllerTab(tab);
+              setControllerDevice(dev);
+            }}
+            onAddPlc={
+              canAdminPlant(plant.role)
+                ? () => setWizard({ device: null })
+                : undefined
+            }
+          />
+        ) : (
+          <AlarmsPanel
+            plant={plant}
+            installed={alarms !== null}
+            alarmRules={alarmRules}
+            onRulesSaved={setAlarmRules}
+          />
+        )}
+      </div>
 
       <SharePanel
         user={user}
