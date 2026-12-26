@@ -3,10 +3,8 @@ import {
   LID_PORT_FLANGE_H,
   LID_PORT_FLANGE_W,
   LID_PORT_SLEEVE_W,
-  waterWidthForOd,
 } from "../Canvas/bioreactorLayout";
-import { APPLE_DEPTH_COLORS } from "../pressure-vessel/apple-depth-style";
-import { PIPE_FILL, PIPE_METAL } from "../pressure-vessel/pipe-style";
+import { PIPE_METAL } from "../pressure-vessel/pipe-style";
 import {
   PORT_ITEM_BY_KIND,
   type PortSensorKind,
@@ -197,38 +195,33 @@ function TransmitterHead({
 }
 
 /**
- * Measuring element inside the inline pipe sight-flow cell, matching the
- * reactor sensor measuring principles in `LidPorts.tsx`.
+ * Measuring probe / transducer emerging from the sensor's process boss,
+ * matching the reactor sensor measuring principles in `LidPorts.tsx`.
  */
 function InlineSensorElement({
   kind,
   cx,
-  cy,
-  boreHalf,
+  topY,
   accent,
   g,
 }: {
   kind: PortSensorKind;
   cx: number;
-  cy: number;
-  boreHalf: number;
+  topY: number;
   accent: string;
   g: (name: string) => string;
 }) {
-  // Scale probe tip gently so it fits cleanly inside thin or wide pipe bores.
-  const availDepth = Math.max(8, boreHalf * 1.65);
-  const tipScale = Math.min(0.72, Math.max(0.42, availDepth / 22));
-  const topY = cy - boreHalf + 0.5;
+  const tipScale = 0.82;
 
   if (kind === "pressure") {
-    // Flush sanitary piezoresistive diaphragm at the top of the flow bore.
+    // Flush sanitary piezoresistive diaphragm under the process boss.
     return (
       <g>
         <rect
           x={cx - 6.5}
-          y={topY - 1.2}
+          y={topY - 0.5}
           width={13}
-          height={2.6}
+          height={2.8}
           rx={1}
           fill={g("stem")}
           stroke="#475569"
@@ -236,10 +229,10 @@ function InlineSensorElement({
         />
         <rect
           x={cx - 4.8}
-          y={topY + 1.1}
+          y={topY + 2}
           width={9.6}
-          height={1.6}
-          rx={0.8}
+          height={1.7}
+          rx={0.85}
           fill={accent}
         />
       </g>
@@ -428,6 +421,8 @@ export type PipeSensorInlineMountProps = {
   cx: number;
   cy: number;
   pipeOd: number;
+  /** True when seated on a live plant pipe; false shows the standalone probe tip. */
+  mounted?: boolean;
   alarm?: boolean;
   rotation?: PipeFittingRotation;
   flipped?: boolean;
@@ -437,17 +432,19 @@ export type PipeSensorInlineMountProps = {
 };
 
 /**
- * Sanitary inline pipe sensor assembly centered at `(cx, cy)`:
- * - Upper & lower saddle clamp jaws (leaving the flow bore open so flowing
- *   water / thermal dashes pass cleanly behind the sight window)
- * - Sight-flow window with the sensor's specific immersed probe / transducer tip
- * - Weld-neck skirt, bolted sanitary flange, and gold industrial transmitter head
+ * Sanitary pipe sensor assembly centered on pipe centerline `(cx, cy)` —
+ * draws ONLY the sensor itself (no horizontal pipe stub):
+ * - When `mounted`: weld-neck nozzle & compact sanitary ferrule seated flush on
+ *   the pipe's outer top wall while the plant pipe runs unbroken underneath.
+ * - When standalone (`!mounted`): compact process boss with the sensor's naked
+ *   measuring probe / transducer tip below the sanitary flange.
  */
 export function PipeSensorInlineMount({
   sensorKind,
   cx,
   cy,
   pipeOd,
+  mounted = false,
   alarm = false,
   rotation = 0,
   flipped = false,
@@ -459,18 +456,18 @@ export function PipeSensorInlineMount({
   const g = (name: string) => `url(#ps-${name}-${uid})`;
   const meta = PORT_ITEM_BY_KIND[sensorKind] ?? PORT_ITEM_BY_KIND.temperature;
 
-  // Keep the inner liquid bore open for flow while framing it in a sight cell.
-  const boreHalf = Math.max(4.5, waterWidthForOd(Math.max(12, pipeOd)) / 2);
-  const outerHalf = Math.max(boreHalf + 3, pipeOd / 2 + 2.4);
-  const jawHeight = Math.max(2.6, outerHalf - boreHalf);
-
-  // Position flange & transmitter head so they clear wide (30 px) and thin pipes
-  // while staying completely inside the 120×120 fitting viewBox (headTop >= 1.5).
-  const flangeTopY = Math.min(41.5, cy - outerHalf - 1.5);
+  const outerHalf = Math.max(3.5, pipeOd / 2 + 1.5);
+  const pipeTopY = cy - outerHalf;
+  const flangeTopY = mounted
+    ? Math.min(41.5, pipeTopY - 5.5)
+    : cy - 18.5;
   const flangeBottomY = flangeTopY + LID_PORT_FLANGE_H;
-  const skirtBottomY = cy - boreHalf + 0.6;
-  const skirtH = Math.max(1.5, skirtBottomY - (flangeBottomY - 0.5));
-  const cellHalfW = 11.5;
+  const bossBottomY = flangeBottomY + 4.5;
+  const skirtH = mounted
+    ? Math.max(2, pipeTopY + 0.8 - (flangeBottomY - 0.5))
+    : 5;
+  const hitTopY = flangeTopY - 41;
+  const hitBottomY = mounted ? pipeTopY + 2 : bossBottomY + 21;
 
   const hoverProps = hoverable
     ? { onMouseEnter, onMouseLeave }
@@ -481,100 +478,68 @@ export function PipeSensorInlineMount({
       className="bp-pipe-sensor"
       data-sensor-kind={sensorKind}
       style={{
-        pointerEvents: hoverable ? "all" : "visiblePainted",
         cursor: hoverable ? "help" : undefined,
       }}
       {...hoverProps}
     >
       <PipeSensorGradientDefs uid={uid} />
 
-      {hoverable ? (
-        <rect
-          x={cx - 19}
-          y={flangeTopY - 41}
-          width={40}
-          height={cy + outerHalf - (flangeTopY - 41) + 4}
-          fill="transparent"
+      {/* Tight hit box around the sensor body only (never blocks adjacent pipe) */}
+      <rect
+        x={cx - 17}
+        y={hitTopY}
+        width={37}
+        height={Math.max(24, hitBottomY - hitTopY)}
+        fill="transparent"
+      />
+
+      {/* Standalone sensor shows its naked measuring probe tip below the process boss */}
+      {!mounted ? (
+        <InlineSensorElement
+          kind={sensorKind}
+          cx={cx}
+          topY={bossBottomY}
+          accent={meta.accent}
+          g={g}
         />
       ) : null}
 
-      {/* Sight-flow window frame across the open bore (shows live fluid + probe tip) */}
-      <rect
-        x={cx - cellHalfW}
-        y={cy - boreHalf}
-        width={cellHalfW * 2}
-        height={boreHalf * 2}
-        rx={2.5}
-        fill="rgba(226, 242, 254, 0.16)"
-        stroke={PIPE_METAL.stroke}
-        strokeWidth={1.1}
-      />
-
-      {/* Immersed sensor probe / diaphragm inside the pipe flow cell */}
-      <InlineSensorElement
-        kind={sensorKind}
-        cx={cx}
-        cy={cy}
-        boreHalf={boreHalf}
-        accent={meta.accent}
-        g={g}
-      />
-
-      {/* Specular glass reflection over the sight-flow cell */}
-      <line
-        x1={cx - cellHalfW + 2.5}
-        y1={cy - boreHalf + 1.8}
-        x2={cx + cellHalfW - 2.5}
-        y2={cy - boreHalf + 1.8}
-        stroke="#ffffff"
-        strokeWidth={1}
-        strokeLinecap="round"
-        opacity={0.42}
-      />
-
-      {/* Upper & lower sanitary saddle clamp jaws */}
-      <rect
-        x={cx - cellHalfW - 1.5}
-        y={cy - outerHalf}
-        width={(cellHalfW + 1.5) * 2}
-        height={jawHeight}
-        rx={1.8}
-        fill={PIPE_METAL.flange}
-        stroke={PIPE_METAL.stroke}
-        strokeWidth={1.2}
-      />
-      <rect
-        x={cx - cellHalfW - 1.5}
-        y={cy + boreHalf}
-        width={(cellHalfW + 1.5) * 2}
-        height={jawHeight}
-        rx={1.8}
-        fill={PIPE_METAL.flange}
-        stroke={PIPE_METAL.stroke}
-        strokeWidth={1.2}
-      />
-
-      {/* Accent ring identifying the sensor family on the saddle collar */}
-      <rect
-        x={cx - SLEEVE_HALF + 0.5}
-        y={cy + outerHalf - 2.1}
-        width={LID_PORT_SLEEVE_W - 1}
-        height={1.6}
-        rx={0.7}
-        fill={meta.accent}
-        opacity={0.9}
-      />
-
-      {/* Stainless weld-neck sleeve rising from the pipe saddle */}
+      {/* Stainless weld-neck sleeve / process boss below the sanitary flange */}
       <rect
         x={cx - SLEEVE_HALF}
         y={flangeBottomY - 0.5}
         width={LID_PORT_SLEEVE_W}
         height={skirtH}
+        rx={mounted ? 0 : 0.8}
         fill={g("steel")}
         stroke="#474c57"
         strokeWidth={1.15}
       />
+
+      {/* Accent ring identifying the sensor family on the process collar */}
+      <rect
+        x={cx - SLEEVE_HALF + 0.6}
+        y={(mounted ? pipeTopY - 2.6 : bossBottomY - 1.9)}
+        width={LID_PORT_SLEEVE_W - 1.2}
+        height={1.5}
+        rx={0.7}
+        fill={meta.accent}
+        opacity={0.92}
+      />
+
+      {/* Compact sanitary ferrule weld seat where the nozzle meets the pipe wall */}
+      {mounted ? (
+        <rect
+          x={cx - SLEEVE_HALF - 1.2}
+          y={pipeTopY - 1.1}
+          width={LID_PORT_SLEEVE_W + 2.4}
+          height={2.4}
+          rx={1.1}
+          fill={PIPE_METAL.flange}
+          stroke={PIPE_METAL.stroke}
+          strokeWidth={1.05}
+        />
+      ) : null}
 
       {/* Standardized sanitary port flange (matches reactor lid ports) */}
       <rect
@@ -603,9 +568,9 @@ export function PipeSensorInlineMount({
 }
 
 /**
- * Compact Device Library tile preview (height = 68 px):
- * Horizontal stainless pipe stub with process water inside + inline sanitary
- * sensor tee, immersed probe tip, and gold transmitter head.
+ * Compact Device Library & Settings preview — just the standalone sensor
+ * (gold transmitter head, sanitary flange, process boss, and measuring probe tip)
+ * with no pipe section underneath.
  */
 export function PipeSensorLibraryPreview({
   sensorKind,
@@ -614,70 +579,22 @@ export function PipeSensorLibraryPreview({
   sensorKind: PortSensorKind;
   height?: number;
 }) {
-  const cx = 42;
-  const cy = 58;
-  const od = 20;
-  const waterW = waterWidthForOd(od);
+  const cy = sensorKind === "pressure" ? 66 : 60.5;
 
   return (
     <svg
       className="pipe-sensor-preview"
-      width={Math.round(height * 1.08)}
+      width={Math.round(height * 0.86)}
       height={height}
-      viewBox="0 0 84 78"
+      viewBox="0 0 64 76"
       aria-hidden="true"
     >
-      {/* Pipe outer wall, brushed stainless barrel, and core highlight */}
-      <path
-        d={`M 7 ${cy} H 77`}
-        fill="none"
-        stroke={PIPE_METAL.stroke}
-        strokeWidth={od + 2.6}
-        strokeLinecap="butt"
-      />
-      <path
-        d={`M 7 ${cy} H 77`}
-        fill="none"
-        stroke={PIPE_FILL}
-        strokeWidth={od}
-        strokeLinecap="butt"
-      />
-      <path
-        d={`M 7 ${cy} H 77`}
-        fill="none"
-        stroke={PIPE_METAL.core}
-        strokeWidth={Math.max(2.2, od * 0.34)}
-        strokeLinecap="butt"
-        opacity={0.75}
-      />
-      {/* Process water stream inside the pipe */}
-      <path
-        d={`M 7 ${cy} H 77`}
-        fill="none"
-        stroke={APPLE_DEPTH_COLORS.blue}
-        strokeWidth={waterW}
-        strokeLinecap="butt"
-        opacity={0.92}
-      />
-      {/* End collars */}
-      {[9, 75].map((x) => (
-        <rect
-          key={x}
-          x={x - 1.7}
-          y={cy - (od + 5.5) / 2}
-          width={3.4}
-          height={od + 5.5}
-          rx={1}
-          fill={PIPE_METAL.flange}
-          stroke={PIPE_METAL.stroke}
-          strokeWidth={1.1}
-        />
-      ))}
       <PipeSensorInlineMount
         sensorKind={sensorKind}
-        cx={cx}
+        cx={31}
         cy={cy}
-        pipeOd={od}
+        pipeOd={20}
+        mounted={false}
       />
     </svg>
   );

@@ -11,6 +11,35 @@
   overflow: visible;
 }
 
+/* Inline pipe sensor has no pipe stub — only its painted sensor body is interactive
+ * so clicking on the pipe directly left/right of the sensor hits the pipe. */
+.bp-fitting.is-kind-sensor,
+.bp-fitting.is-kind-sensor > .bp-fitting__svg {
+  pointer-events: none;
+}
+
+.bp-fitting.is-kind-sensor .bp-pipe-sensor {
+  pointer-events: all;
+  cursor: pointer;
+}
+
+.bp-fitting.is-kind-sensor .bp-fitting__tools,
+.bp-fitting.is-kind-sensor button.bp-tag-plate {
+  pointer-events: auto;
+}
+
+.cp-line__canvas.is-editing .bp-fitting.is-kind-sensor .bp-pipe-sensor {
+  cursor: grab;
+}
+
+.cp-line__canvas.is-editing .bp-fitting.is-kind-sensor .bp-pipe-sensor:active {
+  cursor: grabbing;
+}
+
+.bp-fitting.is-kind-sensor:not(.is-rot-180) .bp-fitting__footer {
+  top: 50px;
+}
+
 .bp-fitting.is-selected .bp-fitting__svg {
   filter:
     drop-shadow(0 0 0.5px var(--bv-accent))

@@ -7,6 +7,7 @@ import {
   fittingHandleOd,
   isDoseUtilityKind,
   isInlineFittingDevice,
+  isInlineSensorDevice,
   isJacketUtilityKind,
   parsePipeFittingConfig,
   SENSOR_FITTING_DRAW_SIZE,
@@ -312,7 +313,7 @@ export function findPipeSensorSnapTarget(params: {
       const distance = Math.hypot(cursorFlow.x - hitX, cursorFlow.y - hitY);
       if (distance > snapRadius) continue;
 
-      const margin = Math.min(halfSpan + 6, segLen / 2);
+      const margin = Math.min(20, segLen / 2);
       const tMount =
         segLen > 2 * margin
           ? clamp(tRaw, margin / segLen, 1 - margin / segLen)
@@ -323,13 +324,17 @@ export function findPipeSensorSnapTarget(params: {
       const collides = existingNodes.some((n) => {
         if (n.id === excludeNodeId) return false;
         if (n.id === edge.source || n.id === edge.target) return false;
+        const otherIsSensor = isInlineSensorDevice(n.device);
         const nSpan =
           n.device.type === "pipe_fitting"
-            ? fittingDrawSize({ kind: "sensor" }) * FITTING_SCALE
+            ? fittingDrawSize(
+                parsePipeFittingConfig(n.device.config, n.device)
+              ) * FITTING_SCALE
             : span;
         const cx = n.position.x + nSpan / 2;
         const cy = n.position.y + nSpan / 2;
-        return Math.hypot(cx - snapX, cy - snapY) < halfSpan * 1.1;
+        const minClearance = otherIsSensor ? 24 : halfSpan * 1.05;
+        return Math.hypot(cx - snapX, cy - snapY) < minClearance;
       });
       if (collides) continue;
 

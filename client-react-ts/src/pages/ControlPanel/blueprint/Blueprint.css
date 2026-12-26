@@ -278,6 +278,42 @@
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--cp-edit) 40%, transparent);
 }
 
+/* Inline pipe sensor: empty outer node box passes clicks through to the pipe,
+ * and unconnected port rings stay compact & offset slightly outward from the probe. */
+.cp-line__canvas .react-flow__node-fitting:has(> .bp-fitting.is-kind-sensor) {
+  pointer-events: none;
+}
+
+.cp-line__canvas .bp-fitting.is-kind-sensor .react-flow__handle.bp-port::after {
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+}
+
+.cp-line__canvas
+  .bp-fitting.is-kind-sensor
+  .react-flow__handle-left.bp-port::after {
+  transform: translateX(-9px);
+}
+
+.cp-line__canvas
+  .bp-fitting.is-kind-sensor
+  .react-flow__handle-right.bp-port::after {
+  transform: translateX(9px);
+}
+
+.cp-line__canvas
+  .bp-fitting.is-kind-sensor
+  .react-flow__handle-top.bp-port::after {
+  transform: translateY(-9px);
+}
+
+.cp-line__canvas
+  .bp-fitting.is-kind-sensor
+  .react-flow__handle-bottom.bp-port::after {
+  transform: translateY(9px);
+}
+
 .cp-line__canvas.is-editing .react-flow__handle.bp-port.bp-port--open:hover::after,
 .cp-line__canvas.is-editing
   .react-flow__handle.bp-port.bp-port--open.connecting::after,

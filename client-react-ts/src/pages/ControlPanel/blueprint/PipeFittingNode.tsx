@@ -98,17 +98,13 @@ import {
   type PipeFittingRotation,
 } from "../../../lib/pipeFittings";
 import {
-  DOSE_FLOW_WIDTH,
   DOSE_PIPE_OD,
-  AIR_FLOW_WIDTH,
-  PIPE_MEDIA_PAINT,
   THERMAL_FLOW_CYCLE,
   THERMAL_FLOW_CYCLE_SECONDS,
   THERMAL_FLOW_DASH,
   THERMAL_FLOW_DASH_COLOR,
   THERMAL_FLOW_DASH_WIDTH,
   THERMAL_FLOW_GAP,
-  THERMAL_FLOW_WIDTH,
   THERMAL_PIPE_OD,
   thermalFlowDashDelayMs,
 } from "../../../lib/pipeMedia";
@@ -117,7 +113,6 @@ import { formatReducerCallout } from "../../../lib/pipeStandards";
 import { parsePlantTag } from "../../../lib/plantTags";
 import {
   thermalFieldColorAt,
-  thermalFieldColorStops,
   type ThermalLoopField,
 } from "../../../lib/thermalLoopColor";
 import { useBlueprint } from "./BlueprintContext";
@@ -129,6 +124,9 @@ import "./PipeFittingNode.css";
 export type PipeFittingNodeData = { device: AccessibleDevice };
 
 export const FITTING_SCALE = REACTOR_SCALE;
+
+/** Drag / select inline pipe sensors by their painted sensor body only. */
+export const PIPE_SENSOR_DRAG_HANDLE = ".bp-pipe-sensor, .bp-pipe-sensor *";
 
 /** Leave-direction from where the port sits on the square node boundary. */
 function positionForPoint(x: number, y: number, size: number): Position {
@@ -688,6 +686,7 @@ function FittingDrawing({
   jacketUtilSpan = null,
   doseMode = "idle",
   airActive = false,
+  sensorMounted = false,
   sensorAlarm = false,
   showTooltips = false,
   onSensorEnter,
@@ -704,6 +703,7 @@ function FittingDrawing({
   } | null;
   doseMode?: DoseUtilityMode;
   airActive?: boolean;
+  sensorMounted?: boolean;
   sensorAlarm?: boolean;
   showTooltips?: boolean;
   onSensorEnter?: (e: MouseEvent<SVGGElement>) => void;
@@ -962,134 +962,21 @@ function FittingDrawing({
               ) : null}
             </>
           ) : config.kind === "sensor" ? (
-            (() => {
-              const sensorOd = fittingHandleOd(config, "inlet");
-              const sensorKind = config.sensorKind ?? "temperature";
-              const lineMedia = config.lineMedia ?? "water";
-              const pipeD = `M 0 ${cy} H ${size}`;
-              const thermalStops =
-                lineMedia === "thermal" && jacketField
-                  ? thermalFieldColorStops(jacketField, 0.35, 0.45, 6)
-                  : undefined;
-              const thermalColor =
-                jacketMode === "warm"
-                  ? PIPE_MEDIA_PAINT.thermal_hot.liquid
-                  : jacketMode === "cold"
-                    ? PIPE_MEDIA_PAINT.thermal_cold.liquid
-                    : PIPE_MEDIA_PAINT.thermal_idle.liquid;
-              const doseColor =
-                doseMode === "acid"
-                  ? PIPE_MEDIA_PAINT.dose_acid.liquid
-                  : doseMode === "base"
-                    ? PIPE_MEDIA_PAINT.dose_base.liquid
-                    : null;
-
-              return (
-                <>
-                  {/* 1. Host pipe barrel matching process or utility media */}
-                  {lineMedia === "dose" ? (
-                    <g>
-                      <path
-                        d={pipeD}
-                        fill="none"
-                        stroke="#94a3b8"
-                        strokeWidth={sensorOd + 1.5}
-                        strokeLinecap="butt"
-                        opacity={0.55}
-                      />
-                      <path
-                        d={pipeD}
-                        fill="none"
-                        stroke="#e2e8f0"
-                        strokeWidth={sensorOd}
-                        strokeLinecap="butt"
-                      />
-                    </g>
-                  ) : lineMedia === "thermal" || lineMedia === "air" ? (
-                    <g filter={metalShadow}>
-                      <path
-                        d={pipeD}
-                        fill="none"
-                        stroke={PIPE_METAL.stroke}
-                        strokeWidth={
-                          sensorOd + (lineMedia === "air" ? 2 : 3)
-                        }
-                        strokeLinecap="butt"
-                      />
-                      <path
-                        d={pipeD}
-                        fill="none"
-                        stroke={PIPE_FILL}
-                        strokeWidth={sensorOd}
-                        strokeLinecap="butt"
-                      />
-                    </g>
-                  ) : (
-                    <g filter={metalShadow}>
-                      <CoaxialRun d={pipeD} od={sensorOd} />
-                      <PortCollar x={3} y={cy} od={sensorOd} orient="h" />
-                      <PortCollar
-                        x={size - 3}
-                        y={cy}
-                        od={sensorOd}
-                        orient="h"
-                      />
-                    </g>
-                  )}
-
-                  {/* 2. Live fluid / utility stream passing behind the sight-flow window */}
-                  {lineMedia === "thermal" &&
-                  (jacketMode !== "idle" || Boolean(jacketField)) ? (
-                    <FittingWaterStroke
-                      d={pipeD}
-                      head01={1}
-                      tail01={0}
-                      waterW={THERMAL_FLOW_WIDTH}
-                      linecap="round"
-                      color={thermalColor}
-                      colorStops={thermalStops}
-                      flowDashes={jacketMode !== "idle"}
-                    />
-                  ) : lineMedia === "air" && airActive ? (
-                    <FittingWaterStroke
-                      d={pipeD}
-                      head01={1}
-                      tail01={0}
-                      waterW={AIR_FLOW_WIDTH}
-                      linecap="butt"
-                      color={PIPE_MEDIA_PAINT.air.liquid}
-                    />
-                  ) : lineMedia === "dose" && doseColor ? (
-                    <FittingWaterStroke
-                      d={pipeD}
-                      head01={1}
-                      tail01={0}
-                      waterW={DOSE_FLOW_WIDTH}
-                      linecap="round"
-                      color={doseColor}
-                    />
-                  ) : (
-                    waterElements
-                  )}
-
-                  {/* 3. Inline sanitary saddle tee, immersed probe tip, and gold transmitter */}
-                  <g filter={metalShadow}>
-                    <PipeSensorInlineMount
-                      sensorKind={sensorKind}
-                      cx={cx}
-                      cy={cy}
-                      pipeOd={sensorOd}
-                      alarm={sensorAlarm}
-                      rotation={config.rotation}
-                      flipped={Boolean(config.flip)}
-                      hoverable={showTooltips}
-                      onMouseEnter={onSensorEnter}
-                      onMouseLeave={onSensorLeave}
-                    />
-                  </g>
-                </>
-              );
-            })()
+            <g filter={metalShadow}>
+              <PipeSensorInlineMount
+                sensorKind={config.sensorKind ?? "temperature"}
+                cx={cx}
+                cy={cy}
+                pipeOd={fittingHandleOd(config, "inlet")}
+                mounted={sensorMounted}
+                alarm={sensorAlarm}
+                rotation={config.rotation}
+                flipped={Boolean(config.flip)}
+                hoverable={showTooltips}
+                onMouseEnter={onSensorEnter}
+                onMouseLeave={onSensorLeave}
+              />
+            </g>
           ) : (
             waterElements
           )}
@@ -1510,6 +1397,7 @@ export default function PipeFittingNode({
         "bp-fitting",
         isEquipmentKind(config.kind) ? "is-equipment" : "",
         `is-kind-${config.kind}`,
+        `is-rot-${config.rotation}`,
         editing ? "is-editing" : "",
         selected ? "is-selected" : "",
       ]
@@ -1529,6 +1417,7 @@ export default function PipeFittingNode({
         jacketUtilSpan={jacketUtilSpan ?? null}
         doseMode={doseMode}
         airActive={airActive}
+        sensorMounted={isSensor && hasLinks}
         sensorAlarm={sensorAlarm}
         showTooltips={isSensor && displayOptions.showTooltips}
         onSensorEnter={onSensorEnter}

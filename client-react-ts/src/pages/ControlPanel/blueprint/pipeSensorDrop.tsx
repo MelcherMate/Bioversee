@@ -57,6 +57,7 @@ export function PipeSensorSnapGhost({
               cx={cx}
               cy={cy}
               pipeOd={snap.lineOd}
+              mounted
               rotation={snap.rotation}
               flipped={snap.flip}
             />

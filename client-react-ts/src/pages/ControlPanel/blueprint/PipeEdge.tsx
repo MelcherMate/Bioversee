@@ -15,6 +15,7 @@ import {
   fittingHandleOd,
   isDoseUtilityKind,
   isInlineFittingDevice,
+  isInlineSensorDevice,
   isJacketUtilityKind,
   parsePipeFittingConfig,
   type PipeFittingKind,
@@ -637,6 +638,8 @@ export default function PipeEdge({
         scale={REACTOR_SCALE}
         sourceJoint={false}
         targetJoint={false}
+        sourceFlush={isInlineSensorDevice(sourceDevice)}
+        targetFlush={isInlineSensorDevice(targetDevice)}
         selected={selected || sensorDropTarget}
         className={sensorDropTarget ? "is-sensor-drop-target" : undefined}
         flow={flow}
@@ -793,6 +796,10 @@ export function PipeConnectionLine({
       // Preview matches saved pipes: no extra flange, tip overlap only.
       sourceJoint={false}
       targetJoint={false}
+      sourceFlush={isInlineSensorDevice(forward ? fromDevice : toDevice)}
+      targetFlush={
+        snapped && isInlineSensorDevice(forward ? toDevice : fromDevice)
+      }
       className={connectionStatus === "invalid" ? "is-invalid" : "is-preview"}
       media={media}
     />

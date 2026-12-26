@@ -169,7 +169,10 @@ import PipeEdge, {
   pipeRouteBetween,
   type PipeEdgeType,
 } from "./PipeEdge";
-import PipeFittingNode, { type PipeFittingNodeData } from "./PipeFittingNode";
+import PipeFittingNode, {
+  PIPE_SENSOR_DRAG_HANDLE,
+  type PipeFittingNodeData,
+} from "./PipeFittingNode";
 import PipeSprinkle from "./PipeSprinkle";
 import ReactorNode, {
   REACTOR_DRAG_HANDLE,
@@ -449,15 +452,19 @@ function toNode(
       : device.type === "membrane_bioreactor"
         ? "membraneReactor"
         : "device";
+  const expectedDragHandle =
+    type === "reactor" || type === "membraneReactor"
+      ? REACTOR_DRAG_HANDLE
+      : isInlineSensorDevice(device)
+        ? PIPE_SENSOR_DRAG_HANDLE
+        : undefined;
+
   return {
     id: device.id,
     type,
     position,
     deletable: false,
-    // Reactors: painted parts only (chamber / jacket / sensors / pipes).
-    ...(type === "reactor" || type === "membraneReactor"
-      ? { dragHandle: REACTOR_DRAG_HANDLE }
-      : {}),
+    ...(expectedDragHandle ? { dragHandle: expectedDragHandle } : {}),
     data: { device },
   };
 }
@@ -895,23 +902,26 @@ function BlueprintInner({
     onFocusConsumed?.();
   }, [focusDeviceId, nodes, onFocusConsumed]);
 
-  // Keep reactor dragHandle in sync (HMR / older in-memory nodes).
-  const reactorsNeedDragHandle = nodes.some(
-    (n) =>
-      (n.type === "reactor" || n.type === "membraneReactor") &&
-      n.dragHandle !== REACTOR_DRAG_HANDLE,
+  // Keep painted-only dragHandle in sync (HMR / older in-memory nodes).
+  const expectedNodeDragHandle = (n: Node<BlueprintNodeData>) =>
+    n.type === "reactor" || n.type === "membraneReactor"
+      ? REACTOR_DRAG_HANDLE
+      : isInlineSensorDevice(n.data.device)
+        ? PIPE_SENSOR_DRAG_HANDLE
+        : undefined;
+
+  const nodesNeedDragHandle = nodes.some(
+    (n) => n.dragHandle !== expectedNodeDragHandle(n),
   );
   useEffect(() => {
-    if (!reactorsNeedDragHandle) return;
+    if (!nodesNeedDragHandle) return;
     setNodes((nds) =>
-      nds.map((n) =>
-        (n.type === "reactor" || n.type === "membraneReactor") &&
-        n.dragHandle !== REACTOR_DRAG_HANDLE
-          ? { ...n, dragHandle: REACTOR_DRAG_HANDLE }
-          : n,
-      ),
+      nds.map((n) => {
+        const expected = expectedNodeDragHandle(n);
+        return n.dragHandle !== expected ? { ...n, dragHandle: expected } : n;
+      }),
     );
-  }, [reactorsNeedDragHandle, setNodes]);
+  }, [nodesNeedDragHandle, setNodes]);
 
   useEffect(() => {
     if (!editing) {

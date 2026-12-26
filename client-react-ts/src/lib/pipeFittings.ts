@@ -769,9 +769,11 @@ export function nextFittingRotation(
 export const FITTING_DRAW_SIZE = 160;
 /**
  * Compact authoring box for an inline pipe sensor (120 × 0.6 = 72 px = 4 × 18 px
- * grid units; ports sit at ±36 px = 2 × 18 px grid units).
+ * grid units). Ports meet right under the vertical sensor stem (`cx ± 0.5`) so
+ * connected plant pipes run continuously without a separate pipe stub on the sensor.
  */
 export const SENSOR_FITTING_DRAW_SIZE = 120;
+export const SENSOR_PORT_HALF_DX = 0.5;
 
 export function fittingDrawSize(config: { kind: PipeFittingKind }): number {
   if (config.kind === "sensor") return SENSOR_FITTING_DRAW_SIZE;
@@ -878,10 +880,11 @@ export function fittingPortSeats(config: PipeFittingConfig): FittingPortPoint[] 
         { id: "outlet", x: size, y: cy },
       ];
     case "sensor": {
+      // Ports meet under the sensor stem so the plant pipe runs unbroken (no pipe stub).
       const flipX = (x: number) => (config.flip ? size - x : x);
       return [
-        { id: "inlet", x: flipX(0), y: cy },
-        { id: "outlet", x: flipX(size), y: cy },
+        { id: "inlet", x: flipX(cx - SENSOR_PORT_HALF_DX), y: cy },
+        { id: "outlet", x: flipX(cx + SENSOR_PORT_HALF_DX), y: cy },
       ];
     }
     case "jacket_utility":
@@ -985,6 +988,9 @@ export function fittingPassageLength(
   }
   if (config.kind === "pump") {
     return EQUIPMENT_DRAW_SIZE * 0.85;
+  }
+  if (config.kind === "sensor") {
+    return SENSOR_PORT_HALF_DX * 2;
   }
   return fittingDrawSize(config);
 }

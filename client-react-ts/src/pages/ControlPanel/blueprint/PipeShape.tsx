@@ -80,6 +80,9 @@ type PipeShapeProps = {
   /** Joined ends get a flange; a drag preview's loose end has none. */
   sourceJoint?: boolean;
   targetJoint?: boolean;
+  /** Flush butt-join under an inline pipe sensor (no protruding tip overlap). */
+  sourceFlush?: boolean;
+  targetFlush?: boolean;
   selected?: boolean;
   className?: string;
   /** Live water moving through this plant pipe. */
@@ -313,6 +316,8 @@ export default function PipeShape({
   scale,
   sourceJoint = true,
   targetJoint = true,
+  sourceFlush = false,
+  targetFlush = false,
   selected = false,
   className,
   flow = null,
@@ -358,13 +363,23 @@ export default function PipeShape({
   // Thermal metal tucks past the jacket port under the vessel U so the butt
   // is hidden; liquid still uses the full THERMAL_TIP_OVERLAP.
   const metalTipOverlap = family === "thermal" ? 8 * scale : tipOverlap;
+  // When meeting an inline sensor (ports at cx ± 0.5), butt-join right at the
+  // sensor centerline with a sub-pixel stitch so the pipe runs unbroken.
+  const flushStitch = 0.6 * scale;
+  const startMetalOverlap = sourceFlush ? flushStitch : metalTipOverlap;
+  const endMetalOverlap = targetFlush ? flushStitch : metalTipOverlap;
+  const startLiquidOverlap = sourceFlush ? flushStitch : tipOverlap;
+  const endLiquidOverlap = targetFlush ? flushStitch : tipOverlap;
   const flangeLength = targetJoint ? FLANGE_THICK * scale : 0;
   const reducerLength =
     sourceOd === targetOd
       ? 0
       : Math.max(
           0,
-          Math.min(REDUCER_LENGTH * scale, lastRun - flangeLength - tipOverlap - 2 * scale)
+          Math.min(
+            REDUCER_LENGTH * scale,
+            lastRun - flangeLength - endLiquidOverlap - 2 * scale
+          )
         );
   const reducer =
     reducerLength > 0
@@ -373,20 +388,20 @@ export default function PipeShape({
           narrow: along(last, backDir, flangeLength),
         }
       : null;
-  const tipStubEnd = along(last, inDir, tipOverlap);
-  const metalTipEnd = along(last, inDir, metalTipOverlap);
+  const tipStubEnd = along(last, inDir, endLiquidOverlap);
+  const metalTipEnd = along(last, inDir, endMetalOverlap);
   const tipStub =
     reducer && flangeLength === 0
       ? `M ${reducer.narrow.x} ${reducer.narrow.y} L ${metalTipEnd.x} ${metalTipEnd.y}`
       : null;
 
   const metalBodyPts = [
-    along(first, outDir, -metalTipOverlap),
+    along(first, outDir, -startMetalOverlap),
     ...points.slice(1, -1),
     reducer ? along(reducer.wide, inDir, 0.5 * scale) : metalTipEnd,
   ];
   const liquidBodyPts = [
-    along(first, outDir, -tipOverlap),
+    along(first, outDir, -startLiquidOverlap),
     ...points.slice(1, -1),
     reducer ? along(reducer.wide, inDir, 0.5 * scale) : tipStubEnd,
   ];
@@ -490,9 +505,12 @@ export default function PipeShape({
       ? reducer.wide
       : along(inletPt, towards(inletPt, inletPrev), blendLen);
   const blendTo = reducer && flowAlongSource ? tipStubEnd : inletPt;
+  const inletLiquidOverlap = flowAlongSource
+    ? endLiquidOverlap
+    : startLiquidOverlap;
   const blendStart01 =
     waterSwept.length > 0
-      ? Math.max(0, 1 - (blendLen + tipOverlap) / waterSwept.length)
+      ? Math.max(0, 1 - (blendLen + inletLiquidOverlap) / waterSwept.length)
       : 1;
   const blendA = Math.max(flowTail, blendStart01);
   const blendSpan = blendToInlet ? Math.max(0, flowHead - blendA) : 0;
