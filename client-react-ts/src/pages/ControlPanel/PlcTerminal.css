@@ -23,7 +23,7 @@
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
-  background: color-mix(in srgb, var(--bv-fill) 52%, var(--bv-card));
+  background: color-mix(in srgb, var(--bv-fill) 56%, var(--bv-card));
   border-bottom: 1px solid var(--bv-line);
 }
 
@@ -32,8 +32,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  min-height: 42px;
-  padding: 6px 10px 6px 14px;
+  min-height: 44px;
+  padding: 7px 10px 7px 14px;
   flex-shrink: 0;
 }
 
@@ -84,98 +84,227 @@
 .plc-term__tools {
   display: flex;
   align-items: center;
-  gap: 6px;
   flex-shrink: 0;
 }
 
-.plc-term__icon-btn {
-  display: grid;
-  place-items: center;
-  width: 28px;
+/* Cohesive grouped session controls (Reset · Disconnect · Expand) */
+.plc-term__tool-group {
+  display: inline-flex;
+  align-items: stretch;
   height: 28px;
-  padding: 0;
-  border: none;
+  border: 1px solid var(--bv-line);
   border-radius: 8px;
+  background: var(--bv-card);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  overflow: hidden;
+}
+
+.plc-term__tool-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 100%;
+  padding: 0 10px;
+  border: 0;
   background: transparent;
   color: var(--bv-text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
   transition:
     background 0.15s var(--bv-ease),
     color 0.15s var(--bv-ease);
 }
 
-.plc-term__icon-btn:hover:not(:disabled) {
+.plc-term__tool-btn + .plc-term__tool-btn {
+  border-left: 1px solid var(--bv-line);
+}
+
+.plc-term__tool-btn--icon {
+  width: 30px;
+  padding: 0;
+}
+
+.plc-term__tool-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.plc-term__tool-icon > span,
+.plc-term__tool-icon svg {
+  display: block;
+}
+
+.plc-term__tool-btn--disconnect .plc-term__tool-icon {
+  color: var(--bv-text-tertiary);
+  transition: color 0.15s var(--bv-ease);
+}
+
+.plc-term__tool-btn:hover:not(:disabled),
+.plc-term__tool-btn.is-active {
   background: var(--bv-accent-soft);
   color: var(--bv-accent-hover);
 }
 
-.plc-term__ghost-btn {
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--bv-line);
-  border-radius: 8px;
-  background: var(--bv-card);
+.plc-term__tool-btn--disconnect:hover:not(:disabled) {
+  background: var(--bv-danger-soft);
+  color: var(--bv-danger);
+}
+
+.plc-term__tool-btn--disconnect:hover:not(:disabled) .plc-term__tool-icon {
+  color: var(--bv-danger);
+}
+
+.plc-term__tool-btn:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px var(--bv-accent);
+}
+
+/* Structured quick-command toolbar strip (Diagnostics · Network · Bioversee) */
+.plc-term__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  min-height: 36px;
+  padding: 4px 10px;
+  box-sizing: border-box;
+  border-top: 1px solid var(--bv-line);
+  background: color-mix(in srgb, var(--bv-fill) 22%, var(--bv-card));
+}
+
+.plc-term__cmd-track {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.plc-term__cmd-track::-webkit-scrollbar {
+  display: none;
+}
+
+.plc-term__cmd-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.plc-term__cmd-group:not(:last-child)::after {
+  content: "";
+  width: 1px;
+  height: 15px;
+  margin: 0 6px;
+  background: color-mix(in srgb, var(--bv-text) 12%, transparent);
+  flex-shrink: 0;
+}
+
+.plc-term__cmd-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5.5px;
+  height: 27px;
+  padding: 0 8.5px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
   color: var(--bv-text-secondary);
   font: inherit;
   font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
   transition:
-    background 0.15s var(--bv-ease),
-    color 0.15s var(--bv-ease),
-    border-color 0.15s var(--bv-ease);
+    background 0.14s var(--bv-ease),
+    color 0.14s var(--bv-ease),
+    transform 0.1s var(--bv-ease);
 }
 
-.plc-term__ghost-btn:hover {
-  background: var(--bv-fill);
-  color: var(--bv-text);
-}
-
-.plc-term__macros {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  width: 100%;
-  padding: 0 10px 8px 14px;
-  box-sizing: border-box;
-}
-
-.plc-term__macro-chip {
+.plc-term__cmd-icon {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--bv-text-tertiary);
+  transition: color 0.14s var(--bv-ease);
+}
+
+.plc-term__cmd-icon > span,
+.plc-term__cmd-icon svg {
+  display: block;
+}
+
+.plc-term__cmd-btn--accent .plc-term__cmd-icon {
+  color: var(--bv-accent);
+}
+
+.plc-term__cmd-btn:hover {
+  background: var(--bv-accent-soft);
+  color: var(--bv-accent-hover);
+}
+
+.plc-term__cmd-btn:hover .plc-term__cmd-icon {
+  color: var(--bv-accent-hover);
+}
+
+.plc-term__cmd-btn:active {
+  transform: scale(0.98);
+}
+
+.plc-term__cmd-btn:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px var(--bv-accent);
+}
+
+.plc-term__cmd-btn--more {
   gap: 4px;
-  height: 26px;
-  padding: 0 10px;
-  border: 1px solid var(--bv-line);
-  border-radius: 999px;
-  background: var(--bv-card);
-  color: var(--bv-text-secondary);
-  font: inherit;
-  font-size: 11.5px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
+}
+
+.plc-term__more-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--bv-text-tertiary);
   transition:
-    background 0.15s var(--bv-ease),
-    color 0.15s var(--bv-ease),
-    border-color 0.15s var(--bv-ease);
+    transform 0.16s var(--bv-ease),
+    color 0.14s var(--bv-ease);
 }
 
-.plc-term__macro-chip:hover {
-  background: var(--bv-accent-soft);
-  border-color: color-mix(in srgb, var(--bv-accent) 35%, var(--bv-line));
+.plc-term__more-chevron > span,
+.plc-term__more-chevron svg {
+  display: block;
+}
+
+.plc-term__cmd-btn--more:hover .plc-term__more-chevron,
+.plc-term__cmd-btn--more.is-open .plc-term__more-chevron {
   color: var(--bv-accent-hover);
 }
 
-.plc-term__macro-chip--more.is-open {
+.plc-term__cmd-btn--more.is-open {
   background: var(--bv-accent-soft);
-  border-color: color-mix(in srgb, var(--bv-accent) 35%, var(--bv-line));
   color: var(--bv-accent-hover);
+}
+
+.plc-term__cmd-btn--more.is-open .plc-term__more-chevron {
+  transform: rotate(180deg);
 }
 
 .plc-term__more-wrap {
   position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding-left: 6px;
+  border-left: 1px solid var(--bv-line);
 }
 
 .plc-term__more-menu {
@@ -183,21 +312,34 @@
   top: calc(100% + 6px);
   right: 0;
   z-index: 40;
-  min-width: 200px;
+  min-width: 214px;
   padding: 5px;
-  border-radius: 12px;
+  border-radius: 11px;
   background: var(--bv-card);
   border: 1px solid var(--bv-line);
-  box-shadow: var(--bv-shadow-md, 0 10px 28px rgba(15, 23, 42, 0.12));
+  box-shadow: var(--bv-shadow-float, 0 12px 32px -8px rgba(0, 0, 0, 0.12));
+}
+
+.plc-term__more-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.plc-term__more-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--bv-line);
 }
 
 .plc-term__more-item {
   display: flex;
   align-items: center;
+  gap: 8px;
   width: 100%;
-  padding: 7px 10px;
+  padding: 7px 9px;
   border: none;
-  border-radius: 8px;
+  border-radius: 7px;
   background: transparent;
   color: var(--bv-text-secondary);
   font: inherit;
@@ -212,6 +354,10 @@
 
 .plc-term__more-item:hover {
   background: var(--bv-accent-soft);
+  color: var(--bv-accent-hover);
+}
+
+.plc-term__more-item:hover .plc-term__cmd-icon {
   color: var(--bv-accent-hover);
 }
 

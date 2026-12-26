@@ -7,12 +7,25 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  ArrowUpCircleOutline,
+  BackspaceOutline,
   CheckmarkOutline,
   ChevronDownOutline,
   ContractOutline,
   CopyOutline,
+  DocumentTextOutline,
   ExpandOutline,
+  GlobeOutline,
+  HardwareChipOutline,
+  InformationCircleOutline,
+  LayersOutline,
+  PowerOutline,
+  PulseOutline,
+  RadioOutline,
   RefreshOutline,
+  ServerOutline,
+  SpeedometerOutline,
+  SyncOutline,
   TerminalOutline,
 } from "react-ionicons";
 import { FitAddon } from "@xterm/addon-fit";
@@ -928,6 +941,9 @@ export default function PlcTerminal({
       {
         id: "health",
         primary: true,
+        group: "diagnostics" as const,
+        icon: PulseOutline,
+        accent: false,
         label: t("controllerPanel.termQuickHealth"),
         cmd: [
           // Gather facts first, then print a clean summary + indented details.
@@ -982,6 +998,9 @@ export default function PlcTerminal({
       {
         id: "services",
         primary: true,
+        group: "diagnostics" as const,
+        icon: LayersOutline,
+        accent: false,
         label: t("controllerPanel.termQuickServices"),
         cmd: [
           [
@@ -1024,6 +1043,9 @@ export default function PlcTerminal({
       {
         id: "logs",
         primary: true,
+        group: "diagnostics" as const,
+        icon: DocumentTextOutline,
+        accent: false,
         label: t("controllerPanel.termQuickLogs"),
         cmd: [
           shBanner("Agent logs"),
@@ -1047,6 +1069,9 @@ export default function PlcTerminal({
       {
         id: "ip",
         primary: true,
+        group: "network" as const,
+        icon: GlobeOutline,
+        accent: false,
         label: t("controllerPanel.termQuickIp"),
         cmd: [
           [
@@ -1079,6 +1104,9 @@ export default function PlcTerminal({
       {
         id: "ping",
         primary: true,
+        group: "network" as const,
+        icon: RadioOutline,
+        accent: false,
         label: t("controllerPanel.termQuickPing"),
         cmd: [
           "GW=$(ip route 2>/dev/null | awk '/default/ {print $3; exit}')",
@@ -1104,6 +1132,9 @@ export default function PlcTerminal({
         // because the final bridge restart ends this shell session.
         id: "update",
         primary: true,
+        group: "bioversee" as const,
+        icon: ArrowUpCircleOutline,
+        accent: true,
         label: t("controllerPanel.termQuickUpdate"),
         cmd: [
           "B=/opt/bioversee-pi",
@@ -1133,56 +1164,11 @@ export default function PlcTerminal({
         ].join("; "),
       },
       {
-        id: "restart",
-        primary: false,
-        label: t("controllerPanel.termQuickRestart"),
-        cmd: [
-          shBanner("Restart agent"),
-          shBlank(),
-          shSection("Action"),
-          shWarn("Restarting bioversee-agent.service…"),
-          "sudo systemctl restart bioversee-agent.service",
-          "sleep 1",
-          'ST=$(systemctl is-active bioversee-agent.service 2>/dev/null || echo missing)',
-          'PID=$(systemctl show -p MainPID --value bioversee-agent.service 2>/dev/null || echo —)',
-          shBlank(),
-          shSection("Result"),
-          `if [ "$ST" = active ]; then ${shOkExpr("Bridge   ", `"$ST  (PID $PID)"`)}; else ${shFailExpr("Bridge   ", `"$ST"`)}; fi`,
-          shBlank(),
-          shSection("Status detail"),
-          shIndent(
-            "SYSTEMD_COLORS=1 systemctl --no-pager -l status bioversee-agent.service | head -n 18",
-          ),
-        ].join("; "),
-      },
-      {
-        id: "version",
-        primary: false,
-        label: t("controllerPanel.termQuickVersion"),
-        cmd: [
-          'VER=$(tr -d "[:space:]" </opt/bioversee-pi/VERSION 2>/dev/null || echo unknown)',
-          shBanner("Version / update", `"$VER"`),
-          shBlank(),
-          shSection("Summary"),
-          shInfoKV("Installed", `"v$VER"`),
-          shInfoKV("Prefix   ", `"/opt/bioversee-pi"`),
-          shBlank(),
-          shSection("Binaries"),
-          shIndent(
-            "ls -la /opt/bioversee-pi/VERSION /opt/bioversee-pi/.venv/bin/bioversee-* 2>/dev/null | head -n 20",
-          ),
-          shBlank(),
-          shSection("Remote check"),
-          shIndent(
-            "/opt/bioversee-pi/.venv/bin/bioversee-update check 2>/dev/null || echo '(update check unavailable)'",
-          ),
-          shBlank(),
-          shOk("Version check complete"),
-        ].join("; "),
-      },
-      {
         id: "sys",
         primary: false,
+        group: "system" as const,
+        icon: SpeedometerOutline,
+        accent: false,
         label: t("controllerPanel.termQuickSys"),
         cmd: [
           [
@@ -1209,6 +1195,9 @@ export default function PlcTerminal({
       {
         id: "io",
         primary: false,
+        group: "system" as const,
+        icon: HardwareChipOutline,
+        accent: false,
         label: t("controllerPanel.termQuickIo"),
         cmd:
           platformMeta.family === "revpi"
@@ -1242,6 +1231,9 @@ export default function PlcTerminal({
       {
         id: "disk",
         primary: false,
+        group: "system" as const,
+        icon: ServerOutline,
+        accent: false,
         label: t("controllerPanel.termQuickDisk"),
         cmd: [
           'MEM=$(free -h | awk \'/^Mem:/{printf "%s used / %s total · %s available", $3, $2, $7}\')',
@@ -1262,8 +1254,65 @@ export default function PlcTerminal({
         ].join("; "),
       },
       {
+        id: "version",
+        primary: false,
+        group: "bioversee" as const,
+        icon: InformationCircleOutline,
+        accent: false,
+        label: t("controllerPanel.termQuickVersion"),
+        cmd: [
+          'VER=$(tr -d "[:space:]" </opt/bioversee-pi/VERSION 2>/dev/null || echo unknown)',
+          shBanner("Version / update", `"$VER"`),
+          shBlank(),
+          shSection("Summary"),
+          shInfoKV("Installed", `"v$VER"`),
+          shInfoKV("Prefix   ", `"/opt/bioversee-pi"`),
+          shBlank(),
+          shSection("Binaries"),
+          shIndent(
+            "ls -la /opt/bioversee-pi/VERSION /opt/bioversee-pi/.venv/bin/bioversee-* 2>/dev/null | head -n 20",
+          ),
+          shBlank(),
+          shSection("Remote check"),
+          shIndent(
+            "/opt/bioversee-pi/.venv/bin/bioversee-update check 2>/dev/null || echo '(update check unavailable)'",
+          ),
+          shBlank(),
+          shOk("Version check complete"),
+        ].join("; "),
+      },
+      {
+        id: "restart",
+        primary: false,
+        group: "bioversee" as const,
+        icon: SyncOutline,
+        accent: false,
+        label: t("controllerPanel.termQuickRestart"),
+        cmd: [
+          shBanner("Restart agent"),
+          shBlank(),
+          shSection("Action"),
+          shWarn("Restarting bioversee-agent.service…"),
+          "sudo systemctl restart bioversee-agent.service",
+          "sleep 1",
+          'ST=$(systemctl is-active bioversee-agent.service 2>/dev/null || echo missing)',
+          'PID=$(systemctl show -p MainPID --value bioversee-agent.service 2>/dev/null || echo —)',
+          shBlank(),
+          shSection("Result"),
+          `if [ "$ST" = active ]; then ${shOkExpr("Bridge   ", `"$ST  (PID $PID)"`)}; else ${shFailExpr("Bridge   ", `"$ST"`)}; fi`,
+          shBlank(),
+          shSection("Status detail"),
+          shIndent(
+            "SYSTEMD_COLORS=1 systemctl --no-pager -l status bioversee-agent.service | head -n 18",
+          ),
+        ].join("; "),
+      },
+      {
         id: "clear",
         primary: false,
+        group: "shell" as const,
+        icon: BackspaceOutline,
+        accent: false,
         label: t("controllerPanel.termQuickClear"),
         cmd: "clear",
       },
@@ -1271,14 +1320,27 @@ export default function PlcTerminal({
     [t, platformMeta.family, stage],
   );
 
-  const primaryMacros = useMemo(
-    () => quickMacros.filter((m) => m.primary),
-    [quickMacros],
-  );
-  const moreMacros = useMemo(
-    () => quickMacros.filter((m) => !m.primary),
-    [quickMacros],
-  );
+  const primaryMacroGroups = useMemo(() => {
+    const primary = quickMacros.filter((m) => m.primary);
+    const order = ["diagnostics", "network", "bioversee"] as const;
+    return order
+      .map((group) => ({
+        id: group,
+        items: primary.filter((m) => m.group === group),
+      }))
+      .filter((g) => g.items.length > 0);
+  }, [quickMacros]);
+
+  const moreMacroGroups = useMemo(() => {
+    const secondary = quickMacros.filter((m) => !m.primary);
+    const order = ["system", "bioversee", "shell"] as const;
+    return order
+      .map((group) => ({
+        id: group,
+        items: secondary.filter((m) => m.group === group),
+      }))
+      .filter((g) => g.items.length > 0);
+  }, [quickMacros]);
 
   const sendMacro = useCallback(
     (cmd: string) => {
@@ -1365,104 +1427,168 @@ export default function PlcTerminal({
           </div>
 
           <div className="plc-term__tools">
-            {isTerminalVisible && canAdmin ? (
-              <>
-                <button
-                  type="button"
-                  className="plc-term__icon-btn"
-                  onClick={() => void handleNewSession()}
-                  title={t("controllerPanel.termResetSession")}
-                  aria-label={t("controllerPanel.termResetSession")}
-                >
-                  <RefreshOutline
-                    color="currentColor"
-                    height="15px"
-                    width="15px"
-                  />
-                </button>
-                <button
-                  type="button"
-                  className="plc-term__ghost-btn"
-                  onClick={() => void handleDisconnect()}
-                >
-                  {t("controllerPanel.rcDisconnect", {
-                    defaultValue: "Disconnect",
-                  })}
-                </button>
-              </>
-            ) : null}
+            <div className="plc-term__tool-group" role="group">
+              {isTerminalVisible && canAdmin ? (
+                <>
+                  <button
+                    type="button"
+                    className="plc-term__tool-btn plc-term__tool-btn--icon"
+                    onClick={() => void handleNewSession()}
+                    title={t("controllerPanel.termResetSession")}
+                    aria-label={t("controllerPanel.termResetSession")}
+                  >
+                    <span className="plc-term__tool-icon" aria-hidden>
+                      <RefreshOutline
+                        color="currentColor"
+                        height="14px"
+                        width="14px"
+                      />
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="plc-term__tool-btn plc-term__tool-btn--disconnect"
+                    onClick={() => void handleDisconnect()}
+                  >
+                    <span className="plc-term__tool-icon" aria-hidden>
+                      <PowerOutline
+                        color="currentColor"
+                        height="13.5px"
+                        width="13.5px"
+                      />
+                    </span>
+                    <span>
+                      {t("controllerPanel.rcDisconnect", {
+                        defaultValue: "Disconnect",
+                      })}
+                    </span>
+                  </button>
+                </>
+              ) : null}
 
-            <button
-              type="button"
-              className="plc-term__icon-btn"
-              onClick={onToggleExpand}
-              aria-label={
-                expanded
-                  ? t("controllerPanel.termCollapse")
-                  : t("controllerPanel.termExpand")
-              }
-              title={
-                expanded
-                  ? t("controllerPanel.termCollapse")
-                  : t("controllerPanel.termExpand")
-              }
-            >
-              {expanded ? (
-                <ContractOutline
-                  color="currentColor"
-                  height="15px"
-                  width="15px"
-                />
-              ) : (
-                <ExpandOutline color="currentColor" height="15px" width="15px" />
-              )}
-            </button>
+              <button
+                type="button"
+                className={`plc-term__tool-btn plc-term__tool-btn--icon${
+                  expanded ? " is-active" : ""
+                }`}
+                onClick={onToggleExpand}
+                aria-label={
+                  expanded
+                    ? t("controllerPanel.termCollapse")
+                    : t("controllerPanel.termExpand")
+                }
+                title={
+                  expanded
+                    ? t("controllerPanel.termCollapse")
+                    : t("controllerPanel.termExpand")
+                }
+              >
+                <span className="plc-term__tool-icon" aria-hidden>
+                  {expanded ? (
+                    <ContractOutline
+                      color="currentColor"
+                      height="14px"
+                      width="14px"
+                    />
+                  ) : (
+                    <ExpandOutline
+                      color="currentColor"
+                      height="14px"
+                      width="14px"
+                    />
+                  )}
+                </span>
+              </button>
+            </div>
           </div>
         </div>
 
         {isTerminalVisible && canAdmin ? (
           <div
-            className="plc-term__macros"
+            className="plc-term__toolbar"
             role="toolbar"
             aria-label={t("controllerPanel.termQuickBar")}
           >
-            {primaryMacros.map((macro) => (
-              <button
-                key={macro.id}
-                type="button"
-                className="plc-term__macro-chip"
-                onClick={() => sendMacro(macro.cmd)}
-              >
-                {macro.label}
-              </button>
-            ))}
+            <div className="plc-term__cmd-track">
+              {primaryMacroGroups.map((group) => (
+                <div key={group.id} className="plc-term__cmd-group">
+                  {group.items.map((macro) => {
+                    const Icon = macro.icon;
+                    return (
+                      <button
+                        key={macro.id}
+                        type="button"
+                        className={`plc-term__cmd-btn${
+                          macro.accent ? " plc-term__cmd-btn--accent" : ""
+                        }`}
+                        onClick={() => sendMacro(macro.cmd)}
+                      >
+                        <span className="plc-term__cmd-icon" aria-hidden>
+                          <Icon
+                            color="currentColor"
+                            height="14px"
+                            width="14px"
+                          />
+                        </span>
+                        <span>{macro.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+
             <div className="plc-term__more-wrap" ref={moreWrapRef}>
               <button
                 type="button"
-                className={`plc-term__macro-chip plc-term__macro-chip--more${moreOpen ? " is-open" : ""}`}
+                className={`plc-term__cmd-btn plc-term__cmd-btn--more${
+                  moreOpen ? " is-open" : ""
+                }`}
                 aria-expanded={moreOpen}
                 aria-haspopup="menu"
                 onClick={() => setMoreOpen((open) => !open)}
               >
                 <span>{t("controllerPanel.termQuickMore")}</span>
-                <ChevronDownOutline
-                  color="currentColor"
-                  height="12px"
-                  width="12px"
-                />
+                <span className="plc-term__more-chevron" aria-hidden>
+                  <ChevronDownOutline
+                    color="currentColor"
+                    height="12px"
+                    width="12px"
+                  />
+                </span>
               </button>
               {moreOpen ? (
                 <div className="plc-term__more-menu" role="menu">
-                  {moreMacros.map((macro) => (
-                    <button
-                      key={macro.id}
-                      type="button"
-                      role="menuitem"
-                      className="plc-term__more-item"
-                      onClick={() => sendMacro(macro.cmd)}
-                    >
-                      {macro.label}
-                    </button>
+                  {moreMacroGroups.map((group, groupIdx) => (
+                    <div key={group.id} className="plc-term__more-group">
+                      {groupIdx > 0 ? (
+                        <div
+                          className="plc-term__more-sep"
+                          role="separator"
+                        />
+                      ) : null}
+                      {group.items.map((macro) => {
+                        const Icon = macro.icon;
+                        return (
+                          <button
+                            key={macro.id}
+                            type="button"
+                            role="menuitem"
+                            className="plc-term__more-item"
+                            onClick={() => sendMacro(macro.cmd)}
+                          >
+                            <span className="plc-term__cmd-icon" aria-hidden>
+                              <Icon
+                                color="currentColor"
+                                height="14px"
+                                width="14px"
+                              />
+                            </span>
+                            <span>{macro.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   ))}
                 </div>
               ) : null}
