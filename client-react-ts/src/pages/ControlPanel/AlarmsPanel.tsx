@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  FormEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import {
   CheckmarkCircleOutline,
@@ -9,6 +16,8 @@ import {
   ALARM_RULES,
   ALARM_UNITS,
   areAlarmRulesDefault,
+  areAlarmRulesEqual,
+  DEFAULT_RULE_DEADBAND,
   resolveAlarmRules,
   validateAlarmRule,
   type AlarmRule,
@@ -77,35 +86,23 @@ function hostOf(url: string): string {
   }
 }
 
-function rulesEqual(
-  a: readonly AlarmRule[],
-  b: readonly AlarmRule[],
-): boolean {
-  if (a.length !== b.length) return false;
-  const sameNum = (x: number | undefined, y: number | undefined) =>
-    x === undefined && y === undefined
-      ? true
-      : x !== undefined && y !== undefined && Math.abs(x - y) < 1e-6;
-  return a.every((ra, idx) => {
-    const rb = b[idx];
-    if (!rb || ra.kind !== rb.kind) return false;
-    return (
-      (ra.enabled !== false) === (rb.enabled !== false) &&
-      sameNum(ra.high, rb.high) &&
-      sameNum(ra.highHigh, rb.highHigh) &&
-      sameNum(ra.low, rb.low) &&
-      sameNum(ra.lowLow, rb.lowLow) &&
-      sameNum(ra.clearHigh, rb.clearHigh) &&
-      sameNum(ra.clearLow, rb.clearLow)
-    );
-  });
+function round3(n: number): number {
+  return Math.round(n * 1000) / 1000;
+}
+
+function parseDecimalInput(raw: string): number | null {
+  const normalized = raw.trim().replace(",", ".");
+  if (!normalized || normalized === "-" || normalized === "+" || normalized === ".") {
+    return null;
+  }
+  const n = Number(normalized);
+  return Number.isFinite(n) ? round3(n) : null;
 }
 
 function LimitNumberInput({
   operator,
   value,
   unit,
-  step,
   disabled,
   invalid,
   optional = false,
@@ -115,7 +112,7 @@ function LimitNumberInput({
   operator: ">" | "<" | "≤" | "≥";
   value: number | undefined;
   unit: string;
-  step: number;
+  step?: number;
   disabled?: boolean;
   invalid?: boolean;
   optional?: boolean;
@@ -123,17 +120,22 @@ function LimitNumberInput({
   onChange: (next: number | undefined) => void;
 }) {
   const [text, setText] = useState(value === undefined ? "" : String(value));
+  const focusedRef = useRef(false);
 
   useEffect(() => {
+    if (focusedRef.current) return;
     setText(value === undefined ? "" : String(value));
   }, [value]);
+
+  const badText =
+    text.trim() !== "" && parseDecimalInput(text) === null && text.trim() !== "-";
 
   return (
     <span
       className={[
         "cp-alarms__num",
         disabled ? "is-disabled" : "",
-        invalid ? "is-invalid" : "",
+        invalid || badText ? "is-invalid" : "",
       ]
         .filter(Boolean)
         .join(" ")}
@@ -142,32 +144,43 @@ function LimitNumberInput({
         {operator}
       </span>
       <input
-        type="number"
+        type="text"
         inputMode="decimal"
-        step={step}
         value={text}
         placeholder={optional ? "–" : ""}
         disabled={disabled}
         aria-label={ariaLabel}
+        onFocus={() => {
+          focusedRef.current = true;
+        }}
         onChange={(e) => {
           const raw = e.target.value;
           setText(raw);
           if (raw.trim() === "") {
-            if (optional) onChange(undefined);
-            return;
-          }
-          const n = Number(raw);
-          if (Number.isFinite(n)) {
-            onChange(Math.round(n * 1000) / 1000);
-          }
-        }}
-        onBlur={() => {
-          if (text.trim() === "" && optional) {
-            setText("");
             onChange(undefined);
             return;
           }
-          setText(value === undefined ? "" : String(value));
+          const parsed = parseDecimalInput(raw);
+          if (parsed !== null) {
+            onChange(parsed);
+          }
+        }}
+        onBlur={() => {
+          focusedRef.current = false;
+          if (text.trim() === "") {
+            if (optional) {
+              setText("");
+              onChange(undefined);
+              return;
+            }
+          }
+          const parsed = parseDecimalInput(text);
+          if (parsed !== null) {
+            setText(String(parsed));
+            onChange(parsed);
+          } else {
+            setText(value === undefined ? "" : String(value));
+          }
         }}
       />
       <span className="cp-alarms__unit" aria-hidden>
@@ -203,11 +216,34 @@ export default function AlarmsPanel({
   const [copied, setCopied] = useState<string | null>(null);
   const [hookError, setHookError] = useState<string | null>(null);
 
+  const lastPlantIdRef = useRef(plant.id);
+  const isDirty = useMemo(
+    () => !areAlarmRulesEqual(draftRules, alarmRules),
+    [draftRules, alarmRules],
+  );
+  const isDirtyRef = useRef(isDirty);
+  isDirtyRef.current = isDirty;
+
+  // Reset draft when switching plants, or sync external rule updates only when
+  // the user does not have unsaved edits in progress.
   useEffect(() => {
-    setDraftRules(
-      alarmRules.map((r) => ({ ...r, enabled: r.enabled !== false })),
-    );
-    setLimitsError(null);
+    const plantChanged = lastPlantIdRef.current !== plant.id;
+    lastPlantIdRef.current = plant.id;
+    if (plantChanged) {
+      setDraftRules(
+        alarmRules.map((r) => ({ ...r, enabled: r.enabled !== false })),
+      );
+      setLimitsError(null);
+      setSavedNotice(false);
+      return;
+    }
+    if (!isDirtyRef.current) {
+      setDraftRules((prev) =>
+        areAlarmRulesEqual(prev, alarmRules)
+          ? prev
+          : alarmRules.map((r) => ({ ...r, enabled: r.enabled !== false })),
+      );
+    }
   }, [plant.id, alarmRules]);
 
   const loadHooks = useCallback(async () => {
@@ -246,6 +282,83 @@ export default function AlarmsPanel({
     );
   };
 
+  /**
+   * Editing Caution (`high` / `low`) shifts `Clears at` automatically to
+   * preserve the deadband (and nudges `Danger` if Caution passes it), so
+   * tightening a threshold never locks the user out of saving.
+   */
+  const patchHighCaution = (
+    kind: ProcessAlarmKind,
+    nextHigh: number | undefined,
+  ) => {
+    setSavedNotice(false);
+    setLimitsError(null);
+    setDraftRules((prev) =>
+      prev.map((r) => {
+        if (r.kind !== kind) return r;
+        if (nextHigh === undefined) return { ...r, high: undefined };
+        const deadband =
+          r.high !== undefined && r.clearHigh !== undefined
+            ? Math.max(0, round3(r.high - r.clearHigh))
+            : DEFAULT_RULE_DEADBAND[kind];
+        let clearHigh =
+          r.clearHigh !== undefined || r.high !== undefined
+            ? round3(nextHigh - deadband)
+            : undefined;
+        if (
+          clearHigh !== undefined &&
+          r.clearLow !== undefined &&
+          clearHigh < r.clearLow
+        ) {
+          clearHigh = Math.max(r.clearLow, nextHigh);
+        }
+        let highHigh = r.highHigh;
+        if (highHigh !== undefined && highHigh < nextHigh) {
+          const margin =
+            r.high !== undefined ? Math.max(0, round3(highHigh - r.high)) : 0;
+          highHigh = round3(nextHigh + margin);
+        }
+        return { ...r, high: nextHigh, clearHigh, highHigh };
+      }),
+    );
+  };
+
+  const patchLowCaution = (
+    kind: ProcessAlarmKind,
+    nextLow: number | undefined,
+  ) => {
+    setSavedNotice(false);
+    setLimitsError(null);
+    setDraftRules((prev) =>
+      prev.map((r) => {
+        if (r.kind !== kind) return r;
+        if (nextLow === undefined) return { ...r, low: undefined };
+        const deadband =
+          r.low !== undefined && r.clearLow !== undefined
+            ? Math.max(0, round3(r.clearLow - r.low))
+            : DEFAULT_RULE_DEADBAND[kind];
+        let clearLow =
+          r.clearLow !== undefined || r.low !== undefined
+            ? round3(nextLow + deadband)
+            : undefined;
+        if (
+          clearLow !== undefined &&
+          r.clearHigh !== undefined &&
+          clearLow > r.clearHigh
+        ) {
+          clearLow = Math.min(r.clearHigh, nextLow);
+        }
+        let lowLow = r.lowLow;
+        if (lowLow !== undefined && lowLow > nextLow) {
+          const margin =
+            r.low !== undefined ? Math.max(0, round3(r.low - lowLow)) : 0;
+          lowLow = round3(nextLow - margin);
+        }
+        return { ...r, low: nextLow, clearLow, lowLow };
+      }),
+    );
+  };
+
   const issuesByKind = useMemo(() => {
     const map = new Map<ProcessAlarmKind, AlarmRuleValidationIssue>();
     for (const rule of draftRules) {
@@ -255,10 +368,6 @@ export default function AlarmsPanel({
     return map;
   }, [draftRules]);
 
-  const isDirty = useMemo(
-    () => !rulesEqual(draftRules, alarmRules),
-    [draftRules, alarmRules],
-  );
   const isDefault = useMemo(
     () => areAlarmRulesDefault(draftRules),
     [draftRules],
@@ -274,8 +383,16 @@ export default function AlarmsPanel({
     setLimitsError(null);
   };
 
-  const handleSaveLimits = async () => {
-    if (!isAdmin || savingLimits || issuesByKind.size > 0) return;
+  const handleSaveLimits = async (e?: FormEvent) => {
+    e?.preventDefault();
+    if (!isAdmin || savingLimits) return;
+    if (issuesByKind.size > 0) {
+      const [firstKind, firstIssue] = [...issuesByKind.entries()][0]!;
+      setLimitsError(
+        `${t(`alarms.kind.${firstKind}`)}: ${t(`alarms.validation.${firstIssue}`)}`,
+      );
+      return;
+    }
     setSavingLimits(true);
     setLimitsError(null);
     try {
@@ -372,7 +489,10 @@ export default function AlarmsPanel({
 
   return (
     <div className="cp-alarms">
-      <section className="cp-panel cp-alarms__limits-card">
+      <form
+        className="cp-panel cp-alarms__limits-card"
+        onSubmit={(e) => void handleSaveLimits(e)}
+      >
         <div className="cp-panel__head cp-alarms__head">
           <div className="cp-alarms__title-stack">
             <div className="cp-panel__title-group">
@@ -414,10 +534,9 @@ export default function AlarmsPanel({
                 <span>{t("alarms.resetDefaults")}</span>
               </button>
               <button
-                type="button"
+                type="submit"
                 className="cp-alarms__btn cp-alarms__btn--primary"
-                disabled={!isDirty || issuesByKind.size > 0 || savingLimits}
-                onClick={() => void handleSaveLimits()}
+                disabled={!isDirty || savingLimits}
               >
                 <span className="cp-alarms__icon" aria-hidden>
                   <SaveOutline
@@ -514,9 +633,12 @@ export default function AlarmsPanel({
                           unit={unit}
                           step={step}
                           disabled={locked}
-                          invalid={Boolean(issue)}
+                          invalid={
+                            issue === "missing_limit" ||
+                            issue === "band_inverted"
+                          }
                           ariaLabel={`${ruleLabel} — ${t("alarms.dirLow")} ${t("controlPanel.diagLevel.caution")}`}
-                          onChange={(low) => patchRule(rule.kind, { low })}
+                          onChange={(low) => patchLowCaution(rule.kind, low)}
                         />
                       </td>
                       <td>
@@ -604,9 +726,12 @@ export default function AlarmsPanel({
                           unit={unit}
                           step={step}
                           disabled={locked}
-                          invalid={Boolean(issue)}
+                          invalid={
+                            issue === "missing_limit" ||
+                            issue === "band_inverted"
+                          }
                           ariaLabel={`${ruleLabel} — ${t("alarms.dirHigh")} ${t("controlPanel.diagLevel.caution")}`}
-                          onChange={(high) => patchRule(rule.kind, { high })}
+                          onChange={(high) => patchHighCaution(rule.kind, high)}
                         />
                       </td>
                       <td>
@@ -649,7 +774,7 @@ export default function AlarmsPanel({
             </tbody>
           </table>
         </div>
-      </section>
+      </form>
 
       <div className="cp-alarms__split">
         <section className="cp-panel">

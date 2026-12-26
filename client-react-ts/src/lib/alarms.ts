@@ -56,9 +56,21 @@ export function isAlarmsMissing(error: unknown): boolean {
   const e = (error ?? {}) as { code?: string; message?: string };
   return (
     e.code === "PGRST202" ||
+    e.code === "PGRST204" ||
     e.code === "42883" ||
     e.code === "42703" ||
-    /list_plant_alarms|get_plant_alarm_rules|save_plant_alarm_rules|could not find the function/i.test(
+    /list_plant_alarms|get_plant_alarm_rules|save_plant_alarm_rules|alarm_rules|could not find the function|schema cache/i.test(
+      e.message ?? "",
+    )
+  );
+}
+
+function isAlarmRulesColumnMissing(error: unknown): boolean {
+  const e = (error ?? {}) as { code?: string; message?: string };
+  return (
+    e.code === "PGRST204" ||
+    e.code === "42703" ||
+    /column .*alarm_rules.* does not exist|could not find the 'alarm_rules' column/i.test(
       e.message ?? "",
     )
   );
@@ -109,6 +121,20 @@ export async function getPlantAlarmRules(plantId: string): Promise<AlarmRule[]> 
     return resolveAlarmRules(data);
   }
   if (!isAlarmsMissing(error)) throw error;
+
+  // Fallback to reading `plants.alarm_rules` directly if PostgREST's RPC cache is still warming up.
+  const { data: row, error: tableErr } = await supabase
+    .from("plants")
+    .select("alarm_rules")
+    .eq("id", plantId)
+    .maybeSingle();
+  if (!tableErr && row) {
+    writeCachedPlantRuleOverrides(plantId, row.alarm_rules);
+    return resolveAlarmRules(row.alarm_rules);
+  }
+  if (tableErr && !isAlarmRulesColumnMissing(tableErr)) {
+    throw tableErr;
+  }
   return resolveAlarmRules(readCachedPlantRuleOverrides(plantId));
 }
 
@@ -118,17 +144,34 @@ export async function savePlantAlarmRules(
   rules: readonly AlarmRule[],
 ): Promise<AlarmRule[]> {
   const overrides = alarmRulesToOverrides(rules);
-  const resolved = resolveAlarmRules(overrides);
+  let savedPayload: unknown = overrides;
+
   const { data, error } = await supabase.rpc("save_plant_alarm_rules", {
     p_plant_id: plantId,
     p_rules: overrides,
   });
-  if (error) {
-    if (!isAlarmsMissing(error)) throw error;
-    writeCachedPlantRuleOverrides(plantId, overrides);
+  if (!error) {
+    savedPayload = data ?? overrides;
+  } else if (isAlarmsMissing(error)) {
+    // Fallback to direct table update if PostgREST's RPC cache hasn't picked up the new function yet.
+    const { data: row, error: tableErr } = await supabase
+      .from("plants")
+      .update({ alarm_rules: overrides })
+      .eq("id", plantId)
+      .select("alarm_rules")
+      .maybeSingle();
+    if (!tableErr && row) {
+      savedPayload = row.alarm_rules ?? overrides;
+    } else if (tableErr && !isAlarmRulesColumnMissing(tableErr)) {
+      throw tableErr;
+    } else if (!tableErr && !row) {
+      throw new Error("Could not update alarm limits for this plant");
+    }
   } else {
-    writeCachedPlantRuleOverrides(plantId, data ?? overrides);
+    throw error;
   }
+
+  writeCachedPlantRuleOverrides(plantId, savedPayload);
   if (typeof window !== "undefined") {
     window.dispatchEvent(
       new CustomEvent(PLANT_ALARM_RULES_CHANGED_EVENT, {
@@ -136,7 +179,7 @@ export async function savePlantAlarmRules(
       }),
     );
   }
-  return error ? resolved : resolveAlarmRules(data ?? overrides);
+  return resolveAlarmRules(savedPayload);
 }
 
 /** Open (raised) alarms of the plant's units, newest first. Null: alarms not installed. */

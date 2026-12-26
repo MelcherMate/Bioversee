@@ -5397,6 +5397,18 @@ revoke all on function public.test_alarm_webhook(uuid) from public, anon;
 alter table public.plants
   add column if not exists alarm_rules jsonb not null default '{}'::jsonb;
 
+drop policy if exists "Plants update by owner" on public.plants;
+create policy "Plants update by owner"
+  on public.plants for update
+  using (
+    owner_id = auth.uid()
+    or public.user_can_admin_plant(id)
+  )
+  with check (
+    owner_id = auth.uid()
+    or public.user_can_admin_plant(id)
+  );
+
 create or replace function public.get_plant_alarm_rules(p_plant_id uuid)
 returns jsonb
 language plpgsql
@@ -5407,7 +5419,13 @@ as $$
 declare
   v_rules jsonb;
 begin
-  if auth.uid() is null or not public.user_is_plant_member(p_plant_id) then
+  if auth.uid() is null or not (
+    exists (
+      select 1 from public.plants p
+      where p.id = p_plant_id and p.owner_id = auth.uid()
+    )
+    or public.user_is_plant_member(p_plant_id)
+  ) then
     raise exception 'Not authorized to view plant alarm limits';
   end if;
   select coalesce(p.alarm_rules, '{}'::jsonb)
@@ -5434,7 +5452,13 @@ declare
   end;
   v_saved jsonb;
 begin
-  if auth.uid() is null or not public.user_can_admin_plant(p_plant_id) then
+  if auth.uid() is null or not (
+    exists (
+      select 1 from public.plants p
+      where p.id = p_plant_id and p.owner_id = auth.uid()
+    )
+    or public.user_can_admin_plant(p_plant_id)
+  ) then
     raise exception 'Only plant owners and admins can change alarm limits';
   end if;
   update public.plants
@@ -5460,6 +5484,8 @@ grant execute on function public.delete_alarm_webhook(uuid) to authenticated;
 grant execute on function public.test_alarm_webhook(uuid) to authenticated;
 grant execute on function public.get_plant_alarm_rules(uuid) to authenticated;
 grant execute on function public.save_plant_alarm_rules(uuid, jsonb) to authenticated;
+
+notify pgrst, 'reload schema';
 -- ===========================================================================
 -- PLC tag sync: a unit's new tag reaches the controllers by itself
 -- ===========================================================================

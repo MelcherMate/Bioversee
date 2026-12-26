@@ -94,6 +94,15 @@ export const ALARM_UNITS: Record<AlarmChannel, string> = {
   turbidity: "NTU",
 };
 
+export const DEFAULT_RULE_DEADBAND: Record<ProcessAlarmKind, number> = {
+  tmp_high: 2,
+  level_high: 2,
+  level_low: 2,
+  temp_band: 1,
+  ph_band: 0.1,
+  turbidity_high: 4,
+};
+
 function mergeNumField(
   overrideVal: unknown,
   fallback: number | undefined,
@@ -186,24 +195,32 @@ function sameOptNum(a: number | undefined, b: number | undefined): boolean {
   return Math.abs(a - b) < 1e-6;
 }
 
-export function areAlarmRulesDefault(rules: readonly AlarmRule[]): boolean {
-  if (rules.length !== ALARM_RULES.length) return false;
-  for (const base of ALARM_RULES) {
-    const cur = rules.find((r) => r.kind === base.kind);
-    if (!cur) return false;
-    if ((cur.enabled !== false) !== (base.enabled !== false)) return false;
+export function areAlarmRulesEqual(
+  a: readonly AlarmRule[],
+  b: readonly AlarmRule[],
+): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const ra = a[i];
+    const rb = b.find((r) => r.kind === ra?.kind);
+    if (!ra || !rb) return false;
+    if ((ra.enabled !== false) !== (rb.enabled !== false)) return false;
     if (
-      !sameOptNum(cur.high, base.high) ||
-      !sameOptNum(cur.highHigh, base.highHigh) ||
-      !sameOptNum(cur.low, base.low) ||
-      !sameOptNum(cur.lowLow, base.lowLow) ||
-      !sameOptNum(cur.clearHigh, base.clearHigh) ||
-      !sameOptNum(cur.clearLow, base.clearLow)
+      !sameOptNum(ra.high, rb.high) ||
+      !sameOptNum(ra.highHigh, rb.highHigh) ||
+      !sameOptNum(ra.low, rb.low) ||
+      !sameOptNum(ra.lowLow, rb.lowLow) ||
+      !sameOptNum(ra.clearHigh, rb.clearHigh) ||
+      !sameOptNum(ra.clearLow, rb.clearLow)
     ) {
       return false;
     }
   }
   return true;
+}
+
+export function areAlarmRulesDefault(rules: readonly AlarmRule[]): boolean {
+  return areAlarmRulesEqual(rules, ALARM_RULES);
 }
 
 /** Compact JSON payload stored in `plants.alarm_rules`. */
