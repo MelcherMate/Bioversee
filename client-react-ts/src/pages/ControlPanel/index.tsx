@@ -48,12 +48,7 @@ export default function ControlPanel({ user }: ControlPanelProps) {
   const [focusDeviceId, setFocusDeviceId] = useState<string | null>(null);
   const [overviewSection, setOverviewSection] =
     useState<DashboardSection>("process");
-  const [tutorialLauncherOpen, setTutorialLauncherOpen] = useState(false);
-  const [tutorialSummary, setTutorialSummary] = useState({
-    completed: 0,
-    total: 3,
-    active: false,
-  });
+  const [tutorialActive, setTutorialActive] = useState(false);
 
   useEffect(() => {
     if (tab !== "blueprint" && editing) setEditing(false);
@@ -116,15 +111,11 @@ export default function ControlPanel({ user }: ControlPanelProps) {
             <div className="cp-main__tools">
               <button
                 type="button"
-                className={`cp-tour-btn${
-                  tutorialLauncherOpen || tutorialSummary.active
-                    ? " is-active"
-                    : ""
-                }`}
+                className={`cp-tour-btn${tutorialActive ? " is-active" : ""}`}
                 aria-label={t("tutorial.openGuide")}
                 title={t("tutorial.openGuide")}
-                aria-expanded={tutorialLauncherOpen}
-                onClick={() => setTutorialLauncherOpen((open) => !open)}
+                aria-pressed={tutorialActive}
+                onClick={() => setTutorialActive((open) => !open)}
               >
                 <HelpCircleOutline
                   color="currentColor"
@@ -182,13 +173,14 @@ export default function ControlPanel({ user }: ControlPanelProps) {
 
       <DashboardTutorial
         userId={user.id}
-        hasPlant={Boolean(activePlant)}
+        plantsLoading={loading}
+        plantCount={plants.length}
+        activePlantId={activePlantId}
         tab={tab}
         editing={editing}
         section={overviewSection}
-        launcherOpen={tutorialLauncherOpen}
-        onLauncherOpenChange={setTutorialLauncherOpen}
-        onProgressSummaryChange={setTutorialSummary}
+        active={tutorialActive}
+        onActiveChange={setTutorialActive}
         setTab={setTab}
         setEditing={setEditing}
         setSection={setOverviewSection}

@@ -431,6 +431,7 @@
     "exitEditMode": "Exit edit mode",
     "share": "Share",
     "newPlant": "New plant",
+    "addPlant": "Add Plant",
     "newPlantPlaceholder": "Plant name",
     "createPlant": "Create",
     "deletePlant": "Delete plant",
@@ -466,8 +467,8 @@
     "live": "Recent telemetry",
     "idle": "No recent telemetry",
     "noMetrics": "No sensor readings yet",
-    "noPlant": "No plant selected. Create one with + in the plant list.",
-    "noPlants": "No plants yet. Create one with +.",
+    "noPlant": "No plant selected. Click Add Plant in the Plants panel to get started.",
+    "noPlants": "No plants yet. Click Add Plant above to create one.",
     "emptyEyebrow": "This plant",
     "emptyTitle": "No devices yet",
     "emptyBody": "Open Plant view and turn on edit mode to drag a reactor onto the canvas.",
@@ -1873,85 +1874,60 @@
     "openWeb": "Continue in Web Dashboard"
   },
   "tutorial": {
-    "openGuide": "Interactive tutorial",
-    "gettingStarted": "Getting started",
-    "checklistTitle": "Learn Bioversee in 3 quick steps",
-    "allCompleteTitle": "All interactive tours completed",
+    "openGuide": "Guided plant setup",
+    "gettingStarted": "Guided Setup",
+    "welcomeTitle": "Build your first plant setup",
+    "welcomeBody": "Follow a quick hands-on walkthrough: create a plant, design your setup on the canvas, pair a PLC, and configure alarm limits.",
+    "startGuidedSetup": "Start guided setup",
     "skipTutorial": "Skip tutorial",
-    "resetProgress": "Reset tutorial",
-    "startTour": "Start tour",
-    "continueTour": "Continue tour",
-    "replayTour": "Replay tour",
-    "replay": "Replay",
-    "minimize": "Minimize guide",
     "back": "Back",
     "next": "Next",
-    "finishMission": "Done",
-    "stepOf": "Step {{current}} of {{total}}",
-    "clickHighlighted": "Click the highlighted button to continue",
-    "clickHighlightedOrNext": "Click the highlighted button — or press Next",
-    "trySlidersHint": "Try dragging a range slider inside the highlight, then press Next",
-    "mission": {
-      "blueprint": {
-        "title": "Explore Plant & Blueprint",
-        "desc": "Overview KPIs, P&ID Plant view, and placing vessels & inline pipe sensors.",
-        "duration": "40s"
-      },
-      "limits": {
-        "title": "Set Operating Limits",
-        "desc": "Drag Low / High and High-High working ranges and configure alarm webhooks.",
-        "duration": "30s"
-      },
-      "plc": {
-        "title": "Connect a PLC & Team",
-        "desc": "Pair Raspberry Pi / RevPi controllers, QR tags, Remote Shell, and team roles.",
-        "duration": "30s"
-      }
+    "useCurrentPlant": "Use current plant",
+    "openCanvas": "Open Canvas",
+    "continueToPlc": "Next: PLC Setup",
+    "continueToAlarms": "Next: Alarm Limits",
+    "finishTutorial": "Finish tutorial",
+    "helperAddDevice": "Configure your unit's tag, volume & ports, then click Add device",
+    "helperPlcWizard": "Walk through pairing & wiring your PLC, or close the wizard to continue to Alarms",
+    "stage": {
+      "plant": "Plant",
+      "canvas": "Canvas",
+      "plc": "PLC",
+      "alarms": "Alarms"
     },
-    "step": {
-      "newPlant": {
-        "title": "Create your first plant",
-        "body": "Click + in the Plants sidebar to create a production line where your vessels, pipes, and PLCs live."
+    "seq": {
+      "plantCreate": {
+        "title": "Create a plant",
+        "body": "Every production line starts as a plant that holds your vessels, piping, PLCs, and alarm rules.",
+        "hint": "Click Add Plant inside the highlight to create one"
       },
-      "kpiStrip": {
-        "title": "Live plant pulse",
-        "body": "Track online process units, total working holdup volume, active diagnostics, and connected streams at a glance."
+      "plantName": {
+        "title": "Name your plant",
+        "body": "Type a name for this production line (for example Pilot Line 1) and press Enter — we'll open the P&ID canvas automatically.",
+        "hint": "Type a plant name and press Enter"
       },
-      "openBlueprint": {
-        "title": "Unroll the Plant Blueprint",
-        "body": "Click Plant view to open your interactive P&ID canvas with live fluid flow and unit telemetry."
+      "canvasAddUnit": {
+        "title": "Place your first vessel",
+        "body": "Click or drag a Bioreactor or Membrane Bioreactor from the Equipment Library onto the canvas to configure your own unit.",
+        "hint": "Click or drag a reactor tile in the library"
       },
-      "editToggle": {
-        "title": "Enter Blueprint Edit mode",
-        "body": "Toggle the Edit button whenever you want to add vessels, route pipes, or snap inline sensors onto a line."
+      "canvasPiping": {
+        "title": "Connect pipes, equipment & sensors",
+        "body": "Switch between Equipment, Piping, and Sensors in the library to add pumps, valves, or inline pipe probes, and drag between vessel ports to route pipes."
       },
-      "deviceLibrary": {
-        "title": "Equipment, Piping & Sensors",
-        "body": "Drag bioreactors, valves, pumps, or inline probes onto the canvas. Exit Edit mode anytime and click a vessel to open live controls."
+      "plcSetup": {
+        "title": "Pair & wire a PLC controller",
+        "body": "Click + Add new PLC to pair a Raspberry Pi or RevPi controller, map I/O channels, and print QR cabinet tags — or continue to Alarms if you'll connect hardware later.",
+        "hint": "Click + Add new PLC, or press Next: Alarm Limits"
       },
-      "tabAlarms": {
-        "title": "Open Alarms & Limits",
-        "body": "Switch to Alarms & Limits to set safe operating bands and critical thresholds for this plant."
-      },
-      "limitsSliders": {
+      "alarmLimits": {
         "title": "Set working & High-High ranges",
-        "body": "Drag the two knobs (or grab the colored bar in between to move both together) to set Low / High and High-High alerts, then hit Save limits."
+        "body": "Drag the two knobs (or grab the colored bar in between to slide both together) to define your Low / High working range and High-High critical limits, then click Save limits.",
+        "hint": "Adjust any range slider, then press Next"
       },
-      "alarmsRouting": {
-        "title": "Webhooks & who gets notified",
-        "body": "Forward alarm events to HTTPS webhooks and check which plant operators receive push and inbox alerts."
-      },
-      "tabControllers": {
-        "title": "Open PLC Controllers",
-        "body": "Switch to PLC Controllers to manage industrial edge hardware paired to your process units."
-      },
-      "plcPanel": {
-        "title": "Pair PLCs, Wiring & Remote Shell",
-        "body": "Use + Add new PLC when your Raspberry Pi or RevPi is ready, or open I/O Wiring, printable QR Tags, and Remote Shell on any card."
-      },
-      "shareTeam": {
-        "title": "Invite your plant team",
-        "body": "Click Team to invite engineers, operators, or viewers with role-based control and alarm access."
+      "alarmRouting": {
+        "title": "Webhooks & who gets alarms",
+        "body": "Connect HTTPS webhooks (Slack, Teams, SCADA paging) and review which plant members receive push and inbox notifications."
       }
     }
   }

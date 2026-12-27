@@ -1,53 +1,31 @@
 import {
   fetchUserPreferences,
   mergeUserPreferences,
-  type TutorialMissionId,
   type TutorialPreferencesJson,
 } from "./userSettings";
 
-export type { TutorialMissionId };
-
-export const TUTORIAL_READY_EVENT = "bv:tutorial-ready";
-
-export const ALL_TUTORIAL_MISSIONS: readonly TutorialMissionId[] = [
-  "blueprint",
-  "limits",
-  "plc",
-];
+export type TutorialStageId = "plant" | "canvas" | "plc" | "alarms";
 
 export type TutorialProgress = {
-  completedMissions: TutorialMissionId[];
+  completed: boolean;
   dismissed: boolean;
   autoLaunched: boolean;
 };
 
-const STORAGE_PREFIX = "bv.tutorial.v1:";
+const STORAGE_PREFIX = "bv.tutorial.v2:";
 
 const DEFAULT_PROGRESS: TutorialProgress = {
-  completedMissions: [],
+  completed: false,
   dismissed: false,
   autoLaunched: false,
 };
-
-function sanitizeMissions(raw: unknown): TutorialMissionId[] {
-  if (!Array.isArray(raw)) return [];
-  const valid = new Set<string>(ALL_TUTORIAL_MISSIONS);
-  const out: TutorialMissionId[] = [];
-  for (const item of raw) {
-    if (typeof item === "string" && valid.has(item)) {
-      const id = item as TutorialMissionId;
-      if (!out.includes(id)) out.push(id);
-    }
-  }
-  return out;
-}
 
 function normalizeProgress(
   raw: TutorialPreferencesJson | null | undefined,
 ): TutorialProgress {
   if (!raw || typeof raw !== "object") return { ...DEFAULT_PROGRESS };
   return {
-    completedMissions: sanitizeMissions(raw.completedMissions),
+    completed: Boolean(raw.completed),
     dismissed: Boolean(raw.dismissed),
     autoLaunched: Boolean(raw.autoLaunched),
   };
@@ -89,12 +67,8 @@ export async function syncTutorialProgressFromCloud(
     const prefs = await fetchUserPreferences(userId);
     if (!prefs?.tutorial) return local;
     const remote = normalizeProgress(prefs.tutorial);
-    const mergedMissions = sanitizeMissions([
-      ...local.completedMissions,
-      ...remote.completedMissions,
-    ]);
     const merged: TutorialProgress = {
-      completedMissions: mergedMissions,
+      completed: local.completed || remote.completed,
       dismissed: local.dismissed || remote.dismissed,
       autoLaunched: local.autoLaunched || remote.autoLaunched,
     };
@@ -113,11 +87,4 @@ export function persistTutorialProgress(
   void mergeUserPreferences(userId, { tutorial: progress }).catch(() => {
     /* cloud sync is best-effort */
   });
-}
-
-export function notifyTutorialReady(autoStart = false): void {
-  if (typeof window === "undefined") return;
-  window.dispatchEvent(
-    new CustomEvent(TUTORIAL_READY_EVENT, { detail: { autoStart } }),
-  );
 }

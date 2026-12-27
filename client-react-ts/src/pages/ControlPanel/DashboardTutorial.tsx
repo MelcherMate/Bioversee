@@ -1,5 +1,4 @@
 import {
-  type ComponentType,
   useCallback,
   useEffect,
   useMemo,
@@ -11,289 +10,147 @@ import { useTranslation } from "react-i18next";
 import {
   ArrowBackOutline,
   ArrowForwardOutline,
-  CheckmarkCircle,
   CheckmarkOutline,
-  ChevronDownOutline,
-  ChevronUpOutline,
   CloseOutline,
-  GitNetworkOutline,
-  HardwareChipOutline,
-  HelpCircleOutline,
-  NotificationsOutline,
   PlayOutline,
-  RefreshOutline,
 } from "react-ionicons";
+import { listAccessibleDevicesInPlant } from "../../lib/devices";
+import { DEVICES_CHANGED_EVENT } from "../../lib/onboarding";
+import { isInlineFittingDevice } from "../../lib/pipeFittings";
 import {
-  ALL_TUTORIAL_MISSIONS,
   loadLocalTutorialProgress,
   persistTutorialProgress,
   syncTutorialProgressFromCloud,
-  TUTORIAL_READY_EVENT,
-  type TutorialMissionId,
   type TutorialProgress,
+  type TutorialStageId,
 } from "../../lib/tutorial";
 import type { DashboardSection } from "./Overview";
 import "./DashboardTutorial.css";
 
 type ControlTab = "overview" | "blueprint";
 
-type IonIconProps = {
-  color?: string;
-  height?: string;
-  width?: string;
-};
+type PreferredSide = "bottom" | "top" | "right" | "left" | "inside-top-left";
 
-type PreferredSide = "bottom" | "top" | "right" | "left";
+type StepId =
+  | "plant-create"
+  | "plant-name"
+  | "canvas-add-unit"
+  | "canvas-piping"
+  | "plc-setup"
+  | "alarm-limits"
+  | "alarm-routing";
 
-type StepContext = {
-  tab: ControlTab;
-  editing: boolean;
-  section: DashboardSection;
-  hasPlant: boolean;
-};
-
-type StepActions = {
-  setTab: (next: ControlTab) => void;
-  setEditing: (next: boolean) => void;
-  setSection: (next: DashboardSection) => void;
-};
-
-type TutorialStepDef = {
-  id: string;
+type StepDef = {
+  id: StepId;
+  stage: TutorialStageId;
   selectors: string[];
   titleKey: string;
   bodyKey: string;
-  actionHintKey?: string;
+  hintKey?: string;
+  nextLabelKey?: string;
   preferredSide: PreferredSide;
   pad?: number;
   radius?: number;
-  onEnter?: (ctx: StepContext, act: StepActions) => void;
-  isCompleted?: (ctx: StepContext) => boolean;
-  onManualNext?: (ctx: StepContext, act: StepActions) => void;
 };
 
-type MissionDef = {
-  id: TutorialMissionId;
-  titleKey: string;
-  descKey: string;
-  durationKey: string;
-  Icon: ComponentType<IonIconProps>;
-};
+const STAGES: readonly { id: TutorialStageId; num: number; labelKey: string }[] =
+  [
+    { id: "plant", num: 1, labelKey: "tutorial.stage.plant" },
+    { id: "canvas", num: 2, labelKey: "tutorial.stage.canvas" },
+    { id: "plc", num: 3, labelKey: "tutorial.stage.plc" },
+    { id: "alarms", num: 4, labelKey: "tutorial.stage.alarms" },
+  ];
 
-const MISSIONS: readonly MissionDef[] = [
+const SEQUENCE_STEPS: readonly StepDef[] = [
   {
-    id: "blueprint",
-    titleKey: "tutorial.mission.blueprint.title",
-    descKey: "tutorial.mission.blueprint.desc",
-    durationKey: "tutorial.mission.blueprint.duration",
-    Icon: GitNetworkOutline,
+    id: "plant-create",
+    stage: "plant",
+    selectors: ['[data-tour="new-plant"]'],
+    titleKey: "tutorial.seq.plantCreate.title",
+    bodyKey: "tutorial.seq.plantCreate.body",
+    hintKey: "tutorial.seq.plantCreate.hint",
+    preferredSide: "right",
+    pad: 6,
+    radius: 11,
   },
   {
-    id: "limits",
-    titleKey: "tutorial.mission.limits.title",
-    descKey: "tutorial.mission.limits.desc",
-    durationKey: "tutorial.mission.limits.duration",
-    Icon: NotificationsOutline,
+    id: "plant-name",
+    stage: "plant",
+    selectors: [
+      '[data-tour="plant-rename-input"]',
+      '[data-tour="active-plant-item"]',
+    ],
+    titleKey: "tutorial.seq.plantName.title",
+    bodyKey: "tutorial.seq.plantName.body",
+    hintKey: "tutorial.seq.plantName.hint",
+    nextLabelKey: "tutorial.openCanvas",
+    preferredSide: "right",
+    pad: 5,
+    radius: 13,
   },
   {
-    id: "plc",
-    titleKey: "tutorial.mission.plc.title",
-    descKey: "tutorial.mission.plc.desc",
-    durationKey: "tutorial.mission.plc.duration",
-    Icon: HardwareChipOutline,
+    id: "canvas-add-unit",
+    stage: "canvas",
+    selectors: ['[data-tour="device-library"]'],
+    titleKey: "tutorial.seq.canvasAddUnit.title",
+    bodyKey: "tutorial.seq.canvasAddUnit.body",
+    hintKey: "tutorial.seq.canvasAddUnit.hint",
+    preferredSide: "top",
+    pad: 6,
+    radius: 18,
+  },
+  {
+    id: "canvas-piping",
+    stage: "canvas",
+    selectors: ['[data-tour="blueprint-workspace"]'],
+    titleKey: "tutorial.seq.canvasPiping.title",
+    bodyKey: "tutorial.seq.canvasPiping.body",
+    nextLabelKey: "tutorial.continueToPlc",
+    preferredSide: "inside-top-left",
+    pad: 4,
+    radius: 18,
+  },
+  {
+    id: "plc-setup",
+    stage: "plc",
+    selectors: ['[data-tour="plc-panel"]'],
+    titleKey: "tutorial.seq.plcSetup.title",
+    bodyKey: "tutorial.seq.plcSetup.body",
+    hintKey: "tutorial.seq.plcSetup.hint",
+    nextLabelKey: "tutorial.continueToAlarms",
+    preferredSide: "top",
+    pad: 6,
+    radius: 18,
+  },
+  {
+    id: "alarm-limits",
+    stage: "alarms",
+    selectors: ['[data-tour="limits-sliders"]'],
+    titleKey: "tutorial.seq.alarmLimits.title",
+    bodyKey: "tutorial.seq.alarmLimits.body",
+    hintKey: "tutorial.seq.alarmLimits.hint",
+    preferredSide: "right",
+    pad: 6,
+    radius: 18,
+  },
+  {
+    id: "alarm-routing",
+    stage: "alarms",
+    selectors: ['[data-tour="alarms-routing"]'],
+    titleKey: "tutorial.seq.alarmRouting.title",
+    bodyKey: "tutorial.seq.alarmRouting.body",
+    preferredSide: "left",
+    pad: 6,
+    radius: 18,
   },
 ];
 
-function buildStepsForMission(
-  missionId: TutorialMissionId,
-  hasPlant: boolean,
-): TutorialStepDef[] {
-  const createPlantStep: TutorialStepDef = {
-    id: "new-plant",
-    selectors: ['[data-tour="new-plant"]'],
-    titleKey: "tutorial.step.newPlant.title",
-    bodyKey: "tutorial.step.newPlant.body",
-    actionHintKey: "tutorial.clickHighlighted",
-    preferredSide: "right",
-    pad: 6,
-    radius: 10,
-    isCompleted: (ctx) => ctx.hasPlant,
-  };
-
-  const prefix = hasPlant ? [] : [createPlantStep];
-
-  if (missionId === "blueprint") {
-    return [
-      ...prefix,
-      {
-        id: "kpi-strip",
-        selectors: ['[data-tour="kpi-strip"]'],
-        titleKey: "tutorial.step.kpiStrip.title",
-        bodyKey: "tutorial.step.kpiStrip.body",
-        preferredSide: "bottom",
-        pad: 6,
-        radius: 16,
-        onEnter: (ctx, act) => {
-          if (ctx.tab !== "overview") act.setTab("overview");
-        },
-      },
-      {
-        id: "open-blueprint",
-        selectors: [
-          '[data-tour="open-blueprint"]',
-          '[data-tour="line-view-toggle"]',
-        ],
-        titleKey: "tutorial.step.openBlueprint.title",
-        bodyKey: "tutorial.step.openBlueprint.body",
-        actionHintKey: "tutorial.clickHighlightedOrNext",
-        preferredSide: "bottom",
-        pad: 6,
-        radius: 999,
-        onEnter: (ctx, act) => {
-          if (ctx.tab !== "overview") act.setTab("overview");
-        },
-        isCompleted: (ctx) => ctx.tab === "blueprint",
-        onManualNext: (_ctx, act) => {
-          act.setTab("blueprint");
-        },
-      },
-      {
-        id: "edit-toggle",
-        selectors: ['[data-tour="edit-toggle"]'],
-        titleKey: "tutorial.step.editToggle.title",
-        bodyKey: "tutorial.step.editToggle.body",
-        actionHintKey: "tutorial.clickHighlightedOrNext",
-        preferredSide: "bottom",
-        pad: 6,
-        radius: 12,
-        onEnter: (ctx, act) => {
-          if (ctx.tab !== "blueprint") act.setTab("blueprint");
-          if (ctx.editing) act.setEditing(false);
-        },
-        isCompleted: (ctx) => ctx.tab === "blueprint" && ctx.editing,
-        onManualNext: (_ctx, act) => {
-          act.setTab("blueprint");
-          act.setEditing(true);
-        },
-      },
-      {
-        id: "device-library",
-        selectors: ['[data-tour="device-library"]'],
-        titleKey: "tutorial.step.deviceLibrary.title",
-        bodyKey: "tutorial.step.deviceLibrary.body",
-        preferredSide: "top",
-        pad: 6,
-        radius: 18,
-        onEnter: (ctx, act) => {
-          if (ctx.tab !== "blueprint") act.setTab("blueprint");
-          if (!ctx.editing) act.setEditing(true);
-        },
-      },
-    ];
-  }
-
-  if (missionId === "limits") {
-    return [
-      ...prefix,
-      {
-        id: "tab-alarms",
-        selectors: ['[data-tour="tab-alarms"]'],
-        titleKey: "tutorial.step.tabAlarms.title",
-        bodyKey: "tutorial.step.tabAlarms.body",
-        actionHintKey: "tutorial.clickHighlightedOrNext",
-        preferredSide: "bottom",
-        pad: 5,
-        radius: 11,
-        onEnter: (ctx, act) => {
-          if (ctx.tab !== "overview") act.setTab("overview");
-          if (ctx.section === "alarms") act.setSection("process");
-        },
-        isCompleted: (ctx) =>
-          ctx.tab === "overview" && ctx.section === "alarms",
-        onManualNext: (_ctx, act) => {
-          act.setTab("overview");
-          act.setSection("alarms");
-        },
-      },
-      {
-        id: "limits-sliders",
-        selectors: ['[data-tour="limits-sliders"]'],
-        titleKey: "tutorial.step.limitsSliders.title",
-        bodyKey: "tutorial.step.limitsSliders.body",
-        actionHintKey: "tutorial.trySlidersHint",
-        preferredSide: "right",
-        pad: 6,
-        radius: 18,
-        onEnter: (ctx, act) => {
-          if (ctx.tab !== "overview") act.setTab("overview");
-          if (ctx.section !== "alarms") act.setSection("alarms");
-        },
-      },
-      {
-        id: "alarms-routing",
-        selectors: ['[data-tour="alarms-routing"]'],
-        titleKey: "tutorial.step.alarmsRouting.title",
-        bodyKey: "tutorial.step.alarmsRouting.body",
-        preferredSide: "left",
-        pad: 6,
-        radius: 18,
-        onEnter: (ctx, act) => {
-          if (ctx.tab !== "overview") act.setTab("overview");
-          if (ctx.section !== "alarms") act.setSection("alarms");
-        },
-      },
-    ];
-  }
-
-  return [
-    ...prefix,
-    {
-      id: "tab-controllers",
-      selectors: ['[data-tour="tab-controllers"]'],
-      titleKey: "tutorial.step.tabControllers.title",
-      bodyKey: "tutorial.step.tabControllers.body",
-      actionHintKey: "tutorial.clickHighlightedOrNext",
-      preferredSide: "bottom",
-      pad: 5,
-      radius: 11,
-      onEnter: (ctx, act) => {
-        if (ctx.tab !== "overview") act.setTab("overview");
-        if (ctx.section === "controllers") act.setSection("process");
-      },
-      isCompleted: (ctx) =>
-        ctx.tab === "overview" && ctx.section === "controllers",
-      onManualNext: (_ctx, act) => {
-        act.setTab("overview");
-        act.setSection("controllers");
-      },
-    },
-    {
-      id: "plc-panel",
-      selectors: ['[data-tour="plc-panel"]'],
-      titleKey: "tutorial.step.plcPanel.title",
-      bodyKey: "tutorial.step.plcPanel.body",
-      preferredSide: "top",
-      pad: 6,
-      radius: 18,
-      onEnter: (ctx, act) => {
-        if (ctx.tab !== "overview") act.setTab("overview");
-        if (ctx.section !== "controllers") act.setSection("controllers");
-      },
-    },
-    {
-      id: "share-team",
-      selectors: ['[data-tour="share-team"]'],
-      titleKey: "tutorial.step.shareTeam.title",
-      bodyKey: "tutorial.step.shareTeam.body",
-      preferredSide: "bottom",
-      pad: 6,
-      radius: 999,
-      onEnter: (ctx, act) => {
-        if (ctx.tab !== "overview") act.setTab("overview");
-      },
-    },
-  ];
-}
+const FIRST_STEP_OF_STAGE: Record<TutorialStageId, number> = {
+  plant: 0,
+  canvas: 2,
+  plc: 4,
+  alarms: 5,
+};
 
 type SpotlightBox = {
   x: number;
@@ -308,6 +165,7 @@ function findVisibleTarget(selectors: readonly string[]): HTMLElement | null {
   for (const sel of selectors) {
     const nodes = document.querySelectorAll<HTMLElement>(sel);
     for (const el of nodes) {
+      if (el.getAttribute("aria-hidden") === "true") continue;
       const style = window.getComputedStyle(el);
       if (
         style.display === "none" ||
@@ -323,20 +181,6 @@ function findVisibleTarget(selectors: readonly string[]): HTMLElement | null {
     }
   }
   return null;
-}
-
-function hasBlockingModalOpen(): boolean {
-  if (typeof document === "undefined") return false;
-  if (document.querySelector(".onboarding")) return true;
-  const dialogs = document.querySelectorAll<HTMLElement>('[role="dialog"]');
-  for (const dlg of dialogs) {
-    if (dlg.dataset.tourUi === "true") continue;
-    const style = window.getComputedStyle(dlg);
-    if (style.display !== "none" && style.visibility !== "hidden") {
-      return true;
-    }
-  }
-  return false;
 }
 
 function clamp(n: number, min: number, max: number): number {
@@ -361,76 +205,84 @@ function computeCoachmarkPosition(
     };
   }
 
+  if (preferred === "inside-top-left") {
+    return {
+      left: Math.round(
+        clamp(box.x + 16, margin, Math.max(margin, vw - cardWidth - margin)),
+      ),
+      top: Math.round(
+        clamp(box.y + 16, margin, Math.max(margin, vh - cardHeight - margin)),
+      ),
+    };
+  }
+
   const roomBottom = vh - (box.y + box.height) - margin;
   const roomTop = box.y - margin;
   const roomRight = vw - (box.x + box.width) - margin;
   const roomLeft = box.x - margin;
 
-  const fits: Record<PreferredSide, boolean> = {
+  const fits = {
     bottom: roomBottom >= cardHeight + gap,
     top: roomTop >= cardHeight + gap,
     right: roomRight >= cardWidth + gap,
     left: roomLeft >= cardWidth + gap,
   };
 
-  const order: PreferredSide[] = [
+  const order: ("bottom" | "top" | "right" | "left")[] = [
     preferred,
     "bottom",
     "top",
     "right",
     "left",
   ];
-  let chosen: PreferredSide = preferred;
   const fitted = order.find((side) => fits[side]);
-  if (fitted) {
-    chosen = fitted;
-  } else {
-    const rooms: [PreferredSide, number][] = [
-      ["bottom", roomBottom],
-      ["top", roomTop],
-      ["right", roomRight],
-      ["left", roomLeft],
-    ];
-    rooms.sort((a, b) => b[1] - a[1]);
-    chosen = rooms[0]![0];
+
+  if (!fitted) {
+    // Target spans most of the viewport: dock cleanly at bottom-right inside
+    // the viewport so top-left cards and top-right header buttons stay clear.
+    return {
+      left: Math.max(margin, vw - cardWidth - 24),
+      top: Math.max(margin, vh - cardHeight - 24),
+    };
   }
 
   let left = box.x;
   let top = box.y;
 
-  if (chosen === "bottom") {
+  if (fitted === "bottom") {
     top = box.y + box.height + gap;
     left = box.x + box.width / 2 - cardWidth / 2;
-  } else if (chosen === "top") {
+  } else if (fitted === "top") {
     top = box.y - cardHeight - gap;
     left = box.x + box.width / 2 - cardWidth / 2;
-  } else if (chosen === "right") {
+  } else if (fitted === "right") {
     left = box.x + box.width + gap;
-    top = box.y + Math.min(24, Math.max(0, (box.height - cardHeight) / 2));
+    top = box.y + Math.min(28, Math.max(0, (box.height - cardHeight) / 2));
   } else {
     left = box.x - cardWidth - gap;
-    top = box.y + Math.min(24, Math.max(0, (box.height - cardHeight) / 2));
+    top = box.y + Math.min(28, Math.max(0, (box.height - cardHeight) / 2));
   }
 
   return {
-    left: Math.round(clamp(left, margin, Math.max(margin, vw - cardWidth - margin))),
-    top: Math.round(clamp(top, margin, Math.max(margin, vh - cardHeight - margin))),
+    left: Math.round(
+      clamp(left, margin, Math.max(margin, vw - cardWidth - margin)),
+    ),
+    top: Math.round(
+      clamp(top, margin, Math.max(margin, vh - cardHeight - margin)),
+    ),
   };
 }
 
 export type DashboardTutorialProps = {
   userId: string;
-  hasPlant: boolean;
+  plantsLoading: boolean;
+  plantCount: number;
+  activePlantId: string | null;
   tab: ControlTab;
   editing: boolean;
   section: DashboardSection;
-  launcherOpen: boolean;
-  onLauncherOpenChange: (open: boolean) => void;
-  onProgressSummaryChange?: (summary: {
-    completed: number;
-    total: number;
-    active: boolean;
-  }) => void;
+  active: boolean;
+  onActiveChange: (active: boolean) => void;
   setTab: (next: ControlTab) => void;
   setEditing: (next: boolean) => void;
   setSection: (next: DashboardSection) => void;
@@ -438,46 +290,48 @@ export type DashboardTutorialProps = {
 
 export default function DashboardTutorial({
   userId,
-  hasPlant,
+  plantsLoading,
+  plantCount,
+  activePlantId,
   tab,
   editing,
   section,
-  launcherOpen,
-  onLauncherOpenChange,
-  onProgressSummaryChange,
+  active,
+  onActiveChange,
   setTab,
   setEditing,
   setSection,
 }: DashboardTutorialProps) {
   const { t } = useTranslation();
+  const hasPlant = Boolean(activePlantId);
 
   const [progress, setProgress] = useState<TutorialProgress>(() =>
     loadLocalTutorialProgress(userId),
   );
-  const [minimized, setMinimized] = useState(false);
-  const [activeMission, setActiveMission] =
-    useState<TutorialMissionId | null>(null);
   const [stepIndex, setStepIndex] = useState(0);
   const [spotlight, setSpotlight] = useState<SpotlightBox | null>(null);
-  const [modalBlocked, setModalBlocked] = useState<boolean>(() =>
-    hasBlockingModalOpen(),
-  );
-  const [cardSize, setCardSize] = useState({ width: 336, height: 210 });
+  const [cardSize, setCardSize] = useState({ width: 356, height: 224 });
+  const [unitCount, setUnitCount] = useState(0);
+  const [isRenamingPlant, setIsRenamingPlant] = useState(false);
+  const [openHelperModal, setOpenHelperModal] = useState<
+    "add-device" | "plc-wizard" | null
+  >(null);
 
   const cardRef = useRef<HTMLDivElement | null>(null);
-  const enteredStepKeyRef = useRef<string | null>(null);
-  const armedStepKeyRef = useRef<string | null>(null);
+  const enteredStepRef = useRef<StepId | null>(null);
+  const stepBaselineRef = useRef<{
+    plants: number;
+    units: number;
+    sawRenameInput: boolean;
+    sawPlcWizard: boolean;
+  }>({
+    plants: 0,
+    units: 0,
+    sawRenameInput: false,
+    sawPlcWizard: false,
+  });
 
-  const ctx = useMemo<StepContext>(
-    () => ({ tab, editing, section, hasPlant }),
-    [tab, editing, section, hasPlant],
-  );
-  const act = useMemo<StepActions>(
-    () => ({ setTab, setEditing, setSection }),
-    [setTab, setEditing, setSection],
-  );
-
-  // Sync tutorial progress from localStorage + cloud when user changes.
+  // Sync tutorial progress from localStorage + cloud.
   useEffect(() => {
     setProgress(loadLocalTutorialProgress(userId));
     let cancelled = false;
@@ -500,199 +354,209 @@ export default function DashboardTutorial({
     [userId],
   );
 
-  const allCompleted =
-    progress.completedMissions.length >= ALL_TUTORIAL_MISSIONS.length;
+  // Track process unit count in the active plant so adding a reactor on the
+  // canvas automatically advances Step 3 -> Step 4.
+  const refreshPlantUnits = useCallback(() => {
+    if (!activePlantId) {
+      setUnitCount(0);
+      return;
+    }
+    void listAccessibleDevicesInPlant(activePlantId)
+      .then((list) => {
+        setUnitCount(list.filter((d) => !isInlineFittingDevice(d)).length);
+      })
+      .catch(() => {
+        /* keep previous count */
+      });
+  }, [activePlantId]);
 
   useEffect(() => {
-    onProgressSummaryChange?.({
-      completed: progress.completedMissions.length,
-      total: ALL_TUTORIAL_MISSIONS.length,
-      active: activeMission !== null,
-    });
+    refreshPlantUnits();
+    window.addEventListener(DEVICES_CHANGED_EVENT, refreshPlantUnits);
+    return () => {
+      window.removeEventListener(DEVICES_CHANGED_EVENT, refreshPlantUnits);
+    };
+  }, [refreshPlantUnits]);
+
+  // Auto-launch the guided setup sequence for brand-new users with 0 plants.
+  useEffect(() => {
+    if (plantsLoading || active) return;
+    if (progress.dismissed || progress.completed || progress.autoLaunched) {
+      return;
+    }
+    if (plantCount === 0) {
+      updateProgress((prev) => ({ ...prev, autoLaunched: true }));
+      enteredStepRef.current = null;
+      setStepIndex(0);
+      onActiveChange(true);
+    }
   }, [
-    activeMission,
-    onProgressSummaryChange,
-    progress.completedMissions.length,
+    active,
+    onActiveChange,
+    plantCount,
+    plantsLoading,
+    progress.autoLaunched,
+    progress.completed,
+    progress.dismissed,
+    updateProgress,
   ]);
 
-  const startMission = useCallback(
-    (missionId: TutorialMissionId) => {
-      enteredStepKeyRef.current = null;
-      armedStepKeyRef.current = null;
-      setMinimized(false);
-      onLauncherOpenChange(false);
-      setActiveMission(missionId);
+  // Reset step pointer cleanly whenever the user starts the tutorial.
+  const prevActiveRef = useRef(active);
+  useEffect(() => {
+    if (active && !prevActiveRef.current) {
+      enteredStepRef.current = null;
       setStepIndex(0);
-    },
-    [onLauncherOpenChange],
+    }
+    prevActiveRef.current = active;
+  }, [active]);
+
+  const safeStepIndex = Math.min(
+    Math.max(0, stepIndex),
+    SEQUENCE_STEPS.length - 1,
   );
+  const currentStep = SEQUENCE_STEPS[safeStepIndex]!;
 
   const skipTutorial = useCallback(() => {
-    enteredStepKeyRef.current = null;
-    armedStepKeyRef.current = null;
-    setActiveMission(null);
-    setStepIndex(0);
-    onLauncherOpenChange(false);
+    enteredStepRef.current = null;
+    onActiveChange(false);
     updateProgress((prev) => ({
       ...prev,
       dismissed: true,
       autoLaunched: true,
     }));
-  }, [onLauncherOpenChange, updateProgress]);
+  }, [onActiveChange, updateProgress]);
 
-  const closeActiveSpotlight = useCallback(() => {
-    enteredStepKeyRef.current = null;
-    armedStepKeyRef.current = null;
-    setActiveMission(null);
-    setStepIndex(0);
-  }, []);
+  const pauseTutorial = useCallback(() => {
+    enteredStepRef.current = null;
+    onActiveChange(false);
+  }, [onActiveChange]);
 
-  const resetTutorialProgress = useCallback(() => {
-    enteredStepKeyRef.current = null;
-    armedStepKeyRef.current = null;
-    setActiveMission(null);
-    setStepIndex(0);
-    setMinimized(false);
-    const fresh: TutorialProgress = {
-      completedMissions: [],
-      dismissed: false,
+  const finishTutorial = useCallback(() => {
+    enteredStepRef.current = null;
+    onActiveChange(false);
+    updateProgress((prev) => ({
+      ...prev,
+      completed: true,
+      dismissed: true,
       autoLaunched: true,
-    };
-    setProgress(fresh);
-    persistTutorialProgress(userId, fresh);
-  }, [userId]);
+    }));
+  }, [onActiveChange, updateProgress]);
 
-  // Listen for OnboardingModal completion so new users smoothly enter Mission 1.
-  useEffect(() => {
-    const onReady = (e: Event) => {
-      const autoStart = Boolean(
-        (e as CustomEvent<{ autoStart?: boolean }>).detail?.autoStart,
-      );
-      setModalBlocked(hasBlockingModalOpen());
-      if (!autoStart) return;
-      setProgress((prev) => {
-        if (prev.dismissed || prev.autoLaunched) return prev;
-        const next: TutorialProgress = { ...prev, autoLaunched: true };
-        persistTutorialProgress(userId, next);
-        window.setTimeout(() => {
-          startMission("blueprint");
-        }, 180);
-        return next;
-      });
-    };
-    window.addEventListener(TUTORIAL_READY_EVENT, onReady);
-    return () => {
-      window.removeEventListener(TUTORIAL_READY_EVENT, onReady);
-    };
-  }, [startMission, userId]);
-
-  // Poll gently while blocked by OnboardingModal so the checklist appears once it closes.
-  useEffect(() => {
-    const check = () => {
-      setModalBlocked(hasBlockingModalOpen());
-    };
-    check();
-    const id = window.setInterval(check, 450);
-    return () => {
-      window.clearInterval(id);
-    };
-  }, [activeMission]);
-
-  const steps = useMemo(
-    () =>
-      activeMission ? buildStepsForMission(activeMission, hasPlant) : [],
-    [activeMission, hasPlant],
-  );
-
-  const safeStepIndex = steps.length
-    ? Math.min(stepIndex, steps.length - 1)
-    : 0;
-  const currentStep = steps[safeStepIndex] ?? null;
-
-  const completeMission = useCallback(
-    (missionId: TutorialMissionId) => {
-      enteredStepKeyRef.current = null;
-      armedStepKeyRef.current = null;
-      setActiveMission(null);
-      setStepIndex(0);
-      setMinimized(false);
-      updateProgress((prev) => {
-        const completedMissions = prev.completedMissions.includes(missionId)
-          ? prev.completedMissions
-          : [...prev.completedMissions, missionId];
-        return {
-          ...prev,
-          completedMissions,
-          autoLaunched: true,
-        };
-      });
+  const prepareEnvironmentForStep = useCallback(
+    (stepId: StepId) => {
+      if (stepId === "plant-create" || stepId === "plant-name") {
+        if (tab !== "overview") setTab("overview");
+      } else if (stepId === "canvas-add-unit" || stepId === "canvas-piping") {
+        if (tab !== "blueprint") setTab("blueprint");
+        if (!editing) setEditing(true);
+      } else if (stepId === "plc-setup") {
+        if (editing) setEditing(false);
+        if (tab !== "overview") setTab("overview");
+        if (section !== "controllers") setSection("controllers");
+      } else if (stepId === "alarm-limits" || stepId === "alarm-routing") {
+        if (editing) setEditing(false);
+        if (tab !== "overview") setTab("overview");
+        if (section !== "alarms") setSection("alarms");
+      }
     },
-    [updateProgress],
+    [editing, section, setEditing, setSection, setTab, tab],
   );
 
-  // One-shot preparation when entering a new step, + reactive click-through auto-advance.
+  // One-shot environment setup when entering each step.
   useEffect(() => {
-    if (!activeMission || !currentStep) return;
-    const stepKey = `${activeMission}:${currentStep.id}`;
+    if (!active) return;
+    if (enteredStepRef.current === currentStep.id) return;
+    enteredStepRef.current = currentStep.id;
+    stepBaselineRef.current = {
+      plants: plantCount,
+      units: unitCount,
+      sawRenameInput: Boolean(
+        findVisibleTarget(['[data-tour="plant-rename-input"]']),
+      ),
+      sawPlcWizard: false,
+    };
+    prepareEnvironmentForStep(currentStep.id);
+    window.setTimeout(() => {
+      const el = findVisibleTarget(currentStep.selectors);
+      el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }, 90);
+  }, [
+    active,
+    currentStep.id,
+    currentStep.selectors,
+    plantCount,
+    prepareEnvironmentForStep,
+    unitCount,
+  ]);
 
-    if (enteredStepKeyRef.current !== stepKey) {
-      enteredStepKeyRef.current = stepKey;
-      armedStepKeyRef.current = null;
-      currentStep.onEnter?.(ctx, act);
-      if (!currentStep.isCompleted || !currentStep.isCompleted(ctx)) {
-        armedStepKeyRef.current = stepKey;
+  // Semi-automated progression when the user completes real actions in the UI.
+  useEffect(() => {
+    if (!active || enteredStepRef.current !== currentStep.id) return;
+    const base = stepBaselineRef.current;
+
+    if (currentStep.id === "plant-create") {
+      if (plantCount > base.plants || isRenamingPlant) {
+        setStepIndex(1);
       }
-      window.setTimeout(() => {
-        const el = findVisibleTarget(currentStep.selectors);
-        el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-      }, 90);
       return;
     }
 
-    if (!currentStep.isCompleted) return;
-
-    if (armedStepKeyRef.current !== stepKey) {
-      if (!currentStep.isCompleted(ctx)) {
-        armedStepKeyRef.current = stepKey;
+    if (currentStep.id === "plant-name") {
+      if (isRenamingPlant) {
+        base.sawRenameInput = true;
+        return;
+      }
+      if (base.sawRenameInput && hasPlant) {
+        setStepIndex(2);
       }
       return;
     }
 
-    if (currentStep.isCompleted(ctx)) {
-      if (safeStepIndex + 1 < steps.length) {
-        setStepIndex(safeStepIndex + 1);
-      } else {
-        completeMission(activeMission);
+    if (currentStep.id === "canvas-add-unit") {
+      if (unitCount > base.units && openHelperModal !== "add-device") {
+        setStepIndex(3);
+      }
+      return;
+    }
+
+    if (currentStep.id === "plc-setup") {
+      if (openHelperModal === "plc-wizard") {
+        base.sawPlcWizard = true;
+        return;
+      }
+      if (base.sawPlcWizard) {
+        setStepIndex(5);
       }
     }
   }, [
-    act,
-    activeMission,
-    completeMission,
-    ctx,
-    currentStep,
-    safeStepIndex,
-    steps.length,
+    active,
+    currentStep.id,
+    hasPlant,
+    isRenamingPlant,
+    openHelperModal,
+    plantCount,
+    unitCount,
   ]);
 
-  // Escape key exits the active spotlight immediately.
+  // Escape key pauses/closes the active spotlight.
   useEffect(() => {
-    if (!activeMission) return;
+    if (!active) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !openHelperModal && !isRenamingPlant) {
         e.preventDefault();
-        closeActiveSpotlight();
+        pauseTutorial();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [activeMission, closeActiveSpotlight]);
+  }, [active, isRenamingPlant, openHelperModal, pauseTutorial]);
 
-  // Measure coachmark card dimensions so positioning never clips off-screen.
+  // Measure coachmark card size for smart positioning.
   useEffect(() => {
-    if (!activeMission || !cardRef.current) return;
+    if (!active || openHelperModal || !cardRef.current) return;
     const rect = cardRef.current.getBoundingClientRect();
     if (rect.width > 0 && rect.height > 0) {
       setCardSize((prev) =>
@@ -702,12 +566,13 @@ export default function DashboardTutorial({
           : prev,
       );
     }
-  }, [activeMission, safeStepIndex, spotlight]);
+  }, [active, openHelperModal, safeStepIndex, spotlight]);
 
-  // 60fps rAF target tracking ONLY while a spotlight mission is active.
+  // 60fps rAF target tracking ONLY while the spotlight is active.
   useEffect(() => {
-    if (!activeMission || !currentStep) {
+    if (!active) {
       setSpotlight(null);
+      setOpenHelperModal(null);
       return;
     }
 
@@ -716,24 +581,42 @@ export default function DashboardTutorial({
     const radius = currentStep.radius ?? 14;
 
     const tick = () => {
-      const blocked = hasBlockingModalOpen();
-      setModalBlocked((prev) => (prev === blocked ? prev : blocked));
+      const renamingNow = Boolean(
+        findVisibleTarget(['[data-tour="plant-rename-input"]']),
+      );
+      setIsRenamingPlant((prev) => (prev === renamingNow ? prev : renamingNow));
 
-      const el = findVisibleTarget(currentStep.selectors);
-      if (el) {
-        const r = el.getBoundingClientRect();
+      const addDlg = findVisibleTarget([".add-device__dialog"]);
+      const plcDlg = findVisibleTarget([".ctrl-modal__dialog.plc-wiz"]);
+      const helper: "add-device" | "plc-wizard" | null = addDlg
+        ? "add-device"
+        : plcDlg
+          ? "plc-wizard"
+          : null;
+      setOpenHelperModal((prev) => (prev === helper ? prev : helper));
+
+      const targetEl =
+        helper === "add-device"
+          ? addDlg
+          : helper === "plc-wizard"
+            ? plcDlg
+            : findVisibleTarget(currentStep.selectors);
+
+      if (targetEl) {
+        const r = targetEl.getBoundingClientRect();
         const vw = window.innerWidth;
         const vh = window.innerHeight;
-        const x = Math.max(4, r.left - pad);
-        const y = Math.max(4, r.top - pad);
-        const right = Math.min(vw - 4, r.right + pad);
-        const bottom = Math.min(vh - 4, r.bottom + pad);
+        const effPad = helper ? 4 : pad;
+        const x = Math.max(4, r.left - effPad);
+        const y = Math.max(4, r.top - effPad);
+        const right = Math.min(vw - 4, r.right + effPad);
+        const bottom = Math.min(vh - 4, r.bottom + effPad);
         const next: SpotlightBox = {
           x,
           y,
           width: Math.max(12, right - x),
           height: Math.max(12, bottom - y),
-          radius,
+          radius: helper ? 20 : radius,
         };
         setSpotlight((prev) => {
           if (
@@ -759,365 +642,86 @@ export default function DashboardTutorial({
     return () => {
       window.cancelAnimationFrame(rafId);
     };
-  }, [activeMission, currentStep]);
+  }, [active, currentStep]);
+
+  const jumpToStage = (stage: TutorialStageId) => {
+    if (stage !== "plant" && !hasPlant) return;
+    enteredStepRef.current = null;
+    setStepIndex(FIRST_STEP_OF_STAGE[stage]);
+  };
 
   const handleNext = () => {
-    if (!activeMission || !currentStep) return;
-    currentStep.onManualNext?.(ctx, act);
-    if (safeStepIndex + 1 < steps.length) {
+    if (currentStep.id === "plant-create") {
+      if (hasPlant) {
+        // User already has a plant selected: jump straight into Canvas design.
+        enteredStepRef.current = null;
+        setStepIndex(FIRST_STEP_OF_STAGE.canvas);
+        return;
+      }
+      // Trigger the real Add Plant button for them so they create a real plant.
+      const btn = findVisibleTarget(['[data-tour="new-plant"]']);
+      btn?.click();
+      return;
+    }
+
+    if (safeStepIndex + 1 < SEQUENCE_STEPS.length) {
+      enteredStepRef.current = null;
       setStepIndex(safeStepIndex + 1);
     } else {
-      completeMission(activeMission);
+      finishTutorial();
     }
   };
 
   const handleBack = () => {
-    if (safeStepIndex > 0) {
-      setStepIndex(safeStepIndex - 1);
-    }
+    if (safeStepIndex <= 0) return;
+    // Stepping back from Canvas when plant-name is not in rename mode goes to Step 0.
+    const prevIdx =
+      currentStep.id === "canvas-add-unit" ? 0 : safeStepIndex - 1;
+    enteredStepRef.current = null;
+    setStepIndex(prevIdx);
   };
+
+  const stageSummary = useMemo(
+    () => STAGES.findIndex((s) => s.id === currentStep.stage),
+    [currentStep.stage],
+  );
 
   if (typeof document === "undefined") return null;
 
-  // 1) Active Spotlight Tour Overlay (pauses cleanly if another modal opens)
-  if (activeMission && currentStep && !modalBlocked) {
-    const missionMeta = MISSIONS.find((m) => m.id === activeMission);
-    const isLastStep = safeStepIndex === steps.length - 1;
-    const pos = computeCoachmarkPosition(
-      spotlight,
-      currentStep.preferredSide,
-      cardSize.width,
-      cardSize.height,
-    );
+  // Non-blocking first-time welcome banner when the user already has a plant
+  // and hasn't tried or skipped the guided setup yet.
+  if (!active) {
+    if (
+      plantsLoading ||
+      progress.dismissed ||
+      progress.completed ||
+      plantCount === 0
+    ) {
+      return null;
+    }
 
     return createPortal(
-      <div className="bv-tour-layer" aria-live="polite">
-        {spotlight ? (
-          <>
-            {/* 4 edge shields block stray background clicks while keeping the
-                spotlight cutout 100% live and clickable underneath. */}
-            <div
-              className="bv-tour-shield"
-              style={{
-                left: 0,
-                right: 0,
-                top: 0,
-                height: `${Math.max(0, spotlight.y)}px`,
-              }}
-            />
-            <div
-              className="bv-tour-shield"
-              style={{
-                left: 0,
-                right: 0,
-                top: `${spotlight.y + spotlight.height}px`,
-                bottom: 0,
-              }}
-            />
-            <div
-              className="bv-tour-shield"
-              style={{
-                left: 0,
-                width: `${Math.max(0, spotlight.x)}px`,
-                top: `${spotlight.y}px`,
-                height: `${spotlight.height}px`,
-              }}
-            />
-            <div
-              className="bv-tour-shield"
-              style={{
-                left: `${spotlight.x + spotlight.width}px`,
-                right: 0,
-                top: `${spotlight.y}px`,
-                height: `${spotlight.height}px`,
-              }}
-            />
-
-            <div
-              className="bv-tour-spotlight"
-              style={{
-                left: `${spotlight.x}px`,
-                top: `${spotlight.y}px`,
-                width: `${spotlight.width}px`,
-                height: `${spotlight.height}px`,
-                borderRadius: `${spotlight.radius}px`,
-              }}
-            />
-          </>
-        ) : (
-          <div className="bv-tour-backdrop-fallback" />
-        )}
-
-        <div
-          ref={cardRef}
-          role="dialog"
-          aria-modal="false"
-          data-tour-ui="true"
-          aria-label={t(currentStep.titleKey)}
-          className="bv-tour-card"
-          style={{
-            left: `${pos.left}px`,
-            top: `${pos.top}px`,
-          }}
-        >
-          <div className="bv-tour-card__top">
-            <div className="bv-tour-card__meta">
-              <span className="bv-tour-card__mission">
-                {missionMeta ? t(missionMeta.titleKey) : ""}
-              </span>
-              <span className="bv-tour-card__step-count">
-                {t("tutorial.stepOf", {
-                  current: safeStepIndex + 1,
-                  total: steps.length,
-                })}
-              </span>
-            </div>
-            <button
-              type="button"
-              className="bv-tour-card__close"
-              aria-label={t("common.close")}
-              title={t("common.close")}
-              onClick={closeActiveSpotlight}
-            >
-              <CloseOutline color="currentColor" height="16px" width="16px" />
-            </button>
-          </div>
-
-          <h3 className="bv-tour-card__title">{t(currentStep.titleKey)}</h3>
-          <p className="bv-tour-card__body">{t(currentStep.bodyKey)}</p>
-
-          {currentStep.actionHintKey ? (
-            <div className="bv-tour-card__hint">
-              <span className="bv-tour-card__pulse" aria-hidden />
-              <span>{t(currentStep.actionHintKey)}</span>
-            </div>
-          ) : null}
-
-          <div className="bv-tour-card__dots" aria-hidden>
-            {steps.map((s, idx) => (
-              <span
-                key={s.id}
-                className={`bv-tour-card__dot${
-                  idx === safeStepIndex
-                    ? " is-current"
-                    : idx < safeStepIndex
-                      ? " is-done"
-                      : ""
-                }`}
-              />
-            ))}
-          </div>
-
-          <div className="bv-tour-card__foot">
-            <button
-              type="button"
-              className="bv-tour-card__skip"
-              onClick={skipTutorial}
-            >
-              {t("tutorial.skipTutorial")}
-            </button>
-
-            <div className="bv-tour-card__nav">
-              {safeStepIndex > 0 ? (
-                <button
-                  type="button"
-                  className="bv-tour-card__btn"
-                  onClick={handleBack}
-                >
-                  <span className="bv-tour-icon" aria-hidden>
-                    <ArrowBackOutline
-                      color="currentColor"
-                      height="13px"
-                      width="13px"
-                    />
-                  </span>
-                  <span>{t("tutorial.back")}</span>
-                </button>
-              ) : null}
-
-              <button
-                type="button"
-                className="bv-tour-card__btn bv-tour-card__btn--primary"
-                onClick={handleNext}
-              >
-                <span>
-                  {isLastStep ? t("tutorial.finishMission") : t("tutorial.next")}
-                </span>
-                <span className="bv-tour-icon" aria-hidden>
-                  {isLastStep ? (
-                    <CheckmarkOutline
-                      color="currentColor"
-                      height="13.5px"
-                      width="13.5px"
-                    />
-                  ) : (
-                    <ArrowForwardOutline
-                      color="currentColor"
-                      height="13px"
-                      width="13px"
-                    />
-                  )}
-                </span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>,
-      document.body,
-    );
-  }
-
-  // 2) Getting Started Missions Checklist Card (auto-shown until skipped or completed,
-  //    or opened on demand from the header '?' tutorial button).
-  const showChecklist =
-    !modalBlocked &&
-    activeMission === null &&
-    (launcherOpen || (!progress.dismissed && !allCompleted));
-
-  if (!showChecklist) return null;
-
-  const completedCount = progress.completedMissions.length;
-  const totalCount = ALL_TUTORIAL_MISSIONS.length;
-  const pct = Math.round((completedCount / totalCount) * 100);
-  const nextIncomplete =
-    MISSIONS.find((m) => !progress.completedMissions.includes(m.id)) ??
-    MISSIONS[0]!;
-
-  if (minimized && !launcherOpen) {
-    return createPortal(
-      <div className="bv-tour-pill-dock" data-tour-ui="true">
-        <button
-          type="button"
-          className="bv-tour-pill"
-          onClick={() => setMinimized(false)}
-        >
-          <span className="bv-tour-icon bv-tour-pill__accent" aria-hidden>
-            <HelpCircleOutline
-              color="currentColor"
-              height="16px"
-              width="16px"
-            />
+      <aside
+        className="bv-tour-welcome"
+        data-tour-ui="true"
+        aria-label={t("tutorial.welcomeTitle")}
+      >
+        <div className="bv-tour-welcome__top">
+          <span className="bv-tour-card__mission">
+            {t("tutorial.gettingStarted")}
           </span>
-          <span>{t("tutorial.gettingStarted")}</span>
-          <span className="bv-tour-pill__badge">
-            {completedCount}/{totalCount}
-          </span>
-          <span className="bv-tour-icon" aria-hidden>
-            <ChevronUpOutline
-              color="currentColor"
-              height="14px"
-              width="14px"
-            />
-          </span>
-        </button>
-      </div>,
-      document.body,
-    );
-  }
-
-  return createPortal(
-    <aside
-      className="bv-tour-checklist"
-      data-tour-ui="true"
-      aria-label={t("tutorial.gettingStarted")}
-    >
-      <div className="bv-tour-checklist__head">
-        <div className="bv-tour-checklist__titles">
-          <div className="bv-tour-checklist__eyebrow-row">
-            <span className="bv-tour-checklist__eyebrow">
-              {t("tutorial.gettingStarted")}
-            </span>
-            <span className="bv-tour-checklist__count">
-              {completedCount}/{totalCount}
-            </span>
-          </div>
-          <h3 className="bv-tour-checklist__title">
-            {allCompleted
-              ? t("tutorial.allCompleteTitle")
-              : t("tutorial.checklistTitle")}
-          </h3>
+          <button
+            type="button"
+            className="bv-tour-card__close"
+            aria-label={t("common.close")}
+            onClick={skipTutorial}
+          >
+            <CloseOutline color="currentColor" height="16px" width="16px" />
+          </button>
         </div>
-
-        <div className="bv-tour-checklist__head-btns">
-          {!launcherOpen ? (
-            <button
-              type="button"
-              className="bv-tour-checklist__icon-btn"
-              aria-label={t("tutorial.minimize")}
-              title={t("tutorial.minimize")}
-              onClick={() => setMinimized(true)}
-            >
-              <ChevronDownOutline
-                color="currentColor"
-                height="15px"
-                width="15px"
-              />
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="bv-tour-checklist__icon-btn"
-              aria-label={t("common.close")}
-              title={t("common.close")}
-              onClick={() => onLauncherOpenChange(false)}
-            >
-              <CloseOutline color="currentColor" height="16px" width="16px" />
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div className="bv-tour-checklist__progress" aria-hidden>
-        <div
-          className="bv-tour-checklist__progress-fill"
-          style={{ width: `${pct}%` }}
-        />
-      </div>
-
-      <ul className="bv-tour-checklist__list">
-        {MISSIONS.map((m) => {
-          const done = progress.completedMissions.includes(m.id);
-          const Icon = m.Icon;
-          return (
-            <li key={m.id}>
-              <button
-                type="button"
-                className={`bv-tour-mission${done ? " is-done" : ""}`}
-                onClick={() => startMission(m.id)}
-              >
-                <span
-                  className={`bv-tour-mission__glyph${done ? " is-done" : ""}`}
-                  aria-hidden
-                >
-                  {done ? (
-                    <CheckmarkCircle
-                      color="currentColor"
-                      height="17px"
-                      width="17px"
-                    />
-                  ) : (
-                    <Icon color="currentColor" height="16px" width="16px" />
-                  )}
-                </span>
-                <span className="bv-tour-mission__body">
-                  <span className="bv-tour-mission__top">
-                    <span className="bv-tour-mission__name">
-                      {t(m.titleKey)}
-                    </span>
-                    <span className="bv-tour-mission__dur">
-                      {done ? t("tutorial.replay") : t(m.durationKey)}
-                    </span>
-                  </span>
-                  <span className="bv-tour-mission__desc">{t(m.descKey)}</span>
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-
-      <div className="bv-tour-checklist__foot">
-        {!progress.dismissed || !allCompleted ? (
+        <h3 className="bv-tour-card__title">{t("tutorial.welcomeTitle")}</h3>
+        <p className="bv-tour-card__body">{t("tutorial.welcomeBody")}</p>
+        <div className="bv-tour-card__foot">
           <button
             type="button"
             className="bv-tour-card__skip"
@@ -1125,41 +729,256 @@ export default function DashboardTutorial({
           >
             {t("tutorial.skipTutorial")}
           </button>
-        ) : (
+          <button
+            type="button"
+            className="bv-tour-card__btn bv-tour-card__btn--primary"
+            onClick={() => {
+              enteredStepRef.current = null;
+              setStepIndex(0);
+              onActiveChange(true);
+            }}
+          >
+            <span className="bv-tour-icon" aria-hidden>
+              <PlayOutline color="currentColor" height="12.5px" width="12.5px" />
+            </span>
+            <span>{t("tutorial.startGuidedSetup")}</span>
+          </button>
+        </div>
+      </aside>,
+      document.body,
+    );
+  }
+
+  // While AddDevicePanel or PlcWizard is open, keep the modal 100% unobstructed
+  // and render a slim helper bar at the top of the screen.
+  if (openHelperModal) {
+    const helperKey =
+      openHelperModal === "add-device"
+        ? "tutorial.helperAddDevice"
+        : "tutorial.helperPlcWizard";
+    return createPortal(
+      <div className="bv-tour-layer" aria-live="polite">
+        {spotlight ? (
+          <div
+            className="bv-tour-spotlight is-modal-ring"
+            style={{
+              left: `${spotlight.x}px`,
+              top: `${spotlight.y}px`,
+              width: `${spotlight.width}px`,
+              height: `${spotlight.height}px`,
+              borderRadius: `${spotlight.radius}px`,
+            }}
+          />
+        ) : null}
+        <div
+          className="bv-tour-modal-banner"
+          data-tour-ui="true"
+          role="status"
+        >
+          <span className="bv-tour-card__pulse" aria-hidden />
+          <span className="bv-tour-modal-banner__text">{t(helperKey)}</span>
+          <button
+            type="button"
+            className="bv-tour-modal-banner__skip"
+            onClick={skipTutorial}
+          >
+            {t("tutorial.skipTutorial")}
+          </button>
+        </div>
+      </div>,
+      document.body,
+    );
+  }
+
+  const isLastStep = safeStepIndex === SEQUENCE_STEPS.length - 1;
+  const pos = computeCoachmarkPosition(
+    spotlight,
+    currentStep.preferredSide,
+    cardSize.width,
+    cardSize.height,
+  );
+
+  const nextLabel = isLastStep
+    ? t("tutorial.finishTutorial")
+    : currentStep.id === "plant-create"
+      ? hasPlant
+        ? t("tutorial.useCurrentPlant")
+        : t("controlPanel.addPlant")
+      : currentStep.nextLabelKey
+        ? t(currentStep.nextLabelKey)
+        : t("tutorial.next");
+
+  return createPortal(
+    <div className="bv-tour-layer" aria-live="polite">
+      {spotlight ? (
+        <>
+          <div
+            className="bv-tour-shield"
+            style={{
+              left: 0,
+              right: 0,
+              top: 0,
+              height: `${Math.max(0, spotlight.y)}px`,
+            }}
+          />
+          <div
+            className="bv-tour-shield"
+            style={{
+              left: 0,
+              right: 0,
+              top: `${spotlight.y + spotlight.height}px`,
+              bottom: 0,
+            }}
+          />
+          <div
+            className="bv-tour-shield"
+            style={{
+              left: 0,
+              width: `${Math.max(0, spotlight.x)}px`,
+              top: `${spotlight.y}px`,
+              height: `${spotlight.height}px`,
+            }}
+          />
+          <div
+            className="bv-tour-shield"
+            style={{
+              left: `${spotlight.x + spotlight.width}px`,
+              right: 0,
+              top: `${spotlight.y}px`,
+              height: `${spotlight.height}px`,
+            }}
+          />
+
+          <div
+            className="bv-tour-spotlight"
+            style={{
+              left: `${spotlight.x}px`,
+              top: `${spotlight.y}px`,
+              width: `${spotlight.width}px`,
+              height: `${spotlight.height}px`,
+              borderRadius: `${spotlight.radius}px`,
+            }}
+          />
+        </>
+      ) : (
+        <div className="bv-tour-backdrop-fallback" />
+      )}
+
+      <div
+        ref={cardRef}
+        role="dialog"
+        aria-modal="false"
+        data-tour-ui="true"
+        aria-label={t(currentStep.titleKey)}
+        className="bv-tour-card"
+        style={{
+          left: `${pos.left}px`,
+          top: `${pos.top}px`,
+        }}
+      >
+        <div className="bv-tour-card__top">
+          <div className="bv-tour-stages" role="tablist">
+            {STAGES.map((st, idx) => {
+              const isCurrent = st.id === currentStep.stage;
+              const isDone = idx < stageSummary;
+              const locked = st.id !== "plant" && !hasPlant;
+              return (
+                <button
+                  key={st.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isCurrent}
+                  disabled={locked}
+                  className={[
+                    "bv-tour-stage",
+                    isCurrent ? "is-current" : "",
+                    isDone ? "is-done" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                  onClick={() => jumpToStage(st.id)}
+                >
+                  <span className="bv-tour-stage__num">{st.num}</span>
+                  <span>{t(st.labelKey)}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            className="bv-tour-card__close"
+            aria-label={t("common.close")}
+            title={t("common.close")}
+            onClick={pauseTutorial}
+          >
+            <CloseOutline color="currentColor" height="16px" width="16px" />
+          </button>
+        </div>
+
+        <h3 className="bv-tour-card__title">{t(currentStep.titleKey)}</h3>
+        <p className="bv-tour-card__body">{t(currentStep.bodyKey)}</p>
+
+        {currentStep.hintKey ? (
+          <div className="bv-tour-card__hint">
+            <span className="bv-tour-card__pulse" aria-hidden />
+            <span>{t(currentStep.hintKey)}</span>
+          </div>
+        ) : null}
+
+        <div className="bv-tour-card__foot">
           <button
             type="button"
             className="bv-tour-card__skip"
-            onClick={resetTutorialProgress}
+            onClick={skipTutorial}
           >
-            <span className="bv-tour-icon" aria-hidden>
-              <RefreshOutline
-                color="currentColor"
-                height="13px"
-                width="13px"
-              />
-            </span>
-            <span>{t("tutorial.resetProgress")}</span>
+            {t("tutorial.skipTutorial")}
           </button>
-        )}
 
-        <button
-          type="button"
-          className="bv-tour-card__btn bv-tour-card__btn--primary"
-          onClick={() => startMission(nextIncomplete.id)}
-        >
-          <span className="bv-tour-icon" aria-hidden>
-            <PlayOutline color="currentColor" height="12.5px" width="12.5px" />
-          </span>
-          <span>
-            {completedCount === 0
-              ? t("tutorial.startTour")
-              : allCompleted
-                ? t("tutorial.replayTour")
-                : t("tutorial.continueTour")}
-          </span>
-        </button>
+          <div className="bv-tour-card__nav">
+            {safeStepIndex > 0 ? (
+              <button
+                type="button"
+                className="bv-tour-card__btn"
+                onClick={handleBack}
+              >
+                <span className="bv-tour-icon" aria-hidden>
+                  <ArrowBackOutline
+                    color="currentColor"
+                    height="13px"
+                    width="13px"
+                  />
+                </span>
+                <span>{t("tutorial.back")}</span>
+              </button>
+            ) : null}
+
+            <button
+              type="button"
+              className="bv-tour-card__btn bv-tour-card__btn--primary"
+              onClick={handleNext}
+            >
+              <span>{nextLabel}</span>
+              <span className="bv-tour-icon" aria-hidden>
+                {isLastStep ? (
+                  <CheckmarkOutline
+                    color="currentColor"
+                    height="13.5px"
+                    width="13.5px"
+                  />
+                ) : (
+                  <ArrowForwardOutline
+                    color="currentColor"
+                    height="13px"
+                    width="13px"
+                  />
+                )}
+              </span>
+            </button>
+          </div>
+        </div>
       </div>
-    </aside>,
+    </div>,
     document.body,
   );
 }

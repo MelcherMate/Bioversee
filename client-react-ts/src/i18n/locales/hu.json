@@ -431,6 +431,7 @@
     "exitEditMode": "Kilépés a szerkesztő módból",
     "share": "Megosztás",
     "newPlant": "Új üzem",
+    "addPlant": "Add Plant",
     "newPlantPlaceholder": "Üzem neve",
     "createPlant": "Létrehozás",
     "deletePlant": "Üzem törlése",
@@ -466,8 +467,8 @@
     "live": "Friss telemetria",
     "idle": "Nincs friss telemetria",
     "noMetrics": "Még nincs szenzoradat",
-    "noPlant": "Nincs kiválasztott üzem. Hozz létre egyet a + gombbal az üzemlistában.",
-    "noPlants": "Még nincs üzem. Hozz létre egyet a + gombbal.",
+    "noPlant": "Nincs kiválasztott üzem. Kattintson az Add Plant gombra az Üzemek panelen.",
+    "noPlants": "Még nincs üzem. Kattintson fent az Add Plant gombra.",
     "emptyEyebrow": "Ez az üzem",
     "emptyTitle": "Még nincs eszköz",
     "emptyBody": "Nyissa meg az üzem nézetet, kapcsolja be a szerkesztő módot, és húzzon egy reaktort a vászonra.",
@@ -1865,85 +1866,60 @@
     "openWeb": "Folytatás a webes vezérlőpulton"
   },
   "tutorial": {
-    "openGuide": "Interaktív bemutató",
-    "gettingStarted": "Kezdő lépések",
-    "checklistTitle": "A Bioversee megismerése 3 rövid lépésben",
-    "allCompleteTitle": "Minden interaktív bemutató kész",
+    "openGuide": "Vezetett telepítés",
+    "gettingStarted": "Telepítési útmutató",
+    "welcomeTitle": "Építse fel saját üzemét lépésről lépésre",
+    "welcomeBody": "Gyakorlati végigvezetés: üzem létrehozása, felépítés megtervezése a vásznon, PLC beállítása és riasztási határok megadása.",
+    "startGuidedSetup": "Útmutató indítása",
     "skipTutorial": "Bemutató kihagyása",
-    "resetProgress": "Bemutató alaphelyzetbe",
-    "startTour": "Bemutató indítása",
-    "continueTour": "Folytatás",
-    "replayTour": "Újrajátszás",
-    "replay": "Újra",
-    "minimize": "Kicsinyítés",
     "back": "Vissza",
     "next": "Tovább",
-    "finishMission": "Kész",
-    "stepOf": "{{current}} / {{total}}. lépés",
-    "clickHighlighted": "Kattintson a kiemelt gombra a folytatáshoz",
-    "clickHighlightedOrNext": "Kattintson a kiemelt gombra — vagy nyomja meg a Tovább gombot",
-    "trySlidersHint": "Próbálja meg elhúzni a csúszkát a kiemelt területen, majd nyomja meg a Tovább gombot",
-    "mission": {
-      "blueprint": {
-        "title": "Üzem és tervrajz felfedezése",
-        "desc": "KPI áttekintés, P&ID tervrajz, tartályok és csőbe épített szenzorok elhelyezése.",
-        "duration": "40 mp"
-      },
-      "limits": {
-        "title": "Munkahatárok beállítása",
-        "desc": "Alsó / Felső és Magas-Magas tartományok húzása, valamint riasztási webhookok.",
-        "duration": "30 mp"
-      },
-      "plc": {
-        "title": "PLC és csapat csatlakoztatása",
-        "desc": "Raspberry Pi / RevPi párosítás, QR címkék, távoli terminál és jogosultságok.",
-        "duration": "30 mp"
-      }
+    "useCurrentPlant": "Jelenlegi üzem használata",
+    "openCanvas": "Tervrajz megnyitása",
+    "continueToPlc": "Tovább: PLC beállítás",
+    "continueToAlarms": "Tovább: Riasztási határok",
+    "finishTutorial": "Bemutató befejezése",
+    "helperAddDevice": "Állítsa be az egység jelölését, térfogatát és csonkjait, majd kattintson a létrehozásra",
+    "helperPlcWizard": "Párosítsa és kösse be a PLC-t, vagy zárja be a varázslót a riasztásokhoz való továbblépéshez",
+    "stage": {
+      "plant": "Üzem",
+      "canvas": "Vászon",
+      "plc": "PLC",
+      "alarms": "Riasztás"
     },
-    "step": {
-      "newPlant": {
-        "title": "Hozza létre az első üzemet",
-        "body": "Kattintson a + gombra a bal oldali Üzemek sávban egy új gyártósor létrehozásához."
+    "seq": {
+      "plantCreate": {
+        "title": "Üzem létrehozása",
+        "body": "Minden gyártósor egy üzemként indul, amely összefogja a tartályokat, csöveket, PLC vezérlőket és riasztási szabályokat.",
+        "hint": "Kattintson a kiemelt Add Plant gombra"
       },
-      "kpiStrip": {
-        "title": "Élő üzemi áttekintés",
-        "body": "Kövesse egy pillantással az online egységeket, a töltöttségi térfogatot, a diagnosztikát és a csőágakat."
+      "plantName": {
+        "title": "Nevezze el az üzemet",
+        "body": "Írjon be egy nevet (például Pilot sor 1), majd nyomja meg az Entert — a P&ID tervrajz automatikusan megnyílik.",
+        "hint": "Írja be a nevet és nyomjon Entert"
       },
-      "openBlueprint": {
-        "title": "Nyissa meg az üzem tervrajzát",
-        "body": "Kattintson az Üzemnézet gombra az interaktív P&ID vászon és az élő áramlási nézet megnyitásához."
+      "canvasAddUnit": {
+        "title": "Helyezze el az első tartályt",
+        "body": "Kattintson vagy húzzon egy Bioreaktort vagy Membrán bioreaktort az eszköztárból a vászonra saját egységének beállításához.",
+        "hint": "Válasszon egy reaktort az alsó könyvtárból"
       },
-      "editToggle": {
-        "title": "Tervrajz szerkesztőmód",
-        "body": "Kapcsolja be a Szerkesztés ceruza ikont tartályok hozzáadásához, csövek bekötéséhez vagy csőszenzorok elhelyezéséhez."
+      "canvasPiping": {
+        "title": "Csövezés, szerelvények és szenzorok",
+        "body": "Váltson a Készülékek, Csövezés és Szenzorok fülek között szivattyúk, szelepek és csőszondák elhelyezéséhez, és kösse össze a csonkokat."
       },
-      "deviceLibrary": {
-        "title": "Készülékek, csövezés és szenzorok",
-        "body": "Húzzon bioreaktorokat, szelepeket, szivattyúkat vagy szondákat a vászonra. Szerkesztőmódon kívül az egységre kattintva nyílik meg a vezérlés."
+      "plcSetup": {
+        "title": "PLC párosítása és bekötése",
+        "body": "Kattintson az + Új PLC hozzáadása gombra Raspberry Pi vagy RevPi párosításához — vagy lépjen tovább a riasztásokra, ha a hardvert később köti be.",
+        "hint": "+ Új PLC hozzáadása vagy Tovább: Riasztási határok"
       },
-      "tabAlarms": {
-        "title": "Riasztások és határok megnyitása",
-        "body": "Váltson a Riasztások és határok fülre az üzemi tartományok és kritikus küszöbök megadásához."
-      },
-      "limitsSliders": {
+      "alarmLimits": {
         "title": "Munka- és Magas-Magas tartományok",
-        "body": "Húzza a két gombot (vagy a köztük lévő színes sávot a közös mozgatáshoz), majd mentse a határokat."
+        "body": "Húzza a két gombot (vagy a köztük lévő színes sávot) az Alsó / Felső és Magas-Magas határokhoz, majd mentse el.",
+        "hint": "Állítsa be a csúszkákat, majd kattintson a Tovább gombra"
       },
-      "alarmsRouting": {
+      "alarmRouting": {
         "title": "Webhookok és értesítettek",
-        "body": "Továbbítsa a riasztásokat HTTPS webhookokra, és tekintse át, kik kapnak push és belső értesítést."
-      },
-      "tabControllers": {
-        "title": "PLC vezérlők megnyitása",
-        "body": "Váltson a PLC vezérlők fülre az egységekhez párosított ipari vezérlők kezeléséhez."
-      },
-      "plcPanel": {
-        "title": "PLC párosítás, bekötés és terminál",
-        "body": "Használja az + Új PLC hozzáadása varázslót, vagy nyissa meg a Bekötést, a nyomtatható QR címkét és a Távoli terminált bármely kártyán."
-      },
-      "shareTeam": {
-        "title": "Hívja meg a csapatát",
-        "body": "Kattintson a Csapat gombra mérnökök, kezelők vagy megtekintők szerepkör alapú meghívásához."
+        "body": "Adjon hozzá HTTPS webhookokat, és ellenőrizze, mely csapattagok kapnak push és belső riasztásokat."
       }
     }
   }

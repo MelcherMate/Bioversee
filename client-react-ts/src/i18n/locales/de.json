@@ -431,6 +431,7 @@
     "exitEditMode": "Bearbeitungsmodus beenden",
     "share": "Teilen",
     "newPlant": "Neue Anlage",
+    "addPlant": "Add Plant",
     "newPlantPlaceholder": "Anlagenname",
     "createPlant": "Erstellen",
     "deletePlant": "Anlage löschen",
@@ -466,8 +467,8 @@
     "live": "Aktuelle Telemetrie",
     "idle": "Keine aktuelle Telemetrie",
     "noMetrics": "Noch keine Sensordaten",
-    "noPlant": "Keine Anlage ausgewählt. Lege eine mit + in der Anlagenliste an.",
-    "noPlants": "Noch keine Anlage. Lege eine mit + an.",
+    "noPlant": "Keine Anlage ausgewählt. Klicken Sie links auf Add Plant, um zu starten.",
+    "noPlants": "Noch keine Anlage. Klicken Sie oben auf Add Plant.",
     "emptyEyebrow": "Diese Anlage",
     "emptyTitle": "Noch keine Geräte",
     "emptyBody": "Öffnen Sie die Anlagenansicht und aktivieren Sie den Bearbeitungsmodus, um einen Reaktor auf die Fläche zu ziehen.",
@@ -1861,85 +1862,60 @@
     "openWeb": "Im Web-Dashboard fortfahren"
   },
   "tutorial": {
-    "openGuide": "Interaktives Tutorial",
-    "gettingStarted": "Erste Schritte",
-    "checklistTitle": "Bioversee in 3 kurzen Schritten",
-    "allCompleteTitle": "Alle interaktiven Touren abgeschlossen",
+    "openGuide": "Geführte Einrichtung",
+    "gettingStarted": "Einrichtungsassistent",
+    "welcomeTitle": "Eigene Anlage Schritt für Schritt aufbauen",
+    "welcomeBody": "Interaktive Anleitung: Anlage erstellen, Aufbau auf der Fläche zeichnen, SPS einrichten und Alarmgrenzen festlegen.",
+    "startGuidedSetup": "Einrichtung starten",
     "skipTutorial": "Tutorial überspringen",
-    "resetProgress": "Tutorial zurücksetzen",
-    "startTour": "Tour starten",
-    "continueTour": "Tour fortsetzen",
-    "replayTour": "Tour wiederholen",
-    "replay": "Wiederholen",
-    "minimize": "Minimieren",
     "back": "Zurück",
     "next": "Weiter",
-    "finishMission": "Fertig",
-    "stepOf": "Schritt {{current}} von {{total}}",
-    "clickHighlighted": "Klicken Sie auf die markierte Schaltfläche",
-    "clickHighlightedOrNext": "Markierte Schaltfläche klicken — oder Weiter",
-    "trySlidersHint": "Ziehen Sie einen Bereichsregler im Ausschnitt und klicken Sie dann auf Weiter",
-    "mission": {
-      "blueprint": {
-        "title": "Anlage & Schema erkunden",
-        "desc": "KPI-Übersicht, R&I-Fließbild und Platzieren von Behältern & Rohr-Sensoren.",
-        "duration": "40s"
-      },
-      "limits": {
-        "title": "Betriebsgrenzen festlegen",
-        "desc": "Min / Max- und Hoch-Hoch-Arbeitsbereiche ziehen und Alarm-Webhooks einrichten.",
-        "duration": "30s"
-      },
-      "plc": {
-        "title": "SPS & Team verbinden",
-        "desc": "Raspberry Pi / RevPi koppeln, QR-Etiketten, Remote-Shell und Teamrollen.",
-        "duration": "30s"
-      }
+    "useCurrentPlant": "Aktuelle Anlage nutzen",
+    "openCanvas": "Zur Zeichenfläche",
+    "continueToPlc": "Weiter: SPS-Setup",
+    "continueToAlarms": "Weiter: Alarmgrenzen",
+    "finishTutorial": "Tutorial beenden",
+    "helperAddDevice": "Kennung, Volumen & Anschlüsse konfigurieren und dann Gerät hinzufügen klicken",
+    "helperPlcWizard": "SPS koppeln & verdrahten – oder Assistent schließen, um zu den Alarmen fortzufahren",
+    "stage": {
+      "plant": "Anlage",
+      "canvas": "Schema",
+      "plc": "SPS",
+      "alarms": "Alarme"
     },
-    "step": {
-      "newPlant": {
-        "title": "Erste Anlage erstellen",
-        "body": "Klicken Sie links auf +, um eine Produktionslinie für Ihre Reaktoren, Leitungen und SPS-Steuerungen anzulegen."
+    "seq": {
+      "plantCreate": {
+        "title": "Anlage erstellen",
+        "body": "Jede Produktionslinie beginnt als Anlage für Ihre Behälter, Rohrleitungen, SPS-Steuerungen und Alarmregeln.",
+        "hint": "Klicken Sie auf Add Plant im markierten Bereich"
       },
-      "kpiStrip": {
-        "title": "Anlagenstatus auf einen Blick",
-        "body": "Verfolgen Sie aktive Einheiten, Arbeitsvolumen, laufende Diagnosen und verbundene Prozessleitungen in Echtzeit."
+      "plantName": {
+        "title": "Anlage benennen",
+        "body": "Geben Sie einen Namen ein (z. B. Pilotlinie 1) und drücken Sie Enter — das R&I-Schema öffnet sich danach automatisch.",
+        "hint": "Namen eingeben und Enter drücken"
       },
-      "openBlueprint": {
-        "title": "Anlagenschema öffnen",
-        "body": "Klicken Sie auf Anlagenansicht, um Ihr interaktives R&I-Fließbild mit Live-Telemetrie zu öffnen."
+      "canvasAddUnit": {
+        "title": "Ersten Behälter platzieren",
+        "body": "Klicken oder ziehen Sie einen Bioreaktor oder Membran-Bioreaktor aus der Bibliothek auf die Fläche.",
+        "hint": "Reaktor-Kachel in der Bibliothek klicken oder ziehen"
       },
-      "editToggle": {
-        "title": "Bearbeitungsmodus aktivieren",
-        "body": "Schalten Sie den Bearbeiten-Stift ein, um Behälter hinzuzufügen, Rohrleitungen zu ziehen oder Sensoren einzusetzen."
+      "canvasPiping": {
+        "title": "Rohrleitungen, Apparate & Sensoren verbinden",
+        "body": "Wechseln Sie zwischen Apparate, Rohrleitungen und Sensoren, um Pumpen, Ventile oder Rohrsonden zu ergänzen und Anschlüsse zu verbinden."
       },
-      "deviceLibrary": {
-        "title": "Apparate, Rohrleitungen & Sensoren",
-        "body": "Ziehen Sie Bioreaktoren, Ventile, Pumpen oder Sonden auf die Fläche. Außerhalb des Edit-Modus öffnet ein Klick die Live-Steuerung."
+      "plcSetup": {
+        "title": "SPS koppeln & verdrahten",
+        "body": "Klicken Sie auf + Neue SPS hinzufügen, um einen Raspberry Pi oder RevPi zu koppeln — oder fahren Sie direkt mit den Alarmgrenzen fort.",
+        "hint": "+ Neue SPS hinzufügen oder Weiter: Alarmgrenzen"
       },
-      "tabAlarms": {
-        "title": "Alarme & Grenzwerte öffnen",
-        "body": "Wechseln Sie zu Alarme & Grenzwerte, um Arbeitsbereiche und kritische Schwellen festzulegen."
-      },
-      "limitsSliders": {
+      "alarmLimits": {
         "title": "Arbeits- & Hoch-Hoch-Bereiche",
-        "body": "Ziehen Sie die zwei Regler (oder verschieben Sie den farbigen Balken dazwischen gemeinsam) und speichern Sie Ihre Grenzwerte."
+        "body": "Ziehen Sie die zwei Regler (oder den farbigen Bereich dazwischen), um Min / Max und Hoch-Hoch festzulegen, und klicken Sie auf Grenzwerte speichern.",
+        "hint": "Regler anpassen und Weiter klicken"
       },
-      "alarmsRouting": {
-        "title": "Webhooks & Empfänger",
-        "body": "Leiten Sie Alarme an HTTPS-Webhooks weiter und prüfen Sie, welche Bediener Push- und Inbox-Meldungen erhalten."
-      },
-      "tabControllers": {
-        "title": "SPS-Steuerungen öffnen",
-        "body": "Wechseln Sie zu SPS-Steuerungen, um gekoppelte Edge-Controller Ihrer Prozessapparate zu verwalten."
-      },
-      "plcPanel": {
-        "title": "SPS koppeln, Verdrahtung & Shell",
-        "body": "Nutzen Sie + Neue SPS hinzufügen oder öffnen Sie Verdrahtungsplan, druckbare QR-Etiketten und Remote-Shell direkt auf jeder Karte."
-      },
-      "shareTeam": {
-        "title": "Team einladen",
-        "body": "Klicken Sie auf Team, um Ingenieure, Anlagenfahrer oder Betrachter mit passenden Zugriffsrechten einzuladen."
+      "alarmRouting": {
+        "title": "Webhooks & Alarmempfänger",
+        "body": "Richten Sie HTTPS-Webhooks ein und prüfen Sie, welche Teammitglieder Push- und Inbox-Alarme erhalten."
       }
     }
   }

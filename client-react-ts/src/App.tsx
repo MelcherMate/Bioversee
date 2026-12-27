@@ -13,7 +13,6 @@ import AnimationLab from "./components/AnimationLab";
 import DevDataPanel from "./components/DevDataPanel";
 import MarketingHeader from "./components/MarketingHeader";
 import Navbar from "./components/Navbar";
-import OnboardingModal from "./components/OnboardingModal";
 import { AppStatusProvider } from "./lib/appStatus";
 import { syncAccountVaultFromSession, enforceSessionMaxAge } from "./lib/accountSessions";
 import { PlantProvider } from "./lib/PlantContext";
@@ -189,7 +188,6 @@ function AppShell({ user, devPanelOpen, setDevPanelOpen }: AppShellProps) {
   const { pathname, search } = useLocation();
   useMouseHistoryButtons();
   const addingAccount = pathname === "/add-account";
-  const onInvite = pathname.startsWith("/invite/");
   const onIosAuth = pathname === "/ios-auth" || pathname === "/qr";
   const onLanding =
     pathname === "/about" ||
@@ -202,7 +200,6 @@ function AppShell({ user, devPanelOpen, setDevPanelOpen }: AppShellProps) {
     Boolean(user) && !addingAccount && !onIosAuth && !onLanding;
   const showMarketingHeader =
     pathname === "/about" || (pathname === "/" && !user);
-  const showOnboarding = Boolean(user) && showChrome && !onInvite;
   const blueprint =
     showChrome && pathname === APP_HOME_PATH && isBlueprintSearch(search);
 
@@ -307,7 +304,6 @@ function AppShell({ user, devPanelOpen, setDevPanelOpen }: AppShellProps) {
             />
           </Routes>
         </div>
-        {user && showOnboarding && <OnboardingModal user={user} />}
         {user && showChrome && (
           <DevDataPanel
             open={devPanelOpen}

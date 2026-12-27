@@ -150,78 +150,92 @@ export default function PlantSidebar({
   const dangerColor = readCssVar("--bv-danger", "#b42318");
 
   return (
-    <div className="cp-plants" role="navigation" aria-label={t("controlPanel.plants")}>
-      <div className="cp-plants__head">
+    <aside
+      className="cp-plants"
+      role="navigation"
+      aria-label={t("controlPanel.plants")}
+    >
+      <header className="cp-plants__head">
         <h2 className="cp-plants__title">{t("controlPanel.plants")}</h2>
         <div className="cp-plants__actions">
           <button
             type="button"
-            className="cp-plants__icon-btn"
+            className="cp-plants__add-btn"
             data-tour="new-plant"
-            aria-label={t("controlPanel.newPlant")}
-            title={t("controlPanel.newPlant")}
             disabled={busy}
             onClick={() => void onAdd()}
           >
-            <AddOutline color="currentColor" height="16px" width="16px" />
+            <span className="cp-plants__add-icon" aria-hidden>
+              <AddOutline color="currentColor" height="15px" width="15px" />
+            </span>
+            <span>{t("controlPanel.addPlant")}</span>
           </button>
         </div>
+      </header>
+
+      <div className="cp-plants__body">
+        {error && <p className="cp-plants__error">{error}</p>}
+
+        <ul
+          className="cp-plants__list"
+          role="listbox"
+          aria-label={t("controlPanel.plants")}
+        >
+          {loading && plants.length === 0 ? (
+            <li className="cp-plants__empty">{t("common.loading")}</li>
+          ) : plants.length === 0 ? (
+            <li className="cp-plants__empty">{t("controlPanel.noPlants")}</li>
+          ) : (
+            plants.map((plant) => {
+              const active = plant.id === activePlantId;
+              const renaming = renamingId === plant.id;
+              return (
+                <li key={plant.id}>
+                  {renaming ? (
+                    <input
+                      ref={renameRef}
+                      data-tour="plant-rename-input"
+                      className="cp-plants__item cp-plants__item-input is-active"
+                      value={renameDraft}
+                      maxLength={80}
+                      disabled={busy}
+                      aria-label={t("controlPanel.renamePlant")}
+                      onChange={(e) => setRenameDraft(e.target.value)}
+                      onBlur={() => void commitRename(plant)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") e.currentTarget.blur();
+                        if (e.key === "Escape") {
+                          setRenameDraft(plant.name);
+                          setRenamingId(null);
+                        }
+                      }}
+                      onClick={(e) => e.stopPropagation()}
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={active}
+                      data-tour={active ? "active-plant-item" : undefined}
+                      className={`cp-plants__item ${active ? "is-active" : ""}`}
+                      onClick={() => onSelect(plant.id)}
+                      onContextMenu={(e) => {
+                        if (plant.role !== "owner") return;
+                        e.preventDefault();
+                        onSelect(plant.id);
+                        setMenu({ plant, x: e.clientX, y: e.clientY });
+                      }}
+                    >
+                      <span className="cp-plants__item-dot" aria-hidden />
+                      <span className="cp-plants__item-name">{plant.name}</span>
+                    </button>
+                  )}
+                </li>
+              );
+            })
+          )}
+        </ul>
       </div>
-
-      {error && <p className="cp-plants__error">{error}</p>}
-
-      <ul className="cp-plants__list" role="listbox" aria-label={t("controlPanel.plants")}>
-        {loading && plants.length === 0 ? (
-          <li className="cp-plants__empty">{t("common.loading")}</li>
-        ) : plants.length === 0 ? (
-          <li className="cp-plants__empty">{t("controlPanel.noPlants")}</li>
-        ) : (
-          plants.map((plant) => {
-            const active = plant.id === activePlantId;
-            const renaming = renamingId === plant.id;
-            return (
-              <li key={plant.id}>
-                {renaming ? (
-                  <input
-                    ref={renameRef}
-                    className="cp-plants__item cp-plants__item-input is-active"
-                    value={renameDraft}
-                    maxLength={80}
-                    disabled={busy}
-                    aria-label={t("controlPanel.renamePlant")}
-                    onChange={(e) => setRenameDraft(e.target.value)}
-                    onBlur={() => void commitRename(plant)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") e.currentTarget.blur();
-                      if (e.key === "Escape") {
-                        setRenameDraft(plant.name);
-                        setRenamingId(null);
-                      }
-                    }}
-                    onClick={(e) => e.stopPropagation()}
-                  />
-                ) : (
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={active}
-                    className={`cp-plants__item ${active ? "is-active" : ""}`}
-                    onClick={() => onSelect(plant.id)}
-                    onContextMenu={(e) => {
-                      if (plant.role !== "owner") return;
-                      e.preventDefault();
-                      onSelect(plant.id);
-                      setMenu({ plant, x: e.clientX, y: e.clientY });
-                    }}
-                  >
-                    <span className="cp-plants__item-name">{plant.name}</span>
-                  </button>
-                )}
-              </li>
-            );
-          })
-        )}
-      </ul>
 
       {menu
         ? createPortal(
@@ -264,6 +278,6 @@ export default function PlantSidebar({
         onClose={() => setDeleting(null)}
         onDeleted={onDeleted}
       />
-    </div>
+    </aside>
   );
 }

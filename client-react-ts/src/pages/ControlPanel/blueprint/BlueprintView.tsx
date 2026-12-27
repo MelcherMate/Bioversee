@@ -2844,6 +2844,7 @@ function BlueprintInner({
       <div className="cp-line">
         {error && <p className="cp-line__error">{error}</p>}
         <div
+          data-tour="blueprint-workspace"
           className={[
             "cp-line__canvas",
             editing ? "is-editing" : "",

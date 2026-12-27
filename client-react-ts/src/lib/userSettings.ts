@@ -2,10 +2,8 @@ import { supabase } from "./supabase";
 import type { AppearanceSettings } from "./appearance";
 import { appearanceFromPrefs } from "./appearance";
 
-export type TutorialMissionId = "blueprint" | "limits" | "plc";
-
 export type TutorialPreferencesJson = {
-  completedMissions?: TutorialMissionId[];
+  completed?: boolean;
   dismissed?: boolean;
   autoLaunched?: boolean;
 };
