@@ -10,7 +10,11 @@ import {
 import { DEVICES_CHANGED_EVENT } from "./onboarding";
 import { listMyPlants, type Plant } from "./plants";
 
-const STORAGE_KEY = "bioversee.activePlantId";
+const LEGACY_STORAGE_KEY = "bioversee.activePlantId";
+
+function storageKeyForUser(userId: string): string {
+  return `${LEGACY_STORAGE_KEY}:${userId}`;
+}
 
 type PlantContextValue = {
   plants: Plant[];
@@ -24,17 +28,20 @@ type PlantContextValue = {
 
 const PlantContext = createContext<PlantContextValue | null>(null);
 
-function readStoredPlantId(): string | null {
+function readStoredPlantId(userId: string): string | null {
   try {
-    return localStorage.getItem(STORAGE_KEY);
+    return (
+      localStorage.getItem(storageKeyForUser(userId)) ??
+      localStorage.getItem(LEGACY_STORAGE_KEY)
+    );
   } catch {
     return null;
   }
 }
 
-function writeStoredPlantId(id: string) {
+function writeStoredPlantId(userId: string, id: string) {
   try {
-    localStorage.setItem(STORAGE_KEY, id);
+    localStorage.setItem(storageKeyForUser(userId), id);
   } catch {
     /* ignore */
   }
@@ -42,14 +49,17 @@ function writeStoredPlantId(id: string) {
 
 export function PlantProvider({
   children,
-  enabled,
+  userId,
+  enabled = true,
 }: {
   children: ReactNode;
-  enabled: boolean;
+  userId: string | null;
+  enabled?: boolean;
 }) {
+  const activeEnabled = enabled && Boolean(userId);
   const [plants, setPlants] = useState<Plant[]>([]);
   const [activePlantId, setActivePlantIdState] = useState<string | null>(null);
-  const [loading, setLoading] = useState(enabled);
+  const [loading, setLoading] = useState(activeEnabled);
   const [error, setError] = useState<string | null>(null);
 
   // No plant is created here: after the owner deleted the last one the list
@@ -61,28 +71,33 @@ export function PlantProvider({
   }, []);
 
   useEffect(() => {
-    if (!enabled) {
+    if (!activeEnabled || !userId) {
       setPlants([]);
       setActivePlantIdState(null);
       setLoading(false);
+      setError(null);
       return;
     }
 
     let cancelled = false;
+    // Clear previous account's plants immediately while loading the new user.
+    setPlants([]);
+    setActivePlantIdState(null);
     setLoading(true);
     setError(null);
 
     (async () => {
       try {
-        const list = await refreshPlants();
+        const list = await listMyPlants();
         if (cancelled) return;
-        const stored = readStoredPlantId();
+        setPlants(list);
+        const stored = readStoredPlantId(userId);
         const pick =
           (stored && list.find((p) => p.id === stored)?.id) ||
           list[0]?.id ||
           null;
         setActivePlantIdState(pick);
-        if (pick) writeStoredPlantId(pick);
+        if (pick) writeStoredPlantId(userId, pick);
       } catch (err) {
         if (!cancelled) {
           setError(
@@ -104,28 +119,31 @@ export function PlantProvider({
     return () => {
       cancelled = true;
     };
-  }, [enabled, refreshPlants]);
+  }, [activeEnabled, userId]);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!activeEnabled || !userId) return;
     const onChanged = () => {
       void refreshPlants().then((list) => {
         setActivePlantIdState((current) => {
           if (current && list.some((p) => p.id === current)) return current;
           const next = list[0]?.id ?? null;
-          if (next) writeStoredPlantId(next);
+          if (next) writeStoredPlantId(userId, next);
           return next;
         });
       });
     };
     window.addEventListener(DEVICES_CHANGED_EVENT, onChanged);
     return () => window.removeEventListener(DEVICES_CHANGED_EVENT, onChanged);
-  }, [enabled, refreshPlants]);
+  }, [activeEnabled, userId, refreshPlants]);
 
-  const setActivePlantId = useCallback((id: string) => {
-    setActivePlantIdState(id);
-    writeStoredPlantId(id);
-  }, []);
+  const setActivePlantId = useCallback(
+    (id: string) => {
+      setActivePlantIdState(id);
+      if (userId) writeStoredPlantId(userId, id);
+    },
+    [userId]
+  );
 
   const activePlant = useMemo(
     () => plants.find((p) => p.id === activePlantId) ?? null,
@@ -145,7 +163,7 @@ export function PlantProvider({
         setActivePlantIdState((current) => {
           if (current && list.some((p) => p.id === current)) return current;
           const next = list[0]?.id ?? null;
-          if (next) writeStoredPlantId(next);
+          if (next && userId) writeStoredPlantId(userId, next);
           return next;
         });
         return list;
@@ -159,6 +177,7 @@ export function PlantProvider({
       error,
       setActivePlantId,
       refreshPlants,
+      userId,
     ]
   );
 

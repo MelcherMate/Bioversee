@@ -208,7 +208,7 @@ function AppShell({ user, devPanelOpen, setDevPanelOpen }: AppShellProps) {
   );
 
   return (
-    <PlantProvider enabled={Boolean(user)}>
+    <PlantProvider key={user?.id ?? "guest"} userId={user?.id ?? null}>
       <div
         className={[
           "appContainer",

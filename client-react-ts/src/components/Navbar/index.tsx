@@ -394,6 +394,7 @@ const Navbar = ({ user }: NavbarProps) => {
     try {
       await switchToAccount(account.userId);
       setShowAccount(false);
+      notifyDevicesChanged();
       navigate(APP_HOME_PATH, { replace: true });
     } catch (err) {
       const message = err instanceof Error ? err.message : "";
@@ -426,6 +427,7 @@ const Navbar = ({ user }: NavbarProps) => {
     try {
       await signOutCurrentAccount();
       setShowAccount(false);
+      notifyDevicesChanged();
       if (!listStoredAccounts().some(isAccountSignedIn)) {
         navigate("/", { replace: true });
       } else {
