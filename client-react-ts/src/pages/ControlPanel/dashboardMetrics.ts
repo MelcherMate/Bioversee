@@ -34,7 +34,9 @@ import type { CloudPlan } from "../../lib/plcWiringPlan";
 import type { PlantAlarm } from "../../lib/alarms";
 import {
   ALARM_RULES,
+  channelOfAlarmKind,
   checkSignal,
+  severityRank,
   type AlarmRule,
   type ProcessAlarmKind,
 } from "../../../../supabase/functions/_shared/alarmRules.ts";
@@ -285,21 +287,28 @@ export function evaluateUnitAlerts(
   const tag = deviceDisplayTag(device);
   const alerts: ProcessAlert[] = [];
   for (const [name, value] of latestPerStream(snapshot)) {
-    for (const check of checkSignal(name, value, alarmRules)) {
-      if (!check.raise) continue;
-      alerts.push({
-        id: `${device.id}-${check.kind}-${name}`,
-        deviceId: device.id,
-        tag,
-        severity: check.severity === "danger" ? "danger" : "warn",
-        kind: check.kind,
-        signal: name,
-        valueLabel: check.valueLabel,
-      });
-    }
+    const raising = checkSignal(name, value, alarmRules).filter((c) => c.raise);
+    if (raising.length === 0) continue;
+    // When both Low/High (caution) and High-High (danger) are exceeded on the
+    // same sensor stream, surface the High-High alert so the unit shows one
+    // clear severity per stream.
+    raising.sort(
+      (a, b) => severityRank(b.severity) - severityRank(a.severity),
+    );
+    const top = raising[0]!;
+    alerts.push({
+      id: `${device.id}-${top.kind}-${name}`,
+      deviceId: device.id,
+      tag,
+      severity: top.severity === "danger" ? "danger" : "warn",
+      kind: top.kind,
+      signal: name,
+      valueLabel: top.valueLabel,
+    });
   }
   return alerts.sort(
     (a, b) =>
+      (a.severity === b.severity ? 0 : a.severity === "danger" ? -1 : 1) ||
       (RULE_ORDER.get(a.kind) ?? 0) - (RULE_ORDER.get(b.kind) ?? 0) ||
       a.signal.localeCompare(b.signal)
   );
@@ -630,12 +639,29 @@ export function evaluatePlantDiagnostics(
   }
 
   const rowById = new Map(unitControllers.map((r) => [r.device.id, r]));
+  const dangerStreamKeys = new Set<string>();
+  for (const alarm of serverAlarms ?? []) {
+    if (alarm.kind !== "plc_offline" && alarm.severity === "danger") {
+      dangerStreamKeys.add(
+        `${alarm.deviceId}:${alarm.signal ?? channelOfAlarmKind(alarm.kind)}`,
+      );
+    }
+  }
   for (const alarm of serverAlarms ?? []) {
     const row = rowById.get(alarm.deviceId);
     if (!row) continue;
     const offline = alarm.kind === "plc_offline";
     // The dashboard already hears the PLC again; the watchdog clears it within a minute.
     if (offline && row.heartbeat === "online") continue;
+    if (alarm.kind !== "plc_offline" && alarm.severity !== "danger") {
+      const streamKey = `${alarm.deviceId}:${
+        alarm.signal ?? channelOfAlarmKind(alarm.kind)
+      }`;
+      const needsAck = alarm.canAck && !alarm.ackedAt;
+      if (dangerStreamKeys.has(streamKey) && !needsAck) {
+        continue;
+      }
+    }
     diagnostics.push({
       id: `alarm-${alarm.id}`,
       deviceId: alarm.deviceId,

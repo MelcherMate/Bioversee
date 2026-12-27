@@ -559,6 +559,7 @@ export default function Overview({
                 <ScadaMatrix
                   devices={devices}
                   snapshots={snapshots}
+                  alarmRules={alarmRules}
                   onInspect={onOpenBlueprint}
                   onSettings={setSettingsDevice}
                 />

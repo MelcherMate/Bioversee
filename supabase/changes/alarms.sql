@@ -281,29 +281,47 @@ as $$
   select case p_lang
     when 'de' then case p_kind
       when 'tmp_high' then 'Hoher TMP'
+      when 'tmp_high_high' then 'Hoch-Hoch TMP'
+      when 'level_band' then 'Füllstand außerhalb des Bereichs'
+      when 'level_high_high' then 'Kritischer Füllstand (TT / HH)'
       when 'level_low' then 'Niedriger Füllstand'
       when 'level_high' then 'Hoher Füllstand'
       when 'temp_band' then 'Temperatur außerhalb des Bereichs'
+      when 'temp_high_high' then 'Hoch-Hoch Temperatur'
       when 'ph_band' then 'pH außerhalb des Bereichs'
+      when 'ph_high_high' then 'Kritischer pH-Wert (TT / HH)'
       when 'turbidity_high' then 'Hohe Trübung'
+      when 'turbidity_high_high' then 'Hoch-Hoch Trübung'
       when 'plc_offline' then 'SPS offline'
       else p_kind end
     when 'hu' then case p_kind
       when 'tmp_high' then 'Magas TMP'
+      when 'tmp_high_high' then 'Magas-Magas TMP'
+      when 'level_band' then 'Szint tartományon kívül'
+      when 'level_high_high' then 'Kritikus szint (AA / MM)'
       when 'level_low' then 'Alacsony szint'
       when 'level_high' then 'Magas szint'
       when 'temp_band' then 'Hőmérséklet tartományon kívül'
+      when 'temp_high_high' then 'Magas-Magas hőmérséklet'
       when 'ph_band' then 'pH tartományon kívül'
+      when 'ph_high_high' then 'Kritikus pH (AA / MM)'
       when 'turbidity_high' then 'Magas zavarosság'
+      when 'turbidity_high_high' then 'Magas-Magas zavarosság'
       when 'plc_offline' then 'PLC offline'
       else p_kind end
     else case p_kind
       when 'tmp_high' then 'High TMP'
+      when 'tmp_high_high' then 'High-High TMP'
+      when 'level_band' then 'Level out of range'
+      when 'level_high_high' then 'Critical level (LL / HH)'
       when 'level_low' then 'Low level'
       when 'level_high' then 'High level'
       when 'temp_band' then 'Temperature out of range'
+      when 'temp_high_high' then 'High-High temperature'
       when 'ph_band' then 'pH out of range'
+      when 'ph_high_high' then 'Critical pH (LL / HH)'
       when 'turbidity_high' then 'High turbidity'
+      when 'turbidity_high_high' then 'High-High turbidity'
       when 'plc_offline' then 'PLC offline'
       else p_kind end
   end;

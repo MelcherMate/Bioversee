@@ -3,39 +3,103 @@
  * pi-ingest edge function (server-side alarms, push, webhooks). Plain
  * TypeScript without imports, so Vite and Deno both load it unchanged.
  *
- * An alarm raises when a reading crosses its limit. It clears only once the
- * reading is back inside the limit by a small deadband, so a value sitting at
- * the limit does not flip between alarm and clear.
+ * Each process channel has two independent alert tiers:
+ * - "caution": working boundary (Low / High)
+ * - "danger": critical boundary (Low-Low / High-High)
+ *
+ * An alarm raises when a reading leaves the allowed [low, high] range and
+ * clears automatically once it returns inside by the channel's deadband.
  */
 
 export type AlarmSeverity = "danger" | "warning" | "caution";
 
-export type ProcessAlarmKind =
+export type AlarmRuleTier = "caution" | "danger";
+
+export type ActiveProcessAlarmKind =
   | "tmp_high"
-  | "level_low"
-  | "level_high"
+  | "tmp_high_high"
+  | "level_band"
+  | "level_high_high"
   | "temp_band"
+  | "temp_high_high"
   | "ph_band"
-  | "turbidity_high";
+  | "ph_high_high"
+  | "turbidity_high"
+  | "turbidity_high_high";
+
+/** Legacy kinds kept so existing open DB rows continue to render cleanly. */
+export type LegacyProcessAlarmKind = "level_low" | "level_high";
+
+export type ProcessAlarmKind = ActiveProcessAlarmKind | LegacyProcessAlarmKind;
 
 /** Process alarms plus the heartbeat alarm raised by the watchdog. */
 export type AlarmKind = ProcessAlarmKind | "plc_offline";
 
-export type AlarmChannel = "tmp" | "water_level" | "temperature" | "ph" | "turbidity";
+export type AlarmChannel =
+  | "tmp"
+  | "water_level"
+  | "temperature"
+  | "ph"
+  | "turbidity";
+
+export const ALARM_CHANNELS: readonly AlarmChannel[] = [
+  "tmp",
+  "water_level",
+  "temperature",
+  "ph",
+  "turbidity",
+];
+
+export type AlarmChannelScale = {
+  min: number;
+  max: number;
+  step: number;
+  deadband: number;
+  unit: string;
+  ignoreAtOrBelow?: number;
+};
+
+export const ALARM_CHANNEL_SCALE: Record<AlarmChannel, AlarmChannelScale> = {
+  tmp: { min: 0, max: 150, step: 1, deadband: 2, unit: "kPa" },
+  water_level: {
+    min: 0,
+    max: 100,
+    step: 1,
+    deadband: 2,
+    unit: "%",
+    ignoreAtOrBelow: 0,
+  },
+  temperature: { min: 0, max: 100, step: 0.5, deadband: 1, unit: "°C" },
+  ph: {
+    min: 0,
+    max: 14,
+    step: 0.1,
+    deadband: 0.1,
+    unit: "pH",
+    ignoreAtOrBelow: 0,
+  },
+  turbidity: { min: 0, max: 200, step: 1, deadband: 4, unit: "NTU" },
+};
+
+export const ALARM_UNITS: Record<AlarmChannel, string> = {
+  tmp: "kPa",
+  water_level: "%",
+  temperature: "°C",
+  ph: "pH",
+  turbidity: "NTU",
+};
 
 export type AlarmRule = {
-  kind: ProcessAlarmKind;
+  kind: ActiveProcessAlarmKind;
   channel: AlarmChannel;
+  /** "caution" = Low / High alert; "danger" = Low-Low / High-High alert. */
+  tier: AlarmRuleTier;
   /** False disables this rule for the plant (default true). */
   enabled?: boolean;
   /** Alarm above this value. */
   high?: number;
-  /** Danger above this value. */
-  highHigh?: number;
   /** Alarm below this value. */
   low?: number;
-  /** Danger below this value. */
-  lowLow?: number;
   /** An open alarm clears at or below this value... */
   clearHigh?: number;
   /** ...and at or above this one. */
@@ -47,61 +111,184 @@ export type AlarmRule = {
 export type PlantAlarmRuleOverride = {
   enabled?: boolean;
   high?: number | null;
-  highHigh?: number | null;
   low?: number | null;
-  lowLow?: number | null;
   clearHigh?: number | null;
   clearLow?: number | null;
+  /** Legacy fields accepted when reading previously saved overrides. */
+  highHigh?: number | null;
+  lowLow?: number | null;
 };
 
 export type PlantAlarmRulesMap = Partial<
   Record<ProcessAlarmKind, PlantAlarmRuleOverride>
 >;
 
-/** The limits, in the order the dashboard lists them. */
+function round3(n: number): number {
+  return Math.round(n * 1000) / 1000;
+}
+
+/**
+ * Computes hysteresis clear thresholds automatically from `[low, high]` using
+ * the channel's deadband, shrinking gracefully when `low` and `high` sit close
+ * together so `clearLow <= clearHigh` always holds.
+ */
+export function computeAutoClears(
+  channel: AlarmChannel,
+  low: number | undefined,
+  high: number | undefined,
+): { clearLow: number | undefined; clearHigh: number | undefined } {
+  const scale = ALARM_CHANNEL_SCALE[channel];
+  const d = scale.deadband;
+  if (low !== undefined && high !== undefined) {
+    const span = Math.max(0, high - low);
+    const eff = low + 2 * d > high ? round3(span * 0.25) : d;
+    return {
+      clearLow: round3(low + eff),
+      clearHigh: round3(high - eff),
+    };
+  }
+  if (high !== undefined) {
+    const eff = Math.min(d, Math.max(0, round3((high - scale.min) * 0.5)));
+    return {
+      clearLow: undefined,
+      clearHigh: round3(high - eff),
+    };
+  }
+  if (low !== undefined) {
+    const eff = Math.min(d, Math.max(0, round3((scale.max - low) * 0.5)));
+    return {
+      clearLow: round3(low + eff),
+      clearHigh: undefined,
+    };
+  }
+  return { clearLow: undefined, clearHigh: undefined };
+}
+
+/** The factory limits, ordered by channel (Caution Low/High followed by Danger High-High). */
 export const ALARM_RULES: readonly AlarmRule[] = [
-  { kind: "tmp_high", channel: "tmp", high: 60, highHigh: 80, clearHigh: 58 },
-  { kind: "level_high", channel: "water_level", high: 95, clearHigh: 93 },
-  { kind: "level_low", channel: "water_level", low: 10, clearLow: 12, ignoreAtOrBelow: 0 },
+  {
+    kind: "tmp_high",
+    channel: "tmp",
+    tier: "caution",
+    enabled: true,
+    high: 60,
+    clearHigh: 58,
+  },
+  {
+    kind: "tmp_high_high",
+    channel: "tmp",
+    tier: "danger",
+    enabled: true,
+    high: 80,
+    clearHigh: 78,
+  },
+  {
+    kind: "level_band",
+    channel: "water_level",
+    tier: "caution",
+    enabled: true,
+    low: 10,
+    high: 95,
+    clearLow: 12,
+    clearHigh: 93,
+    ignoreAtOrBelow: 0,
+  },
+  {
+    kind: "level_high_high",
+    channel: "water_level",
+    tier: "danger",
+    enabled: false,
+    low: 5,
+    high: 98,
+    clearLow: 7,
+    clearHigh: 96,
+    ignoreAtOrBelow: 0,
+  },
   {
     kind: "temp_band",
     channel: "temperature",
-    high: 45,
-    highHigh: 55,
+    tier: "caution",
+    enabled: true,
     low: 5,
-    clearHigh: 44,
+    high: 45,
     clearLow: 6,
+    clearHigh: 44,
+  },
+  {
+    kind: "temp_high_high",
+    channel: "temperature",
+    tier: "danger",
+    enabled: true,
+    high: 55,
+    clearHigh: 54,
   },
   {
     kind: "ph_band",
     channel: "ph",
-    high: 9.5,
-    highHigh: 10.5,
+    tier: "caution",
+    enabled: true,
     low: 4,
-    lowLow: 3,
-    clearHigh: 9.4,
+    high: 9.5,
     clearLow: 4.1,
+    clearHigh: 9.4,
     ignoreAtOrBelow: 0,
   },
-  { kind: "turbidity_high", channel: "turbidity", high: 80, clearHigh: 76 },
+  {
+    kind: "ph_high_high",
+    channel: "ph",
+    tier: "danger",
+    enabled: true,
+    low: 3,
+    high: 10.5,
+    clearLow: 3.1,
+    clearHigh: 10.4,
+    ignoreAtOrBelow: 0,
+  },
+  {
+    kind: "turbidity_high",
+    channel: "turbidity",
+    tier: "caution",
+    enabled: true,
+    high: 80,
+    clearHigh: 76,
+  },
+  {
+    kind: "turbidity_high_high",
+    channel: "turbidity",
+    tier: "danger",
+    enabled: false,
+    high: 120,
+    clearHigh: 116,
+  },
 ];
 
-export const ALARM_UNITS: Record<AlarmChannel, string> = {
-  tmp: "kPa",
-  water_level: "%",
-  temperature: "°C",
-  ph: "pH",
-  turbidity: "NTU",
-};
+export function channelOfAlarmKind(kind: ProcessAlarmKind): AlarmChannel {
+  switch (kind) {
+    case "tmp_high":
+    case "tmp_high_high":
+      return "tmp";
+    case "level_band":
+    case "level_high_high":
+    case "level_low":
+    case "level_high":
+      return "water_level";
+    case "temp_band":
+    case "temp_high_high":
+      return "temperature";
+    case "ph_band":
+    case "ph_high_high":
+      return "ph";
+    case "turbidity_high":
+    case "turbidity_high_high":
+      return "turbidity";
+  }
+}
 
-export const DEFAULT_RULE_DEADBAND: Record<ProcessAlarmKind, number> = {
-  tmp_high: 2,
-  level_high: 2,
-  level_low: 2,
-  temp_band: 1,
-  ph_band: 0.1,
-  turbidity_high: 4,
-};
+function asObj(val: unknown): Record<string, unknown> | null {
+  return val && typeof val === "object" && !Array.isArray(val)
+    ? (val as Record<string, unknown>)
+    : null;
+}
 
 function mergeNumField(
   overrideVal: unknown,
@@ -115,78 +302,169 @@ function mergeNumField(
 }
 
 /**
+ * Normalizes legacy override payloads (from before Level was unified into
+ * `level_band` and High-High was separated into `*_high_high`) into the
+ * current 10-rule structure.
+ */
+function extractRuleOverride(
+  map: Record<string, unknown> | null,
+  base: AlarmRule,
+): Record<string, unknown> | null {
+  if (!map) return null;
+  const direct = asObj(map[base.kind]);
+  if (direct) return direct;
+
+  // Migrate legacy split level_low / level_high into level_band.
+  if (base.kind === "level_band") {
+    const lowOv = asObj(map.level_low);
+    const highOv = asObj(map.level_high);
+    if (!lowOv && !highOv) return null;
+    const lowOff = lowOv?.enabled === false;
+    const highOff = highOv?.enabled === false;
+    if (lowOff && highOff) {
+      return { enabled: false };
+    }
+    return {
+      enabled: true,
+      low: lowOff ? null : lowOv?.low,
+      high: highOff ? null : highOv?.high,
+      clearLow: lowOff ? null : lowOv?.clearLow,
+      clearHigh: highOff ? null : highOv?.clearHigh,
+    };
+  }
+
+  // Migrate legacy highHigh / lowLow fields stored on caution rules.
+  const legacyParent: Partial<Record<ActiveProcessAlarmKind, string>> = {
+    tmp_high_high: "tmp_high",
+    temp_high_high: "temp_band",
+    ph_high_high: "ph_band",
+    turbidity_high_high: "turbidity_high",
+  };
+  const parentKey = legacyParent[base.kind];
+  if (parentKey) {
+    const parent = asObj(map[parentKey]);
+    if (
+      parent &&
+      ("highHigh" in parent || "lowLow" in parent || parent.enabled === false)
+    ) {
+      const hh = parent.highHigh;
+      const ll = parent.lowLow;
+      const clearedAllDanger =
+        (hh === null || (hh === undefined && base.high === undefined)) &&
+        (ll === null || (ll === undefined && base.low === undefined));
+      if (parent.enabled === false || clearedAllDanger) {
+        return { enabled: false };
+      }
+      return {
+        ...(hh !== undefined ? { high: hh } : {}),
+        ...(ll !== undefined ? { low: ll } : {}),
+      };
+    }
+  }
+  return null;
+}
+
+/**
  * Merges a plant's stored `alarm_rules` JSON overrides onto `ALARM_RULES`,
- * keeping safe deadband bounds even if partial overrides were stored.
+ * keeping safe auto-computed deadbands even if partial overrides were stored.
  */
 export function resolveAlarmRules(rawOverrides?: unknown): AlarmRule[] {
-  const map =
-    rawOverrides && typeof rawOverrides === "object" && !Array.isArray(rawOverrides)
-      ? (rawOverrides as Record<string, unknown>)
-      : null;
-  return ALARM_RULES.map((base) => {
-    const raw = map?.[base.kind];
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-      return { ...base, enabled: base.enabled !== false };
+  const map = asObj(rawOverrides);
+  const resolved = ALARM_RULES.map((base) => {
+    const ov = extractRuleOverride(map, base);
+    const baseEnabled = base.enabled !== false;
+    if (!ov) {
+      return { ...base, enabled: baseEnabled };
     }
-    const ov = raw as Record<string, unknown>;
-    const enabled = typeof ov.enabled === "boolean" ? ov.enabled : true;
-    const high = mergeNumField(ov.high, base.high);
-    const highHigh =
-      high !== undefined ? mergeNumField(ov.highHigh, base.highHigh) : undefined;
-    const low = mergeNumField(ov.low, base.low);
-    const lowLow =
-      low !== undefined ? mergeNumField(ov.lowLow, base.lowLow) : undefined;
-    let clearHigh =
-      high !== undefined ? mergeNumField(ov.clearHigh, base.clearHigh) : undefined;
-    let clearLow =
-      low !== undefined ? mergeNumField(ov.clearLow, base.clearLow) : undefined;
+    const enabled = typeof ov.enabled === "boolean" ? ov.enabled : baseEnabled;
+    let low = mergeNumField(ov.low, base.low);
+    let high = mergeNumField(ov.high, base.high);
 
-    if (high !== undefined && clearHigh !== undefined && clearHigh > high) {
-      clearHigh = high;
+    if (low !== undefined && high !== undefined && low >= high) {
+      const step = ALARM_CHANNEL_SCALE[base.channel].step;
+      high = round3(low + step);
     }
-    if (low !== undefined && clearLow !== undefined && clearLow < low) {
-      clearLow = low;
+
+    const auto = computeAutoClears(base.channel, low, high);
+    const lowChanged = !sameOptNum(low, base.low);
+    const highChanged = !sameOptNum(high, base.high);
+
+    let clearLow =
+      low === undefined
+        ? undefined
+        : ov.clearLow !== undefined
+          ? mergeNumField(ov.clearLow, auto.clearLow)
+          : lowChanged
+            ? auto.clearLow
+            : (base.clearLow ?? auto.clearLow);
+    let clearHigh =
+      high === undefined
+        ? undefined
+        : ov.clearHigh !== undefined
+          ? mergeNumField(ov.clearHigh, auto.clearHigh)
+          : highChanged
+            ? auto.clearHigh
+            : (base.clearHigh ?? auto.clearHigh);
+
+    if (low !== undefined && (clearLow === undefined || clearLow < low)) {
+      clearLow = auto.clearLow;
+    }
+    if (high !== undefined && (clearHigh === undefined || clearHigh > high)) {
+      clearHigh = auto.clearHigh;
     }
     if (
-      highHigh !== undefined &&
-      high !== undefined &&
-      highHigh < high
+      clearLow !== undefined &&
+      clearHigh !== undefined &&
+      clearLow > clearHigh
     ) {
-      return {
-        ...base,
-        enabled,
-        high,
-        highHigh: high,
-        low,
-        lowLow,
-        clearHigh,
-        clearLow,
-      };
-    }
-    if (lowLow !== undefined && low !== undefined && lowLow > low) {
-      return {
-        ...base,
-        enabled,
-        high,
-        highHigh,
-        low,
-        lowLow: low,
-        clearHigh,
-        clearLow,
-      };
+      clearLow = auto.clearLow;
+      clearHigh = auto.clearHigh;
     }
 
     return {
       ...base,
       enabled,
-      high,
-      highHigh,
       low,
-      lowLow,
-      clearHigh,
+      high,
       clearLow,
+      clearHigh,
     };
   });
+
+  // Ensure each channel's danger band is at least as wide as its caution band.
+  for (const ch of ALARM_CHANNELS) {
+    const caution = resolved.find(
+      (r) => r.channel === ch && r.tier === "caution",
+    );
+    const danger = resolved.find(
+      (r) => r.channel === ch && r.tier === "danger",
+    );
+    if (!caution || !danger) continue;
+    let changed = false;
+    if (
+      caution.high !== undefined &&
+      danger.high !== undefined &&
+      danger.high < caution.high
+    ) {
+      danger.high = caution.high;
+      changed = true;
+    }
+    if (
+      caution.low !== undefined &&
+      danger.low !== undefined &&
+      danger.low > caution.low
+    ) {
+      danger.low = caution.low;
+      changed = true;
+    }
+    if (changed) {
+      const auto = computeAutoClears(ch, danger.low, danger.high);
+      danger.clearLow = auto.clearLow;
+      danger.clearHigh = auto.clearHigh;
+    }
+  }
+
+  return resolved;
 }
 
 function sameOptNum(a: number | undefined, b: number | undefined): boolean {
@@ -207,9 +485,7 @@ export function areAlarmRulesEqual(
     if ((ra.enabled !== false) !== (rb.enabled !== false)) return false;
     if (
       !sameOptNum(ra.high, rb.high) ||
-      !sameOptNum(ra.highHigh, rb.highHigh) ||
       !sameOptNum(ra.low, rb.low) ||
-      !sameOptNum(ra.lowLow, rb.lowLow) ||
       !sameOptNum(ra.clearHigh, rb.clearHigh) ||
       !sameOptNum(ra.clearLow, rb.clearLow)
     ) {
@@ -239,17 +515,17 @@ export function alarmRulesToOverrides(
       return val === undefined ? null : val;
     };
     const patch: PlantAlarmRuleOverride = {};
-    if (cur.enabled === false) patch.enabled = false;
+    const curEnabled = cur.enabled !== false;
+    const baseEnabled = base.enabled !== false;
+    if (curEnabled !== baseEnabled) {
+      patch.enabled = curEnabled;
+    }
     const high = encode(cur.high, base.high);
-    const highHigh = encode(cur.highHigh, base.highHigh);
     const low = encode(cur.low, base.low);
-    const lowLow = encode(cur.lowLow, base.lowLow);
     const clearHigh = encode(cur.clearHigh, base.clearHigh);
     const clearLow = encode(cur.clearLow, base.clearLow);
     if (high !== undefined) patch.high = high;
-    if (highHigh !== undefined) patch.highHigh = highHigh;
     if (low !== undefined) patch.low = low;
-    if (lowLow !== undefined) patch.lowLow = lowLow;
     if (clearHigh !== undefined) patch.clearHigh = clearHigh;
     if (clearLow !== undefined) patch.clearLow = clearLow;
     if (Object.keys(patch).length > 0) {
@@ -263,13 +539,11 @@ export type AlarmRuleValidationIssue =
   | "missing_limit"
   | "band_inverted"
   | "danger_high_below_caution"
-  | "danger_low_above_caution"
-  | "clear_high_above_caution"
-  | "clear_low_below_caution"
-  | "clear_band_inverted";
+  | "danger_low_above_caution";
 
 export function validateAlarmRule(
   rule: AlarmRule,
+  allRules?: readonly AlarmRule[],
 ): AlarmRuleValidationIssue | null {
   if (rule.enabled === false) return null;
   if (rule.high === undefined && rule.low === undefined) {
@@ -282,45 +556,38 @@ export function validateAlarmRule(
   ) {
     return "band_inverted";
   }
-  if (
-    rule.high !== undefined &&
-    rule.highHigh !== undefined &&
-    rule.highHigh < rule.high
-  ) {
-    return "danger_high_below_caution";
-  }
-  if (
-    rule.low !== undefined &&
-    rule.lowLow !== undefined &&
-    rule.lowLow > rule.low
-  ) {
-    return "danger_low_above_caution";
-  }
-  if (
-    rule.high !== undefined &&
-    rule.clearHigh !== undefined &&
-    rule.clearHigh > rule.high
-  ) {
-    return "clear_high_above_caution";
-  }
-  if (
-    rule.low !== undefined &&
-    rule.clearLow !== undefined &&
-    rule.clearLow < rule.low
-  ) {
-    return "clear_low_below_caution";
-  }
-  if (
-    rule.clearLow !== undefined &&
-    rule.clearHigh !== undefined &&
-    rule.clearLow > rule.clearHigh
-  ) {
-    return "clear_band_inverted";
+  if (rule.tier === "danger" && allRules) {
+    const caution = allRules.find(
+      (r) =>
+        r.channel === rule.channel &&
+        r.tier === "caution" &&
+        r.enabled !== false,
+    );
+    if (caution) {
+      if (
+        rule.high !== undefined &&
+        caution.high !== undefined &&
+        rule.high < caution.high
+      ) {
+        return "danger_high_below_caution";
+      }
+      if (
+        rule.low !== undefined &&
+        caution.low !== undefined &&
+        rule.low > caution.low
+      ) {
+        return "danger_low_above_caution";
+      }
+    }
   }
   return null;
 }
 
-const SEVERITY_RANK: Record<AlarmSeverity, number> = { caution: 1, warning: 2, danger: 3 };
+const SEVERITY_RANK: Record<AlarmSeverity, number> = {
+  caution: 1,
+  warning: 2,
+  danger: 3,
+};
 
 /** Higher is more serious. */
 export function severityRank(severity: AlarmSeverity): number {
@@ -343,7 +610,12 @@ export function alarmChannel(name: string): AlarmChannel | null {
   if (n === "ph" || n === "p_h") return "ph";
   if (n === "temperature" || n === "temp") return "temperature";
   if (n === "tmp" || n.includes("transmembrane")) return "tmp";
-  if (n === "water_level" || n === "level" || n === "levelhydrostatic" || n === "level_hydrostatic") {
+  if (
+    n === "water_level" ||
+    n === "level" ||
+    n === "levelhydrostatic" ||
+    n === "level_hydrostatic"
+  ) {
     return "water_level";
   }
   if (n === "turbidity") return "turbidity";
@@ -365,28 +637,32 @@ export function formatAlarmValue(channel: AlarmChannel, value: number): string {
   }
 }
 
-export type RuleResult = { raise: boolean; clear: boolean; severity: AlarmSeverity };
+export type RuleResult = {
+  raise: boolean;
+  clear: boolean;
+  severity: AlarmSeverity;
+};
 
 export function checkRule(rule: AlarmRule, value: number): RuleResult {
+  const severity: AlarmSeverity = rule.tier === "danger" ? "danger" : "caution";
   if (rule.enabled === false) {
-    return { raise: false, clear: true, severity: "caution" };
+    return { raise: false, clear: true, severity };
   }
   if (rule.ignoreAtOrBelow !== undefined && value <= rule.ignoreAtOrBelow) {
-    return { raise: false, clear: false, severity: "caution" };
+    return { raise: false, clear: false, severity };
   }
   const raise =
-    (rule.high !== undefined && value > rule.high) || (rule.low !== undefined && value < rule.low);
-  const danger =
-    (rule.highHigh !== undefined && value > rule.highHigh) ||
-    (rule.lowLow !== undefined && value < rule.lowLow);
+    (rule.high !== undefined && value > rule.high) ||
+    (rule.low !== undefined && value < rule.low);
   const inside =
     (rule.clearHigh === undefined || value <= rule.clearHigh) &&
     (rule.clearLow === undefined || value >= rule.clearLow);
-  return { raise, clear: !raise && inside, severity: danger ? "danger" : "caution" };
+  return { raise, clear: !raise && inside, severity };
 }
 
 export type AlarmCheck = RuleResult & {
-  kind: ProcessAlarmKind;
+  kind: ActiveProcessAlarmKind;
+  tier: AlarmRuleTier;
   /** Sensor stream the reading came in on ("ph", "ph_p3"). */
   signal: string;
   channel: AlarmChannel;
@@ -405,22 +681,30 @@ export function checkSignal(
   const channel = alarmChannel(name);
   if (!channel) return [];
   const port = portOf(name);
-  const label = formatAlarmValue(channel, value) + (port !== null ? ` · N${port}` : "");
-  return rules.filter((r) => r.channel === channel).map((rule) => ({
-    ...checkRule(rule, value),
-    kind: rule.kind,
-    signal: name,
-    channel,
-    value,
-    valueLabel: label,
-  }));
+  const label =
+    formatAlarmValue(channel, value) + (port !== null ? ` · N${port}` : "");
+  return rules
+    .filter((r) => r.channel === channel)
+    .map((rule) => ({
+      ...checkRule(rule, value),
+      kind: rule.kind,
+      tier: rule.tier,
+      signal: name,
+      channel,
+      value,
+      valueLabel: label,
+    }));
 }
 
-export type AlarmReading = { name?: unknown; value?: unknown; created_at?: unknown };
+export type AlarmReading = {
+  name?: unknown;
+  value?: unknown;
+  created_at?: unknown;
+};
 
 /** What pi-ingest hands to the `ingest_alarm_samples` RPC. */
 export type AlarmSample = {
-  kind: ProcessAlarmKind;
+  kind: ActiveProcessAlarmKind;
   signal: string;
   raise: boolean;
   clear: boolean;
@@ -445,7 +729,8 @@ export function buildAlarmSamples(
     const name = typeof r?.name === "string" ? r?.name.trim() : "";
     const value = Number(r?.value);
     if (!name || !Number.isFinite(value) || !alarmChannel(name)) continue;
-    const parsed = typeof r.created_at === "string" ? Date.parse(r.created_at) : NaN;
+    const parsed =
+      typeof r.created_at === "string" ? Date.parse(r.created_at) : NaN;
     const at = Number.isFinite(parsed) ? parsed : nowMs;
     if (nowMs - at > maxAgeMs) continue;
     const prev = latest.get(name);

@@ -1,5 +1,7 @@
 import {
-  FormEvent,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
   useCallback,
   useEffect,
   useMemo,
@@ -13,16 +15,20 @@ import {
   SaveOutline,
 } from "react-ionicons";
 import {
+  ALARM_CHANNELS,
+  ALARM_CHANNEL_SCALE,
   ALARM_RULES,
-  ALARM_UNITS,
   areAlarmRulesDefault,
   areAlarmRulesEqual,
-  DEFAULT_RULE_DEADBAND,
+  computeAutoClears,
   resolveAlarmRules,
   validateAlarmRule,
+  type ActiveProcessAlarmKind,
+  type AlarmChannel,
+  type AlarmChannelScale,
   type AlarmRule,
+  type AlarmRuleTier,
   type AlarmRuleValidationIssue,
-  type ProcessAlarmKind,
 } from "../../../../supabase/functions/_shared/alarmRules.ts";
 import {
   deleteAlarmWebhook,
@@ -47,29 +53,6 @@ type AlarmsPanelProps = {
 
 const NOTIFIED_ROLES = new Set(["owner", "admin", "operator"]);
 
-const STEP_BY_KIND: Record<ProcessAlarmKind, number> = {
-  tmp_high: 1,
-  level_high: 1,
-  level_low: 1,
-  temp_band: 0.5,
-  ph_band: 0.1,
-  turbidity_high: 1,
-};
-
-function ruleSupportsLow(kind: ProcessAlarmKind): boolean {
-  return kind === "level_low" || kind === "temp_band" || kind === "ph_band";
-}
-
-function ruleSupportsHigh(kind: ProcessAlarmKind): boolean {
-  return (
-    kind === "tmp_high" ||
-    kind === "level_high" ||
-    kind === "temp_band" ||
-    kind === "ph_band" ||
-    kind === "turbidity_high"
-  );
-}
-
 function errorText(err: unknown): string {
   if (err instanceof Error) return err.message;
   if (err && typeof err === "object" && "message" in err) {
@@ -90,64 +73,105 @@ function round3(n: number): number {
   return Math.round(n * 1000) / 1000;
 }
 
+function clamp(n: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, n));
+}
+
 function parseDecimalInput(raw: string): number | null {
   const normalized = raw.trim().replace(",", ".");
-  if (!normalized || normalized === "-" || normalized === "+" || normalized === ".") {
+  if (
+    !normalized ||
+    normalized === "-" ||
+    normalized === "+" ||
+    normalized === "."
+  ) {
     return null;
   }
   const n = Number(normalized);
   return Number.isFinite(n) ? round3(n) : null;
 }
 
-function LimitNumberInput({
-  operator,
+function RangeBoundInput({
+  side,
   value,
-  unit,
+  scale,
+  siblingValue,
   disabled,
   invalid,
-  optional = false,
   ariaLabel,
   onChange,
 }: {
-  operator: ">" | "<" | "≤" | "≥";
+  side: "low" | "high";
   value: number | undefined;
-  unit: string;
-  step?: number;
+  scale: AlarmChannelScale;
+  siblingValue: number;
   disabled?: boolean;
   invalid?: boolean;
-  optional?: boolean;
   ariaLabel: string;
   onChange: (next: number | undefined) => void;
 }) {
-  const [text, setText] = useState(value === undefined ? "" : String(value));
+  const shownNum = value ?? (side === "low" ? scale.min : scale.max);
+  const [text, setText] = useState(String(shownNum));
   const focusedRef = useRef(false);
 
   useEffect(() => {
     if (focusedRef.current) return;
-    setText(value === undefined ? "" : String(value));
-  }, [value]);
+    setText(String(value ?? (side === "low" ? scale.min : scale.max)));
+  }, [value, side, scale.min, scale.max]);
 
   const badText =
-    text.trim() !== "" && parseDecimalInput(text) === null && text.trim() !== "-";
+    text.trim() !== "" &&
+    parseDecimalInput(text) === null &&
+    text.trim() !== "-";
+
+  const isFloor = side === "low" && value === undefined;
+
+  const commitValue = (raw: number | null, empty: boolean) => {
+    if (side === "low") {
+      if (empty || raw === null) {
+        setText(String(scale.min));
+        onChange(undefined);
+        return;
+      }
+      const maxAllowed = round3(siblingValue - scale.step);
+      const clamped = Math.min(maxAllowed, raw);
+      if (clamped <= scale.min + 1e-6 && scale.min === 0) {
+        setText(String(scale.min));
+        onChange(undefined);
+      } else {
+        setText(String(clamped));
+        onChange(clamped);
+      }
+      return;
+    }
+
+    if (empty || raw === null) {
+      const fallback = Math.max(round3(siblingValue + scale.step), scale.max);
+      setText(String(fallback));
+      onChange(fallback);
+      return;
+    }
+    const minAllowed = round3(siblingValue + scale.step);
+    const clamped = Math.max(minAllowed, raw);
+    setText(String(clamped));
+    onChange(clamped);
+  };
 
   return (
     <span
       className={[
-        "cp-alarms__num",
+        "cp-alarms__bound-box",
         disabled ? "is-disabled" : "",
         invalid || badText ? "is-invalid" : "",
+        isFloor ? "is-floor" : "",
       ]
         .filter(Boolean)
         .join(" ")}
     >
-      <span className="cp-alarms__op" aria-hidden>
-        {operator}
-      </span>
       <input
         type="text"
         inputMode="decimal"
         value={text}
-        placeholder={optional ? "–" : ""}
         disabled={disabled}
         aria-label={ariaLabel}
         onFocus={() => {
@@ -156,37 +180,260 @@ function LimitNumberInput({
         onChange={(e) => {
           const raw = e.target.value;
           setText(raw);
-          if (raw.trim() === "") {
+          if (raw.trim() === "" && side === "low") {
             onChange(undefined);
             return;
           }
           const parsed = parseDecimalInput(raw);
-          if (parsed !== null) {
+          if (parsed === null) return;
+          if (side === "low") {
+            if (parsed < siblingValue) {
+              onChange(
+                parsed <= scale.min + 1e-6 && scale.min === 0
+                  ? undefined
+                  : parsed,
+              );
+            }
+          } else if (parsed > siblingValue) {
             onChange(parsed);
           }
         }}
         onBlur={() => {
           focusedRef.current = false;
-          if (text.trim() === "") {
-            if (optional) {
-              setText("");
-              onChange(undefined);
-              return;
-            }
+          const trimmed = text.trim();
+          if (trimmed === "") {
+            commitValue(null, true);
+            return;
           }
-          const parsed = parseDecimalInput(text);
-          if (parsed !== null) {
-            setText(String(parsed));
-            onChange(parsed);
-          } else {
-            setText(value === undefined ? "" : String(value));
+          const parsed = parseDecimalInput(trimmed);
+          if (parsed === null) {
+            setText(String(shownNum));
+            return;
           }
+          commitValue(parsed, false);
         }}
       />
       <span className="cp-alarms__unit" aria-hidden>
-        {unit}
+        {scale.unit}
       </span>
     </span>
+  );
+}
+
+function DualRangeSlider({
+  tier,
+  scale,
+  low,
+  high,
+  disabled,
+  lowAriaLabel,
+  highAriaLabel,
+  onChange,
+}: {
+  tier: AlarmRuleTier;
+  scale: AlarmChannelScale;
+  low: number | undefined;
+  high: number | undefined;
+  disabled: boolean;
+  lowAriaLabel: string;
+  highAriaLabel: string;
+  onChange: (nextLow: number | undefined, nextHigh: number | undefined) => void;
+}) {
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const [activeKnob, setActiveKnob] = useState<"low" | "high" | null>(null);
+  const dragKnobRef = useRef<"low" | "high" | null>(null);
+
+  const effLow = low ?? scale.min;
+  const effHigh = high ?? scale.max;
+
+  const latestRef = useRef({ low, high, effLow, effHigh, onChange });
+  latestRef.current = { low, high, effLow, effHigh, onChange };
+
+  const span = Math.max(1e-6, scale.max - scale.min);
+  const lowPct = clamp(((effLow - scale.min) / span) * 100, 0, 100);
+  const highPct = clamp(((effHigh - scale.min) / span) * 100, lowPct, 100);
+
+  const valueFromClientX = (clientX: number): number => {
+    const el = trackRef.current;
+    if (!el) return scale.min;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0) return scale.min;
+    const ratio = clamp((clientX - rect.left) / rect.width, 0, 1);
+    const raw = scale.min + ratio * (scale.max - scale.min);
+    const steps = Math.round((raw - scale.min) / scale.step);
+    return round3(
+      clamp(scale.min + steps * scale.step, scale.min, scale.max),
+    );
+  };
+
+  const applyKnobValue = (knob: "low" | "high", val: number) => {
+    const cur = latestRef.current;
+    if (knob === "low") {
+      const maxAllowed = round3(
+        Math.max(scale.min, Math.min(scale.max, cur.effHigh) - scale.step),
+      );
+      const next = clamp(val, scale.min, maxAllowed);
+      const nextLow =
+        next <= scale.min + 1e-6 && scale.min === 0 ? undefined : next;
+      cur.onChange(nextLow, cur.high ?? scale.max);
+    } else {
+      const minAllowed = round3(
+        Math.min(scale.max, Math.max(scale.min, cur.effLow) + scale.step),
+      );
+      const nextHigh = clamp(val, minAllowed, scale.max);
+      cur.onChange(cur.low, nextHigh);
+    }
+  };
+
+  const beginDrag = (
+    e: ReactPointerEvent<HTMLElement>,
+    knob: "low" | "high",
+  ) => {
+    if (disabled) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragKnobRef.current = knob;
+    setActiveKnob(knob);
+    try {
+      trackRef.current?.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore synthetic pointer capture errors */
+    }
+  };
+
+  const handleTrackPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (disabled || e.button !== 0) return;
+    const clickedVal = valueFromClientX(e.clientX);
+    const distLow = Math.abs(clickedVal - effLow);
+    const distHigh = Math.abs(clickedVal - effHigh);
+    const chosen: "low" | "high" =
+      distLow === distHigh
+        ? clickedVal < effLow
+          ? "low"
+          : "high"
+        : distLow < distHigh
+          ? "low"
+          : "high";
+    dragKnobRef.current = chosen;
+    setActiveKnob(chosen);
+    applyKnobValue(chosen, clickedVal);
+    try {
+      trackRef.current?.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore synthetic pointer capture errors */
+    }
+  };
+
+  const handlePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const knob = dragKnobRef.current;
+    if (!knob || disabled) return;
+    applyKnobValue(knob, valueFromClientX(e.clientX));
+  };
+
+  const handlePointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!dragKnobRef.current) return;
+    dragKnobRef.current = null;
+    setActiveKnob(null);
+    try {
+      if (trackRef.current?.hasPointerCapture(e.pointerId)) {
+        trackRef.current.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const handleKnobKeyDown = (
+    e: ReactKeyboardEvent<HTMLButtonElement>,
+    knob: "low" | "high",
+  ) => {
+    if (disabled) return;
+    const current = knob === "low" ? effLow : effHigh;
+    const bigStep = scale.step * 5;
+    let target: number | null = null;
+    if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
+      target = round3(current - scale.step);
+    } else if (e.key === "ArrowRight" || e.key === "ArrowUp") {
+      target = round3(current + scale.step);
+    } else if (e.key === "PageDown") {
+      target = round3(current - bigStep);
+    } else if (e.key === "PageUp") {
+      target = round3(current + bigStep);
+    } else if (e.key === "Home") {
+      target = scale.min;
+    } else if (e.key === "End") {
+      target = scale.max;
+    }
+    if (target !== null) {
+      e.preventDefault();
+      applyKnobValue(knob, target);
+    }
+  };
+
+  return (
+    <div
+      ref={trackRef}
+      className={[
+        "cp-alarms__slider",
+        `is-${tier}`,
+        disabled ? "is-disabled" : "",
+        activeKnob ? "is-dragging" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      onPointerDown={handleTrackPointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
+    >
+      <div className="cp-alarms__track">
+        <div
+          className={`cp-alarms__fill is-${tier}`}
+          style={{
+            left: `${lowPct}%`,
+            width: `${Math.max(0, highPct - lowPct)}%`,
+          }}
+        />
+      </div>
+      <button
+        type="button"
+        role="slider"
+        disabled={disabled}
+        className={`cp-alarms__knob is-${tier}${
+          activeKnob === "low" ? " is-active" : ""
+        }`}
+        style={{
+          left: `${lowPct}%`,
+          zIndex: activeKnob === "low" || lowPct > 88 ? 4 : 3,
+        }}
+        aria-label={lowAriaLabel}
+        aria-valuemin={scale.min}
+        aria-valuemax={round3(Math.max(scale.min, effHigh - scale.step))}
+        aria-valuenow={effLow}
+        aria-valuetext={`${effLow} ${scale.unit}`}
+        onPointerDown={(e) => beginDrag(e, "low")}
+        onKeyDown={(e) => handleKnobKeyDown(e, "low")}
+      />
+      <button
+        type="button"
+        role="slider"
+        disabled={disabled}
+        className={`cp-alarms__knob is-${tier}${
+          activeKnob === "high" ? " is-active" : ""
+        }`}
+        style={{
+          left: `${highPct}%`,
+          zIndex: activeKnob === "high" ? 4 : 3,
+        }}
+        aria-label={highAriaLabel}
+        aria-valuemin={round3(Math.min(scale.max, effLow + scale.step))}
+        aria-valuemax={scale.max}
+        aria-valuenow={effHigh}
+        aria-valuetext={`${effHigh} ${scale.unit}`}
+        onPointerDown={(e) => beginDrag(e, "high")}
+        onKeyDown={(e) => handleKnobKeyDown(e, "high")}
+      />
+    </div>
   );
 }
 
@@ -271,98 +518,98 @@ export default function AlarmsPanel({
       .catch(() => setMembers([]));
   }, [installed, plant.id, loadHooks]);
 
-  const patchRule = (
-    kind: ProcessAlarmKind,
-    patch: Partial<AlarmRule>,
+  const toggleRuleEnabled = (
+    kind: ActiveProcessAlarmKind,
+    enabled: boolean,
   ) => {
     setSavedNotice(false);
     setLimitsError(null);
     setDraftRules((prev) =>
-      prev.map((r) => (r.kind === kind ? { ...r, ...patch } : r)),
+      prev.map((r) => (r.kind === kind ? { ...r, enabled } : r)),
     );
   };
 
   /**
-   * Editing Caution (`high` / `low`) shifts `Clears at` automatically to
-   * preserve the deadband (and nudges `Danger` if Caution passes it), so
-   * tightening a threshold never locks the user out of saving.
+   * Updates the `[low, high]` working range for one tier (`caution` or
+   * `danger`), recomputes automatic hysteresis clear deadbands, and nudges the
+   * sibling tier on the same channel so `Low-Low / High-High` is never narrower
+   * than `Low / High`.
    */
-  const patchHighCaution = (
-    kind: ProcessAlarmKind,
-    nextHigh: number | undefined,
+  const updateChannelTierRange = (
+    channel: AlarmChannel,
+    tier: AlarmRuleTier,
+    rawLow: number | undefined,
+    rawHigh: number | undefined,
   ) => {
     setSavedNotice(false);
     setLimitsError(null);
-    setDraftRules((prev) =>
-      prev.map((r) => {
-        if (r.kind !== kind) return r;
-        if (nextHigh === undefined) return { ...r, high: undefined };
-        const deadband =
-          r.high !== undefined && r.clearHigh !== undefined
-            ? Math.max(0, round3(r.high - r.clearHigh))
-            : DEFAULT_RULE_DEADBAND[kind];
-        let clearHigh =
-          r.clearHigh !== undefined || r.high !== undefined
-            ? round3(nextHigh - deadband)
-            : undefined;
-        if (
-          clearHigh !== undefined &&
-          r.clearLow !== undefined &&
-          clearHigh < r.clearLow
-        ) {
-          clearHigh = Math.max(r.clearLow, nextHigh);
-        }
-        let highHigh = r.highHigh;
-        if (highHigh !== undefined && highHigh < nextHigh) {
-          const margin =
-            r.high !== undefined ? Math.max(0, round3(highHigh - r.high)) : 0;
-          highHigh = round3(nextHigh + margin);
-        }
-        return { ...r, high: nextHigh, clearHigh, highHigh };
-      }),
-    );
-  };
+    const scale = ALARM_CHANNEL_SCALE[channel];
 
-  const patchLowCaution = (
-    kind: ProcessAlarmKind,
-    nextLow: number | undefined,
-  ) => {
-    setSavedNotice(false);
-    setLimitsError(null);
-    setDraftRules((prev) =>
-      prev.map((r) => {
-        if (r.kind !== kind) return r;
-        if (nextLow === undefined) return { ...r, low: undefined };
-        const deadband =
-          r.low !== undefined && r.clearLow !== undefined
-            ? Math.max(0, round3(r.clearLow - r.low))
-            : DEFAULT_RULE_DEADBAND[kind];
-        let clearLow =
-          r.clearLow !== undefined || r.low !== undefined
-            ? round3(nextLow + deadband)
-            : undefined;
-        if (
-          clearLow !== undefined &&
-          r.clearHigh !== undefined &&
-          clearLow > r.clearHigh
-        ) {
-          clearLow = Math.min(r.clearHigh, nextLow);
+    setDraftRules((prev) => {
+      const low =
+        rawLow !== undefined && rawLow <= scale.min + 1e-6 && scale.min === 0
+          ? undefined
+          : rawLow;
+      let high = rawHigh ?? scale.max;
+      const effLow = low ?? scale.min;
+      if (high <= effLow) {
+        high = round3(effLow + scale.step);
+      }
+
+      return prev.map((r) => {
+        if (r.channel !== channel) return r;
+
+        if (r.tier === tier) {
+          const clears = computeAutoClears(channel, low, high);
+          return { ...r, low, high, ...clears };
         }
-        let lowLow = r.lowLow;
-        if (lowLow !== undefined && lowLow > nextLow) {
-          const margin =
-            r.low !== undefined ? Math.max(0, round3(r.low - lowLow)) : 0;
-          lowLow = round3(nextLow - margin);
+
+        if (tier === "caution" && r.tier === "danger") {
+          let dLow = r.low;
+          let dHigh = r.high ?? scale.max;
+          if (dHigh < high) dHigh = high;
+          if (dLow !== undefined && (low === undefined || low < dLow)) {
+            dLow = low;
+          }
+          if (dLow !== undefined && dHigh <= dLow) {
+            dHigh = round3(dLow + scale.step);
+          }
+          const clears = computeAutoClears(channel, dLow, dHigh);
+          return { ...r, low: dLow, high: dHigh, ...clears };
         }
-        return { ...r, low: nextLow, clearLow, lowLow };
-      }),
-    );
+
+        if (tier === "danger" && r.tier === "caution") {
+          let cLow = r.low;
+          let cHigh = r.high ?? scale.max;
+          if (cHigh > high) cHigh = high;
+          if (low !== undefined && (cLow === undefined || cLow < low)) {
+            cLow = low;
+          }
+          const cEffLow = cLow ?? scale.min;
+          if (cHigh <= cEffLow) {
+            if (cLow !== undefined && cLow > scale.min) {
+              const candidate = round3(cHigh - scale.step);
+              cLow =
+                candidate <= scale.min + 1e-6 && scale.min === 0
+                  ? undefined
+                  : candidate;
+            } else {
+              cHigh = round3(cEffLow + scale.step);
+            }
+          }
+          const clears = computeAutoClears(channel, cLow, cHigh);
+          return { ...r, low: cLow, high: cHigh, ...clears };
+        }
+
+        return r;
+      });
+    });
   };
 
   const issuesByKind = useMemo(() => {
-    const map = new Map<ProcessAlarmKind, AlarmRuleValidationIssue>();
+    const map = new Map<ActiveProcessAlarmKind, AlarmRuleValidationIssue>();
     for (const rule of draftRules) {
-      const issue = validateAlarmRule(rule);
+      const issue = validateAlarmRule(rule, draftRules);
       if (issue) map.set(rule.kind, issue);
     }
     return map;
@@ -546,7 +793,9 @@ export default function AlarmsPanel({
                   />
                 </span>
                 <span>
-                  {savingLimits ? t("deviceSettings.saving") : t("alarms.saveLimits")}
+                  {savingLimits
+                    ? t("deviceSettings.saving")
+                    : t("alarms.saveLimits")}
                 </span>
               </button>
             </div>
@@ -561,218 +810,155 @@ export default function AlarmsPanel({
           <p className="cp-alarms__error">{limitsError}</p>
         ) : null}
 
-        <div className="cp-alarms__table-wrap">
-          <table className="cp-alarms__table">
-            <thead>
-              <tr>
-                <th>{t("alarms.colParameter")}</th>
-                <th>{t("alarms.colDirection")}</th>
-                <th>{t("controlPanel.diagLevel.caution")}</th>
-                <th>{t("controlPanel.diagLevel.danger")}</th>
-                <th>{t("alarms.clearsAt")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {draftRules.map((rule) => {
-                const unit = ALARM_UNITS[rule.channel];
-                const step = STEP_BY_KIND[rule.kind];
-                const hasLow = ruleSupportsLow(rule.kind);
-                const hasHigh = ruleSupportsHigh(rule.kind);
-                const isBand = hasLow && hasHigh;
-                const enabled = rule.enabled !== false;
-                const issue = issuesByKind.get(rule.kind);
-                const locked = !isAdmin || !enabled || savingLimits;
-                const ruleLabel = t(`alarms.kind.${rule.kind}`);
+        <div className="cp-alarms__ranges">
+          {ALARM_CHANNELS.map((channel) => {
+            const scale = ALARM_CHANNEL_SCALE[channel];
+            const cautionRule = draftRules.find(
+              (r) => r.channel === channel && r.tier === "caution",
+            );
+            const dangerRule = draftRules.find(
+              (r) => r.channel === channel && r.tier === "danger",
+            );
+            const paramLabel = t(`alarms.param.${channel}`);
+            const channelIssue =
+              (cautionRule ? issuesByKind.get(cautionRule.kind) : undefined) ??
+              (dangerRule ? issuesByKind.get(dangerRule.kind) : undefined);
 
-                return [
-                  hasLow ? (
-                    <tr
-                      key={`${rule.kind}:low`}
-                      className={[
-                        !enabled ? "is-off" : "",
-                        isBand ? "is-band-top" : "",
-                      ]
-                        .filter(Boolean)
-                        .join(" ")}
-                    >
-                      <th scope="row" rowSpan={isBand ? 2 : 1}>
-                        <div className="cp-alarms__rule-cell">
-                          <input
-                            type="checkbox"
-                            className="cp-alarms__toggle"
-                            checked={enabled}
-                            disabled={!isAdmin || savingLimits}
-                            aria-label={ruleLabel}
-                            onChange={(e) =>
-                              patchRule(rule.kind, {
-                                enabled: e.target.checked,
-                              })
-                            }
+            const tiers = [cautionRule, dangerRule].filter(
+              (r): r is AlarmRule => Boolean(r),
+            );
+
+            return (
+              <div key={channel} className="cp-alarms__param-row">
+                <div className="cp-alarms__param-info">
+                  <span className="cp-alarms__rule-name">{paramLabel}</span>
+                  <span className="cp-alarms__scale-note">
+                    {scale.min} – {scale.max} {scale.unit}
+                  </span>
+                  {channelIssue ? (
+                    <span className="cp-alarms__rule-issue">
+                      {t(`alarms.validation.${channelIssue}`)}
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className="cp-alarms__tier-stack">
+                  {tiers.map((rule) => {
+                    const enabled = rule.enabled !== false;
+                    const locked = !isAdmin || !enabled || savingLimits;
+                    const issue = issuesByKind.get(rule.kind);
+                    const isDanger = rule.tier === "danger";
+                    const tierLabel = isDanger
+                      ? t("alarms.tierDanger")
+                      : t("alarms.tierCaution");
+                    const tierHint = isDanger
+                      ? t("alarms.tierDangerHint")
+                      : t("alarms.tierCautionHint");
+                    const effLow = rule.low ?? scale.min;
+                    const effHigh = rule.high ?? scale.max;
+
+                    return (
+                      <div
+                        key={rule.kind}
+                        className={[
+                          "cp-alarms__tier-row",
+                          `is-${rule.tier}`,
+                          !enabled ? "is-off" : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" ")}
+                      >
+                        <input
+                          type="checkbox"
+                          className={`cp-alarms__toggle${
+                            isDanger ? " is-danger" : ""
+                          }`}
+                          checked={enabled}
+                          disabled={!isAdmin || savingLimits}
+                          aria-label={`${paramLabel} — ${tierLabel}`}
+                          onChange={(e) =>
+                            toggleRuleEnabled(rule.kind, e.target.checked)
+                          }
+                        />
+
+                        <span
+                          className={`cp-alarms__tier-badge is-${rule.tier}`}
+                          title={tierHint}
+                        >
+                          <span
+                            className="cp-alarms__tier-dot"
+                            aria-hidden
                           />
-                          <div className="cp-alarms__rule-meta">
-                            <span className="cp-alarms__rule-name">
-                              {ruleLabel}
-                            </span>
-                            {issue ? (
-                              <span className="cp-alarms__rule-issue">
-                                {t(`alarms.validation.${issue}`)}
-                              </span>
-                            ) : null}
-                          </div>
-                        </div>
-                      </th>
-                      <td>
-                        <span className="cp-alarms__dir-badge is-low">
-                          {t("alarms.dirLow")}
+                          <span>{tierLabel}</span>
                         </span>
-                      </td>
-                      <td>
-                        <LimitNumberInput
-                          operator="<"
+
+                        <RangeBoundInput
+                          side="low"
                           value={rule.low}
-                          unit={unit}
-                          step={step}
+                          scale={scale}
+                          siblingValue={effHigh}
                           disabled={locked}
                           invalid={
-                            issue === "missing_limit" ||
-                            issue === "band_inverted"
+                            issue === "band_inverted" ||
+                            issue === "danger_low_above_caution"
                           }
-                          ariaLabel={`${ruleLabel} — ${t("alarms.dirLow")} ${t("controlPanel.diagLevel.caution")}`}
-                          onChange={(low) => patchLowCaution(rule.kind, low)}
+                          ariaLabel={`${paramLabel} ${tierLabel} — ${t("alarms.minBound")}`}
+                          onChange={(nextLow) =>
+                            updateChannelTierRange(
+                              channel,
+                              rule.tier,
+                              nextLow,
+                              rule.high,
+                            )
+                          }
                         />
-                      </td>
-                      <td>
-                        <LimitNumberInput
-                          operator="<"
-                          value={rule.lowLow}
-                          unit={unit}
-                          step={step}
-                          optional
+
+                        <DualRangeSlider
+                          tier={rule.tier}
+                          scale={scale}
+                          low={rule.low}
+                          high={rule.high}
                           disabled={locked}
-                          invalid={issue === "danger_low_above_caution"}
-                          ariaLabel={`${ruleLabel} — ${t("alarms.dirLow")} ${t("controlPanel.diagLevel.danger")}`}
-                          onChange={(lowLow) =>
-                            patchRule(rule.kind, { lowLow })
+                          lowAriaLabel={`${paramLabel} ${tierLabel} — ${t("alarms.minBound")}`}
+                          highAriaLabel={`${paramLabel} ${tierLabel} — ${t("alarms.maxBound")}`}
+                          onChange={(nextLow, nextHigh) =>
+                            updateChannelTierRange(
+                              channel,
+                              rule.tier,
+                              nextLow,
+                              nextHigh,
+                            )
                           }
                         />
-                      </td>
-                      <td>
-                        <LimitNumberInput
-                          operator="≥"
-                          value={rule.clearLow}
-                          unit={unit}
-                          step={step}
-                          optional
-                          disabled={locked}
-                          invalid={
-                            issue === "clear_low_below_caution" ||
-                            issue === "clear_band_inverted"
-                          }
-                          ariaLabel={`${ruleLabel} — ${t("alarms.dirLow")} ${t("alarms.clearsAt")}`}
-                          onChange={(clearLow) =>
-                            patchRule(rule.kind, { clearLow })
-                          }
-                        />
-                      </td>
-                    </tr>
-                  ) : null,
-                  hasHigh ? (
-                    <tr
-                      key={`${rule.kind}:high`}
-                      className={[
-                        !enabled ? "is-off" : "",
-                        isBand ? "is-band-bottom" : "",
-                      ]
-                        .filter(Boolean)
-                        .join(" ")}
-                    >
-                      {!isBand ? (
-                        <th scope="row">
-                          <div className="cp-alarms__rule-cell">
-                            <input
-                              type="checkbox"
-                              className="cp-alarms__toggle"
-                              checked={enabled}
-                              disabled={!isAdmin || savingLimits}
-                              aria-label={ruleLabel}
-                              onChange={(e) =>
-                                patchRule(rule.kind, {
-                                  enabled: e.target.checked,
-                                })
-                              }
-                            />
-                            <div className="cp-alarms__rule-meta">
-                              <span className="cp-alarms__rule-name">
-                                {ruleLabel}
-                              </span>
-                              {issue ? (
-                                <span className="cp-alarms__rule-issue">
-                                  {t(`alarms.validation.${issue}`)}
-                                </span>
-                              ) : null}
-                            </div>
-                          </div>
-                        </th>
-                      ) : null}
-                      <td>
-                        <span className="cp-alarms__dir-badge is-high">
-                          {t("alarms.dirHigh")}
-                        </span>
-                      </td>
-                      <td>
-                        <LimitNumberInput
-                          operator=">"
+
+                        <RangeBoundInput
+                          side="high"
                           value={rule.high}
-                          unit={unit}
-                          step={step}
+                          scale={scale}
+                          siblingValue={effLow}
                           disabled={locked}
                           invalid={
                             issue === "missing_limit" ||
-                            issue === "band_inverted"
+                            issue === "band_inverted" ||
+                            issue === "danger_high_below_caution"
                           }
-                          ariaLabel={`${ruleLabel} — ${t("alarms.dirHigh")} ${t("controlPanel.diagLevel.caution")}`}
-                          onChange={(high) => patchHighCaution(rule.kind, high)}
-                        />
-                      </td>
-                      <td>
-                        <LimitNumberInput
-                          operator=">"
-                          value={rule.highHigh}
-                          unit={unit}
-                          step={step}
-                          optional
-                          disabled={locked}
-                          invalid={issue === "danger_high_below_caution"}
-                          ariaLabel={`${ruleLabel} — ${t("alarms.dirHigh")} ${t("controlPanel.diagLevel.danger")}`}
-                          onChange={(highHigh) =>
-                            patchRule(rule.kind, { highHigh })
+                          ariaLabel={`${paramLabel} ${tierLabel} — ${t("alarms.maxBound")}`}
+                          onChange={(nextHigh) =>
+                            updateChannelTierRange(
+                              channel,
+                              rule.tier,
+                              rule.low,
+                              nextHigh,
+                            )
                           }
                         />
-                      </td>
-                      <td>
-                        <LimitNumberInput
-                          operator="≤"
-                          value={rule.clearHigh}
-                          unit={unit}
-                          step={step}
-                          optional
-                          disabled={locked}
-                          invalid={
-                            issue === "clear_high_above_caution" ||
-                            issue === "clear_band_inverted"
-                          }
-                          ariaLabel={`${ruleLabel} — ${t("alarms.dirHigh")} ${t("alarms.clearsAt")}`}
-                          onChange={(clearHigh) =>
-                            patchRule(rule.kind, { clearHigh })
-                          }
-                        />
-                      </td>
-                    </tr>
-                  ) : null,
-                ];
-              })}
-            </tbody>
-          </table>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
         </div>
       </form>
 

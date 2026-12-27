@@ -11,6 +11,7 @@ import { parsePlantTag } from "../../lib/plantTags";
 import MembraneLibraryPreview from "../../components/membrane-bioreactor/MembraneLibraryPreview";
 import BioreactorLibraryPreview from "../../components/VesselShapeSkeleton/BioreactorLibraryPreview";
 import DeviceTypeGlyph from "./DeviceTypeGlyph";
+import { channelOfAlarmKind } from "../../../../supabase/functions/_shared/alarmRules.ts";
 import {
   deviceCapacityL,
   devicePipeSpecLabel,
@@ -56,17 +57,7 @@ export default function DeviceCard({
   const metrics = extractMetricMap(snapshot);
   const alerts = evaluateUnitAlerts(device, snapshot);
   const alertChannels = new Set<string>(
-    alerts.map((a) =>
-      a.kind === "tmp_high"
-        ? "tmp"
-        : a.kind === "temp_band"
-          ? "temperature"
-          : a.kind === "ph_band"
-            ? "ph"
-            : a.kind === "turbidity_high"
-              ? "turbidity"
-              : "water_level"
-    )
+    alerts.map((a) => channelOfAlarmKind(a.kind))
   );
 
   const capacityL = deviceCapacityL(device);

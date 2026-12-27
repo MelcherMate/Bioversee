@@ -1,6 +1,10 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowForwardOutline, SettingsOutline } from "react-ionicons";
+import {
+  ALARM_RULES,
+  type AlarmRule,
+} from "../../../../supabase/functions/_shared/alarmRules.ts";
 import type { AccessibleDevice, DeviceCardSnapshot } from "../../lib/devices";
 import { DEVICE_TYPE_META } from "../../lib/deviceIcons";
 import {
@@ -24,6 +28,7 @@ type SortKey = "tag" | "status" | "level" | "temp" | "tmp";
 type ScadaMatrixProps = {
   devices: AccessibleDevice[];
   snapshots: DeviceCardSnapshot[];
+  alarmRules?: readonly AlarmRule[];
   onInspect: (deviceId: string) => void;
   onSettings: (device: AccessibleDevice) => void;
 };
@@ -31,6 +36,7 @@ type ScadaMatrixProps = {
 export default function ScadaMatrix({
   devices,
   snapshots,
+  alarmRules = ALARM_RULES,
   onInspect,
   onSettings,
 }: ScadaMatrixProps) {
@@ -164,7 +170,7 @@ export default function ScadaMatrix({
               const metrics = extractMetricMap(snap);
               const tag = parsePlantTag(dev.config);
               const live = isSnapshotLive(snap);
-              const alerts = evaluateUnitAlerts(dev, snap);
+              const alerts = evaluateUnitAlerts(dev, snap, alarmRules);
               const meta = DEVICE_TYPE_META[dev.type];
               const typeLabel = inline
                 ? t(fittingDisplayNameKey(parsePipeFittingConfig(dev.config, dev)))
