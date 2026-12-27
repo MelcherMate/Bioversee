@@ -176,12 +176,6 @@
   overflow-x: clip;
 }
 
-/* Keep vertical rhythm even so the skeleton sits mid-section */
-.landing-section--web-peek {
-  padding-top: 56px;
-  padding-bottom: 56px;
-}
-
 .landing-section--muted {
   background: var(--bv-surface);
 }
@@ -200,35 +194,76 @@
   max-width: 100%;
 }
 
-.landing-section__inner--web {
+.landing-section--tour {
+  padding-top: 56px;
+  padding-bottom: 76px;
+}
+
+.landing-section__inner--edge {
   display: grid;
-  grid-template-columns: minmax(0, 680px) minmax(240px, 320px);
-  gap: 40px 48px;
+  grid-template-columns: minmax(260px, 360px) minmax(0, 620px);
+  gap: 40px 56px;
   align-items: center;
   justify-content: center;
-  justify-items: start;
   width: min(1040px, 100%);
   max-width: 100%;
-  margin-inline: auto;
 }
 
-.landing-section__inner--web .web-preview {
-  width: min(680px, 100%);
-  max-width: 100%;
+.landing-section__inner--edge .landing-app-copy .landing-lede {
+  margin-bottom: 22px;
 }
 
-.landing-section__inner--web .landing-app-copy {
-  width: auto;
-  max-width: 320px;
+.landing-edge-figure {
+  min-width: 0;
 }
 
-.landing-section__inner--pi {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 40px 48px;
-  align-items: center;
-  width: min(1040px, 100%);
-  max-width: 100%;
+.landing-edge-figure__slot {
+  aspect-ratio: 620 / 520;
+  border-radius: 14px;
+  background: var(--bv-card);
+  box-shadow: 0 0 0 1px var(--bv-line);
+}
+
+.landing-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.landing-facts__item {
+  position: relative;
+  padding-left: 27px;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--bv-text);
+  text-align: left;
+}
+
+.landing-facts__item::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 2px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--bv-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--bv-accent-border);
+}
+
+.landing-facts__item::after {
+  content: "";
+  position: absolute;
+  left: 6.4px;
+  top: 5.6px;
+  width: 3.6px;
+  height: 7.2px;
+  border-right: 1.7px solid var(--bv-accent-hover);
+  border-bottom: 1.7px solid var(--bv-accent-hover);
+  transform: rotate(45deg);
 }
 
 .landing-app-copy {
@@ -239,10 +274,6 @@
 
 .landing-app-copy .landing-lede {
   margin-bottom: 0;
-}
-
-.landing-section__inner--pi .landing-lede {
-  margin-bottom: 20px;
 }
 
 .landing-btn--disabled,
@@ -559,39 +590,15 @@
 
 @media (max-width: 860px) {
   .landing-section__inner--app,
-  .landing-section__inner--pi {
+  .landing-section__inner--edge {
     grid-template-columns: minmax(0, 1fr);
     justify-items: center;
     text-align: center;
     gap: 28px;
   }
 
-  .landing-section__inner--web {
-    grid-template-columns: minmax(0, 1fr);
-    justify-items: center;
-    text-align: center;
-    gap: 28px;
-  }
-
-  .landing-section__inner--web .landing-app-copy {
-    order: -1;
-    width: 100%;
-    max-width: 100%;
-  }
-
-  .landing-section__inner--pi .landing-app-copy {
-    order: -1;
-  }
-
-  .landing-section__inner--pi .landing-app-copy .landing-btn,
-  .landing-section__inner--pi .landing-app-copy .landing-soon {
-    margin-left: auto;
-    margin-right: auto;
-  }
-
-  .landing-section__inner--web .web-preview,
   .landing-section__inner--app .phone-preview,
-  .landing-section__inner--pi .pi-preview {
+  .landing-edge-figure {
     width: 100%;
     max-width: 100%;
     justify-self: center;
@@ -615,6 +622,11 @@
     width: 100%;
     max-width: 100%;
   }
+
+  .landing-app-copy .landing-facts {
+    align-self: center;
+    max-width: 30em;
+  }
 }
 
 @media (max-width: 520px) {
@@ -632,16 +644,15 @@
     padding: 48px 16px;
   }
 
-  .landing-section--web-peek {
-    padding-top: 36px;
-    padding-bottom: 36px;
-  }
-
   .landing-section__inner,
   .landing-section__inner--app,
-  .landing-section__inner--web,
-  .landing-section__inner--pi {
+  .landing-section__inner--edge {
     width: 100%;
+  }
+
+  .landing-section--tour {
+    padding-top: 36px;
+    padding-bottom: 48px;
   }
 
   .landing-title {

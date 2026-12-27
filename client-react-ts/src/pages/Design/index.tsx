@@ -8,7 +8,9 @@ import GoogleMark from "../../components/GoogleMark";
 import InfoCard from "../../components/infoCard";
 import Knob from "../../components/Knob";
 import MarketingHeader from "../../components/MarketingHeader";
-import RaspberryPiPreview from "../../components/RaspberryPiPreview";
+import EdgeControllerFigure from "../../components/EdgeControllerFigure";
+import ManualShowcase from "../../components/ManualShowcase";
+import ProductTour from "../../components/ProductTour";
 import SegmentedControl from "../../components/SegmentedControl";
 import Slider from "../../components/Slider";
 import { StripeDonateButton } from "../../components/StripeDonateButton";
@@ -257,6 +259,7 @@ const INVENTORY: InventoryEntry[] = [
   { name: "DevDataPanel", dir: "DevDataPanel", role: "Hidden developer data panel (L+B shortcut).", live: false },
   { name: "DeviceContextMenu", dir: "DeviceContextMenu", role: "Right-click menu on device chips.", live: false },
   { name: "DeviceSettingsPanel", dir: "DeviceSettingsPanel", role: "Per-device settings sheet.", live: false },
+  { name: "EdgeControllerFigure", dir: "EdgeControllerFigure", role: "Isometric training board with a RevPi edge controller (landing page).", live: true },
   { name: "EmptyDeviceState", dir: "EmptyDeviceState", role: "Empty state with Add-device CTA.", live: true },
   { name: "EquipmentChecklist", dir: "EquipmentChecklist", role: "Toggle list of installed equipment.", live: false },
   { name: "FluidPropertiesFields", dir: "FluidPropertiesFields", role: "Fluid property inputs.", live: false },
@@ -264,11 +267,12 @@ const INVENTORY: InventoryEntry[] = [
   { name: "GoogleMark", dir: "GoogleMark", role: "Multicolour Google G for social sign-in.", live: true },
   { name: "InfoCard", dir: "infoCard", role: "Image + title + copy card.", live: true },
   { name: "Knob", dir: "Knob", role: "Rotary actuator control (free-spin arc or stepped ticks).", live: true },
+  { name: "ManualShowcase", dir: "ManualShowcase", role: "Pages of a generated wiring guide + sample PDF download.", live: true },
   { name: "MarketingHeader", dir: "MarketingHeader", role: "Landing header: brand, language, sign-in.", live: true },
   { name: "Navbar", dir: "Navbar", role: "Signed-in top bar: devices, notifications, settings, account.", live: false },
   { name: "NotificationsPanel", dir: "NotificationsPanel", role: "Inbox popover.", live: false },
   { name: "OnboardingModal", dir: "OnboardingModal", role: "First-run modal.", live: false },
-  { name: "RaspberryPiPreview", dir: "RaspberryPiPreview", role: "Raspberry Pi device mock.", live: true },
+  { name: "ProductTour", dir: "ProductTour", role: "Landing tour of the web app: browser window with screen skeletons.", live: true },
   { name: "SegmentedControl", dir: "SegmentedControl", role: "Pill / rounded tab switcher with sliding thumb.", live: true },
   { name: "SharePanel", dir: "SharePanel", role: "Invite / share device panel.", live: false },
   { name: "Slider", dir: "Slider", role: "Linear actuator slider with live value.", live: true },
@@ -277,6 +281,7 @@ const INVENTORY: InventoryEntry[] = [
   { name: "Toast", dir: "Toast", role: "ToastStack + useToasts hook (info / success / warning / error).", live: true },
   { name: "VesselShapeSkeleton", dir: "VesselShapeSkeleton", role: "Outline vessel silhouette for the shape picker.", live: true },
   { name: "WebAppPreview", dir: "WebAppPreview", role: "Skeleton of the web control desk.", live: true },
+  { name: "iso/*", dir: "iso", role: "Vendored isometric drawing kit (MIT) used by EdgeControllerFigure.", live: false },
   { name: "membrane-bioreactor/*", dir: "membrane-bioreactor", role: "MBR process drawing + control panel.", live: false },
   { name: "pressure-vessel/*", dir: "pressure-vessel", role: "Pressure-vessel drawing, water level panel, pipe styles.", live: false },
 ];
@@ -1121,11 +1126,13 @@ function DesignSystem() {
         </Section>
 
         <Section id="previews" kicker="Components" title="Product previews" lede="Skeleton mocks used on the landing page instead of screenshots.">
+          <Stage className="landing ds-preview"><ProductTour /></Stage>
           <Stage className="landing ds-preview"><WebAppPreview /></Stage>
           <div className="ds-grid ds-grid--2">
             <Stage className="landing ds-preview"><AppPhonePreview /></Stage>
-            <Stage className="landing ds-preview"><RaspberryPiPreview /></Stage>
+            <Stage className="landing ds-preview"><EdgeControllerFigure /></Stage>
           </div>
+          <Stage className="landing ds-preview"><ManualShowcase /></Stage>
         </Section>
 
         <Section id="inventory" kicker="Components" title="Component inventory"

@@ -22,6 +22,7 @@
  *     and Phoenix Contact PLC-RSC-24DC/21 (6.2 mm ultra-slim stepped DIN relay slices).
  */
 import type { PlanModule, PlanModuleType, PlanPlatform } from "../plcWiringPlan";
+import { drawMotorDevice, drawProbeDevice, drawTransmitterDevice } from "./guideDevices";
 import {
   circleRing,
   drawCylinder,
@@ -1005,13 +1006,7 @@ export function drawStainlessProbe3d(
   oz: number,
   ghost = false
 ): Pt3 {
-  const metal: IsoTone = ghost ? "ghost" : "focus";
-  const boot: IsoTone = ghost ? "ghost" : "ink";
-  drawCylinder(page, cam, cx, cy, 2.8, oz, 15.0, metal, 18);
-  drawHexPrism(page, cam, cx, cy, 4.4, oz + 15.0, 3.2, ghost ? "ghost" : "shade");
-  drawCylinder(page, cam, cx, cy, 3.3, oz + 18.2, 2.4, metal, 16);
-  drawCylinder(page, cam, cx, cy, 2.4, oz + 20.6, 3.6, boot, 14);
-  return [cx, cy, oz + 24.2];
+  return drawProbeDevice(page, cam, cx, cy, oz, ghost);
 }
 
 /**
@@ -1027,23 +1022,14 @@ export function drawProcessTransmitter3d(
   oz: number,
   ghost = false
 ): { plus3d: Pt3; minus3d: Pt3 } {
-  const metal: IsoTone = ghost ? "ghost" : "shade";
-  const body: IsoTone = ghost ? "ghost" : "focus";
-  // Immersion probe shaft + PG13.5 hex wrench nut + transmitter head + top M12 cable gland
-  drawCylinder(page, cam, cx, cy, 3.4, oz, 8.5, metal, 16);
-  drawHexPrism(page, cam, cx, cy, 5.8, oz + 8.5, 3.2, metal);
-  drawCylinder(page, cam, cx, cy, 7.2, oz + 11.7, 10.5, body, 20);
-  drawHexPrism(page, cam, cx, cy, 3.8, oz + 22.2, 2.6, ghost ? "ghost" : "ink");
-  drawCylinder(page, cam, cx, cy, 2.8, oz + 24.8, 1.8, metal, 12);
-  return {
-    plus3d: [cx - 1.2, cy, oz + 26.6],
-    minus3d: [cx + 1.2, cy, oz + 26.6],
-  };
+  const { plus3d, minus3d } = drawTransmitterDevice(page, cam, cx, cy, oz, ghost);
+  return { plus3d, minus3d };
 }
 
 /**
- * Real industrial dosing pump / flanged electric actuator motor (with mounting foot,
- * finned motor stator housing, end bell, and top terminal junction box!).
+ * Real industrial IEC B3 foot-mounted TEFC electric motor / actuator (with
+ * mounting feet, finned motor stator housing, drive-end shield, keyed output
+ * shaft, and top terminal junction box + cable gland).
  */
 export function drawActuatorMotor3d(
   page: PdfPage,
@@ -1053,25 +1039,7 @@ export function drawActuatorMotor3d(
   oz: number,
   ghost = false
 ): Pt3 {
-  const body: IsoTone = ghost ? "ghost" : "focus";
-  const dark: IsoTone = ghost ? "ghost" : "ink";
-  const shade: IsoTone = ghost ? "ghost" : "shade";
-  // Base mounting plate
-  drawSlab(page, cam, { x: cx - 8.5, y: cy - 7.5, w: 17.0, d: 15.0, r: 1.5 }, oz, 2.0, shade);
-  // Cylindrical motor stator + stepped drive shaft collar
-  drawCylinder(page, cam, cx, cy, 6.8, oz + 2.0, 12.5, body, 20);
-  drawCylinder(page, cam, cx, cy, 4.2, oz + 14.5, 1.8, shade, 16);
-  drawCylinder(page, cam, cx, cy, 1.6, oz + 16.3, 3.2, dark, 12);
-  // Side electrical conduit/terminal box on front-left of stator
-  drawSlab(
-    page,
-    cam,
-    { x: cx - 4.5, y: cy + 4.8, w: 6.5, d: 4.5, r: 0.6 },
-    oz + 6.5,
-    5.5,
-    shade
-  );
-  return [cx - 1.2, cy + 7.2, oz + 12.0];
+  return drawMotorDevice(page, cam, cx, cy, oz, ghost);
 }
 
 // ---------------------------------------------------------------------------
@@ -1802,8 +1770,8 @@ export function drawPartSilhouette(page: PdfPage, kind: PartIconKind, box: Box2d
       break;
     }
     case "actuator": {
-      const cam = fitIsoBounds({ x: [0, 22], y: [0, 22], z: [0, 21] }, box, { pad: 2 });
-      drawActuatorMotor3d(page, cam, 11, 11, 0);
+      const cam = fitIsoBounds({ x: [0.4, 22.8], y: [3.0, 15.2], z: [0, 20.6] }, box, { pad: 2 });
+      drawActuatorMotor3d(page, cam, 10.6, 9.0, 0);
       break;
     }
     case "psu": {
