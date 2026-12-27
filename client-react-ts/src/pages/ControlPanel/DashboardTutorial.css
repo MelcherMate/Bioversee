@@ -1,0 +1,547 @@
+.bv-tour-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 2600;
+  pointer-events: none;
+}
+
+.bv-tour-shield {
+  position: fixed;
+  z-index: 2601;
+  pointer-events: auto;
+  background: transparent;
+}
+
+.bv-tour-backdrop-fallback {
+  position: fixed;
+  inset: 0;
+  z-index: 2601;
+  pointer-events: auto;
+  background: rgba(15, 23, 42, 0.56);
+}
+
+.bv-tour-spotlight {
+  position: fixed;
+  z-index: 2602;
+  pointer-events: none;
+  box-shadow:
+    0 0 0 9999px rgba(15, 23, 42, 0.58),
+    0 0 0 2px var(--bv-accent, #0d9488),
+    0 0 0 6px color-mix(in srgb, var(--bv-accent, #0d9488) 24%, transparent);
+  animation: bv-tour-ring 2.1s ease-in-out infinite;
+  transition:
+    left 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    top 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes bv-tour-ring {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 9999px rgba(15, 23, 42, 0.58),
+      0 0 0 2px var(--bv-accent, #0d9488),
+      0 0 0 5px color-mix(in srgb, var(--bv-accent, #0d9488) 22%, transparent);
+  }
+  50% {
+    box-shadow:
+      0 0 0 9999px rgba(15, 23, 42, 0.58),
+      0 0 0 2.5px var(--bv-accent, #0d9488),
+      0 0 0 9px color-mix(in srgb, var(--bv-accent, #0d9488) 32%, transparent);
+  }
+}
+
+.bv-tour-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.bv-tour-icon > span,
+.bv-tour-icon svg {
+  display: block;
+}
+
+/* Floating Coachmark Card */
+.bv-tour-card {
+  position: fixed;
+  z-index: 2605;
+  pointer-events: auto;
+  width: min(338px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 15px 16px 14px;
+  border-radius: 16px;
+  border: 1px solid var(--bv-line);
+  background: var(--bv-card, #ffffff);
+  color: var(--bv-text);
+  box-shadow:
+    0 18px 44px rgba(15, 23, 42, 0.28),
+    0 2px 8px rgba(15, 23, 42, 0.12);
+  transition:
+    left 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+    top 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.bv-tour-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bv-tour-card__meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.bv-tour-card__mission {
+  font-size: 10.5px;
+  font-weight: 750;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--bv-accent-hover);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bv-tour-card__step-count {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bv-fill);
+  color: var(--bv-text-secondary);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.bv-tour-card__close,
+.bv-tour-checklist__icon-btn {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--bv-text-tertiary);
+  cursor: pointer;
+  transition:
+    background 0.14s var(--bv-ease),
+    color 0.14s var(--bv-ease);
+}
+
+.bv-tour-card__close > span,
+.bv-tour-card__close svg,
+.bv-tour-checklist__icon-btn > span,
+.bv-tour-checklist__icon-btn svg {
+  display: block;
+}
+
+.bv-tour-card__close:hover,
+.bv-tour-checklist__icon-btn:hover {
+  background: var(--bv-fill);
+  color: var(--bv-text);
+}
+
+.bv-tour-card__title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+
+.bv-tour-card__body {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--bv-text-secondary);
+}
+
+.bv-tour-card__hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: var(--bv-accent-soft);
+  color: var(--bv-accent-hover);
+  font-size: 11.5px;
+  font-weight: 650;
+}
+
+.bv-tour-card__pulse {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--bv-accent, #0d9488);
+  box-shadow: 0 0 0 3px var(--bv-accent-muted);
+}
+
+.bv-tour-card__dots {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-top: 2px;
+}
+
+.bv-tour-card__dot {
+  height: 5px;
+  width: 14px;
+  border-radius: 999px;
+  background: var(--bv-fill);
+  transition:
+    width 0.2s var(--bv-ease),
+    background 0.2s var(--bv-ease);
+}
+
+.bv-tour-card__dot.is-done {
+  background: color-mix(in srgb, var(--bv-accent) 45%, var(--bv-fill));
+}
+
+.bv-tour-card__dot.is-current {
+  width: 24px;
+  background: var(--bv-accent);
+}
+
+.bv-tour-card__foot,
+.bv-tour-checklist__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.bv-tour-card__nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bv-tour-card__skip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  margin-left: -6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--bv-text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  transition:
+    background 0.14s var(--bv-ease),
+    color 0.14s var(--bv-ease);
+}
+
+.bv-tour-card__skip:hover {
+  background: var(--bv-fill);
+  color: var(--bv-text);
+}
+
+.bv-tour-card__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 31px;
+  padding: 0 11px;
+  border: 1px solid var(--bv-line);
+  border-radius: 9px;
+  background: var(--bv-card);
+  color: var(--bv-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 0.15s var(--bv-ease),
+    border-color 0.15s var(--bv-ease),
+    color 0.15s var(--bv-ease);
+}
+
+.bv-tour-card__btn:hover {
+  border-color: var(--bv-accent-border);
+  background: var(--bv-accent-soft);
+  color: var(--bv-accent-hover);
+}
+
+.bv-tour-card__btn--primary {
+  border-color: var(--bv-accent);
+  background: var(--bv-accent);
+  color: #ffffff;
+}
+
+.bv-tour-card__btn--primary:hover {
+  border-color: var(--bv-accent-hover);
+  background: var(--bv-accent-hover);
+  color: #ffffff;
+}
+
+/* Getting Started Checklist Dock (Bottom-Right) */
+.bv-tour-checklist {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 1200;
+  width: min(352px, calc(100vw - 28px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 15px;
+  border-radius: 16px;
+  border: 1px solid var(--bv-line);
+  background: var(--bv-card, #ffffff);
+  color: var(--bv-text);
+  box-shadow:
+    0 16px 38px rgba(15, 23, 42, 0.16),
+    0 2px 8px rgba(15, 23, 42, 0.06);
+  animation: bv-tour-slide-up 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes bv-tour-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.bv-tour-checklist__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bv-tour-checklist__titles {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.bv-tour-checklist__eyebrow-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.bv-tour-checklist__eyebrow {
+  font-size: 10.5px;
+  font-weight: 750;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--bv-accent-hover);
+}
+
+.bv-tour-checklist__count {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bv-accent-soft);
+  color: var(--bv-accent-hover);
+  font-size: 10.5px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.bv-tour-checklist__title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+.bv-tour-checklist__head-btns {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.bv-tour-checklist__progress {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--bv-fill);
+  overflow: hidden;
+}
+
+.bv-tour-checklist__progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--bv-accent);
+  transition: width 0.25s var(--bv-ease);
+}
+
+.bv-tour-checklist__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bv-tour-mission {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 10px;
+  border: 1px solid var(--bv-line);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--bv-fill) 55%, var(--bv-card));
+  color: var(--bv-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background 0.15s var(--bv-ease),
+    border-color 0.15s var(--bv-ease);
+}
+
+.bv-tour-mission:hover {
+  border-color: var(--bv-accent-border);
+  background: var(--bv-accent-soft);
+}
+
+.bv-tour-mission__glyph {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  margin-top: 1px;
+  border-radius: 8px;
+  background: var(--bv-card);
+  border: 1px solid var(--bv-line);
+  color: var(--bv-accent-hover);
+}
+
+.bv-tour-mission__glyph > span,
+.bv-tour-mission__glyph svg {
+  display: block;
+}
+
+.bv-tour-mission__glyph.is-done {
+  border-color: var(--bv-accent-border);
+  background: var(--bv-accent-soft);
+  color: var(--bv-accent);
+}
+
+.bv-tour-mission__body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bv-tour-mission__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bv-tour-mission__name {
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.bv-tour-mission.is-done .bv-tour-mission__name {
+  color: var(--bv-text-secondary);
+}
+
+.bv-tour-mission__dur {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  font-weight: 650;
+  color: var(--bv-text-tertiary);
+}
+
+.bv-tour-mission:hover .bv-tour-mission__dur {
+  color: var(--bv-accent-hover);
+}
+
+.bv-tour-mission__desc {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--bv-text-secondary);
+}
+
+/* Minimized Pill */
+.bv-tour-pill-dock {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 1200;
+}
+
+.bv-tour-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--bv-line);
+  border-radius: 999px;
+  background: var(--bv-card, #ffffff);
+  color: var(--bv-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+  cursor: pointer;
+  transition:
+    border-color 0.15s var(--bv-ease),
+    background 0.15s var(--bv-ease);
+}
+
+.bv-tour-pill:hover {
+  border-color: var(--bv-accent-border);
+  background: var(--bv-accent-soft);
+}
+
+.bv-tour-pill__accent {
+  color: var(--bv-accent);
+}
+
+.bv-tour-pill__badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bv-accent-soft);
+  color: var(--bv-accent-hover);
+  font-size: 10.5px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bv-tour-spotlight,
+  .bv-tour-card,
+  .bv-tour-checklist {
+    animation: none;
+    transition: none;
+  }
+}

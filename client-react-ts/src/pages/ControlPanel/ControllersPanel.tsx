@@ -106,7 +106,7 @@ export default function ControllersPanel({
   }, [rows, activeFilter]);
 
   return (
-    <section className="cp-panel cp-ctrl">
+    <section className="cp-panel cp-ctrl" data-tour="plc-panel">
       <div className="cp-panel__head">
         <div className="cp-panel__title-group">
           <h3 className="cp-panel__title">{t("controllerPanel.sectionTitle")}</h3>
@@ -138,7 +138,12 @@ export default function ControllersPanel({
             </div>
           ) : null}
           {onAddPlc ? (
-            <button type="button" className="cp-ctrl__add" onClick={onAddPlc}>
+            <button
+              type="button"
+              className="cp-ctrl__add"
+              data-tour="add-plc"
+              onClick={onAddPlc}
+            >
               <AddOutline color="currentColor" height="15px" width="15px" />
               <span>{t("plcWizard.addPlc")}</span>
             </button>

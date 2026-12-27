@@ -1871,5 +1871,88 @@
     "missing": "This QR tag is missing a device identifier.",
     "openIosApp": "Open in Bioversee iOS app",
     "openWeb": "Continue in Web Dashboard"
+  },
+  "tutorial": {
+    "openGuide": "Interactive tutorial",
+    "gettingStarted": "Getting started",
+    "checklistTitle": "Learn Bioversee in 3 quick steps",
+    "allCompleteTitle": "All interactive tours completed",
+    "skipTutorial": "Skip tutorial",
+    "resetProgress": "Reset tutorial",
+    "startTour": "Start tour",
+    "continueTour": "Continue tour",
+    "replayTour": "Replay tour",
+    "replay": "Replay",
+    "minimize": "Minimize guide",
+    "back": "Back",
+    "next": "Next",
+    "finishMission": "Done",
+    "stepOf": "Step {{current}} of {{total}}",
+    "clickHighlighted": "Click the highlighted button to continue",
+    "clickHighlightedOrNext": "Click the highlighted button — or press Next",
+    "trySlidersHint": "Try dragging a range slider inside the highlight, then press Next",
+    "mission": {
+      "blueprint": {
+        "title": "Explore Plant & Blueprint",
+        "desc": "Overview KPIs, P&ID Plant view, and placing vessels & inline pipe sensors.",
+        "duration": "40s"
+      },
+      "limits": {
+        "title": "Set Operating Limits",
+        "desc": "Drag Low / High and High-High working ranges and configure alarm webhooks.",
+        "duration": "30s"
+      },
+      "plc": {
+        "title": "Connect a PLC & Team",
+        "desc": "Pair Raspberry Pi / RevPi controllers, QR tags, Remote Shell, and team roles.",
+        "duration": "30s"
+      }
+    },
+    "step": {
+      "newPlant": {
+        "title": "Create your first plant",
+        "body": "Click + in the Plants sidebar to create a production line where your vessels, pipes, and PLCs live."
+      },
+      "kpiStrip": {
+        "title": "Live plant pulse",
+        "body": "Track online process units, total working holdup volume, active diagnostics, and connected streams at a glance."
+      },
+      "openBlueprint": {
+        "title": "Unroll the Plant Blueprint",
+        "body": "Click Plant view to open your interactive P&ID canvas with live fluid flow and unit telemetry."
+      },
+      "editToggle": {
+        "title": "Enter Blueprint Edit mode",
+        "body": "Toggle the Edit button whenever you want to add vessels, route pipes, or snap inline sensors onto a line."
+      },
+      "deviceLibrary": {
+        "title": "Equipment, Piping & Sensors",
+        "body": "Drag bioreactors, valves, pumps, or inline probes onto the canvas. Exit Edit mode anytime and click a vessel to open live controls."
+      },
+      "tabAlarms": {
+        "title": "Open Alarms & Limits",
+        "body": "Switch to Alarms & Limits to set safe operating bands and critical thresholds for this plant."
+      },
+      "limitsSliders": {
+        "title": "Set working & High-High ranges",
+        "body": "Drag the two knobs (or grab the colored bar in between to move both together) to set Low / High and High-High alerts, then hit Save limits."
+      },
+      "alarmsRouting": {
+        "title": "Webhooks & who gets notified",
+        "body": "Forward alarm events to HTTPS webhooks and check which plant operators receive push and inbox alerts."
+      },
+      "tabControllers": {
+        "title": "Open PLC Controllers",
+        "body": "Switch to PLC Controllers to manage industrial edge hardware paired to your process units."
+      },
+      "plcPanel": {
+        "title": "Pair PLCs, Wiring & Remote Shell",
+        "body": "Use + Add new PLC when your Raspberry Pi or RevPi is ready, or open I/O Wiring, printable QR Tags, and Remote Shell on any card."
+      },
+      "shareTeam": {
+        "title": "Invite your plant team",
+        "body": "Click Team to invite engineers, operators, or viewers with role-based control and alarm access."
+      }
+    }
   }
 }

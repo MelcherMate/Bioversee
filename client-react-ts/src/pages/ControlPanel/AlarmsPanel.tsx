@@ -823,6 +823,7 @@ export default function AlarmsPanel({
     <div className="cp-alarms">
       <form
         className="cp-panel cp-alarms__limits-card"
+        data-tour="limits-sliders"
         onSubmit={(e) => void handleSaveLimits(e)}
       >
         <div className="cp-panel__head cp-alarms__head">
@@ -1047,7 +1048,7 @@ export default function AlarmsPanel({
         </div>
       </form>
 
-      <div className="cp-alarms__side">
+      <div className="cp-alarms__side" data-tour="alarms-routing">
         <section className="cp-panel">
           <div className="cp-panel__head">
             <div className="cp-panel__title-group">

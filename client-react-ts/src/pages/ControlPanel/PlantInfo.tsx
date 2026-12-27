@@ -113,6 +113,7 @@ export default function PlantInfo({
             type="button"
             className="cp-cmd__pill-btn"
             onClick={onOpenShare}
+            data-tour="share-team"
           >
             <PeopleOutline color="currentColor" height="15px" width="15px" />
             <span>
@@ -122,6 +123,7 @@ export default function PlantInfo({
           <button
             type="button"
             className="cp-cmd__pill-btn cp-cmd__pill-btn--primary"
+            data-tour="open-blueprint"
             onClick={() => onOpenBlueprint()}
           >
             <GitNetworkOutline
@@ -138,6 +140,7 @@ export default function PlantInfo({
         className={`cp-kpi-grid${
           diagnostics.length > 0 ? " has-diagnostics" : ""
         }`}
+        data-tour="kpi-strip"
       >
         <div className="cp-kpi">
           <div className="cp-kpi__head">

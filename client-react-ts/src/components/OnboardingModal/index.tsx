@@ -10,6 +10,7 @@ import {
   seedOnboardingSampleData,
   userOwnsAnyDevice,
 } from "../../lib/onboarding";
+import { notifyTutorialReady } from "../../lib/tutorial";
 import { useOptionalPlantContext } from "../../lib/PlantContext";
 import { APP_HOME_PATH } from "../../lib/sharing";
 import type { AppUser } from "../../lib/user";
@@ -78,6 +79,7 @@ function OnboardingModal({ user }: OnboardingModalProps) {
   const finish = async () => {
     await markOnboardingCompleted(user.id);
     setVisible(false);
+    notifyTutorialReady(false);
   };
 
   const onSkip = () => {
@@ -105,6 +107,7 @@ function OnboardingModal({ user }: OnboardingModalProps) {
       void plantCtx?.refreshPlants();
       setVisible(false);
       navigate(APP_HOME_PATH);
+      notifyTutorialReady(true);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : t("onboarding.couldNotFinish")

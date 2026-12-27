@@ -157,6 +157,7 @@ export default function PlantSidebar({
           <button
             type="button"
             className="cp-plants__icon-btn"
+            data-tour="new-plant"
             aria-label={t("controlPanel.newPlant")}
             title={t("controlPanel.newPlant")}
             disabled={busy}

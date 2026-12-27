@@ -60,11 +60,13 @@ import {
   type PlantDiagnostic,
 } from "./dashboardMetrics";
 
-type DashboardSection = "process" | "controllers" | "alarms";
+export type DashboardSection = "process" | "controllers" | "alarms";
 
 type OverviewProps = {
   plant: Plant | null;
   user: AppUser;
+  section?: DashboardSection;
+  onSectionChange?: (next: DashboardSection) => void;
   onOpenBlueprint: (deviceId?: string) => void;
 };
 
@@ -73,6 +75,8 @@ const POLL_MS = 5000;
 export default function Overview({
   plant,
   user,
+  section: controlledSection,
+  onSectionChange,
   onOpenBlueprint,
 }: OverviewProps) {
   const { t } = useTranslation();
@@ -97,7 +101,16 @@ export default function Overview({
   const prevHeartbeatRef = useRef<Record<string, ControllerHeartbeatState>>({});
   const statusNotifyBusyRef = useRef<Set<string>>(new Set());
 
-  const [section, setSection] = useState<DashboardSection>("process");
+  const [internalSection, setInternalSection] =
+    useState<DashboardSection>("process");
+  const section = controlledSection ?? internalSection;
+  const setSection = useCallback(
+    (next: DashboardSection) => {
+      setInternalSection(next);
+      onSectionChange?.(next);
+    },
+    [onSectionChange],
+  );
   const [shareOpen, setShareOpen] = useState(false);
   const [settingsDevice, setSettingsDevice] = useState<AccessibleDevice | null>(
     null
@@ -401,7 +414,7 @@ export default function Overview({
         setControllerDevice(dev);
       }
     },
-    [onOpenBlueprint, processDevices],
+    [onOpenBlueprint, processDevices, setSection],
   );
 
   const flowLines = useMemo(
@@ -472,6 +485,7 @@ export default function Overview({
           options={[
             {
               value: "process",
+              dataTour: "tab-process",
               ariaLabel: t("controlPanel.dashTabProcess"),
               label: (
                 <span className="cp-seg-label">
@@ -485,6 +499,7 @@ export default function Overview({
             },
             {
               value: "controllers",
+              dataTour: "tab-controllers",
               ariaLabel: t("controlPanel.dashTabControllers"),
               label: (
                 <span className="cp-seg-label">
@@ -502,6 +517,7 @@ export default function Overview({
             },
             {
               value: "alarms",
+              dataTour: "tab-alarms",
               ariaLabel: t("controlPanel.dashTabAlarms"),
               label: (
                 <span className="cp-seg-label">

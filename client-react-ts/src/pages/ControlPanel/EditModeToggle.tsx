@@ -32,6 +32,7 @@ export default function EditModeToggle({ active, onToggle }: EditModeToggleProps
     <button
       type="button"
       className={`cp-edit-toggle ${active ? "is-active" : ""}`}
+      data-tour="edit-toggle"
       aria-pressed={active}
       aria-label={label}
       title={label}

@@ -248,6 +248,7 @@
   white-space: nowrap;
 }
 
+.cp-tour-btn,
 .cp-edit-toggle,
 .cp-line-toggle {
   display: grid;
@@ -258,10 +259,28 @@
   border: none;
   border-radius: 50%;
   background: var(--bv-fill);
+  color: var(--bv-text-secondary);
   cursor: pointer;
   transition:
     background 0.18s var(--bv-ease, ease),
+    color 0.18s var(--bv-ease, ease),
     box-shadow 0.18s var(--bv-ease, ease);
+}
+
+.cp-tour-btn > span,
+.cp-tour-btn svg {
+  display: block;
+}
+
+.cp-tour-btn:hover {
+  background: var(--bv-accent-soft);
+  color: var(--bv-accent-hover);
+}
+
+.cp-tour-btn.is-active {
+  background: var(--bv-accent-soft);
+  color: var(--bv-accent-hover);
+  box-shadow: inset 0 0 0 1px var(--bv-accent-border);
 }
 
 .cp-line-toggle:hover {

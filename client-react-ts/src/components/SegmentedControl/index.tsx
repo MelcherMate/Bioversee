@@ -5,6 +5,7 @@ export type SegmentOption<T extends string | number> = {
   value: T;
   label: ReactNode;
   ariaLabel?: string;
+  dataTour?: string;
 };
 
 type SegmentedControlProps<T extends string | number> = {
@@ -65,6 +66,7 @@ function SegmentedControl<T extends string | number>({
             role="tab"
             aria-selected={active}
             aria-label={option.ariaLabel}
+            data-tour={option.dataTour}
             disabled={disabled}
             className={`bv-segment__btn${active ? " is-active" : ""}`}
             onClick={() => onChange(option.value)}

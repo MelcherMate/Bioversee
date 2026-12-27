@@ -1859,5 +1859,88 @@
     "missing": "Diesem QR-Etikett fehlt eine Geräte-ID.",
     "openIosApp": "In Bioversee iOS-App öffnen",
     "openWeb": "Im Web-Dashboard fortfahren"
+  },
+  "tutorial": {
+    "openGuide": "Interaktives Tutorial",
+    "gettingStarted": "Erste Schritte",
+    "checklistTitle": "Bioversee in 3 kurzen Schritten",
+    "allCompleteTitle": "Alle interaktiven Touren abgeschlossen",
+    "skipTutorial": "Tutorial überspringen",
+    "resetProgress": "Tutorial zurücksetzen",
+    "startTour": "Tour starten",
+    "continueTour": "Tour fortsetzen",
+    "replayTour": "Tour wiederholen",
+    "replay": "Wiederholen",
+    "minimize": "Minimieren",
+    "back": "Zurück",
+    "next": "Weiter",
+    "finishMission": "Fertig",
+    "stepOf": "Schritt {{current}} von {{total}}",
+    "clickHighlighted": "Klicken Sie auf die markierte Schaltfläche",
+    "clickHighlightedOrNext": "Markierte Schaltfläche klicken — oder Weiter",
+    "trySlidersHint": "Ziehen Sie einen Bereichsregler im Ausschnitt und klicken Sie dann auf Weiter",
+    "mission": {
+      "blueprint": {
+        "title": "Anlage & Schema erkunden",
+        "desc": "KPI-Übersicht, R&I-Fließbild und Platzieren von Behältern & Rohr-Sensoren.",
+        "duration": "40s"
+      },
+      "limits": {
+        "title": "Betriebsgrenzen festlegen",
+        "desc": "Min / Max- und Hoch-Hoch-Arbeitsbereiche ziehen und Alarm-Webhooks einrichten.",
+        "duration": "30s"
+      },
+      "plc": {
+        "title": "SPS & Team verbinden",
+        "desc": "Raspberry Pi / RevPi koppeln, QR-Etiketten, Remote-Shell und Teamrollen.",
+        "duration": "30s"
+      }
+    },
+    "step": {
+      "newPlant": {
+        "title": "Erste Anlage erstellen",
+        "body": "Klicken Sie links auf +, um eine Produktionslinie für Ihre Reaktoren, Leitungen und SPS-Steuerungen anzulegen."
+      },
+      "kpiStrip": {
+        "title": "Anlagenstatus auf einen Blick",
+        "body": "Verfolgen Sie aktive Einheiten, Arbeitsvolumen, laufende Diagnosen und verbundene Prozessleitungen in Echtzeit."
+      },
+      "openBlueprint": {
+        "title": "Anlagenschema öffnen",
+        "body": "Klicken Sie auf Anlagenansicht, um Ihr interaktives R&I-Fließbild mit Live-Telemetrie zu öffnen."
+      },
+      "editToggle": {
+        "title": "Bearbeitungsmodus aktivieren",
+        "body": "Schalten Sie den Bearbeiten-Stift ein, um Behälter hinzuzufügen, Rohrleitungen zu ziehen oder Sensoren einzusetzen."
+      },
+      "deviceLibrary": {
+        "title": "Apparate, Rohrleitungen & Sensoren",
+        "body": "Ziehen Sie Bioreaktoren, Ventile, Pumpen oder Sonden auf die Fläche. Außerhalb des Edit-Modus öffnet ein Klick die Live-Steuerung."
+      },
+      "tabAlarms": {
+        "title": "Alarme & Grenzwerte öffnen",
+        "body": "Wechseln Sie zu Alarme & Grenzwerte, um Arbeitsbereiche und kritische Schwellen festzulegen."
+      },
+      "limitsSliders": {
+        "title": "Arbeits- & Hoch-Hoch-Bereiche",
+        "body": "Ziehen Sie die zwei Regler (oder verschieben Sie den farbigen Balken dazwischen gemeinsam) und speichern Sie Ihre Grenzwerte."
+      },
+      "alarmsRouting": {
+        "title": "Webhooks & Empfänger",
+        "body": "Leiten Sie Alarme an HTTPS-Webhooks weiter und prüfen Sie, welche Bediener Push- und Inbox-Meldungen erhalten."
+      },
+      "tabControllers": {
+        "title": "SPS-Steuerungen öffnen",
+        "body": "Wechseln Sie zu SPS-Steuerungen, um gekoppelte Edge-Controller Ihrer Prozessapparate zu verwalten."
+      },
+      "plcPanel": {
+        "title": "SPS koppeln, Verdrahtung & Shell",
+        "body": "Nutzen Sie + Neue SPS hinzufügen oder öffnen Sie Verdrahtungsplan, druckbare QR-Etiketten und Remote-Shell direkt auf jeder Karte."
+      },
+      "shareTeam": {
+        "title": "Team einladen",
+        "body": "Klicken Sie auf Team, um Ingenieure, Anlagenfahrer oder Betrachter mit passenden Zugriffsrechten einzuladen."
+      }
+    }
   }
 }

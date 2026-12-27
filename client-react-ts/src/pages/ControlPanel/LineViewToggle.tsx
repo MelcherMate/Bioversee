@@ -112,6 +112,7 @@ export default function LineViewToggle({ active, onToggle }: LineViewToggleProps
     <button
       type="button"
       className={`cp-line-toggle ${active ? "is-active" : ""}`}
+      data-tour="line-view-toggle"
       aria-pressed={active}
       aria-label={label}
       title={label}

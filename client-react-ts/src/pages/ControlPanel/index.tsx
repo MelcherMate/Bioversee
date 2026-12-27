@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { HelpCircleOutline } from "react-ionicons";
 import { useSearchParams } from "react-router-dom";
 import { usePlantContext } from "../../lib/PlantContext";
 import type { AppUser } from "../../lib/user";
 import BlueprintView from "./blueprint/BlueprintView";
 import { BLUEPRINT_VIEW, isBlueprintSearch, VIEW_PARAM } from "./blueprintRoute";
+import DashboardTutorial from "./DashboardTutorial";
 import EditModeToggle from "./EditModeToggle";
 import LineViewToggle from "./LineViewToggle";
-import Overview from "./Overview";
+import Overview, { type DashboardSection } from "./Overview";
 import PlantSidebar from "./PlantSidebar";
 import "./ControlPanel.css";
 
@@ -44,6 +46,14 @@ export default function ControlPanel({ user }: ControlPanelProps) {
 
   const [editing, setEditing] = useState(false);
   const [focusDeviceId, setFocusDeviceId] = useState<string | null>(null);
+  const [overviewSection, setOverviewSection] =
+    useState<DashboardSection>("process");
+  const [tutorialLauncherOpen, setTutorialLauncherOpen] = useState(false);
+  const [tutorialSummary, setTutorialSummary] = useState({
+    completed: 0,
+    total: 3,
+    active: false,
+  });
 
   useEffect(() => {
     if (tab !== "blueprint" && editing) setEditing(false);
@@ -104,6 +114,24 @@ export default function ControlPanel({ user }: ControlPanelProps) {
                 : t("controlPanel.controlPanel")}
             </h1>
             <div className="cp-main__tools">
+              <button
+                type="button"
+                className={`cp-tour-btn${
+                  tutorialLauncherOpen || tutorialSummary.active
+                    ? " is-active"
+                    : ""
+                }`}
+                aria-label={t("tutorial.openGuide")}
+                title={t("tutorial.openGuide")}
+                aria-expanded={tutorialLauncherOpen}
+                onClick={() => setTutorialLauncherOpen((open) => !open)}
+              >
+                <HelpCircleOutline
+                  color="currentColor"
+                  height="20px"
+                  width="20px"
+                />
+              </button>
               {tab === "blueprint" ? (
                 <EditModeToggle
                   active={editing}
@@ -130,6 +158,8 @@ export default function ControlPanel({ user }: ControlPanelProps) {
               <Overview
                 plant={activePlant}
                 user={user}
+                section={overviewSection}
+                onSectionChange={setOverviewSection}
                 onOpenBlueprint={onOpenBlueprint}
               />
             </div>
@@ -149,6 +179,20 @@ export default function ControlPanel({ user }: ControlPanelProps) {
           </div>
         </section>
       </div>
+
+      <DashboardTutorial
+        userId={user.id}
+        hasPlant={Boolean(activePlant)}
+        tab={tab}
+        editing={editing}
+        section={overviewSection}
+        launcherOpen={tutorialLauncherOpen}
+        onLauncherOpenChange={setTutorialLauncherOpen}
+        onProgressSummaryChange={setTutorialSummary}
+        setTab={setTab}
+        setEditing={setEditing}
+        setSection={setOverviewSection}
+      />
     </div>
   );
 }

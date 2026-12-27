@@ -462,7 +462,7 @@ function DeviceLibrary({
         aria-label={t("controlPanel.deviceLibrary")}
         aria-hidden={!open}
       >
-        <div className="bp-library__window">
+        <div className="bp-library__window" data-tour="device-library">
           {/* Desktop window titlebar — drag anywhere on this bar or snap to sides */}
           <div
             className="bp-library__titlebar"

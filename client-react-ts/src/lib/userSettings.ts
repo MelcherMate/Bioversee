@@ -2,12 +2,22 @@ import { supabase } from "./supabase";
 import type { AppearanceSettings } from "./appearance";
 import { appearanceFromPrefs } from "./appearance";
 
+export type TutorialMissionId = "blueprint" | "limits" | "plc";
+
+export type TutorialPreferencesJson = {
+  completedMissions?: TutorialMissionId[];
+  dismissed?: boolean;
+  autoLaunched?: boolean;
+};
+
 export type UserPreferencesJson = {
   theme?: AppearanceSettings["theme"];
   accent?: string;
   language?: AppearanceSettings["language"];
   /** First-run device setup intro was finished or dismissed. */
   onboardingCompleted?: boolean;
+  /** Interactive spotlight tutorial progress and skip state. */
+  tutorial?: TutorialPreferencesJson;
 };
 
 export async function fetchUserPreferences(
