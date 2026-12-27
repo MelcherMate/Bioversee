@@ -776,7 +776,7 @@ export default function AlarmsPanel({
         </div>
       </form>
 
-      <div className="cp-alarms__split">
+      <div className="cp-alarms__side">
         <section className="cp-panel">
           <div className="cp-panel__head">
             <div className="cp-panel__title-group">

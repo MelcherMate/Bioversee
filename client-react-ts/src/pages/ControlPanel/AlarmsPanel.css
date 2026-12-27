@@ -1,18 +1,26 @@
 .cp-alarms {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1.32fr) minmax(310px, 0.88fr);
   gap: 12px;
+  flex: 1 1 auto;
+  min-height: 0;
+  align-items: stretch;
+}
+
+.cp-alarms__limits-card {
+  min-height: 0;
 }
 
 .cp-alarms__head {
   align-items: flex-start;
-  gap: 12px;
+  gap: 10px;
 }
 
 .cp-alarms__title-stack {
   display: flex;
   flex-direction: column;
   gap: 3px;
+  flex: 1 1 220px;
   min-width: 0;
 }
 
@@ -126,23 +134,39 @@
 .cp-alarms__table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12.5px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
 .cp-alarms__table th,
 .cp-alarms__table td {
-  padding: 9px 12px;
+  padding: 5.5px 7px;
   border-bottom: 1px solid var(--bv-line);
   text-align: left;
   vertical-align: middle;
 }
 
+.cp-alarms__table th:first-child,
+.cp-alarms__table td:first-child {
+  padding-left: 11px;
+}
+
+.cp-alarms__table th:last-child,
+.cp-alarms__table td:last-child {
+  padding-right: 11px;
+}
+
+.cp-alarms__table thead th:not(:first-child),
+.cp-alarms__table tbody td {
+  width: 1%;
+  white-space: nowrap;
+}
+
 .cp-alarms__table thead th {
-  padding-top: 8px;
-  padding-bottom: 8px;
+  padding-top: 7px;
+  padding-bottom: 7px;
   background: color-mix(in srgb, var(--bv-fill) 52%, var(--bv-card));
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -152,11 +176,11 @@
 
 .cp-alarms__table tbody tr.is-band-top td {
   border-bottom-style: dashed;
-  padding-bottom: 6px;
+  padding-bottom: 4px;
 }
 
 .cp-alarms__table tbody tr.is-band-bottom td {
-  padding-top: 6px;
+  padding-top: 4px;
 }
 
 .cp-alarms__table tbody tr:last-child th,
@@ -176,8 +200,8 @@
 .cp-alarms__rule-cell {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-width: 190px;
+  gap: 8px;
+  min-width: 146px;
 }
 
 .cp-alarms__rule-meta {
@@ -246,13 +270,13 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 48px;
-  height: 22px;
-  padding: 0 8px;
+  min-width: 42px;
+  height: 21px;
+  padding: 0 6px;
   border-radius: 6px;
   background: var(--bv-fill);
   color: var(--bv-text-secondary);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -260,8 +284,8 @@
 .cp-alarms__num {
   display: inline-flex;
   align-items: center;
-  width: 132px;
-  height: 30px;
+  width: 102px;
+  height: 27px;
   border: 1px solid var(--bv-line);
   border-radius: 8px;
   background: var(--bv-input-bg);
@@ -283,9 +307,9 @@
 }
 
 .cp-alarms__op {
-  padding: 0 4px 0 9px;
+  padding: 0 2px 0 7px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
   color: var(--bv-text-tertiary);
   user-select: none;
@@ -296,11 +320,11 @@
   width: 100%;
   min-width: 0;
   border: 0;
-  padding: 4px 4px;
+  padding: 3px 3px;
   background: transparent;
   color: var(--bv-text);
   font: inherit;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   text-align: right;
@@ -315,20 +339,25 @@
 }
 
 .cp-alarms__unit {
-  padding: 0 9px 0 3px;
-  font-size: 11px;
+  padding: 0 7px 0 2px;
+  font-size: 10.5px;
   font-weight: 600;
   color: var(--bv-text-tertiary);
   white-space: nowrap;
   user-select: none;
 }
 
-/* Bottom 2-column split: Webhooks + Recipients & Timing */
-.cp-alarms__split {
-  display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+/* Right column: Webhooks + Recipients & Timing stacked beside Limits */
+.cp-alarms__side {
+  display: flex;
+  flex-direction: column;
   gap: 12px;
-  align-items: start;
+  min-width: 0;
+  min-height: 0;
+}
+
+.cp-alarms__side > .cp-panel:last-child {
+  flex: 1 1 auto;
 }
 
 .cp-alarms__muted {
@@ -599,8 +628,8 @@
   text-align: right;
 }
 
-@media (max-width: 1060px) {
-  .cp-alarms__split {
+@media (max-width: 1160px) {
+  .cp-alarms {
     grid-template-columns: 1fr;
   }
 }

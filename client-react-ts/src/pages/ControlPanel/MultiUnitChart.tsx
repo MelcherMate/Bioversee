@@ -1,6 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { type ComponentType, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { DownloadOutline } from "react-ionicons";
+import {
+  DownloadOutline,
+  EyeOutline,
+  FlaskOutline,
+  SpeedometerOutline,
+  SunnyOutline,
+  ThermometerOutline,
+  WaterOutline,
+} from "react-ionicons";
 import {
   CartesianGrid,
   Legend,
@@ -16,19 +24,26 @@ import type { AccessibleDevice } from "../../lib/devices";
 import { subscribePlcLive } from "../../lib/plcLive";
 import { deviceDisplayTag } from "./dashboardMetrics";
 
+type IonIconProps = {
+  color?: string;
+  height?: string;
+  width?: string;
+};
+
 type ChannelOption = {
   id: string;
   label: string;
   unit: string;
+  Icon: ComponentType<IonIconProps>;
 };
 
 const CHANNELS: ChannelOption[] = [
-  { id: "temperature", label: "Temp", unit: "°C" },
-  { id: "ph", label: "pH", unit: "" },
-  { id: "water_level", label: "Level", unit: "%" },
-  { id: "tmp", label: "TMP", unit: "kPa" },
-  { id: "uvIrradiance", label: "UV", unit: "mW/cm²" },
-  { id: "turbidity", label: "Turbidity", unit: "NTU" },
+  { id: "temperature", label: "Temp", unit: "°C", Icon: ThermometerOutline },
+  { id: "ph", label: "pH", unit: "", Icon: FlaskOutline },
+  { id: "water_level", label: "Level", unit: "%", Icon: WaterOutline },
+  { id: "tmp", label: "TMP", unit: "kPa", Icon: SpeedometerOutline },
+  { id: "uvIrradiance", label: "UV", unit: "mW/cm²", Icon: SunnyOutline },
+  { id: "turbidity", label: "Turbidity", unit: "NTU", Icon: EyeOutline },
 ];
 
 const SERIES_COLORS = [
@@ -180,7 +195,7 @@ export default function MultiUnitChart({
   };
 
   return (
-    <section className="cp-panel">
+    <section className="cp-panel cp-panel--telemetry">
       <div className="cp-panel__head">
         <div className="cp-panel__title-group">
           <h3 className="cp-panel__title">
@@ -192,18 +207,25 @@ export default function MultiUnitChart({
         </div>
         <div className="cp-panel__tools">
           <div className="cp-panel__chips" role="tablist">
-            {CHANNELS.map((ch) => (
-              <button
-                key={ch.id}
-                type="button"
-                role="tab"
-                aria-selected={channel === ch.id}
-                className={`cp-panel__chip${channel === ch.id ? " is-active" : ""}`}
-                onClick={() => setChannel(ch.id)}
-              >
-                {ch.label}
-              </button>
-            ))}
+            {CHANNELS.map((ch) => {
+              const Icon = ch.Icon;
+              const isActive = channel === ch.id;
+              return (
+                <button
+                  key={ch.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  className={`cp-panel__chip${isActive ? " is-active" : ""}`}
+                  onClick={() => setChannel(ch.id)}
+                >
+                  <span className="cp-panel__btn-icon" aria-hidden>
+                    <Icon color="currentColor" height="13px" width="13px" />
+                  </span>
+                  <span>{ch.label}</span>
+                </button>
+              );
+            })}
           </div>
           <button
             type="button"
@@ -212,7 +234,9 @@ export default function MultiUnitChart({
             title={t("controlPanel.dashExportCsv")}
             onClick={exportCsv}
           >
-            <DownloadOutline color="currentColor" height="14px" width="14px" />
+            <span className="cp-panel__btn-icon" aria-hidden>
+              <DownloadOutline color="currentColor" height="13.5px" width="13.5px" />
+            </span>
             <span>CSV</span>
           </button>
         </div>
@@ -224,7 +248,7 @@ export default function MultiUnitChart({
         </div>
       ) : (
         <div className="cp-panel__chart">
-          <ResponsiveContainer width="100%" height={230}>
+          <ResponsiveContainer width="100%" height="100%">
             <LineChart
               data={chartRows}
               margin={{ top: 8, right: 12, left: -12, bottom: 0 }}

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowForwardOutline,
+  ChevronForwardOutline,
+  GitNetworkOutline,
   HardwareChipOutline,
   NotificationsOutline,
   PulseOutline,
@@ -583,12 +585,24 @@ export default function Overview({
                       className="cp-panel__link"
                       onClick={() => onOpenBlueprint()}
                     >
+                      <span className="cp-panel__btn-icon" aria-hidden>
+                        <GitNetworkOutline
+                          color="currentColor"
+                          height="13.5px"
+                          width="13.5px"
+                        />
+                      </span>
                       <span>{t("controlPanel.dashEditStreams")}</span>
-                      <ArrowForwardOutline
-                        color="currentColor"
-                        height="13px"
-                        width="13px"
-                      />
+                      <span
+                        className="cp-panel__btn-icon cp-panel__link-arrow"
+                        aria-hidden
+                      >
+                        <ArrowForwardOutline
+                          color="currentColor"
+                          height="12.5px"
+                          width="12.5px"
+                        />
+                      </span>
                     </button>
                   </div>
 
@@ -611,13 +625,24 @@ export default function Overview({
                               {line.sourceTag}
                             </span>
                             <span className="cp-stream-row__arrow" aria-hidden>
-                              →
+                              <ArrowForwardOutline
+                                color="currentColor"
+                                height="12.5px"
+                                width="12.5px"
+                              />
                             </span>
                             <span className="cp-card__tag">
                               {line.targetTag}
                             </span>
                             <span className="cp-stream-row__spec">
                               {line.specLabel}
+                            </span>
+                            <span className="cp-stream-row__go" aria-hidden>
+                              <ChevronForwardOutline
+                                color="currentColor"
+                                height="13px"
+                                width="13px"
+                              />
                             </span>
                           </button>
                         </li>
