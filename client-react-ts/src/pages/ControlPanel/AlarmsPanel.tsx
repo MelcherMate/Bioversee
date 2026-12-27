@@ -220,6 +220,8 @@ function RangeBoundInput({
   );
 }
 
+type DragMode = "low" | "high" | "range";
+
 function DualRangeSlider({
   tier,
   scale,
@@ -240,8 +242,13 @@ function DualRangeSlider({
   onChange: (nextLow: number | undefined, nextHigh: number | undefined) => void;
 }) {
   const trackRef = useRef<HTMLDivElement | null>(null);
-  const [activeKnob, setActiveKnob] = useState<"low" | "high" | null>(null);
-  const dragKnobRef = useRef<"low" | "high" | null>(null);
+  const [activeDrag, setActiveDrag] = useState<DragMode | null>(null);
+  const dragModeRef = useRef<DragMode | null>(null);
+  const rangeGrabRef = useRef<{
+    startClientX: number;
+    startLow: number;
+    spanWidth: number;
+  } | null>(null);
 
   const effLow = low ?? scale.min;
   const effHigh = high ?? scale.max;
@@ -285,6 +292,41 @@ function DualRangeSlider({
     }
   };
 
+  const applyRangePan = (clientX: number) => {
+    const grab = rangeGrabRef.current;
+    const el = trackRef.current;
+    if (!grab || !el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0) return;
+
+    const deltaVal =
+      ((clientX - grab.startClientX) / rect.width) * (scale.max - scale.min);
+    const maxLow = Math.max(scale.min, round3(scale.max - grab.spanWidth));
+    const clampedLow = clamp(grab.startLow + deltaVal, scale.min, maxLow);
+    const steps = Math.round((clampedLow - scale.min) / scale.step);
+    let snappedLow = round3(
+      clamp(scale.min + steps * scale.step, scale.min, maxLow),
+    );
+    let snappedHigh = round3(snappedLow + grab.spanWidth);
+    if (snappedHigh > scale.max) {
+      snappedHigh = scale.max;
+      snappedLow = round3(Math.max(scale.min, snappedHigh - grab.spanWidth));
+    }
+    const nextLow =
+      snappedLow <= scale.min + 1e-6 && scale.min === 0
+        ? undefined
+        : snappedLow;
+    latestRef.current.onChange(nextLow, snappedHigh);
+  };
+
+  const captureTrackPointer = (pointerId: number) => {
+    try {
+      trackRef.current?.setPointerCapture(pointerId);
+    } catch {
+      /* ignore synthetic pointer capture errors */
+    }
+  };
+
   const beginDrag = (
     e: ReactPointerEvent<HTMLElement>,
     knob: "low" | "high",
@@ -292,13 +334,31 @@ function DualRangeSlider({
     if (disabled) return;
     e.preventDefault();
     e.stopPropagation();
-    dragKnobRef.current = knob;
-    setActiveKnob(knob);
-    try {
-      trackRef.current?.setPointerCapture(e.pointerId);
-    } catch {
-      /* ignore synthetic pointer capture errors */
+    dragModeRef.current = knob;
+    rangeGrabRef.current = null;
+    setActiveDrag(knob);
+    captureTrackPointer(e.pointerId);
+  };
+
+  const beginRangeDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (disabled || e.button !== 0) return;
+    const clampedLow = clamp(effLow, scale.min, scale.max);
+    const clampedHigh = clamp(effHigh, clampedLow, scale.max);
+    const spanWidth = round3(clampedHigh - clampedLow);
+    // If the range covers the entire scale, let a click adjust the nearest knob.
+    if (spanWidth >= scale.max - scale.min - 1e-6) {
+      return;
     }
+    e.preventDefault();
+    e.stopPropagation();
+    dragModeRef.current = "range";
+    rangeGrabRef.current = {
+      startClientX: e.clientX,
+      startLow: clampedLow,
+      spanWidth,
+    };
+    setActiveDrag("range");
+    captureTrackPointer(e.pointerId);
   };
 
   const handleTrackPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -314,26 +374,28 @@ function DualRangeSlider({
         : distLow < distHigh
           ? "low"
           : "high";
-    dragKnobRef.current = chosen;
-    setActiveKnob(chosen);
+    dragModeRef.current = chosen;
+    rangeGrabRef.current = null;
+    setActiveDrag(chosen);
     applyKnobValue(chosen, clickedVal);
-    try {
-      trackRef.current?.setPointerCapture(e.pointerId);
-    } catch {
-      /* ignore synthetic pointer capture errors */
-    }
+    captureTrackPointer(e.pointerId);
   };
 
   const handlePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    const knob = dragKnobRef.current;
-    if (!knob || disabled) return;
-    applyKnobValue(knob, valueFromClientX(e.clientX));
+    const mode = dragModeRef.current;
+    if (!mode || disabled) return;
+    if (mode === "range") {
+      applyRangePan(e.clientX);
+    } else {
+      applyKnobValue(mode, valueFromClientX(e.clientX));
+    }
   };
 
   const handlePointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (!dragKnobRef.current) return;
-    dragKnobRef.current = null;
-    setActiveKnob(null);
+    if (!dragModeRef.current) return;
+    dragModeRef.current = null;
+    rangeGrabRef.current = null;
+    setActiveDrag(null);
     try {
       if (trackRef.current?.hasPointerCapture(e.pointerId)) {
         trackRef.current.releasePointerCapture(e.pointerId);
@@ -377,7 +439,8 @@ function DualRangeSlider({
         "cp-alarms__slider",
         `is-${tier}`,
         disabled ? "is-disabled" : "",
-        activeKnob ? "is-dragging" : "",
+        activeDrag ? "is-dragging" : "",
+        activeDrag === "range" ? "is-dragging-range" : "",
       ]
         .filter(Boolean)
         .join(" ")}
@@ -395,16 +458,24 @@ function DualRangeSlider({
           }}
         />
       </div>
+      <div
+        className="cp-alarms__range-grip"
+        style={{
+          left: `${lowPct}%`,
+          width: `${Math.max(0, highPct - lowPct)}%`,
+        }}
+        onPointerDown={beginRangeDrag}
+      />
       <button
         type="button"
         role="slider"
         disabled={disabled}
         className={`cp-alarms__knob is-${tier}${
-          activeKnob === "low" ? " is-active" : ""
+          activeDrag === "low" || activeDrag === "range" ? " is-active" : ""
         }`}
         style={{
           left: `${lowPct}%`,
-          zIndex: activeKnob === "low" || lowPct > 88 ? 4 : 3,
+          zIndex: activeDrag === "low" || lowPct > 88 ? 4 : 3,
         }}
         aria-label={lowAriaLabel}
         aria-valuemin={scale.min}
@@ -419,11 +490,11 @@ function DualRangeSlider({
         role="slider"
         disabled={disabled}
         className={`cp-alarms__knob is-${tier}${
-          activeKnob === "high" ? " is-active" : ""
+          activeDrag === "high" || activeDrag === "range" ? " is-active" : ""
         }`}
         style={{
           left: `${highPct}%`,
-          zIndex: activeKnob === "high" ? 4 : 3,
+          zIndex: activeDrag === "high" ? 4 : 3,
         }}
         aria-label={highAriaLabel}
         aria-valuemin={round3(Math.min(scale.max, effLow + scale.step))}
@@ -579,26 +650,40 @@ export default function AlarmsPanel({
         }
 
         if (tier === "danger" && r.tier === "caution") {
-          let cLow = r.low;
-          let cHigh = r.high ?? scale.max;
-          if (cHigh > high) cHigh = high;
-          if (low !== undefined && (cLow === undefined || cLow < low)) {
-            cLow = low;
-          }
-          const cEffLow = cLow ?? scale.min;
-          if (cHigh <= cEffLow) {
-            if (cLow !== undefined && cLow > scale.min) {
-              const candidate = round3(cHigh - scale.step);
-              cLow =
-                candidate <= scale.min + 1e-6 && scale.min === 0
-                  ? undefined
-                  : candidate;
-            } else {
-              cHigh = round3(cEffLow + scale.step);
+          const origLow = r.low ?? scale.min;
+          const origHigh = r.high ?? scale.max;
+          const dEffLow = low ?? scale.min;
+          const dEffHigh = high;
+          const targetSpan = Math.max(
+            scale.step,
+            Math.min(round3(origHigh - origLow), round3(dEffHigh - dEffLow)),
+          );
+
+          let cEffLow = origLow;
+          let cEffHigh = origHigh;
+
+          if (cEffLow < dEffLow) {
+            cEffLow = dEffLow;
+            if (cEffHigh < round3(cEffLow + targetSpan)) {
+              cEffHigh = Math.min(dEffHigh, round3(cEffLow + targetSpan));
             }
           }
-          const clears = computeAutoClears(channel, cLow, cHigh);
-          return { ...r, low: cLow, high: cHigh, ...clears };
+          if (cEffHigh > dEffHigh) {
+            cEffHigh = dEffHigh;
+            if (cEffLow > round3(cEffHigh - targetSpan)) {
+              cEffLow = Math.max(dEffLow, round3(cEffHigh - targetSpan));
+            }
+          }
+          if (cEffHigh <= cEffLow) {
+            cEffHigh = round3(cEffLow + scale.step);
+          }
+
+          const cLow =
+            cEffLow <= scale.min + 1e-6 && scale.min === 0
+              ? undefined
+              : cEffLow;
+          const clears = computeAutoClears(channel, cLow, cEffHigh);
+          return { ...r, low: cLow, high: cEffHigh, ...clears };
         }
 
         return r;

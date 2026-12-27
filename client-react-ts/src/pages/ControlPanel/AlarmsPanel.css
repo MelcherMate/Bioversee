@@ -1,17 +1,22 @@
 .cp-alarms {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(310px, 0.85fr);
+  grid-template-rows: minmax(0, 1fr);
   gap: 12px;
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-height: 0;
   align-items: stretch;
 }
 
 .cp-alarms__limits-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
   min-height: 0;
 }
 
 .cp-alarms__head {
+  flex-shrink: 0;
   align-items: flex-start;
   gap: 10px;
 }
@@ -128,10 +133,13 @@
 .cp-alarms__ranges {
   display: flex;
   flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border: 1px solid var(--bv-line);
   border-radius: 12px;
   background: var(--bv-card);
-  overflow: hidden;
 }
 
 .cp-alarms__param-row {
@@ -231,7 +239,7 @@
 }
 
 .cp-alarms__toggle.is-danger:checked {
-  background: color-mix(in srgb, var(--bv-danger, #dc2626) 86%, #ea580c);
+  background: var(--bv-danger, #b42318);
 }
 
 .cp-alarms__toggle:checked::after {
@@ -272,12 +280,8 @@
 }
 
 .cp-alarms__tier-badge.is-danger {
-  background: color-mix(
-    in srgb,
-    var(--bv-danger, #dc2626) 11%,
-    var(--bv-card)
-  );
-  color: color-mix(in srgb, var(--bv-danger, #dc2626) 88%, #ea580c);
+  background: var(--bv-danger-soft);
+  color: var(--bv-danger, #b42318);
 }
 
 /* Editable Min / Max Bound Boxes flanking the slider */
@@ -340,7 +344,7 @@
 }
 
 /* Dual-Knob Working Range Slider:
-   Gray/off-white outside the knobs, colored in between the two knobs */
+   Gray/off-white outside the knobs, solid color in between the two knobs */
 .cp-alarms__slider {
   position: relative;
   display: flex;
@@ -348,8 +352,13 @@
   height: 26px;
   margin: 0 6px;
   cursor: pointer;
-  touch-action: none;
+  touch-action: pan-y;
   user-select: none;
+}
+
+.cp-alarms__slider.is-dragging,
+.cp-alarms__slider.is-dragging .cp-alarms__range-grip {
+  cursor: grabbing;
 }
 
 .cp-alarms__slider.is-disabled {
@@ -375,19 +384,20 @@
 }
 
 .cp-alarms__fill.is-caution {
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--bv-accent, #0d9488) 82%, #14b8a6),
-    var(--bv-accent, #0d9488)
-  );
+  background: var(--bv-accent, #0d9488);
 }
 
 .cp-alarms__fill.is-danger {
-  background: linear-gradient(
-    90deg,
-    #f59e0b,
-    color-mix(in srgb, var(--bv-danger, #dc2626) 86%, #ea580c)
-  );
+  background: var(--bv-danger, #b42318);
+}
+
+.cp-alarms__range-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  cursor: grab;
+  touch-action: pan-y;
 }
 
 .cp-alarms__tier-row.is-off .cp-alarms__fill {
@@ -411,13 +421,14 @@
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.22);
   transform: translate(-50%, -50%);
   cursor: grab;
+  touch-action: pan-y;
   transition:
     transform 0.12s var(--bv-ease),
     box-shadow 0.12s var(--bv-ease);
 }
 
 .cp-alarms__knob.is-danger {
-  border-color: color-mix(in srgb, var(--bv-danger, #dc2626) 86%, #ea580c);
+  border-color: var(--bv-danger, #b42318);
 }
 
 .cp-alarms__tier-row.is-off .cp-alarms__knob {
@@ -452,6 +463,7 @@
   gap: 12px;
   min-width: 0;
   min-height: 0;
+  overflow-y: auto;
 }
 
 .cp-alarms__side > .cp-panel:last-child {
@@ -728,7 +740,22 @@
 
 @media (max-width: 1180px) {
   .cp-alarms {
+    flex: 1 0 auto;
     grid-template-columns: 1fr;
+    grid-template-rows: auto;
+  }
+
+  .cp-alarms__limits-card {
+    height: auto;
+  }
+
+  .cp-alarms__ranges {
+    flex: none;
+    max-height: 420px;
+  }
+
+  .cp-alarms__side {
+    overflow-y: visible;
   }
 }
 
