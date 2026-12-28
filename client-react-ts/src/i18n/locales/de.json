@@ -612,7 +612,15 @@
     "close": "KI-Agent schließen",
     "greeting": "Wie kann ich helfen?",
     "placeholder": "Agenten fragen…",
-    "send": "Senden"
+    "send": "Senden",
+    "statusThinking": "Ich überlege…",
+    "statusRead": "Ich schaue nach…",
+    "statusWrite": "Ich führe die Änderung aus…",
+    "errorRateLimited": "Sie haben Ihre {{limit}} Nachrichten für diese Stunde aufgebraucht. Versuchen Sie es in {{minutes}} Min. erneut.",
+    "errorNotConfigured": "Der Agent ist noch nicht eingerichtet.",
+    "errorUnavailable": "Der Agent ist gerade nicht verfügbar.",
+    "errorBusy": "Der Agent ist ausgelastet. Versuchen Sie es gleich noch einmal.",
+    "errorFailed": "Etwas ist schiefgelaufen. Bitte versuchen Sie es erneut."
   },
   "tagging": {
     "eyebrow": "R&I-Beschriftung",

@@ -183,6 +183,17 @@
   color: var(--bv-text);
 }
 
+/* While the answer has not started: what the agent is doing, in a quiet tone. */
+.cp-ai__msg.is-waiting {
+  color: var(--bv-text-tertiary);
+}
+
+.cp-ai__msg--error {
+  border-bottom-left-radius: 6px;
+  background: var(--bv-danger-soft);
+  color: var(--bv-danger);
+}
+
 /* Tinted rather than solid accent, so it stays readable with every accent. */
 .cp-ai__msg--user {
   border-bottom-right-radius: 6px;

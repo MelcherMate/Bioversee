@@ -612,7 +612,15 @@
     "close": "AI-ügynök bezárása",
     "greeting": "Miben segíthetek?",
     "placeholder": "Kérdezd az ügynököt…",
-    "send": "Küldés"
+    "send": "Küldés",
+    "statusThinking": "Gondolkodom…",
+    "statusRead": "Utánanézek…",
+    "statusWrite": "Végrehajtom a módosítást…",
+    "errorRateLimited": "Elfogyott a(z) {{limit}} üzeneted erre az órára. Próbáld újra {{minutes}} perc múlva.",
+    "errorNotConfigured": "Az ügynök még nincs beállítva.",
+    "errorUnavailable": "Az ügynök jelenleg nem érhető el.",
+    "errorBusy": "Az ügynök elfoglalt. Próbáld újra egy pillanat múlva.",
+    "errorFailed": "Valami hiba történt. Kérlek, próbáld újra."
   },
   "tagging": {
     "eyebrow": "P&ID jelölés",

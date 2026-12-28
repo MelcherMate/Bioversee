@@ -612,7 +612,15 @@
     "close": "Close AI agent",
     "greeting": "How can I help?",
     "placeholder": "Ask the agent…",
-    "send": "Send"
+    "send": "Send",
+    "statusThinking": "Thinking…",
+    "statusRead": "Looking it up…",
+    "statusWrite": "Making the change…",
+    "errorRateLimited": "You have used your {{limit}} messages for this hour. Try again in {{minutes}} min.",
+    "errorNotConfigured": "The agent is not set up yet.",
+    "errorUnavailable": "The agent is not available right now.",
+    "errorBusy": "The agent is busy. Try again in a moment.",
+    "errorFailed": "Something went wrong. Please try again."
   },
   "tagging": {
     "eyebrow": "P&ID Annotation",
