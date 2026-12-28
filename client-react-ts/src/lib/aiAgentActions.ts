@@ -23,6 +23,8 @@ export type TransferStatus = "started" | "needs_fix" | "blocked" | "full" | "emp
 export type TransferHandler = {
   fill: (liters: number) => TransferStatus;
   drain: (liters: number) => TransferStatus;
+  /** The live water level in % of the tank, also while it is being filled or drained. */
+  levelPercent: () => number;
 };
 
 const handlers = new Map<string, TransferHandler>();
@@ -33,6 +35,12 @@ export function registerTransferHandler(deviceId: string, handler: TransferHandl
   return () => {
     if (handlers.get(deviceId) === handler) handlers.delete(deviceId);
   };
+}
+
+/** Where the reactor's water stands right now, in % of the tank; null when it is not on screen. */
+export function readTransferLevel(deviceId: string): number | null {
+  const handler = handlers.get(deviceId);
+  return handler ? handler.levelPercent() : null;
 }
 
 /** "unavailable": no reactor with that id is on screen to run it. */

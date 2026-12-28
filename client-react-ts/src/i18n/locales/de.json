@@ -663,7 +663,8 @@
       "empty": "{{unit}} ist bereits leer.",
       "busy": "Bei {{unit}} läuft bereits ein Befüllen oder Entleeren.",
       "refused": "Die App hat nicht gestartet. Bitte prüfen Sie den Reaktor in der Anlagenansicht.",
-      "unavailable": "Ich konnte den Reaktor auf dem Bildschirm nicht erreichen. Öffnen Sie die Anlagenansicht und versuchen Sie es erneut."
+      "unavailable": "Ich konnte den Reaktor auf dem Bildschirm nicht erreichen. Öffnen Sie die Anlagenansicht und versuchen Sie es erneut.",
+      "noMovement": "Ich habe es gestartet, aber der Wasserstand hat sich noch nicht bewegt. Falls nichts passiert, prüfen Sie Rohre, Pumpen und Ventile von {{unit}} in der Anlagenansicht."
     },
     "fail": {
       "viewer": "Sie haben für {{unit}} nur Leserechte, daher kann ich dort nichts ändern. Bitten Sie einen Besitzer oder Admin um Bedienrechte.",
@@ -677,7 +678,8 @@
       "unknown_name": "{{unit}} hat keine Funktion „{{setting}}“.",
       "name_not_allowed": "{{setting}} darf ich nicht verändern.",
       "bad_value": "Dieser Wert passt nicht. Bitte nennen Sie mir eine Zahl.",
-      "not_saved": "Ich konnte die Änderung nicht speichern. Bitte versuchen Sie es gleich noch einmal."
+      "not_saved": "Ich konnte die Änderung nicht speichern. Bitte versuchen Sie es gleich noch einmal.",
+      "already_there": "{{unit}} steht bereits auf diesem Füllstand."
     }
   },
   "tagging": {

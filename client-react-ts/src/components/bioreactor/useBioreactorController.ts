@@ -1481,12 +1481,14 @@ export function useBioreactorController(
   startFillRef.current = startFill;
   const startDrainRef = useRef(startDrain);
   startDrainRef.current = startDrain;
+  const liveFillUnitsRef = useRef<() => number>(() => fillUnitsRef.current);
   useEffect(() => {
     const id = device?.id;
     if (!id || !pumpsHydrated) return;
     return registerTransferHandler(id, {
       fill: (liters) => startFillRef.current(liters),
       drain: (liters) => startDrainRef.current(liters),
+      levelPercent: () => (liveFillUnitsRef.current() / VESSEL_MAX_FILL_UNITS) * 100,
     });
   }, [device?.id, pumpsHydrated]);
 
@@ -1884,6 +1886,7 @@ export function useBioreactorController(
     if (isDrainHeld || drainAnim.isAnimating) return drainAnim.getLiveFillUnits();
     return fillUnits;
   };
+  liveFillUnitsRef.current = getLiveFillUnits;
 
   const writeSwitch = (name: string) => {
     insertSwitchState(device.id, name, false, user.id).catch((error) =>

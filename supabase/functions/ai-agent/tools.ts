@@ -80,6 +80,19 @@ const UNIT_PROPS: Json = {
   device_id: { type: "string", description: "Unit id from list_devices (optional; the tag is enough)." },
 };
 
+/** How much to move: exactly one of these. The tool does the arithmetic, so the model never has to. */
+const AMOUNT_PROPS = (verb: string, _bound: string): Json => ({
+  liters: { type: "number", description: `Liters to ${verb}.` },
+  percent: {
+    type: "number",
+    description: `Share of the tank's CAPACITY to ${verb}: 20 means 20 % of the whole tank (300 L in a 1500 L tank), not 20 % of the current level.`,
+  },
+  to_percent: {
+    type: "number",
+    description: `Level to end at, in % of the capacity (0-100). "Fill it up" = 100, "empty it" = 0, "half full" = 50.`,
+  },
+});
+
 const object = (properties: Json, required: string[] = []): Json => ({
   type: "object",
   properties,
@@ -178,10 +191,7 @@ export const TOOLS: ToolDefinition[] = [
       name: "fill_tank",
       description:
         "Propose filling a bioreactor with water through its pipes by this many liters. After the user presses Allow, the app runs the real fill (pipes, pumps, water animation). Only bioreactors, only operators and above. Afterwards say in one short sentence what you propose, then stop. Never say it is done or that it worked: the app may find a closed valve or a stopped pump.",
-      parameters: object(
-        { ...UNIT_PROPS, liters: { type: "number", description: "Liters to add. For \"fill it up\" use capacity_l minus level_l from get_device_state." } },
-        ["liters"],
-      ),
+      parameters: object({ ...UNIT_PROPS, ...AMOUNT_PROPS("add", "at least") }),
     },
   },
   {
@@ -190,10 +200,7 @@ export const TOOLS: ToolDefinition[] = [
       name: "drain_tank",
       description:
         "Propose draining a bioreactor by this many liters through its outlet pipes. After the user presses Allow, the app runs the real drain (pipes, valves, water animation). Only bioreactors, only operators and above. Afterwards say in one short sentence what you propose, then stop. Never say it is done or that it worked.",
-      parameters: object(
-        { ...UNIT_PROPS, liters: { type: "number", description: "Liters to drain. For \"empty it\" use level_l from get_device_state." } },
-        ["liters"],
-      ),
+      parameters: object({ ...UNIT_PROPS, ...AMOUNT_PROPS("drain", "at most") }),
     },
   },
   {
@@ -524,7 +531,7 @@ async function checkTransfer(
   ctx: ToolContext,
   loaded: { unit: Json; role: string },
   tool: TransferTool,
-  liters: unknown,
+  amount: Json,
 ): Promise<{ from: number; to: number; liters: number } | Failure> {
   if (loaded.unit.type !== "bioreactor") {
     return fail("not_bioreactor", "Filling and draining works on bioreactors only.");
@@ -532,11 +539,25 @@ async function checkTransfer(
   if (!OPERATE_ROLES.has(loaded.role)) {
     return fail("viewer", `The user is only a ${loaded.role} on this unit, so nothing can be changed here. Operators, admins and owners can.`, { role: loaded.role });
   }
-  if (typeof liters !== "number" || !Number.isFinite(liters) || liters <= 0) return fail("bad_amount", "liters must be a number above 0.");
   const capacity = tankCapacityL(asObject(loaded.unit.config));
-  if (liters > capacity) return fail("too_much", `The tank holds ${capacity} L, so ${liters} L is too much.`, { capacity, liters });
   const level = await lastState(ctx, "actuator_sliders", text(loaded.unit.id), "water_level");
   const from = level ? Math.round((Number(level.state) / 100) * capacity) : 0;
+  // The amount comes as liters, as a share of the tank, or as the level to end at.
+  let liters: number | null = null;
+  if (typeof amount.liters === "number") liters = amount.liters;
+  else if (typeof amount.percent === "number") liters = (capacity * amount.percent) / 100;
+  else if (typeof amount.to_percent === "number" && amount.to_percent >= 0 && amount.to_percent <= 100) {
+    const target = (capacity * amount.to_percent) / 100;
+    liters = tool === "fill_tank" ? target - from : from - target;
+    if (liters < 0.5) {
+      return fail("already_there", `The tank is already ${tool === "fill_tank" ? "at or above" : "at or below"} ${amount.to_percent} % (${from} of ${capacity} L).`, { percent: amount.to_percent });
+    }
+  }
+  if (liters === null || !Number.isFinite(liters) || Math.round(liters) <= 0) {
+    return fail("bad_amount", "Give liters, percent or to_percent as a number above 0.");
+  }
+  liters = Math.round(liters);
+  if (liters > capacity) return fail("too_much", `The tank holds ${capacity} L, so ${liters} L is too much.`, { capacity, liters });
   const to = tool === "fill_tank" ? Math.min(capacity, from + liters) : Math.max(0, from - liters);
   if (tool === "fill_tank" && to <= from) return fail("already_full", `The tank is already full (${from} of ${capacity} L).`);
   if (tool === "drain_tank" && to >= from) return fail("already_empty", "The tank is already empty.");
@@ -548,7 +569,7 @@ async function proposeTransfer(tool: TransferTool, args: Json, ctx: ToolContext)
   if (ctx.proposed) return { error: "One change at a time. The user has to answer the first one before you propose another." };
   const loaded = await findUnit(ctx, args);
   if ("error" in loaded) return loaded;
-  const checked = await checkTransfer(ctx, loaded, tool, args.liters);
+  const checked = await checkTransfer(ctx, loaded, tool, args);
   if ("error" in checked) return checked;
   const proposal: Proposal = {
     tool,
@@ -574,7 +595,8 @@ async function applyTransfer(tool: TransferTool, p: Json, ctx: ToolContext): Pro
   if (typeof p.device_id !== "string") return { ok: false, error: "bad_request" };
   const loaded = await loadUnit(ctx, p.device_id);
   if (!loaded) return { ok: false, ...fail("no_unit", NO_UNIT.error) };
-  const checked = await checkTransfer(ctx, loaded, tool, p.liters);
+  // The browser sends the liters the user saw on the card.
+  const checked = await checkTransfer(ctx, loaded, tool, { liters: p.liters });
   if ("error" in checked) return { ok: false, ...checked };
   const unit = tagOf(asObject(loaded.unit.config)) || text(loaded.unit.name);
   await logAction(ctx, { tool, device_id: text(loaded.unit.id), liters: checked.liters, from: checked.from, to: checked.to });

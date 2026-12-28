@@ -16,7 +16,7 @@ import {
   type AgentTurn,
   type ApproveResult,
 } from "../../../lib/aiAgent";
-import { runTransfer } from "../../../lib/aiAgentActions";
+import { readTransferLevel, runTransfer } from "../../../lib/aiAgentActions";
 import AiAgentIcon from "./AiAgentIcon";
 import "./AiAgentPanel.css";
 
@@ -70,6 +70,7 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
   const logRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const watchRef = useRef<number | null>(null);
 
   // Ready to type as soon as it opens; focus goes back to the button on close.
   useEffect(() => {
@@ -83,7 +84,13 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
   }, [open]);
 
   // Leaving the page stops an answer that is still coming in.
-  useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+      if (watchRef.current !== null) window.clearTimeout(watchRef.current);
+    },
+    []
+  );
 
   // The input grows with its text, up to INPUT_MAX_PX.
   useLayoutEffect(() => {
@@ -244,6 +251,18 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
         const started = status === "started" || status === "needs_fix";
         setState(started ? "allowed" : "failed");
         if (status === "started" && view !== "plant_view") onShowPlantView();
+        if (status === "started") {
+          // The app said "started". If the water has not moved a few seconds later, say so honestly.
+          const before = readTransferLevel(proposal.device_id);
+          if (watchRef.current !== null) window.clearTimeout(watchRef.current);
+          watchRef.current = window.setTimeout(() => {
+            watchRef.current = null;
+            const after = readTransferLevel(proposal.device_id);
+            if (before !== null && after !== null && Math.abs(after - before) < 0.3) {
+              say("error", t("aiAgent.transfer.noMovement", { unit: result.unit }));
+            }
+          }, 8000);
+        }
         const key = status === "started" ? `${kind}Started` : status;
         const neutral = started || status === "full" || status === "empty";
         say(neutral ? "agent" : "error", t(`aiAgent.transfer.${key}`, { unit: result.unit, liters: result.liters }));
@@ -270,6 +289,8 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
   const reset = () => {
     abortRef.current?.abort();
     abortRef.current = null;
+    if (watchRef.current !== null) window.clearTimeout(watchRef.current);
+    watchRef.current = null;
     setMessages([]);
     setBusy(false);
     setApproving(false);

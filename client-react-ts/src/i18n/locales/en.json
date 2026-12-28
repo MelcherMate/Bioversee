@@ -663,7 +663,8 @@
       "empty": "{{unit}} is already empty.",
       "busy": "A fill or drain is already running on {{unit}}.",
       "refused": "The app did not start it. Please check the reactor in the plant view.",
-      "unavailable": "I could not reach the reactor on screen. Open the plant view and try again."
+      "unavailable": "I could not reach the reactor on screen. Open the plant view and try again.",
+      "noMovement": "I started it, but the water level hasn't moved yet. If nothing happens, check the pipes, pumps and valves of {{unit}} in the plant view."
     },
     "fail": {
       "viewer": "You only have view access to {{unit}}, so I can't change anything there. Ask an owner or admin for operator rights.",
@@ -677,7 +678,8 @@
       "unknown_name": "{{unit}} has no control called {{setting}}.",
       "name_not_allowed": "I'm not allowed to change {{setting}}.",
       "bad_value": "That value doesn't look right. Please give me a number.",
-      "not_saved": "I couldn't save that change. Please try again in a moment."
+      "not_saved": "I couldn't save that change. Please try again in a moment.",
+      "already_there": "{{unit}} is already at that level."
     }
   },
   "tagging": {

@@ -663,7 +663,8 @@
       "empty": "{{unit}} már üres.",
       "busy": "{{unit}} egységen már fut egy töltés vagy ürítés.",
       "refused": "Az alkalmazás nem indította el. Ellenőrizd a reaktort az üzem nézetben.",
-      "unavailable": "Nem értem el a képernyőn lévő reaktort. Nyisd meg az üzem nézetet, és próbáld újra."
+      "unavailable": "Nem értem el a képernyőn lévő reaktort. Nyisd meg az üzem nézetet, és próbáld újra.",
+      "noMovement": "Elindítottam, de a vízszint még nem mozdult. Ha nem történik semmi, nézd meg {{unit}} csöveit, szivattyúit és szelepeit az üzem nézetben."
     },
     "fail": {
       "viewer": "{{unit}} egységhez csak megtekintési jogod van, ezért nem tudok rajta módosítani. Kérj kezelői jogot egy tulajdonostól vagy adminisztrátortól.",
@@ -677,7 +678,8 @@
       "unknown_name": "{{unit}} egységnek nincs ilyen vezérlése: {{setting}}.",
       "name_not_allowed": "A(z) {{setting}} értékét nem módosíthatom.",
       "bad_value": "Ez az érték nem jó. Kérlek, számot adj meg.",
-      "not_saved": "Nem sikerült menteni a módosítást. Próbáld újra egy pillanat múlva."
+      "not_saved": "Nem sikerült menteni a módosítást. Próbáld újra egy pillanat múlva.",
+      "already_there": "{{unit}} már ezen a szinten van."
     }
   },
   "tagging": {
