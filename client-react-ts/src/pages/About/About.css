@@ -181,7 +181,8 @@
 }
 
 .landing-section__inner {
-  width: min(960px, 100%);
+  width: min(1040px, 100%);
+  max-width: 100%;
   margin: 0 auto;
 }
 
@@ -411,10 +412,12 @@
 
 .landing-lede--story {
   margin-bottom: 28px;
+  max-width: 100%;
 }
 
 .landing-section__inner--story {
-  width: min(760px, 100%);
+  width: min(1040px, 100%);
+  max-width: 100%;
 }
 
 .landing-evidence {
@@ -488,7 +491,8 @@
 }
 
 .landing-section__inner--team {
-  width: min(640px, 100%);
+  width: min(1040px, 100%);
+  max-width: 100%;
 }
 
 .landing-team-member {
@@ -509,6 +513,7 @@
 }
 
 .landing-team-member__copy {
+  flex: 1 1 auto;
   min-width: 0;
   padding-top: 6px;
 }
@@ -534,7 +539,7 @@
 
 .landing-team-member__text {
   margin: 0;
-  max-width: 34em;
+  max-width: 100%;
   font-size: 15px;
   line-height: 1.55;
   color: var(--bv-text-secondary);
@@ -644,7 +649,9 @@
 
   .landing-section__inner,
   .landing-section__inner--app,
-  .landing-section__inner--edge {
+  .landing-section__inner--edge,
+  .landing-section__inner--story,
+  .landing-section__inner--team {
     width: 100%;
   }
 
