@@ -218,10 +218,8 @@
 }
 
 .landing-edge-figure__slot {
-  aspect-ratio: 798 / 1101;
-  border-radius: 14px;
-  background: var(--bv-card);
-  box-shadow: 0 0 0 1px var(--bv-line);
+  aspect-ratio: 680 / 600;
+  margin-bottom: 26px;
 }
 
 .landing-facts {

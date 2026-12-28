@@ -1,18 +1,949 @@
-.edge-fig {
+/* Edge Controller figure (viewBox 680 × 600): website → secure link →
+   control cabinet → reactor. Device colours follow the plant view. */
+.edge-viz {
+  --ev-command: #0d9488;
+  --ev-reading: #e0a000;
   margin: 0;
   width: 100%;
 }
-
-.edge-fig__drawing {
+.edge-viz__svg {
   display: block;
-  width: auto;
-  max-width: 100%;
-  max-height: 640px;
+  width: 100%;
   height: auto;
-  margin-inline: auto;
-  border-radius: 14px;
-  background: #fff;
-  box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.07),
-    0 24px 48px -28px rgba(0, 0, 0, 0.2);
+}
+.ev-route {
+  fill: none;
+  stroke: none;
+}
+.ev-shadow {
+  fill: rgba(15, 23, 42, 0.16);
+}
+
+/* Website: the bioreactor page ----------------------------------------------- */
+.ev-web__window {
+  fill: #fff;
+}
+.ev-web__outline {
+  fill: none;
+  stroke: rgba(0, 0, 0, 0.08);
+  stroke-width: 1;
+}
+.ev-web__chrome {
+  fill: #fbfbfd;
+}
+.ev-web__rule {
+  stroke: rgba(0, 0, 0, 0.07);
+  stroke-width: 0.8;
+}
+.ev-web__light {
+  fill: #dedee3;
+}
+.ev-web__url {
+  fill: #f0f0f3;
+}
+.ev-web__lock {
+  fill: #8e8e93;
+}
+.ev-web__lock-loop {
+  fill: none;
+  stroke: #8e8e93;
+  stroke-width: 1;
+}
+.ev-web__url-text {
+  font: 500 6.6px var(--bv-font, system-ui, sans-serif);
+  fill: #6e6e73;
+}
+.ev-web__page {
+  fill: #f5f5f7;
+}
+.ev-web__nav {
+  fill: rgba(255, 255, 255, 0.9);
+}
+.ev-web__icon {
+  fill: #f2f2f5;
+  stroke: rgba(0, 0, 0, 0.07);
+  stroke-width: 0.7;
+}
+.ev-web__avatar {
+  fill: #8e24aa;
+}
+.ev-web__bar--light {
+  fill: #e3e3e8;
+}
+.ev-web__bar--dark {
+  fill: #cdced4;
+}
+.ev-web__bar--white {
+  fill: rgba(255, 255, 255, 0.9);
+}
+.ev-web__panel {
+  fill: #fff;
+  stroke: rgba(0, 0, 0, 0.08);
+  stroke-width: 1.5;
+}
+.ev-web__group {
+  fill: #f4f4f6;
+  stroke: rgba(0, 0, 0, 0.06);
+  stroke-width: 1.2;
+}
+.ev-web__card {
+  fill: #fff;
+  stroke: rgba(0, 0, 0, 0.07);
+  stroke-width: 1.2;
+}
+.ev-web__clock {
+  font: 700 22px var(--bv-font, system-ui, sans-serif);
+  letter-spacing: -0.01em;
+  fill: #1d1d1f;
+}
+.ev-web__colon {
+  fill: #0d9488;
+}
+.ev-web__dot {
+  fill: #d1d1d6;
+}
+.ev-web__value {
+  font: 700 13px var(--bv-font, system-ui, sans-serif);
+  fill: #0f766e;
+}
+.ev-web__unit {
+  font-size: 9.5px;
+  font-weight: 500;
+  fill: #8e8e93;
+}
+.ev-web__level {
+  font: 700 17px var(--bv-font, system-ui, sans-serif);
+  fill: #0f766e;
+}
+.ev-web__track {
+  fill: #e5e5ea;
+}
+.ev-web__fill {
+  fill: #0d9488;
+}
+.ev-web__input {
+  fill: #fff;
+  stroke: color-mix(in srgb, #0d9488 40%, #fff);
+  stroke-width: 1.5;
+}
+.ev-web__btn {
+  fill: #f2f2f4;
+}
+.ev-web__btn--fill {
+  fill: color-mix(in srgb, #0d9488 42%, #fff);
+}
+.ev-toggle {
+  fill: #e5e5ea;
+}
+.ev-toggle__knob {
+  fill: #fff;
+  stroke: rgba(0, 0, 0, 0.1);
+  stroke-width: 0.8;
+}
+.ev-knob__track,
+.ev-knob__progress {
+  fill: none;
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+.ev-knob__track {
+  stroke: color-mix(in srgb, #86868b 28%, #fff);
+}
+.ev-knob__progress {
+  stroke: #0d9488;
+}
+.ev-knob__tick {
+  fill: color-mix(in srgb, #86868b 55%, #fff);
+}
+.ev-knob__tick.is-active {
+  fill: #0d9488;
+}
+.ev-knob__shadow {
+  fill: rgba(0, 0, 0, 0.07);
+}
+.ev-knob__face {
+  fill: #fff;
+  stroke: rgba(0, 0, 0, 0.08);
+  stroke-width: 1;
+}
+.ev-knob__needle {
+  stroke: #0d9488;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+.ev-knob__cap {
+  fill: #fff;
+  stroke: rgba(0, 0, 0, 0.1);
+  stroke-width: 1.25;
+}
+.ev-web__chart-value {
+  font: 700 5.6px var(--bv-font, system-ui, sans-serif);
+  fill: #0f766e;
+}
+.ev-web__chart-value tspan {
+  transition: fill 0.5s ease;
+}
+.edge-viz[data-fresh-temp] [data-ev="temp-value"],
+.edge-viz[data-fresh-ph] [data-ev="ph-value"],
+.edge-viz[data-fresh-pres] [data-ev="pres-value"] {
+  fill: #b07a00;
+  transition-duration: 0.1s;
+}
+.ev-web__grid {
+  stroke: #ececf0;
+  stroke-width: 0.6;
+}
+.ev-web__sp {
+  stroke: #9a9aa0;
+  stroke-width: 0.6;
+  stroke-dasharray: 2 1.6;
+}
+.ev-web__trace {
+  fill: none;
+  stroke: #0d9488;
+  stroke-width: 1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ev-web__trace-dot {
+  fill: #fff;
+  stroke: #0d9488;
+  stroke-width: 0.8;
+}
+
+/* Secure link: dotted paths and the cloud with its padlock ------------------ */
+.ev-link {
+  fill: none;
+  stroke: #b3b8c1;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-dasharray: 0.1 5.2;
+}
+.ev-cloud__body {
+  fill: #fff;
+  stroke: rgba(0, 0, 0, 0.08);
+  stroke-width: 1;
+}
+.ev-lock__ring {
+  fill: color-mix(in srgb, #0d9488 16%, transparent);
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+.edge-viz[data-lock] .ev-lock__ring {
+  opacity: 1;
+}
+.ev-lock__shackle {
+  fill: none;
+  stroke: #0d9488;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+.ev-lock__body {
+  fill: #0d9488;
+}
+.ev-lock__hole {
+  fill: #fff;
+}
+
+/* Control cabinet ----------------------------------------------------------- */
+.ev-cab__cavity {
+  fill: #8f959e;
+}
+.ev-cab__plate {
+  fill: #eceef1;
+  stroke: #b4b9c1;
+  stroke-width: 0.8;
+}
+.ev-cab__bolt {
+  fill: #c8ccd2;
+  stroke: #8a909b;
+  stroke-width: 0.6;
+}
+.ev-cab__glandplate {
+  fill: #a2a8b0;
+}
+.ev-cab__frame {
+  fill: #d6d9dd;
+  stroke: #7f8691;
+  stroke-width: 1;
+}
+.ev-cab__return {
+  fill: none;
+  stroke: rgba(30, 41, 59, 0.3);
+  stroke-width: 1.4;
+}
+.ev-cab__shine {
+  stroke: rgba(255, 255, 255, 0.75);
+  stroke-width: 1.2;
+}
+.ev-duct__body {
+  fill: #bfc4ca;
+  stroke: #8f959e;
+  stroke-width: 0.6;
+}
+.ev-duct__cover {
+  fill: #d3d7dc;
+}
+.ev-duct__slots {
+  stroke: #969ca5;
+  stroke-width: 1.2;
+}
+.ev-rail__body {
+  fill: #b9bfc7;
+  stroke: #858b96;
+  stroke-width: 0.6;
+}
+.ev-rail__lip {
+  stroke: #d5d9de;
+  stroke-width: 0.7;
+}
+.ev-rail__slot {
+  fill: #8d939c;
+}
+.ev-endstop {
+  fill: #5b616b;
+}
+.ev-screw circle {
+  fill: #c9cdd3;
+  stroke: #6b717c;
+  stroke-width: 0.5;
+}
+.ev-screw line {
+  stroke: #6b717c;
+  stroke-width: 0.5;
+}
+.ev-wire {
+  fill: none;
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ev-wire--blue {
+  stroke: #2f6fd6;
+}
+.ev-wire--red {
+  stroke: #d64545;
+}
+.ev-wire--brown {
+  stroke: #8b5a2b;
+}
+.ev-wire--black {
+  stroke: #2b2f36;
+}
+.ev-wire--pe {
+  stroke: #3fa34d;
+}
+.ev-wire--pe-stripe {
+  stroke: #f2c522;
+  stroke-dasharray: 2 2;
+  stroke-linecap: butt;
+}
+
+/* Edge controller: I/O modules, RevPi Connect, power supply */
+.ev-mod__body {
+  fill: #f4f5f7;
+  stroke: #7c838e;
+  stroke-width: 0.75;
+}
+.ev-mod__cap {
+  fill: #e6e8ec;
+}
+.ev-mod__plug {
+  fill: #2b2f36;
+}
+.ev-mod__opening {
+  fill: #e4e6ea;
+}
+.ev-mod__label {
+  fill: #fff;
+  stroke: #c5c9cf;
+  stroke-width: 0.5;
+}
+.ev-led,
+.ev-led-dot {
+  fill: #c4c8ce;
+  transition: fill 0.12s ease;
+}
+.ev-led--on {
+  fill: #22c55e;
+}
+.edge-viz[data-dio] .ev-led--dio {
+  fill: #2dd4bf;
+}
+.edge-viz[data-ai1] .ev-led--ai1,
+.edge-viz[data-ai2] .ev-led--ai2 {
+  fill: #fbbf24;
+}
+.edge-viz[data-net] .ev-led--net {
+  fill: #2dd4bf;
+}
+.ev-plug {
+  fill: #f4f5f7;
+  stroke: #7c838e;
+  stroke-width: 0.6;
+}
+.ev-plug__screw {
+  fill: #9aa0aa;
+}
+.ev-usb {
+  fill: #c9cdd3;
+  stroke: #6b717c;
+  stroke-width: 0.5;
+}
+.ev-usb__tongue {
+  fill: #2b2f36;
+}
+.ev-sma {
+  fill: #d9b45a;
+  stroke: #8f6f1c;
+  stroke-width: 0.6;
+}
+.ev-sma__pin {
+  fill: #8f6f1c;
+}
+.ev-rj45 {
+  fill: #2b2f36;
+}
+.ev-rj45__tab {
+  fill: #4b515a;
+}
+.ev-rj45__pins {
+  stroke: #d9b45a;
+  stroke-width: 1;
+}
+.ev-rj45__led {
+  fill: #22c55e;
+}
+.ev-psu__body {
+  fill: #e2e5e9;
+  stroke: #7c838e;
+  stroke-width: 0.75;
+}
+.ev-vent {
+  fill: #9ba1aa;
+}
+.ev-term-strip,
+.ev-term-hole {
+  fill: #3a3f47;
+}
+.ev-psu__face {
+  fill: #d3d7dc;
+}
+.ev-psu__bar {
+  fill: #9ba1aa;
+}
+.ev-trim {
+  fill: #c9cdd3;
+  stroke: #6b717c;
+  stroke-width: 0.5;
+}
+.ev-trim__slot {
+  stroke: #6b717c;
+  stroke-width: 0.6;
+}
+
+/* Rail 2: breakers, contactor, service socket */
+.ev-mcb__body {
+  fill: #f6f7f8;
+  stroke: #7c838e;
+  stroke-width: 0.7;
+}
+.ev-mcb__face {
+  fill: #eceef1;
+}
+.ev-mcb__recess {
+  fill: #3a3f47;
+}
+.ev-mcb__lever {
+  fill: #dfe2e6;
+}
+.ev-mcb__flag {
+  fill: #ef4444;
+}
+.ev-contactor__body {
+  fill: #ced2d7;
+  stroke: #6f7681;
+  stroke-width: 0.7;
+}
+.ev-contactor__block {
+  fill: #e2e5e9;
+  stroke: #9aa0aa;
+  stroke-width: 0.5;
+}
+.ev-contactor__window {
+  fill: #3a3f47;
+}
+.ev-contactor__flag {
+  fill: #f4f5f7;
+}
+.ev-contactor__plate {
+  fill: #f6f7f8;
+  stroke: #b4b9c1;
+  stroke-width: 0.4;
+}
+/* Rail 3: terminal blocks and thermostat */
+.ev-term__body {
+  stroke: rgba(0, 0, 0, 0.25);
+  stroke-width: 0.4;
+}
+.ev-term--grey .ev-term__body {
+  fill: #b9bec5;
+}
+.ev-term--blue .ev-term__body {
+  fill: #5b8fd9;
+}
+.ev-term--pe .ev-term__body {
+  fill: #3fa34d;
+}
+.ev-term__screw {
+  fill: #4b515a;
+}
+.ev-term__marker {
+  fill: #f6f7f8;
+}
+.ev-term__end {
+  fill: #8a909b;
+}
+.ev-term__bridge {
+  fill: #e04f4f;
+}
+.ev-thermo__body {
+  fill: #eceef1;
+  stroke: #7c838e;
+  stroke-width: 0.7;
+}
+.ev-thermo__arc {
+  fill: none;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+.ev-thermo__arc--cold {
+  stroke: #5b8fd9;
+}
+.ev-thermo__arc--hot {
+  stroke: #e04f4f;
+}
+.ev-thermo__dial {
+  fill: #f8f9fa;
+  stroke: #7c838e;
+  stroke-width: 0.6;
+}
+.ev-thermo__pointer {
+  stroke: #2b2f36;
+  stroke-width: 1;
+  stroke-linecap: round;
+}
+
+/* Bottom: main isolator, earth bar, mains entry */
+.ev-isolator__plate {
+  fill: #f5c518;
+  stroke: #a37a06;
+  stroke-width: 0.8;
+}
+.ev-isolator__ring {
+  fill: #f9d84a;
+  stroke: #a37a06;
+  stroke-width: 0.6;
+}
+.ev-isolator__handle {
+  fill: #d93a2b;
+  stroke: #8f2318;
+  stroke-width: 0.7;
+}
+.ev-isolator__boss {
+  fill: #b52e22;
+}
+.ev-isolator__screw {
+  fill: #a37a06;
+}
+.ev-busbar__bar {
+  fill: #d08a4e;
+  stroke: #8a5a2b;
+  stroke-width: 0.6;
+}
+.ev-busbar__screw {
+  fill: #f0c08f;
+  stroke: #8a5a2b;
+  stroke-width: 0.5;
+}
+.ev-busbar__stand {
+  fill: #3a3f47;
+}
+.ev-mains {
+  fill: none;
+  stroke: #2b2f36;
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+.ev-gland-b__nut {
+  fill: #2b2f36;
+}
+.ev-gland-b__dome {
+  fill: #4b515a;
+}
+.ev-gland-b__plug {
+  fill: #6b717c;
+}
+.ev-coax {
+  fill: none;
+  stroke: #2b2f36;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+.ev-gland__nut {
+  fill: #2b2f36;
+}
+.ev-gland__dome {
+  fill: #444a53;
+}
+
+/* Plinth, hinges, open door with the wiring guide in its pocket */
+.ev-plinth {
+  fill: #4b515a;
+}
+.ev-plinth__corner {
+  fill: #363a41;
+}
+.ev-plinth__groove {
+  stroke: #2b2f36;
+  stroke-width: 1;
+}
+.ev-plinth__lip {
+  stroke: rgba(255, 255, 255, 0.18);
+  stroke-width: 1;
+}
+.ev-hinge {
+  fill: #9aa0aa;
+  stroke: #5b616b;
+  stroke-width: 0.6;
+}
+.ev-door__edge {
+  fill: #9aa0aa;
+  stroke: #6f7681;
+  stroke-width: 0.6;
+  stroke-linejoin: round;
+}
+.ev-door__face {
+  fill: #cfd3d8;
+  stroke: #7f8691;
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+.ev-door__panel {
+  fill: #dde0e4;
+}
+.ev-door__gasket {
+  fill: none;
+  stroke: #3a3f47;
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+  opacity: 0.55;
+}
+.ev-door__rod {
+  stroke: #8a909b;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+.ev-door__guide {
+  fill: #6f7681;
+}
+.ev-door__cam {
+  fill: #a9aeb6;
+  stroke: #5b616b;
+  stroke-width: 0.7;
+}
+.ev-door__paper {
+  fill: #fff;
+  stroke: #c5c9cf;
+  stroke-width: 0.5;
+}
+.ev-door__paper-head {
+  fill: #0d9488;
+}
+.ev-door__paper-line {
+  stroke: #d5d8dd;
+  stroke-width: 1.1;
+}
+.ev-door__paper-rail {
+  fill: #b4b9c1;
+}
+.ev-door__paper-mod {
+  fill: #e6e8ec;
+  stroke: #7c838e;
+  stroke-width: 0.4;
+}
+.ev-strap .ev-wire {
+  stroke-width: 1.6;
+}
+.ev-strap__lug {
+  fill: #d9b45a;
+  stroke: #8f6f1c;
+  stroke-width: 0.6;
+}
+.ev-door__pocket {
+  fill: #5d646e;
+}
+.ev-door__pocket-lip {
+  stroke: #7b828d;
+  stroke-width: 1.4;
+}
+
+/* Roof: lifting eyes, antenna, stack light */
+.ev-eye circle {
+  fill: none;
+  stroke: #6f7681;
+  stroke-width: 1.6;
+}
+.ev-eye rect {
+  fill: #6f7681;
+}
+.ev-roof {
+  fill: #dfe2e6;
+  stroke: #7f8691;
+  stroke-width: 1;
+}
+.ev-roof__shine {
+  stroke: rgba(255, 255, 255, 0.85);
+  stroke-width: 1;
+}
+.ev-roof__shade {
+  fill: rgba(30, 41, 59, 0.18);
+}
+.ev-antenna__nut {
+  fill: #3a3f47;
+}
+.ev-antenna__whip {
+  fill: #2b2f36;
+}
+.ev-antenna__shine {
+  stroke: rgba(255, 255, 255, 0.28);
+  stroke-width: 1;
+  stroke-linecap: round;
+}
+.ev-wave {
+  fill: none;
+  stroke: #8f959e;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  opacity: 0;
+}
+.edge-viz[data-air] .ev-wave--1 {
+  animation: ev-wave 0.5s ease-out infinite;
+}
+.edge-viz[data-air] .ev-wave--2 {
+  animation: ev-wave 0.5s ease-out 0.12s infinite;
+}
+.ev-tower__base,
+.ev-tower__cap {
+  fill: #3a3f47;
+}
+.ev-tower__lens {
+  stroke: rgba(0, 0, 0, 0.22);
+  stroke-width: 0.6;
+  transition: fill 0.2s ease;
+}
+.ev-tower__lens--green {
+  fill: #c4dccb;
+}
+.edge-viz[data-motor] .ev-tower__lens--green {
+  fill: #22c55e;
+}
+.ev-tower__lens--amber {
+  fill: #eedfba;
+}
+.ev-tower__seam {
+  stroke: rgba(0, 0, 0, 0.2);
+  stroke-width: 0.6;
+}
+
+/* Field cables: six cables in one bundle ------------------------------------ */
+.ev-cable path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ev-cable--sensor .ev-cable__edge {
+  stroke: #3f4650;
+  stroke-width: 1.8;
+}
+.ev-cable--sensor .ev-cable__body {
+  stroke: #79818c;
+  stroke-width: 1;
+}
+.ev-cable--motor .ev-cable__edge {
+  stroke: #23272d;
+  stroke-width: 2.2;
+}
+.ev-cable--motor .ev-cable__body {
+  stroke: #4b525c;
+  stroke-width: 1.3;
+}
+.ev-tie {
+  stroke: #1d2126;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+.ev-entry__frame {
+  fill: #2f343b;
+}
+.ev-entry__grommet {
+  fill: #4b525c;
+}
+
+/* Plant: reactor (canvas look), legs, water source, sink -------------------- */
+.ev-shadow-c {
+  fill: rgba(15, 23, 42, 0.12);
+}
+.ev-lamp {
+  fill: #3dd68c;
+}
+.ev-motor-led {
+  fill: #858b97;
+  transition: fill 0.2s ease;
+}
+.edge-viz[data-motor] .ev-motor-led {
+  fill: #3dd68c;
+}
+.edge-viz[data-motor][data-playing] .ev-coupling {
+  animation: ev-coupling 0.18s linear infinite;
+}
+.ev-rx__blade {
+  fill: #2c2c2c;
+  stroke: #0a0a0a;
+  stroke-width: 1;
+}
+.ev-rx__surface {
+  fill: none;
+  stroke: rgba(65, 224, 224, 0.95);
+  stroke-width: 4;
+}
+.ev-rx__leg {
+  fill: #9fa5b2;
+  stroke: #474c57;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.ev-rx__foot {
+  fill: #848b99;
+  stroke: #474c57;
+  stroke-width: 1.6;
+}
+.ev-rx__base {
+  fill: #6b717c;
+  stroke: #474c57;
+  stroke-width: 1.6;
+}
+.ev-rx__anchor {
+  fill: #c2c7d2;
+}
+@keyframes ev-coupling {
+  to {
+    transform: translateX(5px);
+  }
+}
+
+/* Packets and the visitor's pointer ---------------------------------------- */
+.ev-packet {
+  pointer-events: none;
+}
+.ev-packet--command .ev-packet__halo,
+.ev-packet--command .ev-packet__core {
+  fill: var(--ev-command);
+}
+.ev-packet--reading .ev-packet__halo,
+.ev-packet--reading .ev-packet__core {
+  fill: var(--ev-reading);
+}
+.ev-packet__halo {
+  opacity: 0.24;
+}
+.ev-packet__core {
+  stroke: #fff;
+  stroke-width: 1.4;
+}
+.ev-packet__glint {
+  fill: rgba(255, 255, 255, 0.7);
+}
+.ev-cursor path {
+  fill: #fff;
+  stroke: #1d1d1f;
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+
+/* Legend -------------------------------------------------------------------- */
+.edge-viz__legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 20px;
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--bv-text-secondary, #6e6e73);
+}
+.edge-viz__key {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.edge-viz__dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.edge-viz__dot--command {
+  background: var(--ev-command);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ev-command) 22%, transparent);
+}
+.edge-viz__dot--reading {
+  background: var(--ev-reading);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ev-reading) 24%, transparent);
+}
+
+@keyframes ev-ping {
+  0% {
+    transform: scale(1);
+    opacity: 0.6;
+  }
+  100% {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+@keyframes ev-wave {
+  0% {
+    opacity: 0;
+  }
+  35% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes ev-bubble {
+  0% {
+    transform: translate(0, 0) scale(0.6);
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.85;
+  }
+  80% {
+    opacity: 0.6;
+  }
+  100% {
+    transform: translate(calc(var(--lane, 1) * var(--ev-swirl, 0) * 10px), -88px)
+      scale(1.1);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .edge-viz *,
+  .edge-viz *::before,
+  .edge-viz *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }

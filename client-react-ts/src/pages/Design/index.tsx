@@ -259,7 +259,7 @@ const INVENTORY: InventoryEntry[] = [
   { name: "DevDataPanel", dir: "DevDataPanel", role: "Hidden developer data panel (L+B shortcut).", live: false },
   { name: "DeviceContextMenu", dir: "DeviceContextMenu", role: "Right-click menu on device chips.", live: false },
   { name: "DeviceSettingsPanel", dir: "DeviceSettingsPanel", role: "Per-device settings sheet.", live: false },
-  { name: "EdgeControllerFigure", dir: "EdgeControllerFigure", role: "Isometric training board with a RevPi edge controller (landing page).", live: true },
+  { name: "EdgeControllerFigure", dir: "EdgeControllerFigure", role: "Animated chain: website, secure cloud link, control cabinet with the RevPi, reactor on legs (landing page).", live: true },
   { name: "EmptyDeviceState", dir: "EmptyDeviceState", role: "Empty state with Add-device CTA.", live: true },
   { name: "EquipmentChecklist", dir: "EquipmentChecklist", role: "Toggle list of installed equipment.", live: false },
   { name: "FluidPropertiesFields", dir: "FluidPropertiesFields", role: "Fluid property inputs.", live: false },
@@ -281,7 +281,7 @@ const INVENTORY: InventoryEntry[] = [
   { name: "Toast", dir: "Toast", role: "ToastStack + useToasts hook (info / success / warning / error).", live: true },
   { name: "VesselShapeSkeleton", dir: "VesselShapeSkeleton", role: "Outline vessel silhouette for the shape picker.", live: true },
   { name: "WebAppPreview", dir: "WebAppPreview", role: "Skeleton of the web control desk.", live: true },
-  { name: "iso/*", dir: "iso", role: "Vendored isometric drawing kit (MIT) used by EdgeControllerFigure.", live: false },
+  { name: "iso/*", dir: "iso", role: "Vendored isometric drawing kit (MIT). Not used since the Edge figure moved to flat elevations.", live: false },
   { name: "membrane-bioreactor/*", dir: "membrane-bioreactor", role: "MBR process drawing + control panel.", live: false },
   { name: "pressure-vessel/*", dir: "pressure-vessel", role: "Pressure-vessel drawing, water level panel, pipe styles.", live: false },
 ];
