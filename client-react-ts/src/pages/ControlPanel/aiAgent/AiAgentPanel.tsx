@@ -20,8 +20,8 @@ type Message = {
   text: string;
 };
 
-/** Tallest the input grows before it scrolls. */
-const INPUT_MAX_PX = 140;
+/** Five lines (14px text, 1.45 line height) plus the input's 7px padding above and below. */
+const INPUT_MAX_PX = 116;
 
 type AiAgentPanelProps = {
   open: boolean;
@@ -59,6 +59,8 @@ export default function AiAgentPanel({ open, onClose }: AiAgentPanelProps) {
     if (!input) return;
     input.style.height = "auto";
     input.style.height = `${Math.min(input.scrollHeight, INPUT_MAX_PX)}px`;
+    // The scroll bar only shows once the text is longer than five lines.
+    input.style.overflowY = input.scrollHeight > INPUT_MAX_PX ? "auto" : "hidden";
   }, [draft]);
 
   // Keep the newest message in view.
@@ -108,9 +110,6 @@ export default function AiAgentPanel({ open, onClose }: AiAgentPanelProps) {
       <div className="cp-ai__inner">
         <header className="cp-ai__head">
           <div className="cp-ai__heading">
-            <span className="cp-ai__avatar cp-ai__avatar--head">
-              <AiAgentIcon size={26} />
-            </span>
             <h2 className="cp-ai__title">{t("aiAgent.title")}</h2>
           </div>
           <button

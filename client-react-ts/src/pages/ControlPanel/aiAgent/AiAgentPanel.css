@@ -114,11 +114,6 @@
   background: var(--bv-fill);
 }
 
-.cp-ai__avatar--head {
-  width: 36px;
-  height: 36px;
-}
-
 .cp-ai__close {
   display: grid;
   place-items: center;
@@ -224,12 +219,17 @@
 .cp-ai__input {
   flex: 1 1 auto;
   min-width: 0;
-  max-height: 140px;
+  max-height: 116px;
   margin: 0;
   padding: 7px 0;
   border: none;
   outline: none;
   resize: none;
+  /* Grows upwards with the text; the scroll bar only appears past five lines
+     (see AiAgentPanel.tsx) and stays slim. */
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--bv-text-tertiary) transparent;
   background: transparent;
   color: var(--bv-text);
   font-family: inherit;
