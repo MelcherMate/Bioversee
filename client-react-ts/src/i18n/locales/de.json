@@ -610,7 +610,7 @@
     "title": "KI-Agent",
     "open": "KI-Agent öffnen",
     "close": "KI-Agent schließen",
-    "greeting": "Wie kann ich helfen?",
+    "greeting": "Hallo! Woran wollen wir heute arbeiten?",
     "placeholder": "Agenten fragen…",
     "send": "Senden",
     "statusThinking": "Ich überlege…",

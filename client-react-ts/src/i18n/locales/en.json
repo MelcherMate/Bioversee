@@ -610,7 +610,7 @@
     "title": "AI agent",
     "open": "Open AI agent",
     "close": "Close AI agent",
-    "greeting": "How can I help?",
+    "greeting": "Hi! What shall we work on today?",
     "placeholder": "Ask the agent…",
     "send": "Send",
     "statusThinking": "Thinking…",
