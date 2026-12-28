@@ -10,7 +10,7 @@
 .cp-ai-icon__ink {
   fill: none;
   stroke: var(--bv-text);
-  stroke-width: 1.05;
+  stroke-width: 0.7;
   stroke-linejoin: round;
 }
 
