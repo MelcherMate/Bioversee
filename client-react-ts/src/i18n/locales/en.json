@@ -621,7 +621,37 @@
     "errorNotConfigured": "The agent is not set up yet.",
     "errorUnavailable": "The agent is not available right now.",
     "errorBusy": "The agent is busy. Try again in a moment.",
-    "errorFailed": "Something went wrong. Please try again."
+    "errorFailed": "Something went wrong. Please try again.",
+    "allow": "Allow",
+    "deny": "Deny",
+    "denied": "Okay, I left it as it is.",
+    "done": "Done. {{unit}}: {{setting}} is now {{value}}.",
+    "changeFailed": "That change was not allowed or could not be saved.",
+    "chooseLabel": "Choose one",
+    "decideLabel": "Allow or deny the change",
+    "on": "on",
+    "off": "off",
+    "proposal": {
+      "pending": "Waiting for your OK",
+      "allowed": "Allowed",
+      "denied": "Denied",
+      "failed": "Not saved",
+      "skipped": "Not applied"
+    },
+    "settings": {
+      "temperature_setpoint": "Temperature setpoint",
+      "ph_setpoint": "pH setpoint",
+      "rotor": "Mixer",
+      "aerator": "Aerator",
+      "uvIntensity": "UV intensity",
+      "switchJacketPump": "Jacket pump",
+      "switchDoseControl": "Dosing",
+      "switchAcidPump": "Acid pump",
+      "switchBasePump": "Base pump",
+      "switchWarmWaterPump": "Warm water pump",
+      "switchColdWaterPump": "Cold water pump",
+      "permeatePump": "Permeate pump"
+    }
   },
   "tagging": {
     "eyebrow": "P&ID Annotation",

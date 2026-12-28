@@ -8,6 +8,25 @@ import { supabase } from "./supabase";
 
 export type AgentTurn = { role: "user" | "assistant"; content: string };
 
+/** What the user is looking at, so "the bioreactor" means the one on this plant. */
+export type AgentContext = {
+  plantId?: string | null;
+  view?: "dashboard" | "plant_view";
+};
+
+/** A change the agent proposes; nothing is written until the user presses Allow. */
+export type AgentProposal = {
+  tool: "set_switch" | "set_slider";
+  device_id: string;
+  /** Tag of the unit. */
+  unit: string;
+  /** Switch or slider name, for example temperature_setpoint. */
+  name: string;
+  to: boolean | number;
+  from: boolean | number | null;
+  uom?: string;
+};
+
 export type AgentErrorCode =
   | "rate_limited"
   | "not_configured"
@@ -31,6 +50,10 @@ export type AgentHandlers = {
   onDelta: (text: string) => void;
   /** The agent is reading ("read") or changing ("write") something. */
   onTool?: (kind: "read" | "write") => void;
+  /** Buttons to pick from, for example unit tags. */
+  onOptions?: (options: string[]) => void;
+  /** A change that waits for Allow or Deny. */
+  onConfirm?: (proposal: AgentProposal) => void;
 };
 
 const ERROR_CODES: readonly string[] = [
@@ -47,32 +70,41 @@ function asCode(value: unknown): AgentErrorCode {
     : "failed";
 }
 
-export async function streamAgentReply(
-  messages: readonly AgentTurn[],
-  lang: string,
-  handlers: AgentHandlers,
-  signal: AbortSignal
-): Promise<void> {
+const functionUrl = () =>
+  `${import.meta.env.VITE_SUPABASE_URL as string}/functions/v1/ai-agent`;
+
+async function authHeaders(): Promise<Record<string, string>> {
   const {
     data: { session },
   } = await supabase.auth.getSession();
   if (!session) throw new AgentRequestError("failed");
+  return {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${session.access_token}`,
+    apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string,
+  };
+}
 
+export async function streamAgentReply(
+  messages: readonly AgentTurn[],
+  lang: string,
+  context: AgentContext,
+  handlers: AgentHandlers,
+  signal: AbortSignal
+): Promise<void> {
+  const headers = await authHeaders();
   let res: Response;
   try {
-    res = await fetch(
-      `${import.meta.env.VITE_SUPABASE_URL as string}/functions/v1/ai-agent`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${session.access_token}`,
-          apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string,
-        },
-        body: JSON.stringify({ messages, lang: lang.slice(0, 2) }),
-        signal,
-      }
-    );
+    res = await fetch(functionUrl(), {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        messages,
+        lang: lang.slice(0, 2),
+        context: { plant_id: context.plantId ?? undefined, view: context.view },
+      }),
+      signal,
+    });
   } catch (err) {
     if (signal.aborted) throw err;
     throw new AgentRequestError("busy");
@@ -97,7 +129,14 @@ export async function streamAgentReply(
   let finished = false;
   const handle = (line: string) => {
     if (!line.startsWith("data:")) return;
-    let event: { type?: string; text?: string; name?: string; code?: string };
+    let event: {
+      type?: string;
+      text?: string;
+      name?: string;
+      code?: string;
+      options?: unknown;
+      proposal?: AgentProposal;
+    };
     try {
       event = JSON.parse(line.slice(5).trim());
     } catch {
@@ -106,6 +145,10 @@ export async function streamAgentReply(
     if (event.type === "delta" && event.text) handlers.onDelta(event.text);
     else if (event.type === "tool") {
       handlers.onTool?.(String(event.name).startsWith("set_") ? "write" : "read");
+    } else if (event.type === "options" && Array.isArray(event.options)) {
+      handlers.onOptions?.(event.options.filter((o): o is string => typeof o === "string"));
+    } else if (event.type === "confirm" && event.proposal) {
+      handlers.onConfirm?.(event.proposal);
     } else if (event.type === "done") finished = true;
     else if (event.type === "error") throw new AgentRequestError(asCode(event.code));
   };
@@ -121,4 +164,43 @@ export async function streamAgentReply(
   }
   handle(buffer.trim());
   if (!finished) throw new AgentRequestError("failed");
+}
+
+export type ApproveResult =
+  | {
+      ok: true;
+      unit: string;
+      name: string;
+      from: boolean | number;
+      to: boolean | number;
+      uom?: string;
+    }
+  | { ok: false; error: string };
+
+/**
+ * The user pressed Allow: the function checks the change again with the user's
+ * own login and writes it. No model is involved.
+ */
+export async function approveChange(proposal: AgentProposal): Promise<ApproveResult> {
+  const headers = await authHeaders();
+  let res: Response;
+  try {
+    res = await fetch(functionUrl(), {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        approve: {
+          tool: proposal.tool,
+          device_id: proposal.device_id,
+          name: proposal.name,
+          to: proposal.to,
+        },
+      }),
+    });
+  } catch {
+    throw new AgentRequestError("busy");
+  }
+  const body = (await res.json().catch(() => null)) as ApproveResult | null;
+  if (!body) throw new AgentRequestError("failed");
+  return body;
 }

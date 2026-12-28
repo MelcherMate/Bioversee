@@ -621,7 +621,37 @@
     "errorNotConfigured": "Az ügynök még nincs beállítva.",
     "errorUnavailable": "Az ügynök jelenleg nem érhető el.",
     "errorBusy": "Az ügynök elfoglalt. Próbáld újra egy pillanat múlva.",
-    "errorFailed": "Valami hiba történt. Kérlek, próbáld újra."
+    "errorFailed": "Valami hiba történt. Kérlek, próbáld újra.",
+    "allow": "Engedélyez",
+    "deny": "Elutasít",
+    "denied": "Rendben, nem változtattam semmit.",
+    "done": "Kész. {{unit}}: {{setting}} most {{value}}.",
+    "changeFailed": "Ez a módosítás nem engedélyezett, vagy nem sikerült menteni.",
+    "chooseLabel": "Válassz egyet",
+    "decideLabel": "A módosítás engedélyezése vagy elutasítása",
+    "on": "be",
+    "off": "ki",
+    "proposal": {
+      "pending": "Jóváhagyásra vár",
+      "allowed": "Engedélyezve",
+      "denied": "Elutasítva",
+      "failed": "Nem mentve",
+      "skipped": "Nem alkalmazva"
+    },
+    "settings": {
+      "temperature_setpoint": "Hőmérséklet alapjel",
+      "ph_setpoint": "pH alapjel",
+      "rotor": "Keverő",
+      "aerator": "Levegőztető",
+      "uvIntensity": "UV-intenzitás",
+      "switchJacketPump": "Köpenyszivattyú",
+      "switchDoseControl": "Adagolás",
+      "switchAcidPump": "Savszivattyú",
+      "switchBasePump": "Lúgszivattyú",
+      "switchWarmWaterPump": "Melegvíz-szivattyú",
+      "switchColdWaterPump": "Hidegvíz-szivattyú",
+      "permeatePump": "Permeátszivattyú"
+    }
   },
   "tagging": {
     "eyebrow": "P&ID jelölés",

@@ -10,7 +10,9 @@ import { useTranslation } from "react-i18next";
 import { ArrowUp, CloseOutline, RefreshOutline } from "react-ionicons";
 import {
   AgentRequestError,
+  approveChange,
   streamAgentReply,
+  type AgentProposal,
   type AgentTurn,
 } from "../../../lib/aiAgent";
 import AiAgentIcon from "./AiAgentIcon";
@@ -18,6 +20,8 @@ import "./AiAgentPanel.css";
 
 export const AI_AGENT_PANEL_ID = "cp-ai";
 export const AI_AGENT_TOGGLE_ID = "cp-ai-toggle";
+
+type ProposalState = "pending" | "allowed" | "denied" | "failed" | "skipped";
 
 type Message = {
   id: number;
@@ -27,6 +31,10 @@ type Message = {
   pending?: boolean;
   /** What the agent is doing while the answer has not started. */
   status?: "read" | "write" | null;
+  /** Buttons the agent offers (unit tags and the like). */
+  options?: string[];
+  /** A change the agent proposes, waiting for Allow or Deny. */
+  proposal?: { data: AgentProposal; state: ProposalState };
 };
 
 /** Five lines (14px text, 1.45 line height) plus the input's 7px padding above and below. */
@@ -35,18 +43,24 @@ const INPUT_MAX_PX = 116;
 type AiAgentPanelProps = {
   open: boolean;
   onClose: () => void;
+  /** The plant on screen, so "the bioreactor" means the one in it. */
+  plantId: string | null;
+  view: "dashboard" | "plant_view";
 };
 
 /**
  * AI agent beside the main panel: the conversation, with the input at the
  * bottom. The chat lives in this panel only; nothing is saved yet. The agent
- * itself runs in the `ai-agent` edge function (see lib/aiAgent.ts).
+ * itself runs in the `ai-agent` edge function (see lib/aiAgent.ts). It never
+ * changes anything on its own: a proposed change waits for Allow or Deny under
+ * the input box.
  */
-export default function AiAgentPanel({ open, onClose }: AiAgentPanelProps) {
+export default function AiAgentPanel({ open, onClose, plantId, view }: AiAgentPanelProps) {
   const { t, i18n } = useTranslation();
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
+  const [approving, setApproving] = useState(false);
   const nextId = useRef(1);
   const panelRef = useRef<HTMLElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
@@ -83,6 +97,9 @@ export default function AiAgentPanel({ open, onClose }: AiAgentPanelProps) {
     if (log) log.scrollTo({ top: log.scrollHeight });
   }, [messages]);
 
+  const last = messages[messages.length - 1];
+  const waitingForDecision = !busy && last?.proposal?.state === "pending";
+
   const errorText = (err: unknown): string => {
     if (!(err instanceof AgentRequestError)) return t("aiAgent.errorFailed");
     switch (err.code) {
@@ -102,10 +119,16 @@ export default function AiAgentPanel({ open, onClose }: AiAgentPanelProps) {
     }
   };
 
-  const send = async (event?: FormEvent) => {
-    event?.preventDefault();
-    const text = draft.trim();
-    if (!text || busy) return;
+  const settingLabel = (name: string) => t(`aiAgent.settings.${name}`, { defaultValue: name });
+  const valueLabel = (value: boolean | number | null, uom?: string) => {
+    if (typeof value === "boolean") return t(value ? "aiAgent.on" : "aiAgent.off");
+    if (value === null) return "–";
+    return uom ? `${value} ${uom}` : String(value);
+  };
+
+  const sendText = async (raw: string) => {
+    const text = raw.trim();
+    if (!text || busy || approving) return;
 
     const history: AgentTurn[] = [
       ...messages
@@ -115,7 +138,10 @@ export default function AiAgentPanel({ open, onClose }: AiAgentPanelProps) {
     ];
     const replyId = nextId.current + 1;
     setMessages((list) => [
-      ...list,
+      // A change nobody answered is dropped when the user says something else.
+      ...list.map((m) =>
+        m.proposal?.state === "pending" ? { ...m, proposal: { ...m.proposal, state: "skipped" as const } } : m
+      ),
       { id: nextId.current, role: "user", text },
       { id: replyId, role: "agent", text: "", pending: true, status: null },
     ]);
@@ -132,12 +158,21 @@ export default function AiAgentPanel({ open, onClose }: AiAgentPanelProps) {
       await streamAgentReply(
         history,
         i18n.language,
+        { plantId, view },
         {
           onDelta: (delta) => {
             received = true;
             patch((m) => ({ ...m, text: m.text + delta, status: null }));
           },
           onTool: (kind) => patch((m) => ({ ...m, status: kind })),
+          onOptions: (options) => {
+            received = true;
+            patch((m) => ({ ...m, options, status: null }));
+          },
+          onConfirm: (data) => {
+            received = true;
+            patch((m) => ({ ...m, proposal: { data, state: "pending" }, status: null }));
+          },
         },
         abort.signal
       );
@@ -148,14 +183,62 @@ export default function AiAgentPanel({ open, onClose }: AiAgentPanelProps) {
       const message = errorText(err);
       setMessages((list) => {
         const reply = list.find((m) => m.id === replyId);
-        const kept = reply?.text
-          ? list.map((m) => (m.id === replyId ? { ...m, pending: false, status: null } : m))
-          : list.filter((m) => m.id !== replyId);
+        const kept =
+          reply?.text || reply?.options || reply?.proposal
+            ? list.map((m) => (m.id === replyId ? { ...m, pending: false, status: null } : m))
+            : list.filter((m) => m.id !== replyId);
         return [...kept, { id: nextId.current++, role: "error", text: message }];
       });
     } finally {
       if (abortRef.current === abort) abortRef.current = null;
       setBusy(false);
+    }
+  };
+
+  const send = (event?: FormEvent) => {
+    event?.preventDefault();
+    void sendText(draft);
+  };
+
+  const say = (role: "agent" | "error", text: string) =>
+    setMessages((list) => [...list, { id: nextId.current++, role, text }]);
+
+  /** Allow or Deny under the input box. Allow writes the change, checked again by the server. */
+  const decide = async (allow: boolean) => {
+    if (!last?.proposal || last.proposal.state !== "pending" || approving) return;
+    const id = last.id;
+    const proposal = last.proposal.data;
+    const setState = (state: ProposalState) =>
+      setMessages((list) =>
+        list.map((m) => (m.id === id && m.proposal ? { ...m, proposal: { ...m.proposal, state } } : m))
+      );
+    if (!allow) {
+      setState("denied");
+      say("agent", t("aiAgent.denied"));
+      return;
+    }
+    setApproving(true);
+    try {
+      const result = await approveChange(proposal);
+      if (result.ok) {
+        setState("allowed");
+        say(
+          "agent",
+          t("aiAgent.done", {
+            unit: result.unit,
+            setting: settingLabel(result.name),
+            value: valueLabel(result.to, result.uom),
+          })
+        );
+      } else {
+        setState("failed");
+        say("error", t("aiAgent.changeFailed"));
+      }
+    } catch (err) {
+      setState("failed");
+      say("error", errorText(err));
+    } finally {
+      setApproving(false);
     }
   };
 
@@ -165,6 +248,7 @@ export default function AiAgentPanel({ open, onClose }: AiAgentPanelProps) {
     abortRef.current = null;
     setMessages([]);
     setBusy(false);
+    setApproving(false);
     inputRef.current?.focus({ preventScroll: true });
   };
 
@@ -172,12 +256,12 @@ export default function AiAgentPanel({ open, onClose }: AiAgentPanelProps) {
   const onInputKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
-      void send();
+      void sendText(draft);
     }
   };
 
-  const bubble = (message: Message) => {
-    const waiting = message.pending && !message.text;
+  const bubble = (message: Message, isLast: boolean) => {
+    const waiting = message.pending && !message.text && !message.options && !message.proposal;
     const body = waiting
       ? t(
           message.status === "write"
@@ -187,19 +271,49 @@ export default function AiAgentPanel({ open, onClose }: AiAgentPanelProps) {
               : "aiAgent.statusThinking"
         )
       : message.text;
+    const asUser = message.role === "user";
+    const proposal = message.proposal;
+    const showOptions = Boolean(message.options?.length) && isLast && !busy && !approving;
     return (
-      <div key={message.id} className={`cp-ai__row cp-ai__row--${message.role === "user" ? "user" : "agent"}`}>
-        {message.role === "user" ? null : (
-          <span className="cp-ai__avatar">
-            <AiAgentIcon size={20} />
-          </span>
-        )}
-        <div
-          className={`cp-ai__msg cp-ai__msg--${message.role}${waiting ? " is-waiting" : ""}`}
-          role={message.role === "error" ? "alert" : undefined}
-        >
-          {body}
-        </div>
+      <div key={message.id} className="cp-ai__block">
+        {body ? (
+          <div className={`cp-ai__row cp-ai__row--${asUser ? "user" : "agent"}`}>
+            {asUser ? null : (
+              <span className="cp-ai__avatar">
+                <AiAgentIcon size={20} />
+              </span>
+            )}
+            <div
+              className={`cp-ai__msg cp-ai__msg--${message.role}${waiting ? " is-waiting" : ""}`}
+              role={message.role === "error" ? "alert" : undefined}
+            >
+              {body}
+            </div>
+          </div>
+        ) : null}
+        {proposal ? (
+          <div className={`cp-ai__proposal is-${proposal.state}`}>
+            <div className="cp-ai__proposal-main">
+              <span className="cp-ai__proposal-unit">{proposal.data.unit}</span>
+              <span className="cp-ai__proposal-setting">{settingLabel(proposal.data.name)}</span>
+            </div>
+            <div className="cp-ai__proposal-change">
+              <span>{valueLabel(proposal.data.from, proposal.data.uom)}</span>
+              <span aria-hidden="true">→</span>
+              <strong>{valueLabel(proposal.data.to, proposal.data.uom)}</strong>
+            </div>
+            <div className="cp-ai__proposal-state">{t(`aiAgent.proposal.${proposal.state}`)}</div>
+          </div>
+        ) : null}
+        {showOptions ? (
+          <div className="cp-ai__options" role="group" aria-label={t("aiAgent.chooseLabel")}>
+            {message.options!.map((option) => (
+              <button key={option} type="button" className="cp-ai__option" onClick={() => void sendText(option)}>
+                {option}
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
     );
   };
@@ -244,8 +358,8 @@ export default function AiAgentPanel({ open, onClose }: AiAgentPanelProps) {
         </header>
 
         <div ref={logRef} className="cp-ai__log" role="log" aria-live="polite">
-          {bubble({ id: 0, role: "agent", text: t("aiAgent.greeting") })}
-          {messages.map(bubble)}
+          {bubble({ id: 0, role: "agent", text: t("aiAgent.greeting") }, false)}
+          {messages.map((m, i) => bubble(m, i === messages.length - 1))}
         </div>
 
         <form className="cp-ai__composer" onSubmit={send}>
@@ -263,13 +377,28 @@ export default function AiAgentPanel({ open, onClose }: AiAgentPanelProps) {
             <button
               type="submit"
               className="cp-ai__send"
-              disabled={!draft.trim() || busy}
+              disabled={!draft.trim() || busy || approving}
               aria-label={t("aiAgent.send")}
               title={t("aiAgent.send")}
             >
               <ArrowUp color="currentColor" width="18px" height="18px" />
             </button>
           </div>
+          {waitingForDecision ? (
+            <div className="cp-ai__decide" role="group" aria-label={t("aiAgent.decideLabel")}>
+              <button type="button" className="cp-ai__decide-btn" disabled={approving} onClick={() => void decide(false)}>
+                {t("aiAgent.deny")}
+              </button>
+              <button
+                type="button"
+                className="cp-ai__decide-btn cp-ai__decide-btn--allow"
+                disabled={approving}
+                onClick={() => void decide(true)}
+              >
+                {t("aiAgent.allow")}
+              </button>
+            </div>
+          ) : null}
         </form>
       </div>
     </aside>

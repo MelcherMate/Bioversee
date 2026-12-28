@@ -168,6 +168,148 @@
   padding: 16px;
 }
 
+/* One message with what hangs under it: a change to allow, buttons to pick from. */
+.cp-ai__block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Aligned with the bubble, not with the little octopus badge in front of it. */
+.cp-ai__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: 36px;
+}
+
+.cp-ai__option {
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--bv-accent-border);
+  border-radius: 16px;
+  background: var(--bv-accent-soft);
+  color: var(--bv-accent-hover);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+  transition:
+    background 0.18s var(--bv-ease, ease),
+    border-color 0.18s var(--bv-ease, ease);
+}
+
+.cp-ai__option:hover {
+  background: var(--bv-accent-muted);
+}
+
+.cp-ai__proposal {
+  display: grid;
+  gap: 4px;
+  max-width: 85%;
+  margin-left: 36px;
+  padding: 10px 12px;
+  border: 1px solid var(--bv-line);
+  border-radius: 14px;
+  background: var(--bv-card);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.cp-ai__proposal.is-pending {
+  border-color: var(--bv-accent-border);
+}
+
+.cp-ai__proposal-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+
+.cp-ai__proposal-unit {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 700;
+  color: var(--bv-text);
+}
+
+.cp-ai__proposal-setting,
+.cp-ai__proposal-change {
+  color: var(--bv-text-secondary);
+}
+
+.cp-ai__proposal-change {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.cp-ai__proposal-change strong {
+  color: var(--bv-text);
+  font-weight: 700;
+}
+
+.cp-ai__proposal-state {
+  font-size: 12px;
+  color: var(--bv-text-tertiary);
+}
+
+.cp-ai__proposal.is-allowed .cp-ai__proposal-state {
+  color: var(--bv-success);
+}
+
+.cp-ai__proposal.is-failed .cp-ai__proposal-state {
+  color: var(--bv-danger);
+}
+
+.cp-ai__proposal.is-denied,
+.cp-ai__proposal.is-skipped {
+  opacity: 0.65;
+}
+
+/* Allow and Deny under the input box. */
+.cp-ai__decide {
+  display: flex;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.cp-ai__decide-btn {
+  flex: 1 1 0;
+  height: 36px;
+  border: none;
+  border-radius: 12px;
+  background: var(--bv-fill);
+  color: var(--bv-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+  transition:
+    background 0.18s var(--bv-ease, ease),
+    color 0.18s var(--bv-ease, ease);
+}
+
+.cp-ai__decide-btn:hover:not(:disabled) {
+  background: var(--bv-accent-soft);
+  color: var(--bv-accent-hover);
+}
+
+.cp-ai__decide-btn--allow {
+  background: var(--bv-accent);
+  color: #fff;
+}
+
+.cp-ai__decide-btn--allow:hover:not(:disabled) {
+  background: var(--bv-accent-hover);
+  color: #fff;
+}
+
+.cp-ai__decide-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 /* The agent's picture sits at the foot of its bubble. */
 .cp-ai__row {
   display: flex;

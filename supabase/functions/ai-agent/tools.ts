@@ -24,9 +24,29 @@ export interface AgentDb {
   rpc(fn: string, args?: Json): PromiseLike<QueryResult>;
 }
 
+/** What the agent shows the user besides text: buttons to pick from, or a change to allow or deny. */
+export type UiEvent = { type: "options"; options: string[] } | { type: "confirm"; proposal: Proposal };
+
+/** A change the agent proposes. Nothing is written until the user presses Allow. */
+export interface Proposal {
+  tool: "set_switch" | "set_slider";
+  device_id: string;
+  /** Tag of the unit (or its name), for display. */
+  unit: string;
+  name: string;
+  to: boolean | number;
+  from: boolean | number | null;
+  uom?: string;
+}
+
 export interface ToolContext {
   db: AgentDb;
   userId: string;
+  /** The plant the user is looking at; units there win when a tag exists twice. */
+  plantId?: string;
+  emit?: (event: UiEvent) => void;
+  /** Set once a change was proposed in this question: one at a time. */
+  proposed?: boolean;
 }
 
 export interface ToolDefinition {
@@ -44,6 +64,16 @@ export const SLIDER_LIMITS: Readonly<Record<string, { min: number; max: number; 
   uvIntensity: { min: 0, max: 100, unit: "%" },
   temperature_setpoint: { min: 15, max: 50, unit: "°C" },
   ph_setpoint: { min: 4, max: 10, unit: "pH" },
+};
+
+/** Every unit tool takes the unit's tag; the id is optional. Tags survive a conversation, ids do not. */
+const UNIT_PROPS: Json = {
+  unit: {
+    type: "string",
+    description:
+      "Tag of the unit, for example 101-BR-101A (its name works too). Use the tag the user gave or list_devices showed.",
+  },
+  device_id: { type: "string", description: "Unit id from list_devices (optional; the tag is enough)." },
 };
 
 const object = (properties: Json, required: string[] = []): Json => ({
@@ -77,7 +107,7 @@ export const TOOLS: ToolDefinition[] = [
       name: "get_device_state",
       description:
         "Latest sensor readings, switch states and slider values of one unit. Use it to answer questions about what a unit is doing now, and to find the exact switch and slider names before changing one.",
-      parameters: object({ device_id: { type: "string", description: "Unit id from list_devices." } }, ["device_id"]),
+      parameters: object(UNIT_PROPS),
     },
   },
   {
@@ -85,7 +115,7 @@ export const TOOLS: ToolDefinition[] = [
     function: {
       name: "get_device_config",
       description: "Settings of one unit (geometry, ports, piping, controller platform and similar), without the wiring plan.",
-      parameters: object({ device_id: { type: "string", description: "Unit id from list_devices." } }, ["device_id"]),
+      parameters: object(UNIT_PROPS),
     },
   },
   {
@@ -94,7 +124,7 @@ export const TOOLS: ToolDefinition[] = [
       name: "get_wiring_plan",
       description:
         "The wiring plan saved on a unit that has a PLC (which signal goes to which module and terminal). Use it for wiring questions about this plant.",
-      parameters: object({ device_id: { type: "string", description: "Unit id of the unit with the controller." } }, ["device_id"]),
+      parameters: object(UNIT_PROPS),
     },
   },
   {
@@ -110,15 +140,14 @@ export const TOOLS: ToolDefinition[] = [
     function: {
       name: "set_switch",
       description:
-        "Switch an actuator on or off (for example a pump). Only after the user said yes to exactly this change; then pass confirmed=true. Only works for operators and above.",
+        "Propose switching an actuator on or off (for example a pump). Nothing changes yet: the user sees Allow and Deny buttons and decides. Only works for operators and above. Afterwards say in one short sentence what you propose, then stop.",
       parameters: object(
         {
-          device_id: { type: "string", description: "Unit id." },
+          ...UNIT_PROPS,
           name: { type: "string", description: "Switch name exactly as listed by get_device_state." },
           on: { type: "boolean", description: "true = on, false = off." },
-          confirmed: { type: "boolean", description: "true only after the user confirmed this change." },
         },
-        ["device_id", "name", "on", "confirmed"],
+        ["name", "on"],
       ),
     },
   },
@@ -126,17 +155,28 @@ export const TOOLS: ToolDefinition[] = [
     type: "function",
     function: {
       name: "set_slider",
-      description: `Move a setpoint or speed slider of a unit. Allowed names: ${Object.entries(SLIDER_LIMITS)
+      description: `Propose moving a setpoint or speed slider of a unit. Nothing changes yet: the user sees Allow and Deny buttons and decides. Allowed names: ${Object.entries(SLIDER_LIMITS)
         .map(([name, l]) => `${name} (${l.min}-${l.max} ${l.unit})`)
-        .join(", ")}. Only after the user said yes to exactly this change; then pass confirmed=true. Only works for operators and above.`,
+        .join(", ")}. Only works for operators and above. Afterwards say in one short sentence what you propose, then stop.`,
       parameters: object(
         {
-          device_id: { type: "string", description: "Unit id." },
+          ...UNIT_PROPS,
           name: { type: "string", description: "Slider name." },
           value: { type: "number", description: "New value in the unit shown above." },
-          confirmed: { type: "boolean", description: "true only after the user confirmed this change." },
         },
-        ["device_id", "name", "value", "confirmed"],
+        ["name", "value"],
+      ),
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "offer_options",
+      description:
+        "Show the user buttons to pick from, for example the tags of the units that fit, when it is unclear what they mean. Short labels (at most 8). Afterwards stop and wait: the chosen label comes back as the user's next message.",
+      parameters: object(
+        { options: { type: "array", items: { type: "string" }, maxItems: 8, description: "Button labels, for example unit tags." } },
+        ["options"],
       ),
     },
   },
@@ -183,6 +223,43 @@ async function loadUnit(ctx: ToolContext, id: unknown): Promise<{ unit: Json; ro
     await ctx.db.from("device_members").select("role").eq("device_id", id).eq("user_id", ctx.userId).limit(1),
   );
   return { unit, role: text(mine[0]?.role) || "viewer" };
+}
+
+const normalise = (value: string): string => value.trim().toUpperCase().replace(/\s+/g, "");
+
+/**
+ * The unit a tool call means: by id when the id is valid and visible, otherwise by
+ * tag or name. Tags are what the user says and what stays in the chat; ids are not
+ * kept between questions, so the model often has none.
+ */
+async function findUnit(ctx: ToolContext, args: Json): Promise<{ unit: Json; role: string } | { error: string }> {
+  if (typeof args.device_id === "string" && UUID.test(args.device_id)) {
+    const byId = await loadUnit(ctx, args.device_id);
+    if (byId) return byId;
+  }
+  const query = typeof args.unit === "string" ? args.unit : typeof args.device_id === "string" ? args.device_id : "";
+  const want = normalise(query);
+  if (!want) return { error: `${NO_UNIT.error} Pass the unit's tag, for example 101-BR-101A.` };
+
+  const devices = rows(await ctx.db.from("devices").select("id, name, type, plant_id, config").limit(500));
+  const label = (d: Json) => ({ tag: tagOf(asObject(d.config)) || undefined, name: d.name, type: d.type, plant_id: d.plant_id });
+  const exact = devices.filter((d) => normalise(tagOf(asObject(d.config))) === want || normalise(text(d.name)) === want);
+  let hits = exact;
+  if (!hits.length && want.length >= 3) {
+    hits = devices.filter((d) => normalise(tagOf(asObject(d.config))).includes(want) || normalise(text(d.name)).includes(want));
+  }
+  if (!hits.length) {
+    return { error: `${NO_UNIT.error} No unit with the tag or name "${query}". Use list_devices to see the user's units.` };
+  }
+  if (hits.length > 1 && ctx.plantId) {
+    const here = hits.filter((d) => d.plant_id === ctx.plantId);
+    if (here.length) hits = here;
+  }
+  if (hits.length > 1) {
+    return { error: `More than one unit matches "${query}". Ask the user which one.`, candidates: hits.slice(0, 8).map(label) } as { error: string };
+  }
+  const found = await loadUnit(ctx, text(hits[0]!.id));
+  return found ?? { error: NO_UNIT.error };
 }
 
 /** Newest row per name; `list` is ordered newest first. */
@@ -241,8 +318,8 @@ async function listDevices(args: Json, ctx: ToolContext): Promise<unknown> {
 }
 
 async function getDeviceState(args: Json, ctx: ToolContext): Promise<unknown> {
-  const loaded = await loadUnit(ctx, args.device_id);
-  if (!loaded) return NO_UNIT;
+  const loaded = await findUnit(ctx, args);
+  if ("error" in loaded) return loaded;
   const id = text(loaded.unit.id);
   const recent = (table: string, column: string) =>
     ctx.db.from(table).select(`name, ${column}, created_at`).eq("device_id", id).order("created_at", { ascending: false }).limit(300);
@@ -261,16 +338,16 @@ async function getDeviceState(args: Json, ctx: ToolContext): Promise<unknown> {
 }
 
 async function getDeviceConfig(args: Json, ctx: ToolContext): Promise<unknown> {
-  const loaded = await loadUnit(ctx, args.device_id);
-  if (!loaded) return NO_UNIT;
+  const loaded = await findUnit(ctx, args);
+  if ("error" in loaded) return loaded;
   const { plc_plan: _plan, ...config } = asObject(loaded.unit.config);
   const limited = limitText(config, 6000);
   return { unit: { id: loaded.unit.id, name: loaded.unit.name, type: loaded.unit.type }, config_json: limited.text, truncated: limited.truncated };
 }
 
 async function getWiringPlan(args: Json, ctx: ToolContext): Promise<unknown> {
-  const loaded = await loadUnit(ctx, args.device_id);
-  if (!loaded) return NO_UNIT;
+  const loaded = await findUnit(ctx, args);
+  if ("error" in loaded) return loaded;
   const plan = asObject(loaded.unit.config).plc_plan;
   if (!plan) return { error: "No wiring plan is saved on this unit. The plan lives on the unit that has the PLC." };
   const limited = limitText(plan, 10000);
@@ -294,19 +371,6 @@ async function listAlarms(args: Json, ctx: ToolContext): Promise<unknown> {
   };
 }
 
-/** Shared checks of set_switch and set_slider; returns the unit or an error to hand back. */
-async function writableUnit(args: Json, ctx: ToolContext): Promise<{ unit: Json; role: string } | { error: string }> {
-  if (args.confirmed !== true) {
-    return { error: "Not confirmed. Tell the user exactly what you will change and ask for a yes first." };
-  }
-  const loaded = await loadUnit(ctx, args.device_id);
-  if (!loaded) return NO_UNIT;
-  if (!OPERATE_ROLES.has(loaded.role)) {
-    return { error: `The user is only a ${loaded.role} on this unit, so nothing can be changed here. Operators, admins and owners can.` };
-  }
-  return loaded;
-}
-
 async function lastState(ctx: ToolContext, table: string, deviceId: string, name: string): Promise<Json | null> {
   const found = rows(
     await ctx.db.from(table).select("state").eq("device_id", deviceId).eq("name", name).order("created_at", { ascending: false }).limit(1),
@@ -322,38 +386,90 @@ async function logAction(ctx: ToolContext, detail: Json): Promise<void> {
   }
 }
 
-async function setSwitch(args: Json, ctx: ToolContext): Promise<unknown> {
-  const checked = await writableUnit(args, ctx);
-  if ("error" in checked) return checked;
-  const name = text(args.name);
-  if (typeof args.on !== "boolean") return { error: "on must be true or false." };
-  const id = text(checked.unit.id);
-  const before = await lastState(ctx, "actuator_switches", id, name);
-  if (!before) return { error: `This unit has no switch called "${name}". Read the unit with get_device_state for the real names.` };
-  const written = await ctx.db.from("actuator_switches").insert({ device_id: id, name, state: args.on, user_id: ctx.userId });
-  if (written.error) return { error: "The change was not allowed or could not be saved." };
-  await logAction(ctx, { tool: "set_switch", device_id: id, name, from: before.state, to: args.on });
-  return { ok: true, unit: checked.unit.name, switch: name, was: before.state, now: args.on };
-}
-
-async function setSlider(args: Json, ctx: ToolContext): Promise<unknown> {
-  const checked = await writableUnit(args, ctx);
-  if ("error" in checked) return checked;
-  const name = text(args.name);
+/** What a change needs: operator rights, a switch or slider that exists, and a value in range. */
+async function checkChange(
+  ctx: ToolContext,
+  loaded: { unit: Json; role: string },
+  tool: "set_switch" | "set_slider",
+  name: string,
+  to: unknown,
+): Promise<{ from: boolean | number; uom?: string } | { error: string }> {
+  if (!OPERATE_ROLES.has(loaded.role)) {
+    return { error: `The user is only a ${loaded.role} on this unit, so nothing can be changed here. Operators, admins and owners can.` };
+  }
+  const id = text(loaded.unit.id);
+  if (tool === "set_switch") {
+    if (typeof to !== "boolean") return { error: "on must be true or false." };
+    const before = await lastState(ctx, "actuator_switches", id, name);
+    if (!before) return { error: `This unit has no switch called "${name}". Read the unit with get_device_state for the real names.` };
+    return { from: Boolean(before.state) };
+  }
   const limits = SLIDER_LIMITS[name];
   if (!limits) return { error: `"${name}" cannot be changed by the agent. Allowed: ${Object.keys(SLIDER_LIMITS).join(", ")}.` };
-  const value = args.value;
-  if (typeof value !== "number" || !Number.isFinite(value)) return { error: "value must be a number." };
-  if (value < limits.min || value > limits.max) {
-    return { error: `${name} must be between ${limits.min} and ${limits.max} ${limits.unit}.` };
-  }
-  const id = text(checked.unit.id);
+  if (typeof to !== "number" || !Number.isFinite(to)) return { error: "value must be a number." };
+  if (to < limits.min || to > limits.max) return { error: `${name} must be between ${limits.min} and ${limits.max} ${limits.unit}.` };
   const before = await lastState(ctx, "actuator_sliders", id, name);
   if (!before) return { error: `This unit has no slider called "${name}". Read the unit with get_device_state for the real names.` };
-  const written = await ctx.db.from("actuator_sliders").insert({ device_id: id, name, state: value, user_id: ctx.userId });
-  if (written.error) return { error: "The change was not allowed or could not be saved." };
-  await logAction(ctx, { tool: "set_slider", device_id: id, name, from: before.state, to: value });
-  return { ok: true, unit: checked.unit.name, slider: name, unit_of_measure: limits.unit, was: before.state, now: value };
+  return { from: Number(before.state), uom: limits.unit };
+}
+
+/** set_switch / set_slider: checks the change and hands it to the user. Nothing is written here. */
+async function proposeChange(tool: "set_switch" | "set_slider", args: Json, ctx: ToolContext): Promise<unknown> {
+  if (ctx.proposed) return { error: "One change at a time. The user has to answer the first one before you propose another." };
+  const loaded = await findUnit(ctx, args);
+  if ("error" in loaded) return loaded;
+  const name = text(args.name);
+  const to = tool === "set_switch" ? args.on : args.value;
+  const checked = await checkChange(ctx, loaded, tool, name, to);
+  if ("error" in checked) return checked;
+  const proposal: Proposal = {
+    tool,
+    device_id: text(loaded.unit.id),
+    unit: tagOf(asObject(loaded.unit.config)) || text(loaded.unit.name),
+    name,
+    to: to as boolean | number,
+    from: checked.from,
+    ...(checked.uom ? { uom: checked.uom } : {}),
+  };
+  ctx.proposed = true;
+  ctx.emit?.({ type: "confirm", proposal });
+  return {
+    status: "waiting_for_the_user",
+    note: "The user now sees Allow and Deny buttons. Nothing has changed yet. Say in one short sentence what you propose (unit, setting, from, to) and stop. Do not say it is done.",
+    proposal: { unit: proposal.unit, name, from: proposal.from, to: proposal.to },
+  };
+}
+
+/**
+ * The user pressed Allow. Everything is checked again with the user's own login (the
+ * role, the limits, the current value), so a forged request can do no more than the
+ * user could do anyway.
+ */
+export async function applyProposal(raw: unknown, ctx: ToolContext): Promise<Json> {
+  const p = asObject(raw);
+  const tool = p.tool;
+  if ((tool !== "set_switch" && tool !== "set_slider") || typeof p.device_id !== "string" || typeof p.name !== "string") {
+    return { ok: false, error: "bad_request" };
+  }
+  const loaded = await loadUnit(ctx, p.device_id);
+  if (!loaded) return { ok: false, error: NO_UNIT.error };
+  const checked = await checkChange(ctx, loaded, tool, p.name, p.to);
+  if ("error" in checked) return { ok: false, error: checked.error };
+  const table = tool === "set_switch" ? "actuator_switches" : "actuator_sliders";
+  const id = text(loaded.unit.id);
+  const written = await ctx.db.from(table).insert({ device_id: id, name: p.name, state: p.to, user_id: ctx.userId });
+  if (written.error) return { ok: false, error: "The change was not allowed or could not be saved." };
+  const unit = tagOf(asObject(loaded.unit.config)) || text(loaded.unit.name);
+  await logAction(ctx, { tool, device_id: id, name: p.name, from: checked.from, to: p.to });
+  return { ok: true, tool, unit, name: p.name, from: checked.from, to: p.to, ...(checked.uom ? { uom: checked.uom } : {}) };
+}
+
+function offerOptions(args: Json, ctx: ToolContext): unknown {
+  const raw = Array.isArray(args.options) ? args.options : [];
+  const options = [...new Set(raw.filter((o): o is string => typeof o === "string").map((o) => o.trim().slice(0, 60)).filter(Boolean))].slice(0, 8);
+  if (options.length < 2) return { error: "Give at least two options." };
+  ctx.emit?.({ type: "options", options });
+  return { status: "shown", note: "The user sees the options as buttons. Stop now and wait for their choice." };
 }
 
 export async function runTool(name: string, args: Json, ctx: ToolContext): Promise<unknown> {
@@ -372,9 +488,10 @@ export async function runTool(name: string, args: Json, ctx: ToolContext): Promi
       case "list_alarms":
         return await listAlarms(args, ctx);
       case "set_switch":
-        return await setSwitch(args, ctx);
       case "set_slider":
-        return await setSlider(args, ctx);
+        return await proposeChange(name, args, ctx);
+      case "offer_options":
+        return offerOptions(args, ctx);
       default:
         return { error: `Unknown tool ${name}.` };
     }

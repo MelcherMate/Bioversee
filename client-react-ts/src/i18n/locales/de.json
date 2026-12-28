@@ -621,7 +621,37 @@
     "errorNotConfigured": "Der Agent ist noch nicht eingerichtet.",
     "errorUnavailable": "Der Agent ist gerade nicht verfügbar.",
     "errorBusy": "Der Agent ist ausgelastet. Versuchen Sie es gleich noch einmal.",
-    "errorFailed": "Etwas ist schiefgelaufen. Bitte versuchen Sie es erneut."
+    "errorFailed": "Etwas ist schiefgelaufen. Bitte versuchen Sie es erneut.",
+    "allow": "Zulassen",
+    "deny": "Ablehnen",
+    "denied": "In Ordnung, ich habe nichts geändert.",
+    "done": "Erledigt. {{unit}}: {{setting}} ist jetzt {{value}}.",
+    "changeFailed": "Diese Änderung war nicht erlaubt oder konnte nicht gespeichert werden.",
+    "chooseLabel": "Eine Auswahl treffen",
+    "decideLabel": "Änderung zulassen oder ablehnen",
+    "on": "an",
+    "off": "aus",
+    "proposal": {
+      "pending": "Wartet auf Ihr OK",
+      "allowed": "Zugelassen",
+      "denied": "Abgelehnt",
+      "failed": "Nicht gespeichert",
+      "skipped": "Nicht angewendet"
+    },
+    "settings": {
+      "temperature_setpoint": "Temperatur-Sollwert",
+      "ph_setpoint": "pH-Sollwert",
+      "rotor": "Mischer",
+      "aerator": "Belüfter",
+      "uvIntensity": "UV-Intensität",
+      "switchJacketPump": "Mantelpumpe",
+      "switchDoseControl": "Dosierung",
+      "switchAcidPump": "Säurepumpe",
+      "switchBasePump": "Laugenpumpe",
+      "switchWarmWaterPump": "Warmwasserpumpe",
+      "switchColdWaterPump": "Kaltwasserpumpe",
+      "permeatePump": "Permeatpumpe"
+    }
   },
   "tagging": {
     "eyebrow": "R&I-Beschriftung",

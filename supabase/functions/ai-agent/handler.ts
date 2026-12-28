@@ -3,10 +3,12 @@
 // The answer is streamed to the browser as server-sent events:
 //   { type: "delta", text }   a piece of the answer
 //   { type: "tool", name }    the agent is reading or changing something
+//   { type: "options", options }   buttons for the user to pick from
+//   { type: "confirm", proposal }   a change waiting for Allow or Deny
 //   { type: "done" }          finished
 //   { type: "error", code }   "unavailable" | "busy" | "failed"
-import { systemPrompt } from "./prompt.ts";
-import { runTool, TOOLS, type AgentDb, type Json } from "./tools.ts";
+import { systemPrompt, type Screen } from "./prompt.ts";
+import { applyProposal, runTool, TOOLS, type AgentDb, type Json, type ToolContext } from "./tools.ts";
 
 export type { AgentDb } from "./tools.ts";
 
@@ -28,6 +30,7 @@ const MAX_TOOL_CALLS = 14;
 const MAX_HISTORY_MESSAGES = 20;
 const MAX_MESSAGE_CHARS = 4000;
 const MAX_TOOL_RESULT_CHARS = 12000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type ChatMessage = { role: "user" | "assistant"; content: string };
 type ToolCall = { id: string; name: string; arguments: string };
@@ -171,13 +174,36 @@ async function mistralTurn(
   return { content, toolCalls };
 }
 
+/** The plant the user is looking at, checked against the plants they really belong to. */
+async function readScreen(context: unknown, deps: AgentDeps): Promise<Screen | undefined> {
+  const c = context as { plant_id?: unknown; view?: unknown } | null;
+  if (!c || typeof c.plant_id !== "string" || !UUID.test(c.plant_id)) return undefined;
+  const result = await deps.db.rpc("list_my_plants");
+  const plants = Array.isArray(result.data) ? (result.data as Json[]) : [];
+  const plant = plants.find((p) => p.id === c.plant_id);
+  if (!plant) return undefined;
+  return {
+    plantId: c.plant_id,
+    plantName: String(plant.name ?? "").slice(0, 80),
+    role: String(plant.role ?? "viewer"),
+    view: c.view === "plant_view" ? "plant_view" : "dashboard",
+  };
+}
+
 export async function handleChat(req: Request, deps: AgentDeps, cors: Record<string, string>): Promise<Response> {
-  let body: { messages?: unknown; lang?: unknown };
+  let body: { messages?: unknown; lang?: unknown; context?: unknown; approve?: unknown };
   try {
     body = await req.json();
   } catch {
     return json({ error: "bad_request" }, 400, cors);
   }
+
+  // The user pressed Allow on a change the agent proposed: no model, no message from the budget.
+  if (body.approve !== undefined) {
+    const result = await applyProposal(body.approve, { db: deps.db, userId: deps.userId });
+    return json(result, result.error === "bad_request" ? 400 : 200, cors);
+  }
+
   const history = cleanHistory(body.messages);
   if (!history) return json({ error: "bad_request" }, 400, cors);
   const lang = typeof body.lang === "string" ? body.lang.slice(0, 5).toLowerCase() : "en";
@@ -195,6 +221,7 @@ export async function handleChat(req: Request, deps: AgentDeps, cors: Record<str
     return json({ error: "rate_limited", limit: taken.limit, retry_after: taken.retry_after }, 429, cors);
   }
 
+  const screen = await readScreen(body.context, deps).catch(() => undefined);
   const encoder = new TextEncoder();
   const abort = new AbortController();
   const stream = new ReadableStream<Uint8Array>({
@@ -207,9 +234,16 @@ export async function handleChat(req: Request, deps: AgentDeps, cors: Record<str
         }
       };
       const messages: MistralMessage[] = [
-        { role: "system", content: systemPrompt(lang, (deps.now ?? (() => new Date()))()) },
+        { role: "system", content: systemPrompt(lang, (deps.now ?? (() => new Date()))(), screen) },
+
         ...history,
       ];
+      const toolContext: ToolContext = {
+        db: deps.db,
+        userId: deps.userId,
+        plantId: screen?.plantId,
+        emit: (event) => send(event),
+      };
       try {
         let toolCallsUsed = 0;
         let breakBeforeText = false;
@@ -238,7 +272,7 @@ export async function handleChat(req: Request, deps: AgentDeps, cors: Record<str
             const result =
               ++toolCallsUsed > MAX_TOOL_CALLS
                 ? { error: "Too many tool calls for one question. Answer with what you have." }
-                : await runTool(call.name, parseArguments(call.arguments), { db: deps.db, userId: deps.userId });
+                : await runTool(call.name, parseArguments(call.arguments), toolContext);
             messages.push({
               role: "tool",
               tool_call_id: call.id,

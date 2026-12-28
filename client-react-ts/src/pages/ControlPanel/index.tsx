@@ -179,7 +179,12 @@ export default function ControlPanel({ user }: ControlPanelProps) {
             </div>
           </section>
 
-          <AiAgentPanel open={agentOpen} onClose={() => setAgentOpen(false)} />
+          <AiAgentPanel
+            open={agentOpen}
+            onClose={() => setAgentOpen(false)}
+            plantId={activePlantId}
+            view={tab === "blueprint" ? "plant_view" : "dashboard"}
+          />
         </div>
       </div>
 
