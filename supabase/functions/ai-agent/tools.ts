@@ -313,7 +313,9 @@ export async function findUnit(ctx: ToolContext, args: Json): Promise<{ unit: Js
 
   const devices = rows(await ctx.db.from("devices").select("id, name, type, plant_id, config").limit(500));
   const label = (d: Json) => ({ tag: tagOf(asObject(d.config)) || undefined, name: d.name, type: d.type, plant_id: d.plant_id });
-  const exact = devices.filter((d) => normalise(tagOf(asObject(d.config))) === want || normalise(text(d.name)) === want);
+  // A PLC is called by its own tag (101-PLC-101A); it belongs to the unit that carries it.
+  const plcOf = (d: Json) => normalise(text(asObject(asObject(d.config).controller).unit_id));
+  const exact = devices.filter((d) => normalise(tagOf(asObject(d.config))) === want || normalise(text(d.name)) === want || plcOf(d) === want);
   let hits = exact;
   if (!hits.length && want.length >= 3) {
     hits = devices.filter((d) => normalise(tagOf(asObject(d.config))).includes(want) || normalise(text(d.name)).includes(want));
