@@ -52,8 +52,8 @@ type AiAgentPanelProps = {
  * AI agent beside the main panel: the conversation, with the input at the
  * bottom. The chat lives in this panel only; nothing is saved yet. The agent
  * itself runs in the `ai-agent` edge function (see lib/aiAgent.ts). It never
- * changes anything on its own: a proposed change waits for Allow or Deny under
- * the input box.
+ * changes anything on its own: a proposed change waits for Allow or Deny, as two
+ * buttons under the agent's message.
  */
 export default function AiAgentPanel({ open, onClose, plantId, view }: AiAgentPanelProps) {
   const { t, i18n } = useTranslation();
@@ -98,7 +98,6 @@ export default function AiAgentPanel({ open, onClose, plantId, view }: AiAgentPa
   }, [messages]);
 
   const last = messages[messages.length - 1];
-  const waitingForDecision = !busy && last?.proposal?.state === "pending";
 
   const errorText = (err: unknown): string => {
     if (!(err instanceof AgentRequestError)) return t("aiAgent.errorFailed");
@@ -274,6 +273,7 @@ export default function AiAgentPanel({ open, onClose, plantId, view }: AiAgentPa
     const asUser = message.role === "user";
     const proposal = message.proposal;
     const showOptions = Boolean(message.options?.length) && isLast && !busy && !approving;
+    const showDecide = proposal?.state === "pending" && isLast && !busy;
     return (
       <div key={message.id} className="cp-ai__block">
         {body ? (
@@ -302,7 +302,23 @@ export default function AiAgentPanel({ open, onClose, plantId, view }: AiAgentPa
               <span aria-hidden="true">→</span>
               <strong>{valueLabel(proposal.data.to, proposal.data.uom)}</strong>
             </div>
-            <div className="cp-ai__proposal-state">{t(`aiAgent.proposal.${proposal.state}`)}</div>
+            {showDecide ? (
+              <div className="cp-ai__decide" role="group" aria-label={t("aiAgent.decideLabel")}>
+                <button type="button" className="cp-ai__decide-btn" disabled={approving} onClick={() => void decide(false)}>
+                  {t("aiAgent.deny")}
+                </button>
+                <button
+                  type="button"
+                  className="cp-ai__decide-btn cp-ai__decide-btn--allow"
+                  disabled={approving}
+                  onClick={() => void decide(true)}
+                >
+                  {t("aiAgent.allow")}
+                </button>
+              </div>
+            ) : (
+              <div className="cp-ai__proposal-state">{t(`aiAgent.proposal.${proposal.state}`)}</div>
+            )}
           </div>
         ) : null}
         {showOptions ? (
@@ -384,21 +400,6 @@ export default function AiAgentPanel({ open, onClose, plantId, view }: AiAgentPa
               <ArrowUp color="currentColor" width="18px" height="18px" />
             </button>
           </div>
-          {waitingForDecision ? (
-            <div className="cp-ai__decide" role="group" aria-label={t("aiAgent.decideLabel")}>
-              <button type="button" className="cp-ai__decide-btn" disabled={approving} onClick={() => void decide(false)}>
-                {t("aiAgent.deny")}
-              </button>
-              <button
-                type="button"
-                className="cp-ai__decide-btn cp-ai__decide-btn--allow"
-                disabled={approving}
-                onClick={() => void decide(true)}
-              >
-                {t("aiAgent.allow")}
-              </button>
-            </div>
-          ) : null}
         </form>
       </div>
     </aside>

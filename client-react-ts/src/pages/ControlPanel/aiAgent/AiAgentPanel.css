@@ -267,16 +267,16 @@
   opacity: 0.65;
 }
 
-/* Allow and Deny under the input box. */
+/* Allow and Deny: two buttons under the agent's message, inside its card. */
 .cp-ai__decide {
   display: flex;
   gap: 8px;
-  padding-top: 8px;
+  padding-top: 6px;
 }
 
 .cp-ai__decide-btn {
   flex: 1 1 0;
-  height: 36px;
+  height: 34px;
   border: none;
   border-radius: 12px;
   background: var(--bv-fill);
