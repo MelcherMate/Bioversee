@@ -253,6 +253,10 @@ async function loadUnit(ctx: ToolContext, id: unknown): Promise<{ unit: Json; ro
   return { unit, role: text(mine[0]?.role) || "viewer" };
 }
 
+/** A refusal: `error` is for the model, `code` and `params` let the website word it kindly in the user's language. */
+export type Failure = { error: string; code: string; params?: Json };
+const fail = (code: string, error: string, params?: Json): Failure => ({ error, code, ...(params ? { params } : {}) });
+
 const normalise = (value: string): string => value.trim().toUpperCase().replace(/\s+/g, "");
 
 /**
@@ -428,23 +432,25 @@ async function checkChange(
   tool: "set_switch" | "set_slider",
   name: string,
   to: unknown,
-): Promise<{ from: boolean | number; uom?: string } | { error: string }> {
+): Promise<{ from: boolean | number; uom?: string } | Failure> {
   if (!OPERATE_ROLES.has(loaded.role)) {
-    return { error: `The user is only a ${loaded.role} on this unit, so nothing can be changed here. Operators, admins and owners can.` };
+    return fail("viewer", `The user is only a ${loaded.role} on this unit, so nothing can be changed here. Operators, admins and owners can.`, { role: loaded.role });
   }
   const id = text(loaded.unit.id);
   if (tool === "set_switch") {
-    if (typeof to !== "boolean") return { error: "on must be true or false." };
+    if (typeof to !== "boolean") return fail("bad_value", "on must be true or false.");
     const before = await lastState(ctx, "actuator_switches", id, name);
-    if (!before) return { error: `This unit has no switch called "${name}". Read the unit with get_device_state for the real names.` };
+    if (!before) return fail("unknown_name", `This unit has no switch called "${name}". Read the unit with get_device_state for the real names.`, { name });
     return { from: Boolean(before.state) };
   }
   const limits = SLIDER_LIMITS[name];
-  if (!limits) return { error: `"${name}" cannot be changed by the agent. Allowed: ${Object.keys(SLIDER_LIMITS).join(", ")}.` };
-  if (typeof to !== "number" || !Number.isFinite(to)) return { error: "value must be a number." };
-  if (to < limits.min || to > limits.max) return { error: `${name} must be between ${limits.min} and ${limits.max} ${limits.unit}.` };
+  if (!limits) return fail("name_not_allowed", `"${name}" cannot be changed by the agent. Allowed: ${Object.keys(SLIDER_LIMITS).join(", ")}.`, { name });
+  if (typeof to !== "number" || !Number.isFinite(to)) return fail("bad_value", "value must be a number.");
+  if (to < limits.min || to > limits.max) {
+    return fail("out_of_range", `${name} must be between ${limits.min} and ${limits.max} ${limits.unit}.`, { name, min: limits.min, max: limits.max, uom: limits.unit });
+  }
   const before = await lastState(ctx, "actuator_sliders", id, name);
-  if (!before) return { error: `This unit has no slider called "${name}". Read the unit with get_device_state for the real names.` };
+  if (!before) return fail("unknown_name", `This unit has no slider called "${name}". Read the unit with get_device_state for the real names.`, { name });
   return { from: Number(before.state), uom: limits.unit };
 }
 
@@ -488,13 +494,13 @@ export async function applyProposal(raw: unknown, ctx: ToolContext): Promise<Jso
     return { ok: false, error: "bad_request" };
   }
   const loaded = await loadUnit(ctx, p.device_id);
-  if (!loaded) return { ok: false, error: NO_UNIT.error };
+  if (!loaded) return { ok: false, ...fail("no_unit", NO_UNIT.error) };
   const checked = await checkChange(ctx, loaded, tool, p.name, p.to);
-  if ("error" in checked) return { ok: false, error: checked.error };
+  if ("error" in checked) return { ok: false, ...checked };
   const table = tool === "set_switch" ? "actuator_switches" : "actuator_sliders";
   const id = text(loaded.unit.id);
   const written = await ctx.db.from(table).insert({ device_id: id, name: p.name, state: p.to, user_id: ctx.userId });
-  if (written.error) return { ok: false, error: "The change was not allowed or could not be saved." };
+  if (written.error) return { ok: false, ...fail("not_saved", "The change was not allowed or could not be saved.") };
   const unit = tagOf(asObject(loaded.unit.config)) || text(loaded.unit.name);
   await logAction(ctx, { tool, device_id: id, name: p.name, from: checked.from, to: p.to });
   return { ok: true, tool, unit, name: p.name, from: checked.from, to: p.to, ...(checked.uom ? { uom: checked.uom } : {}) };
@@ -514,21 +520,21 @@ async function checkTransfer(
   loaded: { unit: Json; role: string },
   tool: TransferTool,
   liters: unknown,
-): Promise<{ from: number; to: number; liters: number } | { error: string }> {
+): Promise<{ from: number; to: number; liters: number } | Failure> {
   if (loaded.unit.type !== "bioreactor") {
-    return { error: "Filling and draining works on bioreactors only." };
+    return fail("not_bioreactor", "Filling and draining works on bioreactors only.");
   }
   if (!OPERATE_ROLES.has(loaded.role)) {
-    return { error: `The user is only a ${loaded.role} on this unit, so nothing can be changed here. Operators, admins and owners can.` };
+    return fail("viewer", `The user is only a ${loaded.role} on this unit, so nothing can be changed here. Operators, admins and owners can.`, { role: loaded.role });
   }
-  if (typeof liters !== "number" || !Number.isFinite(liters) || liters <= 0) return { error: "liters must be a number above 0." };
+  if (typeof liters !== "number" || !Number.isFinite(liters) || liters <= 0) return fail("bad_amount", "liters must be a number above 0.");
   const capacity = tankCapacityL(asObject(loaded.unit.config));
-  if (liters > capacity) return { error: `The tank holds ${capacity} L, so ${liters} L is too much.` };
+  if (liters > capacity) return fail("too_much", `The tank holds ${capacity} L, so ${liters} L is too much.`, { capacity, liters });
   const level = await lastState(ctx, "actuator_sliders", text(loaded.unit.id), "water_level");
   const from = level ? Math.round((Number(level.state) / 100) * capacity) : 0;
   const to = tool === "fill_tank" ? Math.min(capacity, from + liters) : Math.max(0, from - liters);
-  if (tool === "fill_tank" && to <= from) return { error: `The tank is already full (${from} of ${capacity} L).` };
-  if (tool === "drain_tank" && to >= from) return { error: "The tank is already empty." };
+  if (tool === "fill_tank" && to <= from) return fail("already_full", `The tank is already full (${from} of ${capacity} L).`);
+  if (tool === "drain_tank" && to >= from) return fail("already_empty", "The tank is already empty.");
   return { from, to, liters: Math.round(Math.abs(to - from)) };
 }
 
@@ -562,9 +568,9 @@ async function proposeTransfer(tool: TransferTool, args: Json, ctx: ToolContext)
 async function applyTransfer(tool: TransferTool, p: Json, ctx: ToolContext): Promise<Json> {
   if (typeof p.device_id !== "string") return { ok: false, error: "bad_request" };
   const loaded = await loadUnit(ctx, p.device_id);
-  if (!loaded) return { ok: false, error: NO_UNIT.error };
+  if (!loaded) return { ok: false, ...fail("no_unit", NO_UNIT.error) };
   const checked = await checkTransfer(ctx, loaded, tool, p.liters);
-  if ("error" in checked) return { ok: false, error: checked.error };
+  if ("error" in checked) return { ok: false, ...checked };
   const unit = tagOf(asObject(loaded.unit.config)) || text(loaded.unit.name);
   await logAction(ctx, { tool, device_id: text(loaded.unit.id), liters: checked.liters, from: checked.from, to: checked.to });
   return { ok: true, tool, unit, name: tool === "fill_tank" ? "fill" : "drain", liters: checked.liters, from: checked.from, to: checked.to, uom: "L" };

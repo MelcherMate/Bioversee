@@ -14,6 +14,7 @@ import {
   streamAgentReply,
   type AgentProposal,
   type AgentTurn,
+  type ApproveResult,
 } from "../../../lib/aiAgent";
 import { runTransfer } from "../../../lib/aiAgentActions";
 import AiAgentIcon from "./AiAgentIcon";
@@ -122,6 +123,17 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
   };
 
   const settingLabel = (name: string) => t(`aiAgent.settings.${name}`, { defaultValue: name });
+  /** A refusal of Allow, in kind words: what is wrong and what can be done. */
+  const failText = (result: ApproveResult, proposal: AgentProposal) => {
+    const { code, params } = result as { code?: string; params?: Record<string, unknown> };
+    return t(`aiAgent.fail.${code ?? "unknown"}`, {
+      defaultValue: t("aiAgent.changeFailed"),
+      unit: proposal.unit,
+      setting: settingLabel(String(params?.name ?? proposal.name)),
+      ...params,
+    });
+  };
+
   const valueLabel = (value: boolean | number | null, uom?: string) => {
     if (typeof value === "boolean") return t(value ? "aiAgent.on" : "aiAgent.off");
     if (value === null) return "–";
@@ -222,7 +234,10 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
     setApproving(true);
     try {
       const result = await approveChange(proposal);
-      if (result.ok && (result.tool === "fill_tank" || result.tool === "drain_tank")) {
+      if (!result.ok) {
+        setState("failed");
+        say("error", failText(result, proposal));
+      } else if (result.tool === "fill_tank" || result.tool === "drain_tank") {
         // The server only checked and logged it. The reactor on screen runs the procedure.
         const kind = result.tool === "fill_tank" ? "fill" : "drain";
         const status = runTransfer(proposal.device_id, kind, result.liters ?? 0);
@@ -232,7 +247,7 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
         const key = status === "started" ? `${kind}Started` : status;
         const neutral = started || status === "full" || status === "empty";
         say(neutral ? "agent" : "error", t(`aiAgent.transfer.${key}`, { unit: result.unit, liters: result.liters }));
-      } else if (result.ok) {
+      } else {
         setState("allowed");
         say(
           "agent",
@@ -242,9 +257,6 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
             value: valueLabel(result.to, result.uom),
           })
         );
-      } else {
-        setState("failed");
-        say("error", t("aiAgent.changeFailed"));
       }
     } catch (err) {
       setState("failed");

@@ -181,7 +181,13 @@ export type ApproveResult =
       to: boolean | number;
       uom?: string;
     }
-  | { ok: false; error: string };
+  | {
+      ok: false;
+      error: string;
+      /** Why it was refused, for a friendly sentence (too_much, viewer, out_of_range ...). */
+      code?: string;
+      params?: Record<string, unknown>;
+    };
 
 /**
  * The user pressed Allow: the function checks the change again with the user's
