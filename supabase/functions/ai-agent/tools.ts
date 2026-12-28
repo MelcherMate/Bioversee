@@ -506,10 +506,15 @@ export async function applyProposal(raw: unknown, ctx: ToolContext): Promise<Jso
   return { ok: true, tool, unit, name: p.name, from: checked.from, to: p.to, ...(checked.uom ? { uom: checked.uom } : {}) };
 }
 
-/** Tank size in liters: volume_m3 of the unit's settings, 1000 L when it has none (as in the app). */
+/**
+ * Tank size in liters, read the way the app reads it (parseBioreactorConfig): the settings
+ * are saved under `config.bioreactor` (older units: at the top of the config), 1000 L when
+ * there is no volume.
+ */
 function tankCapacityL(config: Json): number {
-  const m3 = Number(config.volume_m3);
-  return Number.isFinite(m3) && m3 > 0 ? m3 * 1000 : 1000;
+  const nested = asObject(config.bioreactor);
+  const m3 = typeof nested.volume_m3 === "number" ? nested.volume_m3 : config.volume_m3;
+  return typeof m3 === "number" && Number.isFinite(m3) && m3 > 0 ? m3 * 1000 : 1000;
 }
 
 type TransferTool = "fill_tank" | "drain_tank";
