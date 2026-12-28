@@ -650,7 +650,20 @@
       "switchBasePump": "Laugenpumpe",
       "switchWarmWaterPump": "Warmwasserpumpe",
       "switchColdWaterPump": "Kaltwasserpumpe",
-      "permeatePump": "Permeatpumpe"
+      "permeatePump": "Permeatpumpe",
+      "fill": "Füllen",
+      "drain": "Entleeren"
+    },
+    "transfer": {
+      "fillStarted": "Gestartet: {{unit}} wird mit {{liters}} L befüllt. Sie können es in der Anlagenansicht verfolgen.",
+      "drainStarted": "Gestartet: {{liters}} L werden aus {{unit}} abgelassen. Sie können es in der Anlagenansicht verfolgen.",
+      "needs_fix": "Die App muss zuerst ein Ventil oder eine Pumpe umstellen. Bitte beantworten Sie die Rückfrage in der Anlagenansicht.",
+      "blocked": "Die App konnte nicht starten. Die Meldung in der Anlagenansicht nennt den Grund.",
+      "full": "{{unit}} ist bereits voll.",
+      "empty": "{{unit}} ist bereits leer.",
+      "busy": "Bei {{unit}} läuft bereits ein Befüllen oder Entleeren.",
+      "refused": "Die App hat nicht gestartet. Bitte prüfen Sie den Reaktor in der Anlagenansicht.",
+      "unavailable": "Ich konnte den Reaktor auf dem Bildschirm nicht erreichen. Öffnen Sie die Anlagenansicht und versuchen Sie es erneut."
     }
   },
   "tagging": {

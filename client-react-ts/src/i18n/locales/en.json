@@ -650,7 +650,20 @@
       "switchBasePump": "Base pump",
       "switchWarmWaterPump": "Warm water pump",
       "switchColdWaterPump": "Cold water pump",
-      "permeatePump": "Permeate pump"
+      "permeatePump": "Permeate pump",
+      "fill": "Fill",
+      "drain": "Drain"
+    },
+    "transfer": {
+      "fillStarted": "Started: filling {{unit}} with {{liters}} L. You can watch it in the plant view.",
+      "drainStarted": "Started: draining {{liters}} L from {{unit}}. You can watch it in the plant view.",
+      "needs_fix": "The app needs a valve or pump changed first. Please answer its prompt in the plant view.",
+      "blocked": "The app could not start it. The message in the plant view says why.",
+      "full": "{{unit}} is already full.",
+      "empty": "{{unit}} is already empty.",
+      "busy": "A fill or drain is already running on {{unit}}.",
+      "refused": "The app did not start it. Please check the reactor in the plant view.",
+      "unavailable": "I could not reach the reactor on screen. Open the plant view and try again."
     }
   },
   "tagging": {

@@ -184,6 +184,7 @@ export default function ControlPanel({ user }: ControlPanelProps) {
             onClose={() => setAgentOpen(false)}
             plantId={activePlantId}
             view={tab === "blueprint" ? "plant_view" : "dashboard"}
+            onShowPlantView={() => setTab("blueprint")}
           />
         </div>
       </div>

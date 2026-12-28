@@ -16,15 +16,18 @@ export type AgentContext = {
 
 /** A change the agent proposes; nothing is written until the user presses Allow. */
 export type AgentProposal = {
-  tool: "set_switch" | "set_slider";
+  tool: "set_switch" | "set_slider" | "fill_tank" | "drain_tank";
   device_id: string;
   /** Tag of the unit. */
   unit: string;
-  /** Switch or slider name, for example temperature_setpoint. */
+  /** Switch or slider name, for example temperature_setpoint; "fill" or "drain" for a transfer. */
   name: string;
+  /** The new value; for a transfer the level in liters afterwards. */
   to: boolean | number;
   from: boolean | number | null;
   uom?: string;
+  /** Liters to fill or drain (transfers). The browser runs the procedure after Allow. */
+  liters?: number;
 };
 
 export type AgentErrorCode =
@@ -169,6 +172,9 @@ export async function streamAgentReply(
 export type ApproveResult =
   | {
       ok: true;
+      tool: AgentProposal["tool"];
+      /** Liters to fill or drain (transfers). */
+      liters?: number;
       unit: string;
       name: string;
       from: boolean | number;
@@ -194,6 +200,7 @@ export async function approveChange(proposal: AgentProposal): Promise<ApproveRes
           device_id: proposal.device_id,
           name: proposal.name,
           to: proposal.to,
+          ...(proposal.liters !== undefined ? { liters: proposal.liters } : {}),
         },
       }),
     });

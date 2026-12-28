@@ -29,14 +29,18 @@ export type UiEvent = { type: "options"; options: string[] } | { type: "confirm"
 
 /** A change the agent proposes. Nothing is written until the user presses Allow. */
 export interface Proposal {
-  tool: "set_switch" | "set_slider";
+  tool: "set_switch" | "set_slider" | "fill_tank" | "drain_tank";
   device_id: string;
   /** Tag of the unit (or its name), for display. */
   unit: string;
+  /** Switch or slider name; "fill" or "drain" for a transfer. */
   name: string;
+  /** The new value; for a transfer the level in liters afterwards. */
   to: boolean | number;
   from: boolean | number | null;
   uom?: string;
+  /** Liters to fill or drain (transfers only). The browser runs the procedure. */
+  liters?: number;
 }
 
 export interface ToolContext {
@@ -165,6 +169,30 @@ export const TOOLS: ToolDefinition[] = [
           value: { type: "number", description: "New value in the unit shown above." },
         },
         ["name", "value"],
+      ),
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "fill_tank",
+      description:
+        "Propose filling a bioreactor with water through its pipes by this many liters. After the user presses Allow, the app runs the real fill (pipes, pumps, water animation). Only bioreactors, only operators and above. Afterwards say in one short sentence what you propose, then stop. Never say it is done or that it worked: the app may find a closed valve or a stopped pump.",
+      parameters: object(
+        { ...UNIT_PROPS, liters: { type: "number", description: "Liters to add. For \"fill it up\" use capacity_l minus level_l from get_device_state." } },
+        ["liters"],
+      ),
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "drain_tank",
+      description:
+        "Propose draining a bioreactor by this many liters through its outlet pipes. After the user presses Allow, the app runs the real drain (pipes, valves, water animation). Only bioreactors, only operators and above. Afterwards say in one short sentence what you propose, then stop. Never say it is done or that it worked.",
+      parameters: object(
+        { ...UNIT_PROPS, liters: { type: "number", description: "Liters to drain. For \"empty it\" use level_l from get_device_state." } },
+        ["liters"],
       ),
     },
   },
@@ -329,11 +357,18 @@ async function getDeviceState(args: Json, ctx: ToolContext): Promise<unknown> {
     recent("actuator_sliders", "state"),
   ]);
   const config = asObject(loaded.unit.config);
+  const sliderList = latestByName(rows(sliders));
+  const waterLevel = sliderList.find((r) => r.name === "water_level");
+  const capacity = tankCapacityL(config);
   return {
     unit: { id, name: loaded.unit.name, type: loaded.unit.type, tag: tagOf(config) || undefined, my_role: loaded.role },
+    // Water in the tank (bioreactors): what fill_tank and drain_tank work with.
+    water: waterLevel
+      ? { capacity_l: capacity, level_l: Math.round((Number(waterLevel.state) / 100) * capacity), level_percent: Number(waterLevel.state) }
+      : undefined,
     sensors: latestByName(rows(sensors)).map((r) => ({ name: r.name, value: r.value, at: r.created_at })),
     switches: latestByName(rows(switches)).map((r) => ({ name: r.name, on: r.state, at: r.created_at })),
-    sliders: latestByName(rows(sliders)).map((r) => ({ name: r.name, value: r.state, at: r.created_at })),
+    sliders: sliderList.map((r) => ({ name: r.name, value: r.state, at: r.created_at })),
   };
 }
 
@@ -448,6 +483,7 @@ async function proposeChange(tool: "set_switch" | "set_slider", args: Json, ctx:
 export async function applyProposal(raw: unknown, ctx: ToolContext): Promise<Json> {
   const p = asObject(raw);
   const tool = p.tool;
+  if (tool === "fill_tank" || tool === "drain_tank") return await applyTransfer(tool, p, ctx);
   if ((tool !== "set_switch" && tool !== "set_slider") || typeof p.device_id !== "string" || typeof p.name !== "string") {
     return { ok: false, error: "bad_request" };
   }
@@ -462,6 +498,76 @@ export async function applyProposal(raw: unknown, ctx: ToolContext): Promise<Jso
   const unit = tagOf(asObject(loaded.unit.config)) || text(loaded.unit.name);
   await logAction(ctx, { tool, device_id: id, name: p.name, from: checked.from, to: p.to });
   return { ok: true, tool, unit, name: p.name, from: checked.from, to: p.to, ...(checked.uom ? { uom: checked.uom } : {}) };
+}
+
+/** Tank size in liters: volume_m3 of the unit's settings, 1000 L when it has none (as in the app). */
+function tankCapacityL(config: Json): number {
+  const m3 = Number(config.volume_m3);
+  return Number.isFinite(m3) && m3 > 0 ? m3 * 1000 : 1000;
+}
+
+type TransferTool = "fill_tank" | "drain_tank";
+
+/** What a fill or drain needs: a bioreactor, operator rights, and an amount that fits the tank. */
+async function checkTransfer(
+  ctx: ToolContext,
+  loaded: { unit: Json; role: string },
+  tool: TransferTool,
+  liters: unknown,
+): Promise<{ from: number; to: number; liters: number } | { error: string }> {
+  if (loaded.unit.type !== "bioreactor") {
+    return { error: "Filling and draining works on bioreactors only." };
+  }
+  if (!OPERATE_ROLES.has(loaded.role)) {
+    return { error: `The user is only a ${loaded.role} on this unit, so nothing can be changed here. Operators, admins and owners can.` };
+  }
+  if (typeof liters !== "number" || !Number.isFinite(liters) || liters <= 0) return { error: "liters must be a number above 0." };
+  const capacity = tankCapacityL(asObject(loaded.unit.config));
+  if (liters > capacity) return { error: `The tank holds ${capacity} L, so ${liters} L is too much.` };
+  const level = await lastState(ctx, "actuator_sliders", text(loaded.unit.id), "water_level");
+  const from = level ? Math.round((Number(level.state) / 100) * capacity) : 0;
+  const to = tool === "fill_tank" ? Math.min(capacity, from + liters) : Math.max(0, from - liters);
+  if (tool === "fill_tank" && to <= from) return { error: `The tank is already full (${from} of ${capacity} L).` };
+  if (tool === "drain_tank" && to >= from) return { error: "The tank is already empty." };
+  return { from, to, liters: Math.round(Math.abs(to - from)) };
+}
+
+/** fill_tank / drain_tank: checks the request and hands it to the user. The browser runs it after Allow. */
+async function proposeTransfer(tool: TransferTool, args: Json, ctx: ToolContext): Promise<unknown> {
+  if (ctx.proposed) return { error: "One change at a time. The user has to answer the first one before you propose another." };
+  const loaded = await findUnit(ctx, args);
+  if ("error" in loaded) return loaded;
+  const checked = await checkTransfer(ctx, loaded, tool, args.liters);
+  if ("error" in checked) return checked;
+  const proposal: Proposal = {
+    tool,
+    device_id: text(loaded.unit.id),
+    unit: tagOf(asObject(loaded.unit.config)) || text(loaded.unit.name),
+    name: tool === "fill_tank" ? "fill" : "drain",
+    to: checked.to,
+    from: checked.from,
+    uom: "L",
+    liters: checked.liters,
+  };
+  ctx.proposed = true;
+  ctx.emit?.({ type: "confirm", proposal });
+  return {
+    status: "waiting_for_the_user",
+    note: "The user now sees Allow and Deny buttons. Nothing has happened yet. Say in one short sentence what you propose (unit, fill or drain, how many liters, level before and after) and stop. Do not say it is done.",
+    proposal: { unit: proposal.unit, action: proposal.name, liters: proposal.liters, level_before_l: checked.from, level_after_l: checked.to },
+  };
+}
+
+/** Allow on a fill or drain: checked again and logged here, then the browser runs the procedure. */
+async function applyTransfer(tool: TransferTool, p: Json, ctx: ToolContext): Promise<Json> {
+  if (typeof p.device_id !== "string") return { ok: false, error: "bad_request" };
+  const loaded = await loadUnit(ctx, p.device_id);
+  if (!loaded) return { ok: false, error: NO_UNIT.error };
+  const checked = await checkTransfer(ctx, loaded, tool, p.liters);
+  if ("error" in checked) return { ok: false, error: checked.error };
+  const unit = tagOf(asObject(loaded.unit.config)) || text(loaded.unit.name);
+  await logAction(ctx, { tool, device_id: text(loaded.unit.id), liters: checked.liters, from: checked.from, to: checked.to });
+  return { ok: true, tool, unit, name: tool === "fill_tank" ? "fill" : "drain", liters: checked.liters, from: checked.from, to: checked.to, uom: "L" };
 }
 
 function offerOptions(args: Json, ctx: ToolContext): unknown {
@@ -490,6 +596,9 @@ export async function runTool(name: string, args: Json, ctx: ToolContext): Promi
       case "set_switch":
       case "set_slider":
         return await proposeChange(name, args, ctx);
+      case "fill_tank":
+      case "drain_tank":
+        return await proposeTransfer(name, args, ctx);
       case "offer_options":
         return offerOptions(args, ctx);
       default:

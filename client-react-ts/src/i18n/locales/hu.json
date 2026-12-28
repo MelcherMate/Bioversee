@@ -650,7 +650,20 @@
       "switchBasePump": "Lúgszivattyú",
       "switchWarmWaterPump": "Melegvíz-szivattyú",
       "switchColdWaterPump": "Hidegvíz-szivattyú",
-      "permeatePump": "Permeátszivattyú"
+      "permeatePump": "Permeátszivattyú",
+      "fill": "Töltés",
+      "drain": "Ürítés"
+    },
+    "transfer": {
+      "fillStarted": "Elindult: {{unit}} töltése {{liters}} L-rel. Az üzem nézetben követheted.",
+      "drainStarted": "Elindult: {{liters}} L leeresztése innen: {{unit}}. Az üzem nézetben követheted.",
+      "needs_fix": "Az alkalmazásnak előbb át kell állítania egy szelepet vagy szivattyút. Válaszolj a kérdésére az üzem nézetben.",
+      "blocked": "Az alkalmazás nem tudta elindítani. Az üzem nézetben látható üzenet megmondja az okát.",
+      "full": "{{unit}} már tele van.",
+      "empty": "{{unit}} már üres.",
+      "busy": "{{unit}} egységen már fut egy töltés vagy ürítés.",
+      "refused": "Az alkalmazás nem indította el. Ellenőrizd a reaktort az üzem nézetben.",
+      "unavailable": "Nem értem el a képernyőn lévő reaktort. Nyisd meg az üzem nézetet, és próbáld újra."
     }
   },
   "tagging": {

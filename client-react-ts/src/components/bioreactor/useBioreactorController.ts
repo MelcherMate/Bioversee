@@ -74,6 +74,7 @@ import { layoutFromGeometry } from "../Canvas/bioreactorLayout";
 import type { DoseMode, JacketMode } from "../Canvas/BioreactorCard";
 import type { InletFillVisualState } from "../pressure-vessel/useInletFillAnimation";
 import type { DrainVisualState } from "../pressure-vessel/useDrainAnimation";
+import { registerTransferHandler, type TransferStatus } from "../../lib/aiAgentActions";
 import type { AppUser } from "../../lib/user";
 import type { ReactorPorts } from "../../lib/reactorPorts";
 
@@ -1357,9 +1358,15 @@ export function useBioreactorController(
     return true;
   };
 
-  const startFill = () => {
-    if (!device || !canOperateDevice(device.role)) return;
-    if (hasLevelTransfer(device.id) || isDeviceInPlantDrain(device.id)) return;
+  /**
+   * The Fill button, and the AI agent after the user pressed Allow. A button passes its
+   * click event, the agent passes the liters; only a number counts as the amount.
+   */
+  const startFill = (litersOverride?: unknown): TransferStatus => {
+    if (!device || !canOperateDevice(device.role)) return "refused";
+    if (hasLevelTransfer(device.id) || isDeviceInPlantDrain(device.id)) {
+      return "busy";
+    }
     if (
       isFillHeld ||
       isDrainHeld ||
@@ -1367,23 +1374,28 @@ export function useBioreactorController(
       inletFill.isAnimating ||
       drainAnim.isAnimating
     ) {
-      return;
+      return "busy";
     }
     const capacityL = tankCapacityLiters(
       parseBioreactorConfig(device.config).volume_m3,
     );
-    const liters = parseTransferLiters(capacityL);
-    if (liters == null) return;
+    const liters =
+      typeof litersOverride === "number" &&
+      Number.isFinite(litersOverride) &&
+      litersOverride > 0
+        ? Math.min(litersOverride, capacityL)
+        : parseTransferLiters(capacityL);
+    if (liters == null) return "refused";
     const startUnits = fillUnitsRef.current;
     if (startUnits >= VESSEL_MAX_FILL_UNITS - 0.05) {
       push("warning", t("process.tankFullTitle"), t("process.tankFullDetail"));
-      return;
+      return "full";
     }
     const startLiters = fillUnitsToLiters(startUnits, capacityL);
     const targetLiters = Math.min(capacityL, startLiters + liters);
     if (targetLiters <= startLiters) {
       push("warning", t("process.tankFullTitle"), t("process.tankFullDetail"));
-      return;
+      return "full";
     }
 
     const graph = getPlantFlowGraph(device.plant_id);
@@ -1393,19 +1405,20 @@ export function useBioreactorController(
       promptEquipmentFixes(plan.fixes, () => {
         runFillNow(liters);
       });
-      return;
+      return "needs_fix";
     }
     if (plan.status === "blocked") {
       notifyFlowBlock(plan.reason);
-      return;
+      return "blocked";
     }
 
-    runFillNow(liters);
+    return runFillNow(liters) ? "started" : "refused";
   };
 
-  const startDrain = () => {
-    if (!device || !canOperateDevice(device.role)) return;
-    if (hasLevelTransfer(device.id)) return;
+  /** The Drain button, and the AI agent after the user pressed Allow (see startFill). */
+  const startDrain = (litersOverride?: unknown): TransferStatus => {
+    if (!device || !canOperateDevice(device.role)) return "refused";
+    if (hasLevelTransfer(device.id)) return "busy";
     if (isDrainHeld) {
       isDrainHeldRef.current = false;
       setIsDrainHeld(false);
@@ -1418,23 +1431,28 @@ export function useBioreactorController(
       inletFill.isAnimating ||
       drainAnim.isAnimating
     ) {
-      return;
+      return "busy";
     }
     const capacityL = tankCapacityLiters(
       parseBioreactorConfig(device.config).volume_m3,
     );
-    const liters = parseTransferLiters(capacityL);
-    if (liters == null) return;
+    const liters =
+      typeof litersOverride === "number" &&
+      Number.isFinite(litersOverride) &&
+      litersOverride > 0
+        ? Math.min(litersOverride, capacityL)
+        : parseTransferLiters(capacityL);
+    if (liters == null) return "refused";
     const startUnits = fillUnitsRef.current;
     if (startUnits <= 0.05) {
       push("warning", t("process.tankEmptyTitle"), t("process.tankEmptyDetail"));
-      return;
+      return "empty";
     }
     const startLiters = fillUnitsToLiters(startUnits, capacityL);
     const targetLiters = Math.max(0, startLiters - liters);
     if (targetLiters >= startLiters) {
       push("warning", t("process.tankEmptyTitle"), t("process.tankEmptyDetail"));
-      return;
+      return "empty";
     }
 
     const graph = getPlantFlowGraph(device.plant_id);
@@ -1448,15 +1466,29 @@ export function useBioreactorController(
       promptEquipmentFixes(plan.fixes, () => {
         runDrainNow(liters);
       });
-      return;
+      return "needs_fix";
     }
     if (plan.status === "blocked") {
       notifyFlowBlock(plan.reason);
-      return;
+      return "blocked";
     }
 
-    runDrainNow(liters);
+    return runDrainNow(liters) ? "started" : "refused";
   };
+
+  // The AI agent starts a fill or drain through the same functions as the buttons.
+  const startFillRef = useRef(startFill);
+  startFillRef.current = startFill;
+  const startDrainRef = useRef(startDrain);
+  startDrainRef.current = startDrain;
+  useEffect(() => {
+    const id = device?.id;
+    if (!id || !pumpsHydrated) return;
+    return registerTransferHandler(id, {
+      fill: (liters) => startFillRef.current(liters),
+      drain: (liters) => startDrainRef.current(liters),
+    });
+  }, [device?.id, pumpsHydrated]);
 
   // Shut off aeration only when the level drops below the sparger (edge), so
   // clients don't keep writing 0 and fighting remote setpoints.

@@ -15,6 +15,7 @@ import {
   type AgentProposal,
   type AgentTurn,
 } from "../../../lib/aiAgent";
+import { runTransfer } from "../../../lib/aiAgentActions";
 import AiAgentIcon from "./AiAgentIcon";
 import "./AiAgentPanel.css";
 
@@ -46,6 +47,8 @@ type AiAgentPanelProps = {
   /** The plant on screen, so "the bioreactor" means the one in it. */
   plantId: string | null;
   view: "dashboard" | "plant_view";
+  /** Shows the plant view, where a fill or drain can be watched. */
+  onShowPlantView: () => void;
 };
 
 /**
@@ -55,7 +58,7 @@ type AiAgentPanelProps = {
  * changes anything on its own: a proposed change waits for Allow or Deny, as two
  * buttons under the agent's message.
  */
-export default function AiAgentPanel({ open, onClose, plantId, view }: AiAgentPanelProps) {
+export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlantView }: AiAgentPanelProps) {
   const { t, i18n } = useTranslation();
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
@@ -219,7 +222,17 @@ export default function AiAgentPanel({ open, onClose, plantId, view }: AiAgentPa
     setApproving(true);
     try {
       const result = await approveChange(proposal);
-      if (result.ok) {
+      if (result.ok && (result.tool === "fill_tank" || result.tool === "drain_tank")) {
+        // The server only checked and logged it. The reactor on screen runs the procedure.
+        const kind = result.tool === "fill_tank" ? "fill" : "drain";
+        const status = runTransfer(proposal.device_id, kind, result.liters ?? 0);
+        const started = status === "started" || status === "needs_fix";
+        setState(started ? "allowed" : "failed");
+        if (status === "started" && view !== "plant_view") onShowPlantView();
+        const key = status === "started" ? `${kind}Started` : status;
+        const neutral = started || status === "full" || status === "empty";
+        say(neutral ? "agent" : "error", t(`aiAgent.transfer.${key}`, { unit: result.unit, liters: result.liters }));
+      } else if (result.ok) {
         setState("allowed");
         say(
           "agent",
