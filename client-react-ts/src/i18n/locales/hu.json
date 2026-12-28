@@ -606,6 +606,14 @@
     "layerAir": "Levegőrendszer",
     "layerThermal": "Hőköpeny"
   },
+  "aiAgent": {
+    "title": "AI-ügynök",
+    "open": "AI-ügynök megnyitása",
+    "close": "AI-ügynök bezárása",
+    "greeting": "Miben segíthetek?",
+    "placeholder": "Kérdezd az ügynököt…",
+    "send": "Küldés"
+  },
   "tagging": {
     "eyebrow": "P&ID jelölés",
     "dialogTitle": "Pozíciószám (Tag) hozzárendelése",

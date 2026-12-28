@@ -606,6 +606,14 @@
     "layerAir": "Air system",
     "layerThermal": "Thermal jacket"
   },
+  "aiAgent": {
+    "title": "AI agent",
+    "open": "Open AI agent",
+    "close": "Close AI agent",
+    "greeting": "How can I help?",
+    "placeholder": "Ask the agent…",
+    "send": "Send"
+  },
   "tagging": {
     "eyebrow": "P&ID Annotation",
     "dialogTitle": "Assign Tag",

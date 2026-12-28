@@ -1,0 +1,305 @@
+/* AI agent: a panel that comes in from the right and narrows the main panel.
+   The header button itself is styled with the other header toggles in
+   ControlPanel.css. */
+
+.cp-ai-icon {
+  display: block;
+  pointer-events: none;
+}
+
+.cp-ai-icon__ink {
+  fill: none;
+  stroke: var(--bv-text);
+  stroke-width: 1.45;
+  stroke-linejoin: round;
+}
+
+.cp-ai-icon__eye {
+  fill: var(--bv-accent);
+}
+
+.cp-ai {
+  --cp-ai-w: 380px;
+  /* Same timing as the plant list, so both side panels move alike. */
+  --cp-ai-ms: var(--bv-chrome-ms, 600ms);
+  --cp-ai-ease: var(--bv-chrome-ease, cubic-bezier(0.65, 0, 0.35, 1));
+  display: flex;
+  justify-content: flex-end;
+  flex: 0 0 auto;
+  width: 0;
+  min-height: 0;
+  margin-left: 0;
+  overflow: hidden;
+  border-radius: 18px;
+  background: var(--bv-glass);
+  /* No border while closed, so the closed panel takes no width at all. */
+  border: 0 solid var(--bv-glass-border);
+  box-shadow: var(--bv-shadow-float);
+  backdrop-filter: blur(16px) saturate(1.2);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    width var(--cp-ai-ms) var(--cp-ai-ease),
+    margin-left var(--cp-ai-ms) var(--cp-ai-ease),
+    opacity var(--cp-ai-ms) var(--cp-ai-ease),
+    visibility 0s linear var(--cp-ai-ms),
+    border-width 0s linear var(--cp-ai-ms);
+}
+
+.cp-ai.is-open {
+  width: var(--cp-ai-w);
+  margin-left: 12px;
+  border-width: 1px;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    width var(--cp-ai-ms) var(--cp-ai-ease),
+    margin-left var(--cp-ai-ms) var(--cp-ai-ease),
+    opacity var(--cp-ai-ms) var(--cp-ai-ease),
+    visibility 0s,
+    border-width 0s;
+}
+
+/* Full width at all times and held at the right edge, so the panel slides in
+   while the main panel narrows instead of unfolding. */
+.cp-ai__inner {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  width: calc(var(--cp-ai-w) - 2px);
+  min-height: 0;
+}
+
+/* Same height and right inset as the main panel's header, so the close button
+   sits in the column of the top bar's account picture. */
+.cp-ai__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 65px;
+  padding: 14px 12px 12px 16px;
+  border-bottom: 1px solid var(--bv-line);
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.cp-ai__heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.cp-ai__title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 750;
+  letter-spacing: -0.03em;
+  color: var(--bv-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cp-ai__avatar {
+  display: block;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+
+.cp-ai__avatar--head {
+  width: 32px;
+  height: 32px;
+}
+
+.cp-ai__close {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--bv-fill);
+  color: var(--bv-text-secondary);
+  cursor: pointer;
+  transition:
+    background 0.18s var(--bv-ease, ease),
+    color 0.18s var(--bv-ease, ease);
+}
+
+.cp-ai__close:hover {
+  background: var(--bv-accent-soft);
+  color: var(--bv-accent-hover);
+}
+
+.cp-ai__close > span,
+.cp-ai__close svg,
+.cp-ai__send > span,
+.cp-ai__send svg {
+  display: block;
+}
+
+.cp-ai__log {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+}
+
+/* The agent's picture sits at the foot of its bubble. */
+.cp-ai__row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.cp-ai__row--user {
+  justify-content: flex-end;
+}
+
+.cp-ai__msg {
+  min-width: 0;
+  max-width: 85%;
+  margin: 0;
+  padding: 9px 13px;
+  border-radius: 16px;
+  font-size: 14px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cp-ai__msg--agent {
+  border-bottom-left-radius: 6px;
+  background: var(--bv-fill);
+  color: var(--bv-text);
+}
+
+/* Tinted rather than solid accent, so it stays readable with every accent. */
+.cp-ai__msg--user {
+  border-bottom-right-radius: 6px;
+  background: var(--bv-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--bv-accent-border);
+  color: var(--bv-text);
+}
+
+.cp-ai__composer {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 12px;
+  border-top: 1px solid var(--bv-line);
+}
+
+.cp-ai__field {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 6px 6px 6px 14px;
+  border: 1px solid var(--bv-line);
+  border-radius: 20px;
+  background: var(--bv-input-bg);
+  transition:
+    border-color 0.15s var(--bv-ease, ease),
+    box-shadow 0.15s var(--bv-ease, ease);
+}
+
+.cp-ai__field:focus-within {
+  border-color: var(--bv-accent-border);
+  box-shadow: 0 0 0 3px var(--bv-accent-soft);
+}
+
+.cp-ai__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-height: 140px;
+  margin: 0;
+  padding: 7px 0;
+  border: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--bv-text);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.cp-ai__input::placeholder {
+  color: var(--bv-text-tertiary);
+}
+
+.cp-ai__send {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--bv-accent);
+  color: #fff;
+  cursor: pointer;
+  transition:
+    background 0.18s var(--bv-ease, ease),
+    color 0.18s var(--bv-ease, ease);
+}
+
+.cp-ai__send:hover:not(:disabled) {
+  background: var(--bv-accent-hover);
+}
+
+.cp-ai__send:disabled {
+  background: var(--bv-fill);
+  color: var(--bv-text-tertiary);
+  cursor: default;
+}
+
+/* Narrow screens: too little room beside the main panel, so the agent lies
+   over its right side instead. */
+@media (max-width: 1060px) {
+  .cp-ai,
+  .cp-ai.is-open {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 6;
+    width: min(var(--cp-ai-w), 100%);
+    margin-left: 0;
+    /* Solid here: the dashboard would show through the glass behind the text. */
+    background: var(--bv-card);
+  }
+
+  .cp-ai {
+    transform: translateX(calc(100% + 24px));
+    transition:
+      transform var(--cp-ai-ms) var(--cp-ai-ease),
+      opacity var(--cp-ai-ms) var(--cp-ai-ease),
+      visibility 0s linear var(--cp-ai-ms),
+      border-width 0s linear var(--cp-ai-ms);
+  }
+
+  .cp-ai.is-open {
+    transform: none;
+    transition:
+      transform var(--cp-ai-ms) var(--cp-ai-ease),
+      opacity var(--cp-ai-ms) var(--cp-ai-ease),
+      visibility 0s,
+      border-width 0s;
+  }
+
+  .cp-ai__inner {
+    width: 100%;
+  }
+}

@@ -4,6 +4,8 @@ import { HelpCircleOutline } from "react-ionicons";
 import { useSearchParams } from "react-router-dom";
 import { usePlantContext } from "../../lib/PlantContext";
 import type { AppUser } from "../../lib/user";
+import AiAgentPanel from "./aiAgent/AiAgentPanel";
+import AiAgentToggle from "./aiAgent/AiAgentToggle";
 import BlueprintView from "./blueprint/BlueprintView";
 import { BLUEPRINT_VIEW, isBlueprintSearch, VIEW_PARAM } from "./blueprintRoute";
 import DashboardTutorial from "./DashboardTutorial";
@@ -49,6 +51,7 @@ export default function ControlPanel({ user }: ControlPanelProps) {
   const [overviewSection, setOverviewSection] =
     useState<DashboardSection>("process");
   const [tutorialActive, setTutorialActive] = useState(false);
+  const [agentOpen, setAgentOpen] = useState(false);
 
   useEffect(() => {
     if (tab !== "blueprint" && editing) setEditing(false);
@@ -98,77 +101,86 @@ export default function ControlPanel({ user }: ControlPanelProps) {
           onRefresh={refreshPlants}
         />
 
-        <section
-          className={`cp-main ${editing ? "is-editing" : ""}`}
-          aria-label={t("controlPanel.controlPanel")}
-        >
-          <header className="cp-main__head">
-            <h1 className="cp-main__title">
-              {tab === "blueprint"
-                ? t("controlPanel.line")
-                : t("controlPanel.controlPanel")}
-            </h1>
-            <div className="cp-main__tools">
-              <button
-                type="button"
-                className={`cp-tour-btn${tutorialActive ? " is-active" : ""}`}
-                aria-label={t("tutorial.openGuide")}
-                title={t("tutorial.openGuide")}
-                aria-pressed={tutorialActive}
-                onClick={() => setTutorialActive((open) => !open)}
+        {/* The AI agent panel narrows the main panel when it opens. */}
+        <div className="cp-work">
+          <section
+            className={`cp-main ${editing ? "is-editing" : ""}`}
+            aria-label={t("controlPanel.controlPanel")}
+          >
+            <header className="cp-main__head">
+              <h1 className="cp-main__title">
+                {tab === "blueprint"
+                  ? t("controlPanel.line")
+                  : t("controlPanel.controlPanel")}
+              </h1>
+              <div className="cp-main__tools">
+                <button
+                  type="button"
+                  className={`cp-tour-btn${tutorialActive ? " is-active" : ""}`}
+                  aria-label={t("tutorial.openGuide")}
+                  title={t("tutorial.openGuide")}
+                  aria-pressed={tutorialActive}
+                  onClick={() => setTutorialActive((open) => !open)}
+                >
+                  <HelpCircleOutline
+                    color="currentColor"
+                    height="20px"
+                    width="20px"
+                  />
+                </button>
+                {tab === "blueprint" ? (
+                  <EditModeToggle
+                    active={editing}
+                    onToggle={() => setEditing((on) => !on)}
+                  />
+                ) : null}
+                <LineViewToggle
+                  active={tab === "blueprint"}
+                  onToggle={() =>
+                    setTab(tab === "blueprint" ? "overview" : "blueprint")
+                  }
+                />
+                <AiAgentToggle
+                  open={agentOpen}
+                  onToggle={() => setAgentOpen((open) => !open)}
+                />
+              </div>
+            </header>
+
+            {error && <p className="cp__error">{error}</p>}
+
+            <div className="cp-main__views">
+              <div
+                className={`cp-main__body ${tab === "overview" ? "is-active" : ""}`}
+                role="tabpanel"
+                aria-hidden={tab !== "overview"}
               >
-                <HelpCircleOutline
-                  color="currentColor"
-                  height="20px"
-                  width="20px"
+                <Overview
+                  plant={activePlant}
+                  user={user}
+                  section={overviewSection}
+                  onSectionChange={setOverviewSection}
+                  onOpenBlueprint={onOpenBlueprint}
                 />
-              </button>
-              {tab === "blueprint" ? (
-                <EditModeToggle
-                  active={editing}
-                  onToggle={() => setEditing((on) => !on)}
+              </div>
+              <div
+                className={`cp-main__body ${tab === "blueprint" ? "is-active" : ""}`}
+                role="tabpanel"
+                aria-hidden={tab !== "blueprint"}
+              >
+                <BlueprintView
+                  plantId={activePlantId}
+                  user={user}
+                  editing={editing}
+                  focusDeviceId={focusDeviceId}
+                  onFocusConsumed={clearFocusDevice}
                 />
-              ) : null}
-              <LineViewToggle
-                active={tab === "blueprint"}
-                onToggle={() =>
-                  setTab(tab === "blueprint" ? "overview" : "blueprint")
-                }
-              />
+              </div>
             </div>
-          </header>
+          </section>
 
-          {error && <p className="cp__error">{error}</p>}
-
-          <div className="cp-main__views">
-            <div
-              className={`cp-main__body ${tab === "overview" ? "is-active" : ""}`}
-              role="tabpanel"
-              aria-hidden={tab !== "overview"}
-            >
-              <Overview
-                plant={activePlant}
-                user={user}
-                section={overviewSection}
-                onSectionChange={setOverviewSection}
-                onOpenBlueprint={onOpenBlueprint}
-              />
-            </div>
-            <div
-              className={`cp-main__body ${tab === "blueprint" ? "is-active" : ""}`}
-              role="tabpanel"
-              aria-hidden={tab !== "blueprint"}
-            >
-              <BlueprintView
-                plantId={activePlantId}
-                user={user}
-                editing={editing}
-                focusDeviceId={focusDeviceId}
-                onFocusConsumed={clearFocusDevice}
-              />
-            </div>
-          </div>
-        </section>
+          <AiAgentPanel open={agentOpen} onClose={() => setAgentOpen(false)} />
+        </div>
       </div>
 
       <DashboardTutorial

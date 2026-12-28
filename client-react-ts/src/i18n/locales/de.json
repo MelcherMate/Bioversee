@@ -606,6 +606,14 @@
     "layerAir": "Luftsystem",
     "layerThermal": "Temperiermantel"
   },
+  "aiAgent": {
+    "title": "KI-Agent",
+    "open": "KI-Agent öffnen",
+    "close": "KI-Agent schließen",
+    "greeting": "Wie kann ich helfen?",
+    "placeholder": "Agenten fragen…",
+    "send": "Senden"
+  },
   "tagging": {
     "eyebrow": "R&I-Beschriftung",
     "dialogTitle": "Tag zuweisen",
