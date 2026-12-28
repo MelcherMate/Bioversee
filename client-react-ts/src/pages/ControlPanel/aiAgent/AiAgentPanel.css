@@ -114,7 +114,15 @@
   background: var(--bv-fill);
 }
 
-.cp-ai__close {
+/* Refresh and close: round grey buttons like the ones in the dashboard header. */
+.cp-ai__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.cp-ai__icon-btn {
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -131,13 +139,19 @@
     color 0.18s var(--bv-ease, ease);
 }
 
-.cp-ai__close:hover {
+.cp-ai__icon-btn:hover:not(:disabled) {
   background: var(--bv-accent-soft);
   color: var(--bv-accent-hover);
 }
 
-.cp-ai__close > span,
-.cp-ai__close svg,
+.cp-ai__icon-btn:disabled {
+  color: var(--bv-text-tertiary);
+  opacity: 0.55;
+  cursor: default;
+}
+
+.cp-ai__icon-btn > span,
+.cp-ai__icon-btn svg,
 .cp-ai__send > span,
 .cp-ai__send svg {
   display: block;

@@ -7,7 +7,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowUp, CloseOutline } from "react-ionicons";
+import { ArrowUp, CloseOutline, RefreshOutline } from "react-ionicons";
 import {
   AgentRequestError,
   streamAgentReply,
@@ -159,6 +159,15 @@ export default function AiAgentPanel({ open, onClose }: AiAgentPanelProps) {
     }
   };
 
+  // A fresh conversation: stops an answer that is still coming in and clears the chat.
+  const reset = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setMessages([]);
+    setBusy(false);
+    inputRef.current?.focus({ preventScroll: true });
+  };
+
   // Enter sends, Shift+Enter starts a new line.
   const onInputKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -211,15 +220,27 @@ export default function AiAgentPanel({ open, onClose }: AiAgentPanelProps) {
           <div className="cp-ai__heading">
             <h2 className="cp-ai__title">{t("aiAgent.title")}</h2>
           </div>
-          <button
-            type="button"
-            className="cp-ai__close"
-            aria-label={t("aiAgent.close")}
-            title={t("aiAgent.close")}
-            onClick={onClose}
-          >
-            <CloseOutline color="currentColor" width="20px" height="20px" />
-          </button>
+          <div className="cp-ai__actions">
+            <button
+              type="button"
+              className="cp-ai__icon-btn"
+              aria-label={t("aiAgent.refresh")}
+              title={t("aiAgent.refresh")}
+              disabled={messages.length === 0}
+              onClick={reset}
+            >
+              <RefreshOutline color="currentColor" width="20px" height="20px" />
+            </button>
+            <button
+              type="button"
+              className="cp-ai__icon-btn"
+              aria-label={t("aiAgent.close")}
+              title={t("aiAgent.close")}
+              onClick={onClose}
+            >
+              <CloseOutline color="currentColor" width="20px" height="20px" />
+            </button>
+          </div>
         </header>
 
         <div ref={logRef} className="cp-ai__log" role="log" aria-live="polite">

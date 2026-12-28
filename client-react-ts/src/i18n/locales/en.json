@@ -610,6 +610,7 @@
     "title": "AI agent",
     "open": "Open AI agent",
     "close": "Close AI agent",
+    "refresh": "New chat",
     "greeting": "Hi! What shall we work on today?",
     "placeholder": "Ask the agent…",
     "send": "Send",
