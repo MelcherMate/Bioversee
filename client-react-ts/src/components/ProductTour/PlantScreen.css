@@ -1,8 +1,7 @@
-/* Plant view skeleton (680 × 400): header and the canvas drawing. */
+/* Plant view (680 × 400): skeleton header over a picture of the real canvas. */
 .psk {
   background: #fff;
 }
-
 .psk-icon svg {
   display: block;
   width: 13px;
@@ -14,16 +13,13 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-
 .psk-icon.tsk-round--accent svg {
   stroke: #0d9488;
 }
-
 .psk-icon__dot {
   fill: #6e6e73;
   stroke: none;
 }
-
 .psk-canvas {
   position: relative;
   flex: 1;
@@ -40,252 +36,11 @@
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.07);
   overflow: hidden;
 }
-
-.psk-drawing {
+.psk-shot {
   position: absolute;
   inset: 0;
+  display: block;
   width: 100%;
   height: 100%;
-}
-
-/* Steel pipes */
-.psk-pipe path {
-  fill: none;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.psk-pipe__edge {
-  stroke: #858b96;
-  stroke-width: 7;
-}
-
-.psk-pipe__body {
-  stroke: #c2c7cf;
-  stroke-width: 5;
-}
-
-.psk-pipe__shine {
-  stroke: #e6e9ed;
-  stroke-width: 1.3;
-}
-
-.psk-pipe--thin .psk-pipe__edge {
-  stroke-width: 4;
-}
-
-.psk-pipe--thin .psk-pipe__body {
-  stroke-width: 2.4;
-}
-
-.psk-pipe--thin .psk-pipe__shine {
-  stroke-width: 0.7;
-}
-
-.psk-flange,
-.psk-nozzle,
-.psk-base,
-.psk-post,
-.psk-bar,
-.psk-plate,
-.psk-grate {
-  fill: #a3a9b2;
-  stroke: #737985;
-  stroke-width: 0.7;
-}
-
-.psk-shadow {
-  fill: rgba(30, 41, 59, 0.1);
-}
-
-/* Units */
-.psk-steel,
-.psk-gearbox,
-.psk-funnel {
-  fill: #d4d8de;
-  stroke: #737985;
-  stroke-width: 0.85;
-  stroke-linejoin: round;
-}
-
-.psk-motor,
-.psk-guard,
-.psk-fancap {
-  fill: #b3b8c1;
-  stroke: #6b717c;
-  stroke-width: 0.8;
-}
-
-.psk-fin,
-.psk-seam {
-  stroke: #8a909b;
-  stroke-width: 0.6;
-}
-
-.psk-plates {
-  stroke: #9aa0aa;
-  stroke-width: 0.8;
-}
-
-.psk-volute {
-  fill: #c9cdd4;
-  stroke: #6b717c;
-  stroke-width: 0.85;
-}
-
-.psk-volute__eye {
-  fill: #9aa0aa;
-  stroke: #6b717c;
-  stroke-width: 0.6;
-}
-
-.psk-gauge {
-  fill: #fff;
-  stroke: #6b717c;
-  stroke-width: 0.9;
-}
-
-.psk-needle {
-  stroke: #c62828;
-  stroke-width: 0.9;
-  stroke-linecap: round;
-}
-
-.psk-window {
-  fill: #eef3f8;
-  stroke: #6b717c;
-  stroke-width: 0.7;
-}
-
-.psk-membrane {
-  stroke: rgba(255, 255, 255, 0.75);
-  stroke-width: 0.8;
-}
-
-.psk-tube {
-  fill: none;
-  stroke: #9aa0aa;
-  stroke-width: 1.1;
-}
-
-.psk-bottle__glass {
-  stroke-width: 0.85;
-}
-
-.psk-bottle--acid .psk-bottle__glass {
-  fill: #fdeef3;
-  stroke: #c2577f;
-}
-
-.psk-bottle--acid .psk-bottle__liquid {
-  fill: #f08fb3;
-}
-
-.psk-bottle--acid .psk-bottle__cap {
-  fill: #c2577f;
-}
-
-.psk-bottle--base .psk-bottle__glass {
-  fill: #eef3fd;
-  stroke: #4f74c2;
-}
-
-.psk-bottle--base .psk-bottle__liquid {
-  fill: #7ea7f2;
-}
-
-.psk-bottle--base .psk-bottle__cap {
-  fill: #4f74c2;
-}
-
-/* Instruments */
-.psk-tx__boss,
-.psk-tx__stem {
-  fill: #8f95a0;
-}
-
-.psk-tx__head {
-  fill: #f5c518;
-  stroke: #a37a06;
-  stroke-width: 0.75;
-}
-
-.psk-tx__screen {
-  fill: #2f3640;
-}
-
-.psk-dip {
-  stroke: #a3a9b2;
-  stroke-width: 1;
-}
-
-.psk-valve__body {
-  fill: #b7bcc5;
-  stroke: #6b717c;
-  stroke-width: 0.8;
-  stroke-linejoin: round;
-}
-
-.psk-valve__hub,
-.psk-valve__bonnet,
-.psk-valve__knob {
-  fill: #9aa0aa;
-  stroke: #6b717c;
-  stroke-width: 0.6;
-}
-
-.psk-valve__head {
-  fill: #e3e6ea;
-  stroke: #6b717c;
-  stroke-width: 0.8;
-}
-
-.psk-valve__lcd {
-  fill: #22303a;
-}
-
-.psk-valve__digits {
-  fill: #5eead4;
-}
-
-/* Reactor */
-.psk-shell {
-  fill: #e8eaee;
-  stroke: #858b96;
-  stroke-width: 3;
-}
-
-.psk-headspace {
-  fill: #d4d8de;
-}
-
-.psk-surface {
-  fill: #a2f2f5;
-  opacity: 0.85;
-}
-
-.psk-baffle {
-  stroke: rgba(255, 255, 255, 0.55);
-  stroke-width: 1;
-}
-
-.psk-sparger {
-  stroke: rgba(24, 64, 110, 0.35);
-  stroke-width: 1.5;
-  stroke-dasharray: 2 2;
-}
-
-.psk-shaft {
-  stroke: #2b3036;
-  stroke-width: 2;
-}
-
-.psk-impeller rect {
-  fill: #2a6aa8;
-  opacity: 0.6;
-}
-
-.psk-impeller .psk-impeller__hub {
-  fill: #23292f;
-  opacity: 0.85;
+  object-fit: cover;
 }

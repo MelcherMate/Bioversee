@@ -379,7 +379,6 @@ function CableGland({ cx, plug = false }: { cx: number; plug?: boolean }) {
 /** Mounting plate, ducts, rails and every device on them. */
 export function CabinetInterior({ shadowFilter }: { shadowFilter: string }) {
   const topWireY = DUCT_TOP.y + DUCT_TOP.h - 1;
-  const aY = DUCT_A.y + 1;
   const aBottom = DUCT_A.y + DUCT_A.h - 1;
   const bY = DUCT_B.y + 1;
   const bBottom = DUCT_B.y + DUCT_B.h - 1;
