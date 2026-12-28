@@ -8,7 +8,10 @@
 //   { type: "done" }          finished
 //   { type: "error", code }   "unavailable" | "busy" | "failed"
 import { systemPrompt, type Screen } from "./prompt.ts";
+import { applyPlantProposal, isPlantProposal, PLANT_TOOL_NAMES, PLANT_TOOLS, runPlantTool } from "./plant.ts";
 import { applyProposal, runTool, TOOLS, type AgentDb, type Json, type ToolContext } from "./tools.ts";
+
+const ALL_TOOLS = [...TOOLS, ...PLANT_TOOLS];
 
 export type { AgentDb } from "./tools.ts";
 
@@ -95,7 +98,7 @@ async function mistralTurn(
       body: JSON.stringify({
         model: deps.model,
         messages,
-        tools: TOOLS,
+        tools: ALL_TOOLS,
         tool_choice: allowTools ? "auto" : "none",
         stream: true,
         temperature: 0.2,
@@ -200,7 +203,8 @@ export async function handleChat(req: Request, deps: AgentDeps, cors: Record<str
 
   // The user pressed Allow on a change the agent proposed: no model, no message from the budget.
   if (body.approve !== undefined) {
-    const result = await applyProposal(body.approve, { db: deps.db, userId: deps.userId });
+    const approveContext = { db: deps.db, userId: deps.userId };
+    const result = isPlantProposal(body.approve) ? await applyPlantProposal(body.approve, approveContext) : await applyProposal(body.approve, approveContext);
     return json(result, result.error === "bad_request" ? 400 : 200, cors);
   }
 
@@ -272,7 +276,7 @@ export async function handleChat(req: Request, deps: AgentDeps, cors: Record<str
             const result =
               ++toolCallsUsed > MAX_TOOL_CALLS
                 ? { error: "Too many tool calls for one question. Answer with what you have." }
-                : await runTool(call.name, parseArguments(call.arguments), toolContext);
+                : await (PLANT_TOOL_NAMES.has(call.name) ? runPlantTool : runTool)(call.name, parseArguments(call.arguments), toolContext);
             messages.push({
               role: "tool",
               tool_call_id: call.id,

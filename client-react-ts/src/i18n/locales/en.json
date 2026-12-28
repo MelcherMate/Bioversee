@@ -679,7 +679,62 @@
       "name_not_allowed": "I'm not allowed to change {{setting}}.",
       "bad_value": "That value doesn't look right. Please give me a number.",
       "not_saved": "I couldn't save that change. Please try again in a moment.",
-      "already_there": "{{unit}} is already at that level."
+      "already_there": "{{unit}} is already at that level.",
+      "no_plant": "I can't tell which plant you mean. Open a plant, or tell me its name.",
+      "unknown_rule": "I don't know that alarm rule. Ask me for the alarm limits and I'll list them.",
+      "limit_range": "That value is outside what this alarm accepts: {{min}} to {{max}} {{uom}}.",
+      "limit_side": "This rule has no {{side}} limit, so there is nothing to set there.",
+      "limit_unchanged": "That's already how it is set. Nothing to change.",
+      "limit_missing_limit": "A rule needs at least one limit, so I can't leave it empty.",
+      "limit_band_inverted": "The low limit has to stay below the high limit.",
+      "limit_danger_high_below_caution": "The high-high limit can't be lower than the high limit.",
+      "limit_danger_low_above_caution": "The low-low limit can't be higher than the low limit.",
+      "nothing_to_ack": "There is no open alarm left that you can acknowledge.",
+      "no_webhook": "I can't find that webhook. Ask me to list the webhooks and pick one.",
+      "webhook_url": "A webhook needs a public https:// address.",
+      "webhook_limit": "A plant can have at most 10 webhooks.",
+      "need_admin": "Only plant owners and admins can do this. Ask one of them, or I can show you where it lives.",
+      "no_plan": "This unit has no wiring plan yet. Create one in the PLC setup wizard (Wiring) first.",
+      "plc_unchanged": "The PLC is already in that state."
+    },
+    "action": {
+      "set_alarm_limit": "Alarm limit",
+      "reset_alarm_limits": "Reset alarm limits",
+      "ack_alarms": "Acknowledge alarms",
+      "save_webhook": "Webhook",
+      "test_webhook": "Test webhook",
+      "delete_webhook": "Delete webhook",
+      "set_plc_active": "PLC wiring plan"
+    },
+    "rules": {
+      "tmp_high": "TMP high",
+      "tmp_high_high": "TMP high-high",
+      "level_band": "Level band",
+      "level_high_high": "Level high-high",
+      "temp_band": "Temperature band",
+      "temp_high_high": "Temperature high-high",
+      "ph_band": "pH band",
+      "ph_high_high": "pH high-high",
+      "turbidity_high": "Turbidity high",
+      "turbidity_high_high": "Turbidity high-high"
+    },
+    "lines": {
+      "limit_low": "Low limit",
+      "limit_high": "High limit",
+      "enabled": "Rule",
+      "alarm": "Alarm",
+      "webhook": "Webhook",
+      "label": "Name",
+      "plc_active": "PLC plan"
+    },
+    "doneTool": {
+      "set_alarm_limit": "Done. The {{kind}} limit of {{unit}} is saved.",
+      "reset_alarm_limits": "Done. The alarm limits of {{unit}} are back to the factory values.",
+      "ack_alarms": "Done. {{count}} alarm(s) acknowledged.",
+      "save_webhook": "Done. The webhook of {{unit}} is saved.",
+      "test_webhook": "Done. A test message is on its way to the webhook.",
+      "delete_webhook": "Done. The webhook is deleted.",
+      "set_plc_active": "Done. The PLC plan of {{unit}} is switched."
     }
   },
   "tagging": {

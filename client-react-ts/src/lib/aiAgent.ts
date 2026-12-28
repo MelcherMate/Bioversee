@@ -15,19 +15,46 @@ export type AgentContext = {
 };
 
 /** A change the agent proposes; nothing is written until the user presses Allow. */
+export type AgentProposalLine = {
+  /** Label key (limit_low, limit_high, enabled, alarm, webhook, label, plc_active). */
+  key: string;
+  from?: string | number | boolean | null;
+  to?: string | number | boolean | null;
+  uom?: string;
+  /** Plain text instead of from and to. */
+  text?: string;
+};
+export type AgentProposalTool =
+  | "set_switch"
+  | "set_slider"
+  | "fill_tank"
+  | "drain_tank"
+  | "set_alarm_limit"
+  | "reset_alarm_limits"
+  | "ack_alarms"
+  | "save_webhook"
+  | "test_webhook"
+  | "delete_webhook"
+  | "set_plc_active";
 export type AgentProposal = {
-  tool: "set_switch" | "set_slider" | "fill_tank" | "drain_tank";
+  tool: AgentProposalTool;
   device_id: string;
   /** Tag of the unit. */
   unit: string;
   /** Switch or slider name, for example temperature_setpoint; "fill" or "drain" for a transfer. */
   name: string;
   /** The new value; for a transfer the level in liters afterwards. */
-  to: boolean | number;
-  from: boolean | number | null;
+  to?: boolean | number;
+  from?: boolean | number | null;
   uom?: string;
   /** Liters to fill or drain (transfers). The browser runs the procedure after Allow. */
   liters?: number;
+  /** Plant the action belongs to (alarm limits, webhooks, alarms). */
+  plant_id?: string;
+  /** More rows for the card. */
+  lines?: AgentProposalLine[];
+  /** What Allow sends back for plant actions. */
+  params?: Record<string, unknown>;
 };
 
 export type AgentErrorCode =
@@ -177,9 +204,12 @@ export type ApproveResult =
       liters?: number;
       unit: string;
       name: string;
-      from: boolean | number;
-      to: boolean | number;
+      from?: boolean | number;
+      to?: boolean | number;
       uom?: string;
+      plant_id?: string;
+      /** Alarms acknowledged. */
+      count?: number;
     }
   | {
       ok: false;
@@ -201,13 +231,20 @@ export async function approveChange(proposal: AgentProposal): Promise<ApproveRes
       method: "POST",
       headers,
       body: JSON.stringify({
-        approve: {
-          tool: proposal.tool,
-          device_id: proposal.device_id,
-          name: proposal.name,
-          to: proposal.to,
-          ...(proposal.liters !== undefined ? { liters: proposal.liters } : {}),
-        },
+        approve: proposal.params
+          ? {
+              tool: proposal.tool,
+              device_id: proposal.device_id,
+              plant_id: proposal.plant_id,
+              params: proposal.params,
+            }
+          : {
+              tool: proposal.tool,
+              device_id: proposal.device_id,
+              name: proposal.name,
+              to: proposal.to,
+              ...(proposal.liters !== undefined ? { liters: proposal.liters } : {}),
+            },
       }),
     });
   } catch {

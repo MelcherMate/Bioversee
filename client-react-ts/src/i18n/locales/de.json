@@ -679,7 +679,62 @@
       "name_not_allowed": "{{setting}} darf ich nicht verändern.",
       "bad_value": "Dieser Wert passt nicht. Bitte nennen Sie mir eine Zahl.",
       "not_saved": "Ich konnte die Änderung nicht speichern. Bitte versuchen Sie es gleich noch einmal.",
-      "already_there": "{{unit}} steht bereits auf diesem Füllstand."
+      "already_there": "{{unit}} steht bereits auf diesem Füllstand.",
+      "no_plant": "Ich weiß nicht, welche Anlage du meinst. Öffne eine Anlage oder nenne mir ihren Namen.",
+      "unknown_rule": "Diese Alarmregel kenne ich nicht. Frag mich nach den Alarmgrenzen, dann liste ich sie auf.",
+      "limit_range": "Der Wert liegt außerhalb dessen, was dieser Alarm annimmt: {{min}} bis {{max}} {{uom}}.",
+      "limit_side": "Diese Regel hat keine {{side}}-Grenze, also gibt es dort nichts einzustellen.",
+      "limit_unchanged": "Das ist schon so eingestellt. Nichts zu ändern.",
+      "limit_missing_limit": "Eine Regel braucht mindestens eine Grenze, ich kann sie nicht leer lassen.",
+      "limit_band_inverted": "Die untere Grenze muss unter der oberen liegen.",
+      "limit_danger_high_below_caution": "Die Hoch-hoch-Grenze darf nicht unter der Hoch-Grenze liegen.",
+      "limit_danger_low_above_caution": "Die Tief-tief-Grenze darf nicht über der Tief-Grenze liegen.",
+      "nothing_to_ack": "Es gibt keinen offenen Alarm mehr, den du quittieren kannst.",
+      "no_webhook": "Diesen Webhook finde ich nicht. Lass dir die Webhooks auflisten und wähle einen.",
+      "webhook_url": "Ein Webhook braucht eine öffentliche https://-Adresse.",
+      "webhook_limit": "Eine Anlage kann höchstens 10 Webhooks haben.",
+      "need_admin": "Das können nur Anlagen-Eigentümer und Admins. Frag einen von ihnen, oder ich zeige dir, wo es zu finden ist.",
+      "no_plan": "Diese Einheit hat noch keinen Verdrahtungsplan. Erstelle zuerst einen im PLC-Assistenten (Verdrahtung).",
+      "plc_unchanged": "Die PLC ist bereits in diesem Zustand."
+    },
+    "action": {
+      "set_alarm_limit": "Alarmgrenze",
+      "reset_alarm_limits": "Alarmgrenzen zurücksetzen",
+      "ack_alarms": "Alarme quittieren",
+      "save_webhook": "Webhook",
+      "test_webhook": "Webhook testen",
+      "delete_webhook": "Webhook löschen",
+      "set_plc_active": "PLC-Verdrahtungsplan"
+    },
+    "rules": {
+      "tmp_high": "TMP hoch",
+      "tmp_high_high": "TMP hoch-hoch",
+      "level_band": "Füllstand-Band",
+      "level_high_high": "Füllstand hoch-hoch",
+      "temp_band": "Temperatur-Band",
+      "temp_high_high": "Temperatur hoch-hoch",
+      "ph_band": "pH-Band",
+      "ph_high_high": "pH hoch-hoch",
+      "turbidity_high": "Trübung hoch",
+      "turbidity_high_high": "Trübung hoch-hoch"
+    },
+    "lines": {
+      "limit_low": "Untere Grenze",
+      "limit_high": "Obere Grenze",
+      "enabled": "Regel",
+      "alarm": "Alarm",
+      "webhook": "Webhook",
+      "label": "Name",
+      "plc_active": "PLC-Plan"
+    },
+    "doneTool": {
+      "set_alarm_limit": "Erledigt. Die Grenze {{kind}} von {{unit}} ist gespeichert.",
+      "reset_alarm_limits": "Erledigt. Die Alarmgrenzen von {{unit}} sind wieder auf Werkseinstellung.",
+      "ack_alarms": "Erledigt. {{count}} Alarm(e) quittiert.",
+      "save_webhook": "Erledigt. Der Webhook von {{unit}} ist gespeichert.",
+      "test_webhook": "Erledigt. Eine Testnachricht ist zum Webhook unterwegs.",
+      "delete_webhook": "Erledigt. Der Webhook ist gelöscht.",
+      "set_plc_active": "Erledigt. Der PLC-Plan von {{unit}} ist umgeschaltet."
     }
   },
   "tagging": {

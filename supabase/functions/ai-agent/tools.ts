@@ -28,19 +28,50 @@ export interface AgentDb {
 export type UiEvent = { type: "options"; options: string[] } | { type: "confirm"; proposal: Proposal };
 
 /** A change the agent proposes. Nothing is written until the user presses Allow. */
+export type ProposalTool =
+  | "set_switch"
+  | "set_slider"
+  | "fill_tank"
+  | "drain_tank"
+  | "set_alarm_limit"
+  | "reset_alarm_limits"
+  | "ack_alarms"
+  | "save_webhook"
+  | "test_webhook"
+  | "delete_webhook"
+  | "set_plc_active";
+
+/** One row on a proposal card, for actions that are more than one value: the website words the label. */
+export interface ProposalLine {
+  /** Label key (low, high, enabled, alarm, webhook ...), worded by the website in the user's language. */
+  key: string;
+  from?: string | number | boolean | null;
+  to?: string | number | boolean | null;
+  uom?: string;
+  /** Plain text instead of from and to (an alarm, a webhook). */
+  text?: string;
+}
+
 export interface Proposal {
-  tool: "set_switch" | "set_slider" | "fill_tank" | "drain_tank";
+  tool: ProposalTool;
+  /** Unit id; empty for actions on a plant. */
   device_id: string;
-  /** Tag of the unit (or its name), for display. */
+  /** Title of the card: the tag of the unit (or its name), or the plant's name. */
   unit: string;
-  /** Switch or slider name; "fill" or "drain" for a transfer. */
+  /** What changes: a switch or slider name, "fill" or "drain", a rule kind, "webhook" ... */
   name: string;
   /** The new value; for a transfer the level in liters afterwards. */
-  to: boolean | number;
-  from: boolean | number | null;
+  to?: boolean | number;
+  from?: boolean | number | null;
   uom?: string;
   /** Liters to fill or drain (transfers only). The browser runs the procedure. */
   liters?: number;
+  /** Plant the action belongs to. */
+  plant_id?: string;
+  /** More rows for the card. */
+  lines?: ProposalLine[];
+  /** What Allow sends back to the function for this action (never secrets). */
+  params?: Json;
 }
 
 export interface ToolContext {
@@ -58,8 +89,8 @@ export interface ToolDefinition {
   function: { name: string; description: string; parameters: Json };
 }
 
-const OPERATE_ROLES = new Set(["owner", "admin", "operator"]);
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const OPERATE_ROLES = new Set(["owner", "admin", "operator"]);
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Sliders the agent may move, with the range the app's own controls allow. */
 export const SLIDER_LIMITS: Readonly<Record<string, { min: number; max: number; unit: string }>> = {
@@ -71,7 +102,7 @@ export const SLIDER_LIMITS: Readonly<Record<string, { min: number; max: number; 
 };
 
 /** Every unit tool takes the unit's tag; the id is optional. Tags survive a conversation, ids do not. */
-const UNIT_PROPS: Json = {
+export const UNIT_PROPS: Json = {
   unit: {
     type: "string",
     description:
@@ -93,7 +124,7 @@ const AMOUNT_PROPS = (verb: string, _bound: string): Json => ({
   },
 });
 
-const object = (properties: Json, required: string[] = []): Json => ({
+export const object = (properties: Json, required: string[] = []): Json => ({
   type: "object",
   properties,
   required,
@@ -149,7 +180,7 @@ export const TOOLS: ToolDefinition[] = [
     function: {
       name: "list_alarms",
       description: "Active alarms of one plant, with severity, unit, when they were raised and whether they are acknowledged.",
-      parameters: object({ plant_id: { type: "string", description: "Plant id from list_plants." } }, ["plant_id"]),
+      parameters: object({ plant_id: { type: "string", description: "Plant id from list_plants (default: the plant on screen)." } }),
     },
   },
   {
@@ -221,16 +252,16 @@ export const TOOLS: ToolDefinition[] = [
 // Helpers
 // ---------------------------------------------------------------------------
 
-function rows(result: QueryResult): Json[] {
+export function rows(result: QueryResult): Json[] {
   if (result.error) throw new Error(result.error.message);
   return Array.isArray(result.data) ? (result.data as Json[]) : [];
 }
 
-function text(value: unknown): string {
+export function text(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
-function asObject(value: unknown): Json {
+export function asObject(value: unknown): Json {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Json) : {};
 }
 
@@ -249,7 +280,7 @@ function limitText(value: unknown, max: number): { text: string; truncated: bool
   return json.length > max ? { text: json.slice(0, max), truncated: true } : { text: json, truncated: false };
 }
 
-async function loadUnit(ctx: ToolContext, id: unknown): Promise<{ unit: Json; role: string } | null> {
+export async function loadUnit(ctx: ToolContext, id: unknown): Promise<{ unit: Json; role: string } | null> {
   if (typeof id !== "string" || !UUID.test(id)) return null;
   const found = rows(await ctx.db.from("devices").select("id, name, type, plant_id, config").eq("id", id).limit(1));
   const unit = found[0];
@@ -262,7 +293,7 @@ async function loadUnit(ctx: ToolContext, id: unknown): Promise<{ unit: Json; ro
 
 /** A refusal: `error` is for the model, `code` and `params` let the website word it kindly in the user's language. */
 export type Failure = { error: string; code: string; params?: Json };
-const fail = (code: string, error: string, params?: Json): Failure => ({ error, code, ...(params ? { params } : {}) });
+export const fail = (code: string, error: string, params?: Json): Failure => ({ error, code, ...(params ? { params } : {}) });
 
 const normalise = (value: string): string => value.trim().toUpperCase().replace(/\s+/g, "");
 
@@ -271,7 +302,7 @@ const normalise = (value: string): string => value.trim().toUpperCase().replace(
  * tag or name. Tags are what the user says and what stays in the chat; ids are not
  * kept between questions, so the model often has none.
  */
-async function findUnit(ctx: ToolContext, args: Json): Promise<{ unit: Json; role: string } | { error: string }> {
+export async function findUnit(ctx: ToolContext, args: Json): Promise<{ unit: Json; role: string } | { error: string }> {
   if (typeof args.device_id === "string" && UUID.test(args.device_id)) {
     const byId = await loadUnit(ctx, args.device_id);
     if (byId) return byId;
@@ -314,7 +345,7 @@ function latestByName(list: Json[]): Json[] {
   return out;
 }
 
-const NO_UNIT = { error: "There is no such unit, or the user has no access to it." };
+export const NO_UNIT = { error: "There is no such unit, or the user has no access to it." };
 
 // ---------------------------------------------------------------------------
 // Executors
@@ -401,10 +432,22 @@ async function getWiringPlan(args: Json, ctx: ToolContext): Promise<unknown> {
 }
 
 async function listAlarms(args: Json, ctx: ToolContext): Promise<unknown> {
-  if (typeof args.plant_id !== "string" || !UUID.test(args.plant_id)) return { error: "plant_id is not a valid id." };
-  const result = await ctx.db.rpc("list_plant_alarms", { p_plant_id: args.plant_id });
+  const plantId = typeof args.plant_id === "string" ? args.plant_id : ctx.plantId;
+  if (!plantId || !UUID.test(plantId)) return { error: "plant_id is missing or not a valid id." };
+  const result = await ctx.db.rpc("list_plant_alarms", { p_plant_id: plantId });
+  const list = rows(result);
+  const ids = [...new Set(list.map((a) => text(a.device_id)).filter(Boolean))];
+  const tags = new Map<string, string>();
+  if (ids.length) {
+    for (const d of rows(await ctx.db.from("devices").select("id, name, config").in("id", ids))) {
+      tags.set(text(d.id), tagOf(asObject(d.config)) || text(d.name));
+    }
+  }
   return {
-    alarms: rows(result).map((a) => ({
+    alarms: list.map((a) => ({
+      alarm_id: a.id,
+      unit: tags.get(text(a.device_id)),
+      can_acknowledge: Boolean(a.can_ack),
       device_id: a.device_id,
       kind: a.kind,
       signal: a.signal,
@@ -424,7 +467,7 @@ async function lastState(ctx: ToolContext, table: string, deviceId: string, name
   return found[0] ?? null;
 }
 
-async function logAction(ctx: ToolContext, detail: Json): Promise<void> {
+export async function logAction(ctx: ToolContext, detail: Json): Promise<void> {
   try {
     await ctx.db.rpc("ai_agent_log_action", { p_detail: detail });
   } catch (err) {

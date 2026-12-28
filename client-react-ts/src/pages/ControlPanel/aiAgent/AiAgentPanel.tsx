@@ -16,6 +16,7 @@ import {
   type AgentTurn,
   type ApproveResult,
 } from "../../../lib/aiAgent";
+import { PLANT_ALARM_RULES_CHANGED_EVENT, sendQueuedAlarms } from "../../../lib/alarms";
 import { readTransferLevel, runTransfer } from "../../../lib/aiAgentActions";
 import AiAgentIcon from "./AiAgentIcon";
 import "./AiAgentPanel.css";
@@ -137,11 +138,22 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
       defaultValue: t("aiAgent.changeFailed"),
       unit: proposal.unit,
       setting: settingLabel(String(params?.name ?? proposal.name)),
+      kind: t(`aiAgent.rules.${String(params?.kind ?? "")}`, { defaultValue: String(params?.kind ?? "") }),
       ...params,
     });
   };
 
-  const valueLabel = (value: boolean | number | null, uom?: string) => {
+  /** Title of the card's second column: the setting, or what kind of action it is. */
+  const actionLabel = (proposal: AgentProposal) => {
+    if (!proposal.params) return settingLabel(proposal.name);
+    const kind = t(`aiAgent.action.${proposal.tool}`);
+    return proposal.tool === "set_alarm_limit"
+      ? `${kind}: ${t(`aiAgent.rules.${proposal.name}`, { defaultValue: proposal.name })}`
+      : kind;
+  };
+  const valueLabel = (value: boolean | number | string | null | undefined, uom?: string) => {
+    if (value === undefined) return "–";
+    if (typeof value === "string") return value || "–";
     if (typeof value === "boolean") return t(value ? "aiAgent.on" : "aiAgent.off");
     if (value === null) return "–";
     return uom ? `${value} ${uom}` : String(value);
@@ -266,6 +278,23 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
         const key = status === "started" ? `${kind}Started` : status;
         const neutral = started || status === "full" || status === "empty";
         say(neutral ? "agent" : "error", t(`aiAgent.transfer.${key}`, { unit: result.unit, liters: result.liters }));
+      } else if (proposal.params) {
+        // Plant actions (limits, alarms, webhooks, PLC): the server did the work.
+        setState("allowed");
+        if (result.tool === "set_alarm_limit" || result.tool === "reset_alarm_limits") {
+          window.dispatchEvent(
+            new CustomEvent(PLANT_ALARM_RULES_CHANGED_EVENT, { detail: { plantId: proposal.plant_id } })
+          );
+        }
+        if (result.tool === "ack_alarms" || result.tool === "test_webhook") void sendQueuedAlarms().catch(() => {});
+        say(
+          "agent",
+          t(`aiAgent.doneTool.${result.tool}`, {
+            unit: result.unit,
+            count: result.count ?? 1,
+            kind: t(`aiAgent.rules.${result.name}`, { defaultValue: result.name }),
+          })
+        );
       } else {
         setState("allowed");
         say(
@@ -341,13 +370,30 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
           <div className={`cp-ai__proposal is-${proposal.state}`}>
             <div className="cp-ai__proposal-main">
               <span className="cp-ai__proposal-unit">{proposal.data.unit}</span>
-              <span className="cp-ai__proposal-setting">{settingLabel(proposal.data.name)}</span>
+              <span className="cp-ai__proposal-setting">{actionLabel(proposal.data)}</span>
             </div>
-            <div className="cp-ai__proposal-change">
-              <span>{valueLabel(proposal.data.from, proposal.data.uom)}</span>
-              <span aria-hidden="true">→</span>
-              <strong>{valueLabel(proposal.data.to, proposal.data.uom)}</strong>
-            </div>
+            {proposal.data.params ? (
+              proposal.data.lines?.map((line, index) => (
+                <div key={index} className="cp-ai__proposal-change">
+                  <span>{t(`aiAgent.lines.${line.key}`)}</span>
+                  {line.text !== undefined ? (
+                    <strong>{line.text}</strong>
+                  ) : (
+                    <>
+                      <span>{valueLabel(line.from, line.uom)}</span>
+                      <span aria-hidden="true">→</span>
+                      <strong>{valueLabel(line.to, line.uom)}</strong>
+                    </>
+                  )}
+                </div>
+              ))
+            ) : (
+              <div className="cp-ai__proposal-change">
+                <span>{valueLabel(proposal.data.from, proposal.data.uom)}</span>
+                <span aria-hidden="true">→</span>
+                <strong>{valueLabel(proposal.data.to, proposal.data.uom)}</strong>
+              </div>
+            )}
             {showDecide ? (
               <div className="cp-ai__decide" role="group" aria-label={t("aiAgent.decideLabel")}>
                 <button type="button" className="cp-ai__decide-btn" disabled={approving} onClick={() => void decide(false)}>

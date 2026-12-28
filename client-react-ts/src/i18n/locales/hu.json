@@ -679,7 +679,62 @@
       "name_not_allowed": "A(z) {{setting}} értékét nem módosíthatom.",
       "bad_value": "Ez az érték nem jó. Kérlek, számot adj meg.",
       "not_saved": "Nem sikerült menteni a módosítást. Próbáld újra egy pillanat múlva.",
-      "already_there": "{{unit}} már ezen a szinten van."
+      "already_there": "{{unit}} már ezen a szinten van.",
+      "no_plant": "Nem tudom, melyik üzemre gondolsz. Nyiss meg egy üzemet, vagy mondd meg a nevét.",
+      "unknown_rule": "Ezt a riasztási szabályt nem ismerem. Kérd el a riasztási határokat, és felsorolom őket.",
+      "limit_range": "Ez az érték kívül esik azon, amit ez a riasztás elfogad: {{min}} és {{max}} {{uom}} között.",
+      "limit_side": "Ennek a szabálynak nincs {{side}} határa, így ott nincs mit beállítani.",
+      "limit_unchanged": "Már így van beállítva. Nincs mit változtatni.",
+      "limit_missing_limit": "Egy szabálynak legalább egy határ kell, nem hagyhatom üresen.",
+      "limit_band_inverted": "Az alsó határnak a felső alatt kell maradnia.",
+      "limit_danger_high_below_caution": "A nagyon magas határ nem lehet alacsonyabb a magas határnál.",
+      "limit_danger_low_above_caution": "A nagyon alacsony határ nem lehet magasabb az alacsony határnál.",
+      "nothing_to_ack": "Nincs több nyitott riasztás, amit nyugtázhatnál.",
+      "no_webhook": "Ezt a webhookot nem találom. Kérd el a webhookok listáját, és válassz egyet.",
+      "webhook_url": "A webhookhoz nyilvános https:// cím kell.",
+      "webhook_limit": "Egy üzemnek legfeljebb 10 webhookja lehet.",
+      "need_admin": "Ezt csak az üzem tulajdonosa és az adminok tehetik. Kérj meg egyet közülük, vagy megmutatom, hol találod.",
+      "no_plan": "Ennek az egységnek még nincs bekötési terve. Először készíts egyet a PLC-varázslóban (Bekötés).",
+      "plc_unchanged": "A PLC már ebben az állapotban van."
+    },
+    "action": {
+      "set_alarm_limit": "Riasztási határ",
+      "reset_alarm_limits": "Riasztási határok visszaállítása",
+      "ack_alarms": "Riasztások nyugtázása",
+      "save_webhook": "Webhook",
+      "test_webhook": "Webhook tesztelése",
+      "delete_webhook": "Webhook törlése",
+      "set_plc_active": "PLC bekötési terv"
+    },
+    "rules": {
+      "tmp_high": "TMP magas",
+      "tmp_high_high": "TMP nagyon magas",
+      "level_band": "Szintsáv",
+      "level_high_high": "Szint nagyon magas",
+      "temp_band": "Hőmérsékletsáv",
+      "temp_high_high": "Hőmérséklet nagyon magas",
+      "ph_band": "pH-sáv",
+      "ph_high_high": "pH nagyon magas",
+      "turbidity_high": "Zavarosság magas",
+      "turbidity_high_high": "Zavarosság nagyon magas"
+    },
+    "lines": {
+      "limit_low": "Alsó határ",
+      "limit_high": "Felső határ",
+      "enabled": "Szabály",
+      "alarm": "Riasztás",
+      "webhook": "Webhook",
+      "label": "Név",
+      "plc_active": "PLC-terv"
+    },
+    "doneTool": {
+      "set_alarm_limit": "Kész. A(z) {{unit}} {{kind}} határa elmentve.",
+      "reset_alarm_limits": "Kész. A(z) {{unit}} riasztási határai visszaálltak a gyári értékekre.",
+      "ack_alarms": "Kész. {{count}} riasztás nyugtázva.",
+      "save_webhook": "Kész. A(z) {{unit}} webhookja elmentve.",
+      "test_webhook": "Kész. A tesztüzenet úton van a webhookhoz.",
+      "delete_webhook": "Kész. A webhook törölve.",
+      "set_plc_active": "Kész. A(z) {{unit}} PLC-terve átkapcsolva."
     }
   },
   "tagging": {
