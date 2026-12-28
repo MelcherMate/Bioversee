@@ -118,8 +118,11 @@ export function drawWire(page: PdfPage, pts: readonly P2[], look: WireLook, w = 
   if (look === "twin") page.polyline(path, { stroke: INK, lineWidth: w * 0.2, ...base });
 }
 
-/** Jacketed cable between a device and the point where its wires come out. */
-export function drawCable(page: PdfPage, pts: readonly P2[], w = 10): void {
+/**
+ * Jacketed cable between a device and the point where its wires come out.
+ * `end: "sleeve"` finishes it with a slim shrink sleeve instead of the wide cut end.
+ */
+export function drawCable(page: PdfPage, pts: readonly P2[], w = 10, end: "cut" | "sleeve" = "cut"): void {
   const path = bend(pts, w * 1.7);
   const base = { lineCap: "butt", lineJoin: "round" } as const;
   page.polyline(path, { stroke: PAPER, lineWidth: w + 3.4, ...base });
@@ -131,6 +134,11 @@ export function drawCable(page: PdfPage, pts: readonly P2[], w = 10): void {
   const [bx, by] = pts[pts.length - 2]!;
   const l = Math.hypot(ex - bx, ey - by) || 1;
   const [ux, uy] = [(ex - bx) / l, (ey - by) / l];
+  if (end === "sleeve") {
+    page.line(ex - ux * 3.2, ey - uy * 3.2, ex, ey, { stroke: INK, lineWidth: w + 0.5, lineCap: "butt" });
+    page.line(ex - ux * 2.6, ey - uy * 2.6, ex - ux * 0.6, ey - uy * 0.6, { stroke: "#5A5A60", lineWidth: w * 0.2, lineCap: "butt" });
+    return;
+  }
   page.line(ex - ux * 3.6, ey - uy * 3.6, ex, ey, { stroke: INK, lineWidth: w + 2.4, lineCap: "butt" });
 }
 

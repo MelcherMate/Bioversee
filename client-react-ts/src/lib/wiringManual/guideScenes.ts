@@ -2,10 +2,12 @@
  * Big pictures of the guide: the cover (devices with their cables to the PLC),
  * how the PLC is put together, and the parts.
  */
-import type { PlanRow, WiringPlan } from "../plcWiringPlan";
-import { g, STRIPS, stripName, type GuideCard, type StripKind, type Translate } from "./guideCards";
+import { boardSpec } from "../boardLayout";
+import type { PlanModuleType, PlanRow, WiringPlan } from "../plcWiringPlan";
+import { deviceCards, g, pinsOf, STRIPS, stripName, type GuideCard, type StripKind, type Translate } from "./guideCards";
 import { deviceKind, drawDevice, type DeviceKind } from "./guideDevices";
 import {
+  bend,
   drawCable,
   drawClip,
   drawDisc,
@@ -32,9 +34,9 @@ import {
   drawSongleRelay8Board3d,
   type PartIconKind,
 } from "./hardwareDrawings";
-import { drawHexPrism, drawScrewTerminalBlock3d, drawSlab, fitIsoBounds, iso, type Pt3 } from "./isoEngine";
+import { drawHexPrism, drawOnFaceY, drawScrewTerminalBlock3d, drawSlab, fitIsoBounds, iso, type IsoCamera, type Pt3 } from "./isoEngine";
 import { drawCart, drawCrimper, drawFerruleWire, drawJumper, drawScrewdriver, drawStripper, scaled } from "./manualPictos";
-import { fillTextSafe, GREY, INK, INK_SOFT, PAPER } from "./manualStyle";
+import { fillTextSafe, GREY, GREY_LIGHT, INK, INK_SOFT, PAPER } from "./manualStyle";
 import { measureText, wrapText, type PdfPage } from "./pdfWriter";
 
 function drawStack(page: PdfPage, box: Box, plan: WiringPlan, opts: { extras: boolean; explode?: boolean }) {
@@ -75,12 +77,14 @@ function coverDevices(plan: WiringPlan): { row: PlanRow; kind: DeviceKind; modul
   const io = rowsByTarget(plan);
   const perModule = io.map((rows) => {
     const seen = new Set<DeviceKind>();
-    return rows.flatMap((row) => {
+    const list = rows.flatMap((row) => {
       const kind = deviceKind(row);
       if (seen.has(kind)) return [];
       seen.add(kind);
       return [{ row, kind }];
     });
+    // The cover draws one converter, and a converter takes one device.
+    return plan.platform === "raspberry_pi" && rows[0] && piTarget(rows[0]) === "converter" ? list.slice(0, 1) : list;
   });
   const picked: { row: PlanRow; kind: DeviceKind; module: number }[] = [];
   const max = 5;
@@ -95,37 +99,251 @@ function coverDevices(plan: WiringPlan): { row: PlanRow; kind: DeviceKind; modul
   return picked.sort((a, b) => a.module - b.module);
 }
 
+/** Width of a cover cable. */
+const COVER_W = 7;
+/** Where a cable's jacket ends: this far below the plug and in front of it, side by side. */
+const JACKET = { drop: 3.6, front: 1.6, slot: 5.1 } as const;
+/**
+ * Cores between the jacket and the PLC. A core leaves its hole straight out,
+ * bends down and hangs in front of the plug; a core from a higher hole hangs in
+ * front of those below it (`out` grows by `step`). `ferrule` is the metal end.
+ */
+const CORE = { w: 1.5, gap: 1.9, out: 0.75, step: 1.0, ferrule: 0.9, under: 0.6 } as const;
+
+type CoverDevice = ReturnType<typeof coverDevices>[number];
+type Stack = ReturnType<typeof drawRevPiDinStack3d>;
+
+/** Where a cable ends on the PLC, and what is drawn there once every cable is in. */
+interface CableEnd {
+  to: P2;
+  finish: () => void;
+}
+
+/** One hole (or X2 pole) a cover cable's core goes into. */
+interface CoreEnd {
+  device: CoverDevice;
+  /** Where the wire goes in, and the way it comes out of there (`+y` for the plug). */
+  at: Pt3;
+  /** Column it hangs in: holes in one column hang one in front of the other. */
+  column: string;
+  /** Height for the order in its column (higher holes hang in front). */
+  z: number;
+  /** For an X2 pole: the wire first runs back over the front of the module. */
+  pole: boolean;
+}
+
+/** The holes (or X2 pole) a device's card puts wires in, on its module. */
+function coreEnds(stack: Stack, d: CoverDevice, type: PlanModuleType, card: GuideCard | undefined): CoreEnd[] {
+  const pins = boardSpec(type)?.pins ?? [];
+  const out: CoreEnd[] = [];
+  for (const n of card?.holes ?? []) {
+    const pin = pins.find((p) => p.n === n);
+    if (!pin) continue;
+    const at = stack.moduleHole3d(d.module, pin.row, pin.side);
+    out.push({ device: d, at, column: pin.side, z: at[2], pole: false });
+  }
+  if (card?.pole !== undefined) {
+    const at = stack.modulePole3d(d.module, card.pole);
+    out.push({ device: d, at, column: `X2-${card.pole}`, z: at[2], pole: true });
+  }
+  return out;
+}
+
+/** A core: white edge, black wire, grey middle, and a metal ferrule where it goes in. */
+function drawCore(page: PdfPage, pts: readonly P2[], ferrule?: readonly [P2, P2], radius = 2.4): void {
+  const base = { lineCap: "butt", lineJoin: "round" } as const;
+  const path = bend(pts, radius);
+  page.polyline(path, { stroke: PAPER, lineWidth: CORE.w + 1.3, ...base });
+  page.polyline(path, { stroke: INK, lineWidth: CORE.w, ...base });
+  page.polyline(path, { stroke: "#B9B9BE", lineWidth: CORE.w * 0.48, ...base });
+  if (!ferrule) return;
+  const [a, b] = ferrule;
+  page.line(a[0], a[1], b[0], b[1], { stroke: INK, lineWidth: CORE.w + 1.1, lineCap: "butt" });
+  page.line(a[0], a[1], b[0], b[1], { stroke: GREY_LIGHT, lineWidth: CORE.w * 0.6, lineCap: "butt" });
+}
+
+/**
+ * RevPi: every cable ends a little below the plug of its module, and its cores
+ * go into the holes the device's card wires. Sorts `list` so that neither the
+ * cables nor the cores cross.
+ */
+function revpiCableEnds(
+  page: PdfPage,
+  cam: IsoCamera,
+  stack: Stack,
+  list: CoverDevice[],
+  plan: WiringPlan,
+  t: Translate
+): CableEnd[] {
+  const mods = railModules(plan);
+  const cards = new Map<number, GuideCard[]>();
+  const cardOf = (d: CoverDevice): GuideCard | undefined => {
+    const m = mods[d.module];
+    if (!m) return undefined;
+    let all = cards.get(d.module);
+    if (!all) {
+      all = deviceCards(t, m);
+      cards.set(d.module, all);
+    }
+    return all[m.rows.indexOf(d.row)];
+  };
+  const endsOf = new Map<CoverDevice, CoreEnd[]>();
+  for (const d of list) {
+    const m = mods[d.module];
+    endsOf.set(d, m ? coreEnds(stack, d, m.type, cardOf(d)) : []);
+  }
+
+  // How far in front of the plug each core hangs: in a column, every core
+  // passes in front of the holes below it that are in use.
+  const out = new Map<CoreEnd, number>();
+  const byColumn = new Map<string, CoreEnd[]>();
+  for (const e of [...endsOf.values()].flat()) {
+    const key = `${e.device.module}:${e.column}`;
+    byColumn.set(key, [...(byColumn.get(key) ?? []), e]);
+  }
+  for (const column of byColumn.values()) {
+    column.sort((a, b) => a.z - b.z).forEach((e, rank) => out.set(e, CORE.out + rank * CORE.step));
+  }
+  /** Down from the hole to just under the plug: that is where the core hangs. */
+  const hang = (e: CoreEnd): Pt3 => {
+    const plug = stack.modulePlug3d(e.device.module);
+    return [e.at[0], plug.y + out.get(e)!, plug.z0 - CORE.under];
+  };
+  const sx = (p: Pt3) => iso(p, cam)[0];
+  const meanX = (d: CoverDevice) => {
+    const list = endsOf.get(d)!;
+    return list.length ? list.reduce((sum, e) => sum + sx(hang(e)), 0) / list.length : 0;
+  };
+  list.sort((p, q) => p.module - q.module || meanX(p) - meanX(q));
+
+  const count = new Map<number, number>();
+  for (const d of list) count.set(d.module, (count.get(d.module) ?? 0) + 1);
+  const used = new Map<number, number>();
+  const result = list.map((d) => {
+    const n = count.get(d.module)!;
+    const k = used.get(d.module) ?? 0;
+    used.set(d.module, k + 1);
+    const plug = stack.modulePlug3d(d.module);
+    const x = (plug.x0 + plug.x1) / 2 + (k - (n - 1) / 2) * JACKET.slot;
+    return { d, to: iso([x, plug.y + JACKET.front, plug.z0 - JACKET.drop], cam) };
+  });
+
+  return result.map(({ d, to }) => ({
+    to,
+    finish: () => {
+      // Cores leave the jacket in the order of where they hang, so none crosses.
+      const cores = [...endsOf.get(d)!].sort((a, b) => sx(hang(a)) - sx(hang(b)));
+      // Cores that hang further in front are drawn last.
+      const drawn = cores.map((e, j) => ({ e, j })).sort((a, b) => out.get(a.e)! - out.get(b.e)!);
+      for (const { e, j } of drawn) {
+        const start: P2 = [to[0] + (j - (cores.length - 1) / 2) * CORE.gap, to[1]];
+        const plug = stack.modulePlug3d(e.device.module);
+        const front = plug.y + out.get(e)!;
+        const [x, y, z] = e.at;
+        // In front of the hole (or of the X2 pole, over the front of the module).
+        const turn: Pt3 = [x, front, z];
+        const route: Pt3[] = e.pole
+          ? [hang(e), turn, [x, y + CORE.ferrule, z], e.at]
+          : [hang(e), turn, e.at];
+        const pts = [start, ...route.map((p) => iso(p, cam))];
+        const tip = iso(e.at, cam);
+        const back = iso([x, y + CORE.ferrule, z], cam);
+        drawCore(page, pts, [back, tip]);
+      }
+    },
+  }));
+}
+
+/** A terminal on the Raspberry Pi plate that a cover cable's core goes into. */
+interface PiEntry {
+  /** Where the wire goes in. */
+  at: Pt3;
+  /** `face`: a screw terminal, the wire comes in from the front (+y). `pin`: the top of a plug on a header pin. */
+  kind: "face" | "pin";
+  /** Front edge of the board: the cable ends in front of it. */
+  edge: number;
+  /** Board the terminal is on. */
+  board: string;
+}
+
+/**
+ * Cable ends on the Raspberry Pi plate. The jacket lies on the plate (`low`),
+ * `jacket` in front of its board; the cores come up to `front` in front of the
+ * board and go into their terminals. `slot`: least distance between two
+ * jackets at one board. `arc`: bend of a core that goes over a board.
+ */
+const PI_CORE = { low: 0.7, front: 2.0, ferrule: 1.6, jacket: 4.4, slot: 6.6, arc: 6 } as const;
+
+/** Raspberry Pi: every cable lies on the plate in front of its board, and its cores go into the board's terminals. */
+function piCableEnds(page: PdfPage, cam: IsoCamera, list: CoverDevice[], entriesOf: (row: PlanRow) => PiEntry[]): CableEnd[] {
+  const entries = new Map(list.map((d) => [d, entriesOf(d.row)] as const));
+  const meanX = (d: CoverDevice) => {
+    const e = entries.get(d)!;
+    return e.reduce((sum, x) => sum + x.at[0], 0) / Math.max(1, e.length);
+  };
+  // Jackets in front of their terminals, and apart from each other at one board.
+  const jacket = new Map<CoverDevice, Pt3>();
+  const byBoard = new Map<string, CoverDevice[]>();
+  for (const d of list) {
+    const first = entries.get(d)![0];
+    if (first) byBoard.set(first.board, [...(byBoard.get(first.board) ?? []), d]);
+  }
+  for (const group of byBoard.values()) {
+    group.sort((p, q) => meanX(p) - meanX(q));
+    let last = -Infinity;
+    for (const d of group) {
+      last = Math.max(meanX(d), last + PI_CORE.slot);
+      jacket.set(d, [last, entries.get(d)![0]!.edge + PI_CORE.jacket, PI_CORE.low]);
+    }
+  }
+  const toOf = (d: CoverDevice): P2 => iso(jacket.get(d) ?? [44, 64, PI_CORE.low], cam);
+  list.sort((p, q) => toOf(p)[0] - toOf(q)[0]);
+  return list.map((d) => {
+    const to = toOf(d);
+    return {
+      to,
+      finish: () => {
+        // Cores leave the jacket in the order of their terminals, so none crosses.
+        const cores = [...entries.get(d)!].sort((a, b) => iso(a.at, cam)[0] - iso(b.at, cam)[0]);
+        cores.forEach((e, j) => {
+          const start: P2 = [to[0] + (j - (cores.length - 1) / 2) * CORE.gap, to[1]];
+          const [x, y, z] = e.at;
+          const ahead = e.edge + PI_CORE.front;
+          if (e.kind === "pin") {
+            // Up in front of the board, over it, and down into the plug.
+            const route: Pt3[] = [[x, ahead, z + 1.6], [x, y, z + 2.4], e.at];
+            drawCore(page, [start, ...route.map((q) => iso(q, cam))], undefined, PI_CORE.arc);
+            return;
+          }
+          const route: Pt3[] = [[x, ahead, z], e.at];
+          drawCore(page, [start, ...route.map((q) => iso(q, cam))], [iso([x, y + PI_CORE.ferrule, z], cam), iso(e.at, cam)]);
+        });
+      },
+    };
+  });
+}
+
 export function drawCoverScene(page: PdfPage, b: Box, plan: WiringPlan, t: Translate): void {
   const list = coverDevices(plan);
   const devH = Math.min(118, b.h * 0.34);
   const topH = b.h - devH - 72;
   const top: Box = { x: b.x + 10, y: b.y, w: b.w - 20, h: topH };
-  let entry: (d: (typeof list)[number]) => P2;
+  let ends: CableEnd[];
   let plc: P2;
   if (plan.platform === "raspberry_pi") {
-    const scene = drawPiAssembly(page, top, plan);
-    entry = (d) => scene.target(d.row);
+    const scene = drawPiAssembly(page, top, plan, list.map((d) => d.row));
+    ends = piCableEnds(page, scene.cam, list, scene.entries);
     plc = scene.pi;
-    list.sort((p, q) => entry(p)[0] - entry(q)[0]);
   } else {
     const { cam, stack } = drawStack(page, top, plan, { extras: true });
-    entry = (d) => iso(stack.moduleConnectorLow3d(d.module), cam);
+    ends = revpiCableEnds(page, cam, stack, list, plan, t);
     plc = iso(stack.baseRoof3d, cam);
   }
 
-  const count = new Map<number, number>();
-  for (const d of list) count.set(d.module, (count.get(d.module) ?? 0) + 1);
-  const used = new Map<number, number>();
   const cell = b.w / Math.max(1, list.length);
-  const w = 7;
   const devices = list.map((d, i) => {
-    const n = count.get(d.module)!;
-    const k = used.get(d.module) ?? 0;
-    used.set(d.module, k + 1);
-    const p = entry(d);
-    const to: P2 = [p[0] + (k - (n - 1) / 2) * (w + 2), p[1]];
     const box: Box = { x: b.x + cell * i + (cell - 92) / 2, y: b.y + b.h - devH - 25, w: 92, h: devH };
-    return { d, box, to, from: drawDevice(page, d.kind, box) };
+    return { d, box, to: ends[i]!.to, from: drawDevice(page, d.kind, box) };
   });
   const slot = laneSlots(
     devices.map((d) => d.from[0]),
@@ -136,9 +354,9 @@ export function drawCoverScene(page: PdfPage, b: Box, plan: WiringPlan, t: Trans
   const gap = Math.min(13, 44 / slots);
   devices.forEach(({ from, to }, i) => {
     const lane = laneBottom - (slots - 1 - slot[i]!) * gap;
-    drawCable(page, [from, [from[0], lane], [to[0], lane], to], w);
-    page.circle(to[0], to[1], 2.6, { fill: PAPER, stroke: INK, lineWidth: 1 });
+    drawCable(page, [from, [from[0], lane], [to[0], lane], to], COVER_W, "sleeve");
   });
+  for (const end of ends) end.finish();
   devices.forEach(({ d, box }) => {
     const label = { align: "center", minSize: 6.5, maxWidth: cell - 6 } as const;
     const { signal } = d.row;
@@ -165,8 +383,80 @@ function piTarget(row: PlanRow): string {
   return type === "gpio" ? "converter" : type;
 }
 
-/** Every kind of board once, with the strips next to them. */
-function drawPiAssembly(page: PdfPage, box: Box, plan: WiringPlan): { pi: P2; target: (row: PlanRow) => P2 } {
+/** A terminal of a cover device: `index` is the channel of a relay or input board, else 0. */
+interface PiTerminal {
+  board: string;
+  index: number;
+  pole: number;
+}
+
+/**
+ * Terminals the cover's devices use. Only one board of each kind is drawn, so a
+ * signal of a second board takes the closest free terminal of this one.
+ */
+function piTerminals(plan: WiringPlan, rows: readonly PlanRow[]): Map<PlanRow, PiTerminal[]> {
+  const { slot } = piLayout(plan);
+  const taken = new Map<string, Set<number>>();
+  const take = (board: string, want: number, count: number): number => {
+    const used = taken.get(board) ?? new Set<number>();
+    taken.set(board, used);
+    for (let d = 0; d < count; d++) {
+      const free = [want + d, want - d].find((i) => i >= 0 && i < count && !used.has(i));
+      if (free !== undefined) {
+        used.add(free);
+        return free;
+      }
+    }
+    return want;
+  };
+  const out = new Map<PlanRow, PiTerminal[]>();
+  for (const row of rows) {
+    const via = slot.get(row.signal.id);
+    const type = row.moduleKey.split("#")[0] as PlanModuleType;
+    if (via && via.kind !== "converter") {
+      const index = take(via.kind, via.channel - 1, 8);
+      // A relay switches between COM and NO; an input board takes the contact on one screw.
+      const poles = via.kind === "relay" ? [1, 2] : [1];
+      out.set(row, poles.map((pole) => ({ board: via.kind, index, pole })));
+    } else if (via) {
+      out.set(row, [0, 1].map((pole) => ({ board: "converter", index: 0, pole })));
+    } else if (row.cls === "rtd") {
+      // 3.3 V, DATA and GND: three holes of the front strips.
+      const first = 3 * take("strips", 1, 3);
+      out.set(row, [0, 1, 2].map((i) => ({ board: "strips", index: 0, pole: first + i })));
+    } else if (type === "ads1115" || type === "mcp4728") {
+      const pin = pinsOf(type, row.channelId).get("main") ?? 7;
+      out.set(row, [{ board: type, index: 0, pole: 6 + take(type, pin - 7, 4) }]);
+    }
+  }
+  return out;
+}
+
+/** Plug of a jumper wire on a header pin; returns the top, where its wire comes out. */
+function drawPinPlug(page: PdfPage, cam: IsoCamera, pin: Pt3, base: number): Pt3 {
+  const half = 1.05;
+  const top = base + 8.4;
+  drawSlab(page, cam, { x: pin[0] - half, y: pin[1] - half, w: half * 2, d: half * 2, r: 0.2 }, base, top - base, "ink");
+  return [pin[0], pin[1], top];
+}
+
+/** Wire openings at the front of a row of screw terminals. */
+function drawOpenings(page: PdfPage, cam: IsoCamera, x: number, face: number, poles: number, pitch: number): void {
+  for (let i = 0; i < poles; i++) {
+    drawOnFaceY(page, cam, face + 0.04, x + 0.5 + (i + 0.2) * pitch, 1.0, pitch * 0.6, 2.4, { fill: "#27272A" });
+  }
+}
+
+/**
+ * Every kind of board once, with the strips next to them. `cover`: devices
+ * whose terminals are drawn in use, and whose cores `entries` gives.
+ */
+function drawPiAssembly(
+  page: PdfPage,
+  box: Box,
+  plan: WiringPlan,
+  cover: readonly PlanRow[] = []
+): { pi: P2; cam: IsoCamera; entries: (row: PlanRow) => PiEntry[] } {
   const { boards } = piLayout(plan);
   const has = (type: string) => plan.modules.some((m) => m.type === type);
   const front = (["relay", "input"] as const).filter((k) => boards[k] > 0);
@@ -180,26 +470,58 @@ function drawPiAssembly(page: PdfPage, box: Box, plan: WiringPlan): { pi: P2; ta
   const plateD = Math.max(depth, strips[1] + 22);
   const cam = fitIsoBounds({ x: [-5, 148], y: [-6, plateD], z: [-3, 26] }, box, { pad: 4, azimuth: 41, elevation: 30 });
   drawSlab(page, cam, { x: -4, y: -5, w: 150, d: plateD + 4, r: 4 }, -2.2, 2.2, "base");
-  const at = new Map<string, Pt3>();
+  const terminals = piTerminals(plan, cover);
+  const usedOn = (board: string) => [...terminals.values()].flat().filter((term) => term.board === board);
+  const entryAt = new Map<string, (term: PiTerminal) => PiEntry>();
   drawRaspberryPi3d(page, cam, 2, 4, 0);
   side.forEach((kind, i) => {
     const y = 2 + i * 29;
-    if (kind === "converter") at.set(kind, drawPwm010vModule3d(page, cam, 104, y, 0).vout3d);
-    else {
-      drawI2cModule3d(page, cam, 102, y, 0, { type: kind });
-      at.set(kind, kind === "mcp23017" ? [122, y + 19, 2] : [116, y + 18, 2]);
+    if (kind === "converter") {
+      const unit = drawPwm010vModule3d(page, cam, 104, y, 0);
+      entryAt.set(kind, (term) => ({ at: unit.out3d(term.pole), kind: "face", edge: y + 26, board: kind }));
+    } else {
+      const unit = drawI2cModule3d(page, cam, 102, y, 0, { type: kind });
+      // Plugs from the back, so a nearer one hides a further one.
+      const plugs = new Map(
+        usedOn(kind)
+          .sort((a, b) => a.pole - b.pole)
+          .map((term) => [term.pole, drawPinPlug(page, cam, unit.pin3d(term.pole), 3.45)] as const)
+      );
+      entryAt.set(kind, (term) => ({ at: plugs.get(term.pole) ?? unit.pin3d(term.pole), kind: "pin", edge: y + 19.5, board: kind }));
     }
   });
   front.forEach((kind, i) => {
-    at.set(kind, drawSongleRelay8Board3d(page, cam, 4, 68 + i * 40, 0).no3d(4));
+    const y = 68 + i * 40;
+    const used = usedOn(kind).map((term) => [term.index, term.pole] as const);
+    const board = drawSongleRelay8Board3d(page, cam, 4, y, 0, cover.length ? { used } : {});
+    entryAt.set(kind, (term) => ({ at: board.entry3d(term.index, term.pole), kind: "face", edge: y + 56 * 0.58, board: kind }));
   });
+  const used = new Set(usedOn("strips").map((term) => term.pole));
   for (const row of [0, 1]) {
-    drawScrewTerminalBlock3d(page, cam, { x: strips[0], y: strips[1] + row * 10, z: 0, poles: 9, along: "x", pitch: 3.6, depth: 6.4, height: 5.4 });
+    const y = strips[1] + row * 10;
+    drawScrewTerminalBlock3d(page, cam, {
+      x: strips[0],
+      y,
+      z: 0,
+      poles: 9,
+      along: "x",
+      pitch: 3.6,
+      depth: 6.4,
+      height: 5.4,
+      activePoles: row === 1 ? used : undefined,
+    });
+    drawOpenings(page, cam, strips[0], y + 6.4, 9, 3.6);
   }
-  at.set("onewire", [strips[0] + 17, strips[1] + 14, 5.6]);
+  const face = strips[1] + 16.4;
+  entryAt.set("strips", (term) => ({ at: [strips[0] + 0.5 + (term.pole + 0.5) * 3.6, face, 2.2], kind: "face", edge: face, board: "strips" }));
   return {
     pi: iso([34, 30, 9], cam),
-    target: (row) => iso(at.get(piTarget(row)) ?? [44, 60, 2], cam),
+    cam,
+    entries: (row) =>
+      (terminals.get(row) ?? []).flatMap((term) => {
+        const at = entryAt.get(term.board);
+        return at ? [at(term)] : [];
+      }),
   };
 }
 

@@ -725,11 +725,18 @@ export function drawSongleRelay8Board3d(
   ox: number,
   oy: number,
   oz: number,
-  opts: { ghost?: boolean; scale?: number } = {}
+  opts: {
+    ghost?: boolean;
+    scale?: number;
+    /** Screws drawn black, as `[channel, pole]` (pole 0 NC, 1 COM, 2 NO). Default: COM and NO of the first channel. */
+    used?: readonly (readonly [number, number])[];
+  } = {}
 ): {
   inPin3d: (chIdx: number) => Pt3;
   com3d: (chIdx: number) => Pt3;
   no3d: (chIdx: number) => Pt3;
+  /** Where a wire goes into a screw terminal: the middle of its opening at the front. */
+  entry3d: (chIdx: number, pole: number) => Pt3;
 } {
   const s = opts.scale ?? 0.58; // 138 × 56 mm * 0.58 => 80.0 × 32.5 mm fits harmoniously with 85×56 Pi!
   const w = 138 * s;
@@ -838,6 +845,11 @@ export function drawSongleRelay8Board3d(
   const tbY = oy + d - 6.8;
   const tbD = 5.4;
   const tbH = 6.2;
+  const usedPoles = (i: number): ReadonlySet<number> | undefined => {
+    if (!opts.used) return i === 0 ? new Set([1, 2]) : undefined;
+    const poles = new Set(opts.used.filter(([ch]) => ch === i).map(([, pole]) => pole));
+    return poles.size ? poles : undefined;
+  };
   for (let i = 0; i < 8; i++) {
     const cx = chStartX + i * chPitch + 0.3;
     const polePitch = (chPitch - 1.2) / 3;
@@ -851,7 +863,7 @@ export function drawSongleRelay8Board3d(
       depth: tbD,
       height: tbH,
       tone: ghost ? "ghost" : "part",
-      activePoles: !ghost && i === 0 ? new Set([1, 2]) : undefined,
+      activePoles: ghost ? undefined : usedPoles(i),
     });
     // Wire entry cages on front vertical face of each 3-pole block
     for (let p = 0; p < 3; p++) {
@@ -877,6 +889,11 @@ export function drawSongleRelay8Board3d(
       const polePitch = (chPitch - 1.2) / 3;
       return [chStartX + i * chPitch + 0.8 + 2.5 * polePitch, tbY + tbD / 2, topZ + tbH + 0.1];
     },
+    entry3d: (chIdx: number, pole: number) => {
+      const i = Math.max(0, Math.min(7, chIdx));
+      const polePitch = (chPitch - 1.2) / 3;
+      return [chStartX + i * chPitch + 0.8 + (pole + 0.5) * polePitch, tbY + tbD, topZ + 2.2];
+    },
   };
 }
 
@@ -894,6 +911,8 @@ export function drawPwm010vModule3d(
 ): {
   pwmIn3d: Pt3;
   vout3d: Pt3;
+  /** Where a wire goes into the output block (pole 0 VOUT, 1 GND): the middle of its opening at the front. */
+  out3d: (pole: number) => Pt3;
 } {
   const s = 26.0;
   const topZ = oz + 1.6;
@@ -951,10 +970,17 @@ export function drawPwm010vModule3d(
     tone: ghost ? "ghost" : "part",
     activePoles: ghost ? undefined : new Set([0, 1]),
   });
+  // Wire openings at the front of the output block
+  for (let p = 0; p < 2; p++) {
+    drawOnFaceY(page, cam, oy + s - 2.2 + 0.04, ox + 7.5 + (p + 0.2) * 5.2, topZ + 1.0, 5.2 * 0.6, 2.4, {
+      fill: ghost ? "#ECECF0" : "#27272A",
+    });
+  }
 
   return {
     pwmIn3d: [ox + 3.5 + 2.5 * 4.6, oy + 4.5, topZ + 5.6],
     vout3d: [ox + 7.5 + 0.5 * 5.2, oy + s - 4.8, topZ + 5.9],
+    out3d: (pole: number) => [ox + 7.5 + (pole + 0.5) * 5.2, oy + s - 2.2, topZ + 2.2],
   };
 }
 
@@ -1129,6 +1155,22 @@ const TH35_DIN_RAIL_PROFILE: readonly Pt2[] = [
   [3.6, 16.4],
 ];
 
+/** Front plug of a RevPi I/O module in stack coordinates. */
+export type ModulePlug3d = { x0: number; x1: number; y: number; z0: number; z1: number };
+
+/** The 28-pin plug: 14 rows of two holes, with the same margin above and below. */
+const PLUG_ROWS = 14;
+const PLUG_HOLE = { w: 1.3, h: 0.66, margin: 0.9 } as const;
+
+/** `x` of a column's holes and `z` of a row's holes (row 0 is the top one). */
+function plugHoles(mx: number, modW: number, plugZ0: number, plugH: number) {
+  const step = (plugH - 2 * PLUG_HOLE.margin - PLUG_HOLE.h) / (PLUG_ROWS - 1);
+  return {
+    x: (side: "L" | "R") => (side === "L" ? mx + 3.0 : mx + modW - 4.3),
+    z: (row: number) => plugZ0 + PLUG_HOLE.margin + (PLUG_ROWS - 1 - row) * step,
+  };
+}
+
 export function drawRevPiDinStack3d(
   page: PdfPage,
   cam: IsoCamera,
@@ -1153,6 +1195,12 @@ export function drawRevPiDinStack3d(
   piBridge3d: Pt3;
   moduleConnectorMid3d: (modIdx: number) => Pt3;
   moduleConnectorLow3d: (modIdx: number) => Pt3;
+  /** Front plug of an I/O module: x span, front face `y`, bottom and top `z`. */
+  modulePlug3d: (modIdx: number) => ModulePlug3d;
+  /** Centre of a hole of the 28-pin plug (`row` 0 is the top one, as in boardPinouts). */
+  moduleHole3d: (modIdx: number, row: number, side: "L" | "R") => Pt3;
+  /** Where the wire of pole `pole` (0 = left) enters the top X2 plug, on its front face. */
+  modulePole3d: (modIdx: number, pole: number) => Pt3;
   /** Point on the roof of the base. */
   baseRoof3d: Pt3;
   slimRelayCoil3d: Pt3;
@@ -1270,6 +1318,10 @@ export function drawRevPiDinStack3d(
   // 3. Neighbouring KUNBUS RevPi I/O Expansion Modules (`22.5 mm` = `10.4` u stepped housings!)
   const midPts: Pt3[] = [];
   const lowPts: Pt3[] = [];
+  const plugs: (ModulePlug3d & {
+    hole: (row: number, side: "L" | "R") => Pt3;
+    pole: (i: number) => Pt3;
+  })[] = [];
   let firstBridgePt: Pt3 = [baseX, oy + 19, oz + 44];
 
   ioMods.forEach((mod, i) => {
@@ -1336,16 +1388,24 @@ export function drawRevPiDinStack3d(
     );
     // 14 rows × 2 columns of spring-clamp wire entry orifices on the 28-pin front face!
     const plugFaceY = oy + 51.84;
-    const rowStep = (plugH - 1.4) / 14;
-    for (let r = 0; r < 14; r += 2) {
-      const rz = plugZ0 + 0.8 + r * rowStep;
-      drawOnFaceY(page, cam, plugFaceY, mx + 3.0, rz, 1.3, 0.9, {
-        fill: "#FFFFFF",
-      });
-      drawOnFaceY(page, cam, plugFaceY, mx + modW - 4.3, rz, 1.3, 0.9, {
-        fill: "#FFFFFF",
-      });
+    const holes = plugHoles(mx, modW, plugZ0, plugH);
+    for (let r = 0; r < PLUG_ROWS; r++) {
+      for (const side of ["L", "R"] as const) {
+        drawOnFaceY(page, cam, plugFaceY, holes.x(side), holes.z(r), PLUG_HOLE.w, PLUG_HOLE.h, {
+          fill: "#FFFFFF",
+        });
+      }
     }
+    plugs.push({
+      x0: mx + 1.8,
+      x1: mx + modW - 1.8,
+      y: plugFaceY,
+      z0: plugZ0,
+      z1: plugZ0 + plugH,
+      hole: (row, side) => [holes.x(side) + PLUG_HOLE.w / 2, plugFaceY, holes.z(row) + PLUG_HOLE.h / 2],
+      // Same block as the X2 plug drawn on the upper shelf: x + 0.5 + (i + 0.5) × pitch.
+      pole: (i) => [mx + 1.4 + 0.5 + (i + 0.5) * 1.7, oy + 29.5 + 7.0, oz + 37.0 + 1.5],
+    });
 
     midPts.push([mx + modW / 2, plugFaceY, plugZ0 + plugH * 0.68]);
     lowPts.push([mx + modW / 2, plugFaceY, plugZ0 + plugH * 0.28]);
@@ -1592,6 +1652,14 @@ export function drawRevPiDinStack3d(
     piBridge3d: firstBridgePt,
     moduleConnectorMid3d: (idx: number) => midPts[idx] ?? midPts[0] ?? fallbackMid,
     moduleConnectorLow3d: (idx: number) => lowPts[idx] ?? lowPts[0] ?? fallbackLow,
+    modulePlug3d: (idx: number) => {
+      const plug = plugs[idx] ?? plugs[0];
+      if (!plug) return { x0: baseX - 7, x1: baseX - 2, y: oy + 51.84, z0: oz + 11.2, z1: oz + 29.4 };
+      return { x0: plug.x0, x1: plug.x1, y: plug.y, z0: plug.z0, z1: plug.z1 };
+    },
+    moduleHole3d: (idx: number, row: number, side: "L" | "R") =>
+      (plugs[idx] ?? plugs[0])?.hole(row, side) ?? fallbackLow,
+    modulePole3d: (idx: number, pole: number) => (plugs[idx] ?? plugs[0])?.pole(pole) ?? fallbackMid,
     baseRoof3d: [baseX + baseW * 0.7, oy + 20, oz + 43.3],
     slimRelayCoil3d,
     slimRelayContact3d,

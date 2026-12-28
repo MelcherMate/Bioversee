@@ -665,20 +665,21 @@ const DEVICES: Record<DeviceKind, DeviceArt> = {
         page.polygon(ring, { stroke: "#8A8A94", lineWidth: lw(cam, 0.38) });
       }
 
-      // Side cast terminal junction box with lid screws + unobstructed cable gland
-      drawBox(page, cam, { x: 14.0, y: 7.2, w: 5.4, d: 5.6, r: 0.6 }, 18.6, 5.6, "shade", {
+      // Side cast terminal junction box with lid screws + unobstructed cable gland. It
+      // sits on the back of the motor's side, so the cable rises clear of the fan cowl.
+      drawBox(page, cam, { x: 14.6, y: 3.4, w: 5.8, d: 5.8, r: 0.6 }, 18.6, 5.6, "shade", {
         seamZ: 23.0,
         bevel: 0.35,
       });
       for (const [sx, sy] of [
-        [14.9, 8.1],
-        [18.5, 8.1],
-        [14.9, 11.9],
-        [18.5, 11.9],
+        [15.5, 4.3],
+        [19.5, 4.3],
+        [15.5, 8.3],
+        [19.5, 8.3],
       ] as const) {
         drawScrewHeadZ(page, cam, sx, sy, 24.24, 0.36);
       }
-      return drawCableGland(page, cam, 16.7, 10.0, 24.2, 0.9);
+      return drawCableGland(page, cam, 17.5, 6.3, 24.2, 0.9);
     },
   },
 
@@ -863,21 +864,22 @@ const DEVICES: Record<DeviceKind, DeviceArt> = {
       // Protruding stroke-length rotary dial knob on lower-right of control face
       drawDialGaugeY(page, cam, 11.7, 13.82, 6.0, 1.65, 52);
 
-      // Top dark breather/bleed cap on front-right + unobstructed M16 cable gland rear-left
+      // M16 cable gland rear-left, then the low breather/bleed cap front-right: the cap is
+      // nearer, so it is drawn last, and the two stand apart on the lid.
+      const exit = drawCableGland(page, cam, 5.2, 5.6, 15.8, 0.92);
       drawLatheZ(
         page,
         cam,
-        11.4,
-        9.4,
+        12.2,
+        10.4,
         [
-          { s: 15.8, r: 2.35, sharp: true, tone: "ink", knurl: 18 },
-          { s: 17.3, r: 2.35, sharp: true, tone: "ink" },
-          { s: 17.6, r: 1.95, tone: "ink" },
+          { s: 15.8, r: 2.05, sharp: true, tone: "ink", knurl: 18 },
+          { s: 16.8, r: 2.05, sharp: true, tone: "ink" },
+          { s: 17.05, r: 1.7, tone: "ink" },
         ],
         "ink",
         { steps: 22 }
       );
-      const exit = drawCableGland(page, cam, 5.4, 5.6, 15.8, 0.92);
 
       // Bottom suction check-valve fitting + hex union nut + ribbed hose barb
       drawLatheZ(
@@ -1185,29 +1187,30 @@ const DEVICES: Record<DeviceKind, DeviceArt> = {
         { steps: 22 }
       );
 
-      // Top mechanical open/shut position indicator dome with high-contrast bar
+      // Cable gland on the left half of the lid, then the nearer open/shut position
+      // indicator dome with its high-contrast bar on the right half.
+      const exit = drawCableGland(page, cam, 8.4, cy, 21.3, 0.92);
       drawLatheZ(
         page,
         cam,
-        14.2,
-        9.6,
+        15.4,
+        cy,
         [
-          { s: 21.3, r: 2.65, sharp: true, tone: "ink" },
-          { s: 22.6, r: 2.55, tone: "ink" },
-          { s: 23.2, r: 1.95, tone: "ink" },
+          { s: 21.3, r: 2.4, sharp: true, tone: "ink" },
+          { s: 22.5, r: 2.3, tone: "ink" },
+          { s: 23.05, r: 1.75, tone: "ink" },
         ],
         "ink",
         { steps: 22 }
       );
       const bar: Pt2[] = [
-        iso([12.7, 9.25, 23.26], cam),
-        iso([15.7, 9.25, 23.26], cam),
-        iso([15.7, 9.95, 23.26], cam),
-        iso([12.7, 9.95, 23.26], cam),
+        iso([13.9, cy - 0.35, 23.1], cam),
+        iso([16.9, cy - 0.35, 23.1], cam),
+        iso([16.9, cy + 0.35, 23.1], cam),
+        iso([13.9, cy + 0.35, 23.1], cam),
       ];
       page.polygon(bar, { fill: PAPER, stroke: INK, lineWidth: lw(cam, 0.35) });
-
-      return drawCableGland(page, cam, 8.2, 6.4, 21.3, 0.92);
+      return exit;
     },
   },
 
@@ -1424,21 +1427,23 @@ const DEVICES: Record<DeviceKind, DeviceArt> = {
   },
 
   lamp: {
-    bounds: { x: [0.4, 30.2], y: [2.8, 13.4], z: [0, 14.4] },
+    bounds: { x: [0.4, 32.0], y: [2.8, 13.4], z: [0, 14.4] },
     draw: (page, cam) => {
       const cy = 8.0;
       const cz = 6.6;
-      drawGroundOval(page, cam, 6.4, cy, 2.4, 4.0, 0);
-      drawGroundOval(page, cam, 22.6, cy, 2.4, 4.0, 0);
+      /** Everything right of the power boot. */
+      const dx = 1.8;
+      drawGroundOval(page, cam, 6.4 + dx, cy, 2.4, 4.0, 0);
+      drawGroundOval(page, cam, 22.6 + dx, cy, 2.4, 4.0, 0);
 
       // 2 bolted stainless U-saddle mounting cradles
-      for (const sx of [5.2, 21.4]) {
+      for (const sx of [5.2 + dx, 21.4 + dx]) {
         drawBox(page, cam, { x: sx, y: 4.4, w: 2.4, d: 7.2, r: 0.35 }, 0, 1.0, "shade");
         drawScrewHeadZ(page, cam, sx + 1.2, 10.7, 1.04, 0.36);
         drawBox(page, cam, { x: sx + 0.35, y: 5.4, w: 1.7, d: 5.2, r: 0.3 }, 1.0, 3.2, "shade");
       }
 
-      // Far waterproof lamp power boot (-X) + top vertical cable gland
+      // Far waterproof lamp power boot (-X) + flat pad + top vertical cable gland
       drawLatheX(
         page,
         cam,
@@ -1448,12 +1453,24 @@ const DEVICES: Record<DeviceKind, DeviceArt> = {
           { s: 0.8, r: 1.9, tone: "ink" },
           { s: 1.5, r: 3.3, tone: "ink" },
           { s: 2.4, r: 3.85, sharp: true, tone: "ink" },
-          { s: 4.8, r: 3.85, sharp: true, tone: "ink" },
+          { s: 4.8 + dx, r: 3.85, sharp: true, tone: "ink" },
         ],
         "ink",
         { steps: 26, noEndCap: true }
       );
-      const exit = drawCableGland(page, cam, 3.2, cy, 10.3, 0.84);
+      drawLatheZ(
+        page,
+        cam,
+        4.5,
+        cy,
+        [
+          { s: cz + 3.15, r: 2.1, sharp: true, tone: "ink" },
+          { s: cz + 4.05, r: 2.1, sharp: true, tone: "ink" },
+        ],
+        "ink",
+        { steps: 22 }
+      );
+      const exit = drawCableGland(page, cam, 4.5, cy, cz + 4.05, 0.88);
 
       // 316L stainless tubular UV reactor chamber with welded end collars
       drawLatheX(
@@ -1462,19 +1479,19 @@ const DEVICES: Record<DeviceKind, DeviceArt> = {
         cy,
         cz,
         [
-          { s: 4.8, r: 3.95, sharp: true, tone: "shade" },
-          { s: 5.8, r: 3.95, sharp: true, tone: "focus" },
-          { s: 5.8, r: 3.35, tone: "focus" },
-          { s: 24.4, r: 3.35, sharp: true, tone: "shade" },
-          { s: 24.4, r: 3.95, tone: "shade" },
-          { s: 25.4, r: 3.95, sharp: true, tone: "shade" },
+          { s: 4.8 + dx, r: 3.95, sharp: true, tone: "shade" },
+          { s: 5.8 + dx, r: 3.95, sharp: true, tone: "focus" },
+          { s: 5.8 + dx, r: 3.35, tone: "focus" },
+          { s: 24.4 + dx, r: 3.35, sharp: true, tone: "shade" },
+          { s: 24.4 + dx, r: 3.95, tone: "shade" },
+          { s: 25.4 + dx, r: 3.95, sharp: true, tone: "shade" },
         ],
         "focus",
         { steps: 28, noEndCap: true }
       );
 
       // 2 vertical sanitary inlet/outlet tri-clamp process ports
-      for (const px of [9.0, 20.6]) {
+      for (const px of [9.0 + dx, 20.6 + dx]) {
         drawLatheZ(
           page,
           cam,
@@ -1492,7 +1509,7 @@ const DEVICES: Record<DeviceKind, DeviceArt> = {
       }
 
       // Front-left quartz UV intensity sensor sight-glass boss
-      drawDialGaugeY(page, cam, 14.8, 10.65, 6.8, 1.35, 35);
+      drawDialGaugeY(page, cam, 14.8 + dx, 10.65, 6.8, 1.35, 35);
 
       // Near knurled quartz-sleeve compression nut + domed quartz sleeve end + inner UV filament
       drawLatheX(
@@ -1501,17 +1518,17 @@ const DEVICES: Record<DeviceKind, DeviceArt> = {
         cy,
         cz,
         [
-          { s: 25.4, r: 4.05, sharp: true, tone: "shade", knurl: 24 },
-          { s: 27.6, r: 4.05, sharp: true, tone: "shade" },
-          { s: 27.6, r: 2.45, tone: "focus" },
-          { s: 28.8, r: 2.3, tone: "focus" },
-          { s: 29.5, r: 1.65, tone: "focus" },
-          { s: 29.9, r: 0.9, tone: "focus" },
+          { s: 25.4 + dx, r: 4.05, sharp: true, tone: "shade", knurl: 24 },
+          { s: 27.6 + dx, r: 4.05, sharp: true, tone: "shade" },
+          { s: 27.6 + dx, r: 2.45, tone: "focus" },
+          { s: 28.8 + dx, r: 2.3, tone: "focus" },
+          { s: 29.5 + dx, r: 1.65, tone: "focus" },
+          { s: 29.9 + dx, r: 0.9, tone: "focus" },
         ],
         "shade",
         { steps: 26 }
       );
-      const bulb = circleRing(cy, cz, 0.85, 16).map(([y, z]) => iso([29.94, y, z], cam));
+      const bulb = circleRing(cy, cz, 0.85, 16).map(([y, z]) => iso([29.94 + dx, y, z], cam));
       page.polygon(bulb, { fill: PAPER, stroke: INK, lineWidth: lw(cam, 0.5) });
       return exit;
     },
