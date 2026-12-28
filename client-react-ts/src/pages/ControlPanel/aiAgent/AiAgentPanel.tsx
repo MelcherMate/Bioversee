@@ -17,7 +17,7 @@ import {
   type ApproveResult,
 } from "../../../lib/aiAgent";
 import { PLANT_ALARM_RULES_CHANGED_EVENT, sendQueuedAlarms } from "../../../lib/alarms";
-import { readTransferLevel, runTransfer } from "../../../lib/aiAgentActions";
+import { readTransferLevel, runShellCommand, runTransfer } from "../../../lib/aiAgentActions";
 import AiAgentIcon from "./AiAgentIcon";
 import "./AiAgentPanel.css";
 
@@ -278,6 +278,19 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
         const key = status === "started" ? `${kind}Started` : status;
         const neutral = started || status === "full" || status === "empty";
         say(neutral ? "agent" : "error", t(`aiAgent.transfer.${key}`, { unit: result.unit, liters: result.liters }));
+      } else if (result.tool === "run_shell_command") {
+        // The server checked and logged it. The browser sends it to the controller like the Remote Shell tab.
+        setState("allowed");
+        const command = result.command ?? "";
+        say("agent", t("aiAgent.shell.running", { unit: result.unit }));
+        const outcome = await runShellCommand(proposal.device_id, command);
+        if (!outcome.ok) {
+          say("error", t((outcome as { reason: string }).reason === "timeout" ? "aiAgent.shell.timeout" : "aiAgent.shell.send", { unit: result.unit }));
+        } else {
+          const body = outcome.output || t("aiAgent.shell.empty");
+          const exit = outcome.exitCode !== 0 ? `\n${t("aiAgent.shell.exit", { code: outcome.exitCode })}` : "";
+          say("agent", `$ ${command}\n${body}${exit}`);
+        }
       } else if (proposal.params) {
         // Plant actions (limits, alarms, webhooks, PLC): the server did the work.
         setState("allowed");

@@ -35,7 +35,8 @@ export type AgentProposalTool =
   | "save_webhook"
   | "test_webhook"
   | "delete_webhook"
-  | "set_plc_active";
+  | "set_plc_active"
+  | "run_shell_command";
 export type AgentProposal = {
   tool: AgentProposalTool;
   device_id: string;
@@ -210,6 +211,8 @@ export type ApproveResult =
       plant_id?: string;
       /** Alarms acknowledged. */
       count?: number;
+      /** The shell command the browser now runs. */
+      command?: string;
     }
   | {
       ok: false;

@@ -695,7 +695,10 @@
       "webhook_limit": "A plant can have at most 10 webhooks.",
       "need_admin": "Only plant owners and admins can do this. Ask one of them, or I can show you where it lives.",
       "no_plan": "This unit has no wiring plan yet. Create one in the PLC setup wizard (Wiring) first.",
-      "plc_unchanged": "The PLC is already in that state."
+      "plc_unchanged": "The PLC is already in that state.",
+      "bad_command": "That needs one command on a single line, up to 500 characters.",
+      "command_blocked": "I won't run that one through Opi. Use the Remote Shell tab if you really need it.",
+      "no_controller": "This unit has no controller to run commands on."
     },
     "action": {
       "set_alarm_limit": "Alarm limit",
@@ -704,7 +707,8 @@
       "save_webhook": "Webhook",
       "test_webhook": "Test webhook",
       "delete_webhook": "Delete webhook",
-      "set_plc_active": "PLC wiring plan"
+      "set_plc_active": "PLC wiring plan",
+      "run_shell_command": "Run command"
     },
     "rules": {
       "tmp_high": "TMP high",
@@ -725,7 +729,8 @@
       "alarm": "Alarm",
       "webhook": "Webhook",
       "label": "Name",
-      "plc_active": "PLC plan"
+      "plc_active": "PLC plan",
+      "command": "Command"
     },
     "doneTool": {
       "set_alarm_limit": "Done. The {{kind}} limit of {{unit}} is saved.",
@@ -735,6 +740,13 @@
       "test_webhook": "Done. A test message is on its way to the webhook.",
       "delete_webhook": "Done. The webhook is deleted.",
       "set_plc_active": "Done. The PLC plan of {{unit}} is switched."
+    },
+    "shell": {
+      "running": "Running it on {{unit}}. This can take a few seconds.",
+      "empty": "(no output)",
+      "exit": "Exit code {{code}}",
+      "timeout": "The controller of {{unit}} didn't answer in time. Is it online? You can check in the Remote Shell tab.",
+      "send": "I couldn't send the command to {{unit}}. Please try again."
     }
   },
   "tagging": {

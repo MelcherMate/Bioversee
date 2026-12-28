@@ -695,7 +695,10 @@
       "webhook_limit": "Egy üzemnek legfeljebb 10 webhookja lehet.",
       "need_admin": "Ezt csak az üzem tulajdonosa és az adminok tehetik. Kérj meg egyet közülük, vagy megmutatom, hol találod.",
       "no_plan": "Ennek az egységnek még nincs bekötési terve. Először készíts egyet a PLC-varázslóban (Bekötés).",
-      "plc_unchanged": "A PLC már ebben az állapotban van."
+      "plc_unchanged": "A PLC már ebben az állapotban van.",
+      "bad_command": "Egyetlen, egysoros parancs kell, legfeljebb 500 karakter.",
+      "command_blocked": "Ezt a parancsot nem futtatom az Opin keresztül. Ha tényleg kell, használd a Remote Shell fület.",
+      "no_controller": "Ennek az egységnek nincs vezérlője, amin parancsot lehetne futtatni."
     },
     "action": {
       "set_alarm_limit": "Riasztási határ",
@@ -704,7 +707,8 @@
       "save_webhook": "Webhook",
       "test_webhook": "Webhook tesztelése",
       "delete_webhook": "Webhook törlése",
-      "set_plc_active": "PLC bekötési terv"
+      "set_plc_active": "PLC bekötési terv",
+      "run_shell_command": "Parancs futtatása"
     },
     "rules": {
       "tmp_high": "TMP magas",
@@ -725,7 +729,8 @@
       "alarm": "Riasztás",
       "webhook": "Webhook",
       "label": "Név",
-      "plc_active": "PLC-terv"
+      "plc_active": "PLC-terv",
+      "command": "Parancs"
     },
     "doneTool": {
       "set_alarm_limit": "Kész. A(z) {{unit}} {{kind}} határa elmentve.",
@@ -735,6 +740,13 @@
       "test_webhook": "Kész. A tesztüzenet úton van a webhookhoz.",
       "delete_webhook": "Kész. A webhook törölve.",
       "set_plc_active": "Kész. A(z) {{unit}} PLC-terve átkapcsolva."
+    },
+    "shell": {
+      "running": "Fut a(z) {{unit}} egységen. Ez eltarthat pár másodpercig.",
+      "empty": "(nincs kimenet)",
+      "exit": "Kilépési kód: {{code}}",
+      "timeout": "A(z) {{unit}} vezérlője nem válaszolt időben. Online van? A Remote Shell fülön megnézheted.",
+      "send": "Nem tudtam elküldeni a parancsot a(z) {{unit}} egységnek. Próbáld újra."
     }
   },
   "tagging": {
