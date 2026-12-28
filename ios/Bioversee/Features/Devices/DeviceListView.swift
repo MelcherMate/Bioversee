@@ -29,7 +29,7 @@ struct DeviceListView: View {
 
     private static var initialSurfaceMode: SurfaceMode {
         #if DEBUG
-        if BlueprintDemo.isEnabled { return .blueprint }
+        if BlueprintDemo.isEnabled { return BlueprintDemo.opensUnits ? .units : .blueprint }
         #endif
         return .units
     }

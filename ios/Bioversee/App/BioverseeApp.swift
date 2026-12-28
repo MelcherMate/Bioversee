@@ -41,6 +41,7 @@ struct BioverseeApp: App {
                     #if DEBUG
                     if BlueprintDemo.isEnabled {
                         devicesStore.loadDemo()
+                        inbox.loadDemo()
                         return
                     }
                     #endif
@@ -62,6 +63,9 @@ struct BioverseeApp: App {
                     }
                 }
                 .onChange(of: scenePhase) { _, phase in
+                    #if DEBUG
+                    if BlueprintDemo.isEnabled { return }
+                    #endif
                     if phase == .active {
                         Task {
                             await session.refreshIfNeeded()

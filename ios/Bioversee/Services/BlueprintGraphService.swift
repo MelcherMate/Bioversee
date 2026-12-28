@@ -2089,14 +2089,19 @@ enum BlueprintGraphService {
 /// Launch with `-BVBlueprintDemo` to open a sample two-reactor plant in the
 /// Devices tab's Blueprint mode without Supabase; add `-BVBlueprintDemoFull`
 /// to start in the full-screen map, and `-BVBlueprintDemoVariant one|three`
-/// for a one- or three-reactor plant. Debug builds only.
+/// for a one- or three-reactor plant. `-BVBlueprintDemoVariant test` is
+/// TEST PLANT 1, the plant the web landing page builds and shows on its phone;
+/// `-BVBlueprintDemoTab inbox|account` and `-BVBlueprintDemoSurface units`
+/// pick the first screen. Debug builds only.
 enum BlueprintDemo {
     static var isEnabled: Bool { ProcessInfo.processInfo.arguments.contains("-BVBlueprintDemo") }
     static var opensFullScreen: Bool { ProcessInfo.processInfo.arguments.contains("-BVBlueprintDemoFull") }
     static var variant: String { UserDefaults.standard.string(forKey: "BVBlueprintDemoVariant") ?? "two" }
+    static var initialTab: String? { UserDefaults.standard.string(forKey: "BVBlueprintDemoTab") }
+    static var opensUnits: Bool { UserDefaults.standard.string(forKey: "BVBlueprintDemoSurface") == "units" }
 
     static let plantId = UUID(uuidString: "00000000-0000-4000-8000-0000000000a1")!
-    static let plantName = "Pilot plant"
+    static var plantName: String { variant == "test" ? "TEST PLANT 1" : "Pilot plant" }
     private static let ownerId = "00000000-0000-4000-8000-0000000000f1"
 
     static func id(_ n: Int) -> UUID {
@@ -2108,6 +2113,7 @@ enum BlueprintDemo {
         case "one": return twoReactorUnits.filter { [1, 3, 4, 15, 5, 6, 7, 8, 9, 10, 12].contains($0.0) }
         case "three": return twoReactorUnits + thirdReactorUnits
         case "transfer": return twoReactorUnits + transferUnits
+        case "test": return testPlantUnits
         default: return twoReactorUnits
         }
     }
@@ -2120,12 +2126,61 @@ enum BlueprintDemo {
             base = twoReactorPipes.filter { !($0.0 == 15 && $0.1 == "b2") && !($0.0 == 9 && $0.1 == "b2") } + thirdReactorPipes
         case "transfer":
             base = twoReactorPipes + transferPipes
+        case "test":
+            base = testPlantPipes
         default:
             base = twoReactorPipes
         }
         return base.filter { ids.contains($0.0) && ids.contains($0.2) }
     }
 
+    /// TEST PLANT 1 as the web landing page has it (`ProductTour/testPlant.ts`):
+    /// one reactor with dosing, air and a jacket loop, a sensor-lined process
+    /// line from the water source through a membrane cell to two drains.
+    private static let testPlantUnits: [(Int, String, String, String, Double, Double)] = [
+        (1, "bioreactor", "101-BR-101A", #"{"tag":{"area":"101","full":"101-BR-101A","type":"BR","number":"101","suffix":"A"},"bioreactor":{"fluid":{"preset":"water","viscosity_cP":1,"density_kg_m3":998,"surface_tension_mN_m":72},"ports":{"count":6,"slots":["pressure","turbidity","temperature","ph","temperature","dose"]},"piping":{"inlet":"straight","outlet":"right","standard":"DIN","inletSize":"DN50","outletSize":"DN50"},"equipment":{"dosing":true,"aerator":true,"outflow":true,"stirrer":true,"sensor_ph":true,"thermal_jacket":true,"sensor_pressure":true,"sensor_temperature":true},"volume_m3":1.5,"volume_unit":"L","vessel_shape":"capsule"}}"#, 647, 117),
+        (2, "pipe_fitting", "Nitrate NO₃-N", #"{"tag":{"area":"101","full":"101-AT-103","type":"AT","number":"103"},"bore":"wide","flip":false,"kind":"sensor","lineOd":30,"rotation":0,"lineMedia":"water","sensorKind":"nitrate"}"#, 738, -216),
+        (3, "pipe_fitting", "Nitrate NO₃-N", #"{"tag":{"area":"101","full":"101-AT-106","type":"AT","number":"106"},"bore":"wide","flip":false,"kind":"sensor","lineOd":30,"rotation":0,"lineMedia":"water","sensorKind":"nitrate"}"#, 1350, 715),
+        (4, "pipe_fitting", "Ammonia NH₄-N", #"{"tag":{"area":"101","full":"101-AT-104","type":"AT","number":"104"},"bore":"wide","flip":false,"kind":"sensor","lineOd":30,"rotation":0,"lineMedia":"water","sensorKind":"ammonia"}"#, 846, -216),
+        (5, "pipe_fitting", "Ammonia NH₄-N", #"{"tag":{"area":"101","full":"101-AT-105","type":"AT","number":"105"},"bore":"wide","flip":false,"kind":"sensor","lineOd":30,"rotation":0,"lineMedia":"water","sensorKind":"ammonia"}"#, 1242, 715),
+        (6, "pipe_fitting", "Dissolved oxygen", #"{"tag":{"area":"101","full":"101-AT-102","type":"AT","number":"102"},"bore":"wide","flip":false,"kind":"sensor","lineOd":30,"rotation":0,"lineMedia":"water","sensorKind":"dissolvedOxygen"}"#, 1134, 715),
+        (7, "pipe_fitting", "Control valve", #"{"tag":{"area":"101","full":"101-FCV-101A","type":"FCV","number":"101","suffix":"A"},"bore":"wide","kind":"valve","open":true,"position":100,"rotation":0}"#, 486, -252),
+        (8, "pipe_fitting", "Membrane cell", #"{"tag":{"area":"101","full":"101-MC-101","type":"MC","number":"101"},"bore":"wide","flip":false,"kind":"membrane_cell","open":true,"rotation":0}"#, 1584, 679),
+        (9, "pipe_fitting", "Dosing pump", #"{"tag":{"area":"101","full":"101-DP-103","type":"DP","number":"103"},"kind":"dose_utility","open":true,"rotation":0}"#, 1296, 864),
+        (10, "pipe_fitting", "Control valve", #"{"tag":{"area":"101","full":"101-FCV-103B","type":"FCV","number":"103","suffix":"B"},"bore":"wide","kind":"valve","open":true,"position":100,"rotation":0}"#, 1422, 679),
+        (11, "pipe_fitting", "Water source", #"{"tag":{"area":"101","full":"101-WS-101A","type":"WS","number":"101","suffix":"A"},"bore":"wide","flip":false,"kind":"water_source","open":true,"rotation":0}"#, 162, -252),
+        (12, "pipe_fitting", "Control valve", #"{"tag":{"area":"101","full":"101-FCV-104D","type":"FCV","number":"104","suffix":"D"},"bore":"wide","kind":"valve","open":true,"position":100,"rotation":0}"#, 1944, 679),
+        (13, "pipe_fitting", "Turbidity", #"{"tag":{"area":"101","full":"101-AT-101","type":"AT","number":"101"},"bore":"wide","flip":false,"kind":"sensor","lineOd":30,"rotation":0,"lineMedia":"water","sensorKind":"turbidity"}"#, 1026, 715),
+        (14, "pipe_fitting", "Temperature", #"{"tag":{"area":"101","full":"101-TT-101","type":"TT","number":"101"},"bore":"wide","flip":false,"kind":"sensor","lineOd":30,"rotation":0,"lineMedia":"water","sensorKind":"temperature"}"#, 1800, 432),
+        (15, "pipe_fitting", "Float level switch", #"{"tag":{"area":"101","full":"101-LS-101","type":"LS","number":"101"},"bore":"wide","flip":false,"kind":"sensor","lineOd":30,"rotation":90,"lineMedia":"water","sensorKind":"floatLevel"}"#, 932, -72),
+        (16, "pipe_fitting", "Air compressor", #"{"tag":{"area":"101","full":"101-EQ-101","type":"EQ","number":"101"},"kind":"air_compressor","running":true,"rotation":0}"#, 342, 864),
+        (17, "pipe_fitting", "Heat exchanger", #"{"tag":{"area":"101","full":"101-EQ-102","type":"EQ","number":"102"},"flip":false,"kind":"jacket_utility","open":true,"rotation":0}"#, 864, 864),
+        (18, "pipe_fitting", "Control valve", #"{"tag":{"area":"101","full":"101-FCV-102C","type":"FCV","number":"102","suffix":"C"},"bore":"wide","kind":"valve","open":true,"position":100,"rotation":0}"#, 1944, 396),
+        (19, "pipe_fitting", "Water sink", #"{"tag":{"area":"101","full":"101-DR-101","type":"DR","number":"101"},"bore":"wide","flip":false,"kind":"water_sink","rotation":0}"#, 2268, 396),
+        (20, "pipe_fitting", "Water sink", #"{"tag":{"area":"101","full":"101-DR-102","type":"DR","number":"102"},"bore":"wide","flip":false,"kind":"water_sink","rotation":0}"#, 2268, 679),
+    ]
+    private static let testPlantPipes: [(Int, String, Int, String)] = [
+        (11, "outlet", 7, "inlet"),
+        (15, "outlet", 1, "inlet"),
+        (16, "outlet", 1, "air"),
+        (17, "outlet", 1, "jacket_in"),
+        (1, "jacket_out", 17, "inlet"),
+        (9, "outlet", 1, "dose"),
+        (10, "outlet", 8, "inlet"),
+        (18, "outlet", 19, "inlet"),
+        (12, "outlet", 20, "inlet"),
+        (1, "outlet", 13, "inlet"),
+        (13, "outlet", 6, "inlet"),
+        (7, "outlet", 2, "inlet"),
+        (4, "outlet", 15, "inlet"),
+        (2, "outlet", 4, "inlet"),
+        (6, "outlet", 5, "inlet"),
+        (3, "outlet", 10, "inlet"),
+        (5, "outlet", 3, "inlet"),
+        (8, "outlet", 12, "inlet"),
+        (8, "retentate", 14, "inlet"),
+        (14, "outlet", 18, "inlet"),
+    ]
     /// Transfer from fermenter A's outlet to fermenter B's inlet through a pump and a valve.
     private static let transferUnits: [(Int, String, String, String, Double, Double)] = [
         (30, "pipe_fitting", "Transfer pump", #"{"kind":"pump","tag":{"type":"P","number":"110","full":"P-110"}}"#, 1200, 560),
@@ -2252,7 +2307,8 @@ enum BlueprintDemo {
         var a = DeviceOverview()
         a.temperature = 31.2
         a.ph = 6.9
-        a.waterLevelPercent = 64
+        // Same level as the reactor in the landing page's plant film.
+        a.waterLevelPercent = variant == "test" ? 62 : 64
         a.rotorRpm = 120
         a.aeratorPercent = 40
         a.jacketOn = true
@@ -2288,6 +2344,51 @@ extension BlueprintDemo {
     static func rowsJSONForBuilder() -> (layouts: Data, pipes: Data) {
         let all = rowsJSON()
         return (all.layouts, all.pipes)
+    }
+    static let account = VaultAccount(
+        id: UUID(uuidString: ownerId)!,
+        email: "mate@bioversee.com",
+        displayName: "Mate Melcher",
+        avatarURL: nil,
+        accessToken: "",
+        refreshToken: "",
+        expiresAt: nil,
+        updatedAt: 0
+    )
+    /// An alarm and a share invite, worded the way the server writes them.
+    static func inboxItems() -> [InboxItem] {
+        let tag = variant == "test" ? "101-BR-101A" : "BR-101"
+        let notes = [
+            AppNotification(
+                id: id(801),
+                kind: "alarm",
+                title: "\(tag): Temperature out of range",
+                body: "31.2 °C · Warning",
+                data: [:],
+                readAt: nil,
+                createdAt: "2026-12-27T21:41:08.512+00:00",
+                inviteStatus: nil
+            ),
+            AppNotification(
+                id: id(802),
+                kind: "device_invite",
+                title: "Device share invite",
+                body: "Anna Kovács invited you to “\(tag)” as operator.",
+                data: ["invite_id": .string(id(803).uuidString)],
+                readAt: nil,
+                createdAt: "2026-12-27T20:12:45.091+00:00",
+                inviteStatus: "pending"
+            ),
+        ]
+        return notes.map {
+            InboxItem(
+                accountId: account.id,
+                accountEmail: account.email,
+                accountName: account.displayName,
+                accountAvatarURL: nil,
+                notification: $0
+            )
+        }
     }
 }
 #endif

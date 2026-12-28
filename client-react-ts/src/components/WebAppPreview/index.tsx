@@ -2,14 +2,12 @@ import { Wordmark } from "../BrandLogo";
 import { useTranslation } from "react-i18next";
 import "./WebAppPreview.css";
 
-/** `embedded`: drawn inside the landing tour's browser window, so it drops
- * its own frame and keeps the desktop layout at every viewport width. */
-function WebAppPreview({ embedded = false }: { embedded?: boolean }) {
+function WebAppPreview() {
   const { t } = useTranslation();
 
   return (
     <div
-      className={`web-preview${embedded ? " web-preview--embedded" : ""}`}
+      className="web-preview"
       aria-label={t("about.webLabel")}
       role="img"
     >

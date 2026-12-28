@@ -17,6 +17,13 @@ final class InboxStore: ObservableObject {
     private var hasSeeded = false
     private var refreshGeneration = 0
 
+    #if DEBUG
+    /// Sample inbox for simulator checks (`-BVBlueprintDemo`).
+    func loadDemo() {
+        items = BlueprintDemo.inboxItems()
+        unread = items.filter(\.isUnread).count
+    }
+    #endif
     func bind(session: AppSession) {
         self.session = session
         startPolling()

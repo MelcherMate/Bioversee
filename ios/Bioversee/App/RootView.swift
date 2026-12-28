@@ -37,7 +37,18 @@ struct MainTabView: View {
     @EnvironmentObject private var inbox: InboxStore
     @EnvironmentObject private var deepLinkRouter: DeepLinkRouter
     @ObservedObject private var keyboard = KeyboardObserver.shared
-    @State private var tab: AppTab = .devices
+    @State private var tab: AppTab = Self.initialTab
+    private static var initialTab: AppTab {
+        #if DEBUG
+        switch BlueprintDemo.isEnabled ? BlueprintDemo.initialTab : nil {
+        case "inbox": return .inbox
+        case "account": return .account
+        default: return .devices
+        }
+        #else
+        return .devices
+        #endif
+    }
 
     /// Room content keeps above the bottom safe area so it ends clear of the
     /// floating tab bar (Face ID iPhones; see `TabBarMetrics` for the rest).

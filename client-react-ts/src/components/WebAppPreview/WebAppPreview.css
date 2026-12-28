@@ -434,23 +434,23 @@
 }
 
 @media (max-width: 860px) {
-  .web-preview:not(.web-preview--embedded) {
+  .web-preview {
     width: 100%;
     max-width: 100%;
     margin: 0 auto;
   }
 
-  .web-preview:not(.web-preview--embedded) .web-preview__nav {
+  .web-preview__nav {
     flex-wrap: wrap;
     gap: 8px;
   }
 
-  .web-preview:not(.web-preview--embedded) .web-preview__nav-device {
+  .web-preview__nav-device {
     display: none;
   }
 
-  .web-preview:not(.web-preview--embedded) .web-preview__controls,
-  .web-preview:not(.web-preview--embedded) .web-preview__charts {
+  .web-preview__controls,
+  .web-preview__charts {
     position: relative;
     top: auto;
     left: auto;
@@ -458,7 +458,7 @@
     width: 100%;
   }
 
-  .web-preview:not(.web-preview--embedded) .web-preview__stage {
+  .web-preview__stage {
     display: flex;
     flex-direction: column;
     align-items: stretch;
@@ -467,62 +467,62 @@
     padding: 12px;
   }
 
-  .web-preview:not(.web-preview--embedded) .web-preview__canvas {
+  .web-preview__canvas {
     order: -1;
     min-height: 220px;
     padding: 8px 0 4px;
   }
 
-  .web-preview:not(.web-preview--embedded) .web-preview__controls {
+  .web-preview__controls {
     order: 0;
   }
 
-  .web-preview:not(.web-preview--embedded) .web-preview__charts {
+  .web-preview__charts {
     order: 1;
   }
 
-  .web-preview:not(.web-preview--embedded) .web-preview__reactor {
+  .web-preview__reactor {
     height: 210px;
     margin: 0 auto;
   }
 
-  .web-preview:not(.web-preview--embedded) .web-preview__tank {
+  .web-preview__tank {
     top: 34px;
     width: 96px;
     height: 154px;
     border-radius: 48px;
   }
 
-  .web-preview:not(.web-preview--embedded) .web-preview__agitator {
+  .web-preview__agitator {
     height: 124px;
   }
 
-  .web-preview:not(.web-preview--embedded) .web-preview__paddle--top {
+  .web-preview__paddle--top {
     top: 74px;
   }
 
-  .web-preview:not(.web-preview--embedded) .web-preview__paddle--bottom {
+  .web-preview__paddle--bottom {
     top: 100px;
   }
 
-  .web-preview:not(.web-preview--embedded) .web-preview__probe {
+  .web-preview__probe {
     height: 76px;
   }
 
-  .web-preview:not(.web-preview--embedded) .web-preview__probe--a {
+  .web-preview__probe--a {
     right: 8px;
   }
 
-  .web-preview:not(.web-preview--embedded) .web-preview__probe--b {
+  .web-preview__probe--b {
     right: 16px;
   }
 
-  .web-preview:not(.web-preview--embedded) .web-preview__pressure {
+  .web-preview__pressure {
     left: 6px;
     top: 2px;
   }
 
-  .web-preview:not(.web-preview--embedded) .web-preview__knob-dial {
+  .web-preview__knob-dial {
     width: 40px;
     height: 40px;
     flex-basis: 40px;
@@ -530,29 +530,15 @@
 }
 
 @media (max-width: 420px) {
-  .web-preview:not(.web-preview--embedded) .web-preview__nav-tool:not(.web-preview__nav-tool--badge) {
+  .web-preview__nav-tool:not(.web-preview__nav-tool--badge) {
     display: none;
   }
 
-  .web-preview:not(.web-preview--embedded) .web-preview__panel {
+  .web-preview__panel {
     padding: 10px;
   }
 
-  .web-preview:not(.web-preview--embedded) .web-preview__charts .web-preview__panel:last-child {
+  .web-preview__charts .web-preview__panel:last-child {
     display: none;
   }
-}
-
-/* Inside the landing tour's browser window: no frame of its own. */
-.web-preview--embedded {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  height: 100%;
-  border-radius: 0;
-  box-shadow: none;
-}
-
-.web-preview--embedded .web-preview__stage {
-  flex: 1;
 }

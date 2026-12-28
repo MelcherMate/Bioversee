@@ -3,6 +3,12 @@ import SwiftUI
 struct AccountView: View {
     @EnvironmentObject private var session: AppSession
     @EnvironmentObject private var appearance: AppearanceStore
+    private var activeAccountId: UUID? {
+        #if DEBUG
+        if BlueprintDemo.isEnabled { return session.accounts.first?.id }
+        #endif
+        return session.session?.user.id
+    }
 
     var body: some View {
         NavigationStack {
@@ -28,7 +34,7 @@ struct AccountView: View {
                                 }
                                 AccountRow(
                                     account: account,
-                                    isActive: account.id == session.session?.user.id,
+                                    isActive: account.id == activeAccountId,
                                     onSelect: {
                                         Task { await session.switchToAccount(account) }
                                     },

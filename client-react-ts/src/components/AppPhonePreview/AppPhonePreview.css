@@ -1,8 +1,10 @@
 .phone-preview {
+  --phone-bezel: 10px;
+  /* iPhone 17 Pro: 402 × 874 pt screen, corners ≈ 58 pt, island 125 × 37 pt. */
+  --phone-screen-radius: 40px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 18px;
   margin-top: 8px;
   width: 100%;
   max-width: 100%;
@@ -11,45 +13,34 @@
 
 .phone-preview__frame {
   position: relative;
-  width: min(300px, 100%);
+  /* A definite width: the screen images are all absolutely placed, so the
+     frame has no intrinsic size inside the landing grid's auto column. */
+  width: 300px;
   max-width: 100%;
   margin: 0 auto;
-  border-radius: 48px;
+  border-radius: calc(var(--phone-screen-radius) + var(--phone-bezel));
   overflow: hidden;
-  /* box-shadow instead of filter so wide tab track can't expand page overflow */
   box-shadow: 0 28px 48px rgba(0, 0, 0, 0.18);
 }
 
 .phone-preview__bezel {
   position: relative;
-  border-radius: 48px;
-  padding: 10px;
+  padding: var(--phone-bezel);
+  border-radius: inherit;
   overflow: hidden;
   background: linear-gradient(160deg, #3a3a3c 0%, #1c1c1e 45%, #0a0a0a 100%);
   box-shadow:
     inset 0 0 0 1px rgba(255, 255, 255, 0.14),
     inset 0 0 0 3px #111;
-  clip-path: inset(0 round 48px);
-}
-
-/* Keep any screen paint under the black lip, including rounded corners */
-.phone-preview__bezel::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 6;
-  border-radius: 48px;
-  box-shadow: inset 0 0 0 10px #0a0a0a;
-  pointer-events: none;
 }
 
 .phone-preview__island {
   position: absolute;
-  top: 18px;
+  top: calc(var(--phone-bezel) + 7.7px);
   left: 50%;
-  z-index: 7;
-  width: 92px;
-  height: 27px;
+  z-index: 3;
+  width: 87px;
+  height: 26px;
   transform: translateX(-50%);
   border-radius: 999px;
   background: #0a0a0a;
@@ -59,1089 +50,80 @@
 
 .phone-preview__screen {
   position: relative;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  height: 640px;
-  border-radius: 38px;
+  aspect-ratio: 402 / 874;
+  border-radius: var(--phone-screen-radius);
   overflow: hidden;
   background: #f2f3f5;
-  color: #1d1d1f;
+  /* Keeps the rounded clip on the stacked images in Safari. */
+  isolation: isolate;
 }
 
-.phone-preview__status {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 14px 24px 6px;
-  font-size: 12px;
-  font-weight: 650;
-  letter-spacing: -0.02em;
-}
-
-.phone-preview__status-icons {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.phone-preview__sig,
-.phone-preview__wifi,
-.phone-preview__bat {
-  display: block;
-  background: #1d1d1f;
-  border-radius: 2px;
-}
-
-.phone-preview__sig {
-  width: 16px;
-  height: 10px;
-  clip-path: polygon(
-    0 100%,
-    25% 70%,
-    25% 100%,
-    50% 45%,
-    50% 100%,
-    75% 20%,
-    75% 100%,
-    100% 0,
-    100% 100%,
-    0 100%
-  );
-}
-
-.phone-preview__wifi {
-  width: 13px;
-  height: 10px;
-  border: 2px solid #1d1d1f;
-  border-top: none;
-  border-radius: 0 0 10px 10px;
-  background: transparent;
-}
-
-.phone-preview__bat {
-  width: 20px;
-  height: 10px;
-  border: 1.5px solid #1d1d1f;
-  border-radius: 3px;
-  background: linear-gradient(#1d1d1f, #1d1d1f) left / 70% 100% no-repeat;
-  box-shadow: 1px 0 0 #1d1d1f;
-}
-
-.phone-preview__body {
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-  padding: 4px 0 0;
-}
-
-.phone-preview__track {
-  display: flex;
-  width: 100%;
-  height: 100%;
-  transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: transform;
-}
-
-.phone-preview__page {
-  flex: 0 0 100%;
-  width: 100%;
-  height: 100%;
-  min-width: 0;
-  max-width: 100%;
-  padding: 0 12px;
-  box-sizing: border-box;
-  overflow: hidden;
-}
-
-/* Floating capsule tab bar, inset from the screen's rounded corners. */
-.phone-preview__tabbar {
-  position: absolute;
-  left: 16px;
-  right: 16px;
-  bottom: 14px;
-  z-index: 2;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
-  padding: 5px;
-  border-radius: 999px;
-  background: rgba(250, 250, 252, 0.86);
-  backdrop-filter: blur(14px) saturate(1.4);
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.9),
-    0 0 0 1px rgba(0, 0, 0, 0.05),
-    0 10px 24px rgba(0, 0, 0, 0.12);
-}
-
-.phone-preview__tab-thumb {
-  position: absolute;
-  top: 5px;
-  bottom: 5px;
-  left: 5px;
-  width: calc((100% - 10px - 8px) / 3);
-  border-radius: 999px;
-  background: color-mix(in srgb, #0d9488 14%, #fff);
-  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
-  pointer-events: none;
-}
-
-.phone-preview__tab-thumb[data-index="1"] {
-  transform: translateX(calc(100% + 4px));
-}
-
-.phone-preview__tab-thumb[data-index="2"] {
-  transform: translateX(calc(200% + 8px));
-}
-
-.phone-preview__tab {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  border: none;
-  background: transparent;
-  padding: 6px 4px 5px;
-  cursor: pointer;
-  color: #6e6e73;
-  font: inherit;
-  -webkit-tap-highlight-color: transparent;
-  -webkit-touch-callout: none;
-  touch-action: manipulation;
-  user-select: none;
-}
-
-.phone-preview__tab:focus,
-.phone-preview__tab:active {
-  outline: none;
-  background: transparent;
-  box-shadow: none;
-}
-
-.phone-preview__tab:focus-visible {
-  outline: 2px solid #0d9488;
-  outline-offset: -2px;
-  border-radius: 999px;
-}
-
-.phone-preview__tab.is-active {
-  color: #0d9488;
-}
-
-.phone-preview__tab-icon {
-  position: relative;
-  width: 20px;
-  height: 20px;
-  background: currentColor;
-  opacity: 0.9;
-}
-
-.phone-preview__tab-icon[data-icon="devices"] {
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5' y='5' width='14' height='14' rx='2'/%3E%3Cpath d='M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3'/%3E%3C/svg%3E")
-    center / contain no-repeat;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5' y='5' width='14' height='14' rx='2'/%3E%3Cpath d='M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3'/%3E%3C/svg%3E")
-    center / contain no-repeat;
-}
-
-.phone-preview__tab-icon[data-icon="inbox"] {
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9'/%3E%3Cpath d='M10 21a2 2 0 0 0 4 0'/%3E%3C/svg%3E")
-    center / contain no-repeat;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9'/%3E%3Cpath d='M10 21a2 2 0 0 0 4 0'/%3E%3C/svg%3E")
-    center / contain no-repeat;
-}
-
-.phone-preview__tab-icon[data-icon="account"] {
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='4'/%3E%3Cpath d='M4 20a8 8 0 0 1 16 0'/%3E%3C/svg%3E")
-    center / contain no-repeat;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='4'/%3E%3Cpath d='M4 20a8 8 0 0 1 16 0'/%3E%3C/svg%3E")
-    center / contain no-repeat;
-}
-
-.phone-preview__tab-badge {
-  position: absolute;
-  top: -5px;
-  right: -8px;
-  min-width: 14px;
-  height: 14px;
-  padding: 0 3px;
-  border-radius: 999px;
-  background: #0d9488;
-  box-shadow: 0 0 0 2px #f5f5f7;
-  color: #fff;
-  font-size: 8px;
-  font-weight: 700;
-  line-height: 14px;
-  text-align: center;
-}
-
-.phone-preview__tab-label {
-  font-size: 9.5px;
-  font-weight: 650;
-}
-
-.phone-preview__caption {
-  margin: 0 auto;
-  width: 100%;
-  max-width: min(28em, 100%);
-  padding: 0 4px;
-  box-sizing: border-box;
-  text-align: center;
-  font-size: 13px;
-  line-height: 1.45;
-  color: var(--bv-text-secondary);
-  overflow-wrap: break-word;
-}
-
-/* Skeletons */
-.phone-sk {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-}
-
-.phone-sk__bar {
-  display: block;
-  height: 10px;
-  border-radius: 999px;
-  background: #e5e5ea;
-}
-
-.phone-sk__bar--page {
-  width: 92px;
-  height: 22px;
-  border-radius: 8px;
-  background: #d2d2d7;
-}
-
-.phone-sk__bar--title {
-  width: 62%;
-  height: 10px;
-  background: #d2d2d7;
-}
-
-.phone-sk__bar--sub {
-  width: 46%;
-  height: 7px;
-}
-
-.phone-sk__bar--eyebrow {
-  width: 42%;
-  height: 8px;
-}
-
-.phone-sk__bar--body {
-  width: 92%;
-  height: 8px;
-}
-
-.phone-sk__bar--body-short {
-  width: 64%;
-  height: 8px;
-}
-
-.phone-sk__bar--meta {
-  width: 58%;
-  height: 7px;
-  opacity: 0.7;
-}
-
-.phone-sk__bar--section {
-  width: 38%;
-  height: 8px;
-  margin-top: 4px;
-}
-
-.phone-sk__bar--footer {
-  width: 88%;
-  height: 8px;
-  margin-top: 4px;
-}
-
-.phone-sk__bar--footer-short {
-  width: 56%;
-  height: 8px;
-}
-
-.phone-sk__dot {
-  flex: 0 0 auto;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #0d9488;
-  box-shadow: 0 0 0 3px color-mix(in srgb, #0d9488 22%, transparent);
-}
-
-.phone-sk__list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-  padding-bottom: 4px;
-}
-
-.phone-sk__device,
-.phone-sk__notif,
-.phone-sk__account,
-.phone-sk__icons-card {
-  background: #fff;
-  border-radius: 16px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
-}
-
-.phone-sk__device {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 11px 12px;
-}
-
-.phone-sk__lines {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-
-.phone-sk__chevron {
-  width: 7px;
-  height: 7px;
-  border-right: 2px solid #c7c7cc;
-  border-bottom: 2px solid #c7c7cc;
-  transform: rotate(-45deg);
-  flex-shrink: 0;
-}
-
-.phone-sk__page-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 2px 4px;
-}
-
-.phone-sk__pill {
-  height: 22px;
-  width: 52px;
-  border-radius: 999px;
-  background: color-mix(in srgb, #0d9488 14%, #fff);
-}
-
-.phone-sk__pill--sm {
-  width: 40px;
-  height: 16px;
-}
-
-.phone-sk__notif {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 13px;
-}
-
-.phone-sk__notif-dot {
-  position: absolute;
-  top: 14px;
-  right: 14px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #0d9488;
-}
-
-.phone-sk__actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-top: 2px;
-}
-
-.phone-sk__btn {
-  height: 30px;
-  border-radius: 999px;
-}
-
-.phone-sk__btn--primary {
-  background: #0d9488;
-}
-
-.phone-sk__btn--quiet {
-  background: #f0f0f3;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
-}
-
-.phone-sk__account {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px;
-}
-
-.phone-sk__avatar {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: #e5e5ea;
-  flex-shrink: 0;
-}
-
-.phone-sk__name-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.phone-sk__logout {
-  width: 18px;
-  height: 18px;
-  border-radius: 4px;
-  background: color-mix(in srgb, #b42318 35%, #fff);
-  flex-shrink: 0;
-}
-
-.phone-sk__add {
-  display: block;
-  height: 42px;
-  border-radius: 999px;
-  background: color-mix(in srgb, #0d9488 12%, #fff);
-}
-
-.phone-sk__icons-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 14px;
-}
-
-.phone-sk__icon-row {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
-  margin-top: 6px;
-}
-
-.phone-sk__app-icon {
-  aspect-ratio: 1;
-  border-radius: 12px;
-  background: #e5e5ea;
-}
-
-.phone-sk__app-icon[data-selected="true"] {
-  background: #0d9488;
-  box-shadow:
-    0 0 0 2px #fff,
-    0 0 0 4px #1d1d1f;
-}
-
-/* Devices: header with the Units / Blueprint switch */
-.phone-dev__head {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  flex: 0 0 auto;
-  padding: 8px 8px 8px 12px;
-  border-radius: 20px;
-  background: rgba(255, 255, 255, 0.9);
-  box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.04),
-    0 6px 16px -10px rgba(0, 0, 0, 0.25);
-}
-
-.phone-dev__brand {
-  flex: 0 1 auto;
-  min-width: 0;
-  height: 12px;
-  width: auto;
-  margin-right: auto;
-}
-
-.phone-dev__modes {
-  --phone-mode-w: 40px;
-  --phone-mode-w2: 58px;
-  position: relative;
-  display: inline-grid;
-  grid-template-columns: auto auto;
-  flex: 0 0 auto;
-  padding: 2px;
-  border-radius: 999px;
-  background: #f0f0f3;
-}
-
-.phone-dev__mode-thumb {
-  position: absolute;
-  top: 2px;
-  bottom: 2px;
-  left: 2px;
-  width: var(--phone-mode-w);
-  border-radius: 999px;
-  background: color-mix(in srgb, #0d9488 15%, #fff);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, #0d9488 30%, #fff);
-  transition:
-    transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
-    width 0.32s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.phone-dev__mode-thumb[data-mode="blueprint"] {
-  transform: translateX(var(--phone-mode-w));
-  width: var(--phone-mode-w2);
-}
-
-.phone-dev__mode {
-  position: relative;
-  z-index: 1;
-  padding: 4px 7px;
-  border: none;
-  border-radius: 999px;
-  background: transparent;
-  font: inherit;
-  font-size: 9.5px;
-  font-weight: 650;
-  color: #6e6e73;
-  cursor: pointer;
-}
-
-.phone-dev__mode:first-of-type {
-  width: var(--phone-mode-w);
-}
-
-.phone-dev__mode:nth-of-type(2) {
-  width: var(--phone-mode-w2);
-}
-
-.phone-dev__mode.is-active {
-  color: #0f766e;
-}
-
-.phone-dev__mode:focus-visible {
-  outline: 2px solid #0d9488;
-  outline-offset: -2px;
-}
-
-.phone-dev__scan {
-  position: relative;
-  flex: 0 0 auto;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: #f0f0f3;
-}
-
-.phone-dev__scan::before {
-  content: "";
-  position: absolute;
-  inset: 8px;
-  border: 1.6px solid #3a3a3c;
-  border-radius: 2px;
-  clip-path: polygon(
-    0 0,
-    35% 0,
-    35% 35%,
-    65% 35%,
-    65% 0,
-    100% 0,
-    100% 35%,
-    65% 35%,
-    65% 65%,
-    100% 65%,
-    100% 100%,
-    65% 100%,
-    65% 65%,
-    35% 65%,
-    35% 100%,
-    0 100%,
-    0 65%,
-    35% 65%,
-    35% 35%,
-    0 35%
-  );
-}
-
-.phone-dev__plant {
-  display: inline-flex;
-  align-self: flex-start;
-  flex: 0 0 auto;
-  padding: 4px 9px;
-  border-radius: 7px;
-  background: color-mix(in srgb, #0d9488 10%, #fff);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, #0d9488 35%, #fff);
-}
-
-.phone-dev__plant .phone-sk__bar {
-  width: 46px;
-  height: 6px;
-  background: color-mix(in srgb, #0d9488 45%, #fff);
-}
-
-.phone-dev__views {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-}
-
-.phone-dev__view {
+.phone-preview__shot {
   position: absolute;
   inset: 0;
-  display: flex;
-  flex-direction: column;
-  transition:
-    opacity 0.3s ease,
-    transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.phone-dev__views[data-mode="blueprint"] .phone-dev__view--units,
-.phone-dev__views[data-mode="units"] .phone-dev__view--map {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
   opacity: 0;
-  transform: translateY(8px);
+  transition: opacity 0.22s ease;
+  user-select: none;
   pointer-events: none;
 }
 
-.phone-dev__tag {
-  display: inline-flex;
-  align-self: flex-start;
-  padding: 1px 4px;
-  border: 1.2px solid #1d1d1f;
-  border-radius: 4px;
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  font-size: 7.5px;
-  font-weight: 700;
-  line-height: 1.3;
-  letter-spacing: 0.02em;
-  color: #1d1d1f;
+.phone-preview__shot.is-active {
+  opacity: 1;
 }
 
-.phone-dev__live {
-  flex: 0 0 auto;
-  padding: 2px 5px;
-  border-radius: 4px;
-  background: color-mix(in srgb, #16a34a 14%, #fff);
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  font-size: 7px;
-  font-weight: 700;
-  color: #15803d;
+.phone-preview__modes,
+.phone-preview__tabs {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
 }
 
-/* Plant mini-map card */
-.phone-map {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  border-radius: 20px;
-  background: #fff;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+.phone-preview__hit {
+  position: absolute;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.phone-preview__hit:active {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.phone-preview__hit:focus-visible {
+  outline: 2px solid #0d9488;
+  outline-offset: 1px;
+}
+
+.phone-preview__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
   overflow: hidden;
-}
-
-.phone-map__head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 10px 6px;
-}
-
-.phone-map__icon {
-  flex: 0 0 auto;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: color-mix(in srgb, #0d9488 14%, #fff);
-}
-
-.phone-map__btn {
-  flex: 0 0 auto;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: #f0f0f3;
-}
-
-.phone-map__btn--full {
-  width: 40px;
-  border-radius: 999px;
-  background: color-mix(in srgb, #0d9488 10%, #fff);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, #0d9488 40%, #fff);
-}
-
-.phone-map__filters {
-  display: flex;
-  gap: 5px;
-  padding: 0 10px 6px;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
-}
-
-.phone-map__filter {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  height: 17px;
-  padding: 0 7px;
-  border-radius: 999px;
-  background: #f0f0f3;
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  font-size: 7.5px;
-  font-weight: 700;
-  color: #48484a;
-}
-
-.phone-map__filter.is-active {
-  width: 44px;
-  background: #1d1d1f;
-}
-
-.phone-map__alarm-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: #c62828;
-}
-
-.phone-map__svg {
-  display: block;
-  flex: 1;
-  min-height: 0;
-  width: 100%;
-  background-color: #f7f8fa;
-  background-image: radial-gradient(
-    circle,
-    rgba(60, 60, 67, 0.12) 0.7px,
-    transparent 1px
-  );
-  background-size: 10px 10px;
-}
-
-.phone-map__pipe path {
-  fill: none;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.phone-map__pipe-base {
-  stroke-width: 3.4;
-  opacity: 0.3;
-}
-
-.phone-map__pipe-flow {
-  stroke-width: 1.8;
-  stroke-dasharray: 5 5;
-  animation: phone-flow 1.4s linear infinite;
-}
-
-.phone-map__pipe--water path {
-  stroke: #3a8fe0;
-}
-
-.phone-map__pipe--air path {
-  stroke: #7cc4f8;
-}
-
-.phone-map__pipe--air .phone-map__pipe-flow {
-  stroke-dasharray: 2 4;
-}
-
-.phone-map__pipe--jacket path {
-  stroke: #f08a3c;
-}
-
-.phone-map__pipe--dose path {
-  stroke: #9b7cf0;
-}
-
-.phone-map__pipe--shut path {
-  stroke: #c62828;
-}
-
-.phone-map__pipe--shut .phone-map__pipe-flow {
-  stroke-dasharray: 2.5 3.5;
-  animation: none;
-}
-
-@keyframes phone-flow {
-  to {
-    stroke-dashoffset: -20;
-  }
-}
-
-.phone-map__tank-body {
-  fill: #fff;
-}
-
-.phone-map__tank-water {
-  fill: color-mix(in srgb, #3a8fe0 22%, #fff);
-}
-
-.phone-map__tank-edge {
-  fill: none;
-  stroke: #1d1d1f;
-  stroke-width: 1.4;
-}
-
-.phone-map__tank.is-alarm .phone-map__tank-edge {
-  stroke: #c62828;
-  stroke-width: 1.8;
-}
-
-.phone-map__tank-tag {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  font-size: 7.5px;
-  font-weight: 700;
-  fill: #1d1d1f;
-}
-
-.phone-map__level rect {
-  fill: #fff;
-  stroke: #3a8fe0;
-  stroke-width: 0.9;
-}
-
-.phone-map__level text {
-  font-size: 8.5px;
-  font-weight: 750;
-  fill: #1d4ed8;
-  text-anchor: middle;
-}
-
-.phone-map__temp rect {
-  fill: #fff;
-  stroke: #c7c7cc;
-  stroke-width: 0.7;
-}
-
-.phone-map__temp text {
-  font-size: 6px;
-  font-weight: 650;
-  fill: #3a3a3c;
-  text-anchor: middle;
-}
-
-.phone-map__unit circle,
-.phone-map__unit rect {
-  fill: #fff;
-  stroke: #3a8fe0;
-  stroke-width: 1.2;
-}
-
-.phone-map__unit path {
-  fill: none;
-  stroke: #3a8fe0;
-  stroke-width: 1.2;
-  stroke-linecap: round;
-}
-
-.phone-map__unit--source path,
-.phone-map__unit--pump path {
-  fill: #3a8fe0;
-  stroke-linejoin: round;
-}
-
-.phone-map__unit--dose rect,
-.phone-map__unit--dose path {
-  stroke: #9b7cf0;
-}
-
-.phone-map__unit--hx rect {
-  stroke: #f08a3c;
-}
-
-.phone-map__unit--hx path {
-  stroke: #f08a3c;
-  stroke-width: 1;
-}
-
-.phone-map__unit--drain rect,
-.phone-map__unit--drain path {
-  stroke: #8e8e93;
-}
-
-.phone-map__unit--air circle,
-.phone-map__unit--air path {
-  stroke: #7cc4f8;
-}
-
-.phone-map__label {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  font-size: 6.4px;
-  font-weight: 650;
-  fill: #48484a;
-}
-
-.phone-map__valve circle {
-  fill: #fff;
-  stroke: #16a34a;
-  stroke-width: 1.3;
-}
-
-.phone-map__valve path {
-  fill: color-mix(in srgb, #16a34a 18%, #fff);
-  stroke-linejoin: round;
-  stroke: #16a34a;
-  stroke-width: 1.1;
-}
-
-.phone-map__valve.is-shut circle,
-.phone-map__valve.is-shut path {
-  stroke: #c62828;
-}
-
-.phone-map__valve.is-shut path {
-  fill: color-mix(in srgb, #c62828 16%, #fff);
-}
-
-.phone-map__chip rect {
-  fill: color-mix(in srgb, #16a34a 14%, #fff);
-}
-
-.phone-map__chip text {
-  font-size: 6px;
-  font-weight: 750;
-  fill: #15803d;
-}
-
-.phone-map__node {
-  fill: #fff;
-  stroke: #3a8fe0;
-  stroke-width: 1.2;
-}
-
-.phone-map__legend {
-  display: flex;
-  justify-content: center;
-  gap: 7px;
-  margin: 6px auto 8px;
-  padding: 5px 9px;
-  border-radius: 999px;
-  background: #f5f5f7;
-}
-
-.phone-map__key {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-}
-
-.phone-map__key .phone-sk__bar {
-  width: 16px;
-  height: 4px;
-}
-
-.phone-map__swatch {
-  width: 8px;
-  height: 3px;
-  border-radius: 2px;
-}
-
-.phone-map__swatch--water {
-  background: #3a8fe0;
-}
-
-.phone-map__swatch--air {
-  background: #7cc4f8;
-}
-
-.phone-map__swatch--jacket {
-  background: #f08a3c;
-}
-
-.phone-map__swatch--dose {
-  background: #9b7cf0;
-}
-
-.phone-map__swatch--shut {
-  background: #c62828;
-}
-
-/* The plant map ends above the floating tab bar, as in the app. */
-.phone-sk--devices {
-  padding-bottom: 66px;
-  box-sizing: border-box;
-}
-
-/* Inbox */
-.phone-inbox__count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: auto;
-  min-width: 28px;
-  height: 18px;
-  padding: 0 7px;
-  font-size: 9px;
-  font-weight: 750;
-  color: #0f766e;
-}
-
-.phone-inbox__row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.phone-inbox__warn {
-  flex: 0 0 auto;
-  width: 0;
-  height: 0;
-  border-left: 6px solid transparent;
-  border-right: 6px solid transparent;
-  border-bottom: 10px solid #c62828;
-}
-
-.phone-inbox__time {
-  width: 34px;
-  height: 6px;
-  margin-left: auto;
-}
-
-.phone-inbox__alarm {
-  box-shadow:
-    inset 3px 0 0 #c62828,
-    0 1px 2px rgba(0, 0, 0, 0.04);
-}
-
-.phone-inbox__avatar {
-  width: 30px;
-  height: 30px;
-  background: color-mix(in srgb, #8b5cf6 35%, #fff);
-}
-
-.phone-inbox__quiet {
-  opacity: 0.75;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 @media (max-width: 520px) {
-  .phone-preview__frame {
-    border-radius: 42px;
-  }
-
-  .phone-preview__bezel {
-    border-radius: 42px;
-    padding: 8px;
-    clip-path: inset(0 round 42px);
-  }
-
-  .phone-preview__bezel::after {
-    border-radius: 42px;
-    box-shadow: inset 0 0 0 8px #0a0a0a;
-  }
-
-  .phone-preview__screen {
-    height: 600px;
-    border-radius: 34px;
+  .phone-preview {
+    --phone-bezel: 8px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .phone-preview__track,
-  .phone-preview__tab-thumb,
-  .phone-dev__mode-thumb,
-  .phone-dev__view {
+  .phone-preview__shot {
     transition: none;
-  }
-
-  .phone-map__pipe-flow {
-    animation: none;
   }
 }

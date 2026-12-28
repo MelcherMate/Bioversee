@@ -15,6 +15,14 @@ final class AppSession: ObservableObject {
     private var authTask: Task<Void, Never>?
 
     init() {
+        #if DEBUG
+        if BlueprintDemo.isEnabled {
+            // Sample account, no keychain or Supabase (simulator checks).
+            accounts = [BlueprintDemo.account]
+            isBootstrapping = false
+            return
+        }
+        #endif
         accounts = AccountVault.load()
         authTask = Task {
             await bootstrap()

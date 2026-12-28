@@ -682,284 +682,34 @@
   opacity: 0.62;
 }
 
-/* Plant view */
-.tsk-plant__canvas {
+/* Wiring wizard: a popup above the dashboard */
+.tsk-popup {
   position: relative;
-  flex: 1;
-  min-height: 0;
-  margin: 10px 12px 12px;
-  border-radius: 14px;
-  background-color: #fbfbfd;
-  background-image: radial-gradient(circle, rgba(60, 60, 67, 0.16) 0.8px, transparent 1.2px);
-  background-size: 14px 14px;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
-  overflow: hidden;
 }
 
-.tsk-plant__svg {
+.tsk-popup > .tsk {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
 }
 
-.tsk-plant__legend {
+.tsk-popup__veil {
   position: absolute;
-  top: 8px;
-  right: 10px;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 10px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.92);
-  box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.06),
-    0 4px 10px -6px rgba(0, 0, 0, 0.2);
+  inset: 0;
+  background: rgba(17, 24, 39, 0.38);
+  backdrop-filter: blur(1.5px);
 }
 
-.tsk-plant__legend .tsk-bar {
-  height: 5px;
-  margin-right: 6px;
-}
-
-.tsk-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-}
-
-.tsk-dot--water {
-  background: #3a8fe0;
-}
-
-.tsk-dot--air {
-  background: #7cc4f8;
-}
-
-.tsk-dot--jacket {
-  background: #f08a3c;
-}
-
-.tsk-dot--dose {
-  background: #9b7cf0;
-}
-
-.tsk-pipe path {
-  fill: none;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.tsk-pipe__steel {
-  stroke: #b3b8c2;
-  stroke-width: 7;
-}
-
-.tsk-pipe__bore {
-  stroke: #e7e9ed;
-  stroke-width: 3.6;
-}
-
-.tsk-pipe__flow {
-  stroke-width: 2.2;
-  stroke-dasharray: 6 10;
-  animation: tsk-flow 1.5s linear infinite;
-}
-
-.tsk-pipe--water .tsk-pipe__flow {
-  stroke: #3a8fe0;
-}
-
-.tsk-pipe--air .tsk-pipe__flow {
-  stroke: #7cc4f8;
-  stroke-dasharray: 2.5 6.5;
-  animation-duration: 1s;
-}
-
-.tsk-pipe--jacket .tsk-pipe__flow {
-  stroke: #f08a3c;
-}
-
-.tsk-pipe--dose .tsk-pipe__steel {
-  stroke-width: 4.5;
-}
-
-.tsk-pipe--dose .tsk-pipe__bore {
-  stroke-width: 2;
-}
-
-.tsk-pipe--dose .tsk-pipe__flow {
-  stroke: #9b7cf0;
-  stroke-width: 1.6;
-  stroke-dasharray: 3 6;
-}
-
-@keyframes tsk-flow {
-  to {
-    stroke-dashoffset: -32;
-  }
-}
-
-.tsk-unit__body {
-  fill: #eef0f3;
-  stroke: #959ba6;
-  stroke-width: 1.3;
-}
-
-.tsk-unit__base {
-  fill: #c6cad2;
-}
-
-.tsk-unit__water {
-  fill: url(#tsk-liquid);
-}
-
-.tsk-unit__hub,
-.tsk-unit__gauge {
-  fill: #fff;
-  stroke: #959ba6;
-  stroke-width: 1.2;
-}
-
-.tsk-unit__rotor {
-  fill: none;
-  stroke: #6b7280;
-  stroke-width: 1.4;
-  stroke-linecap: round;
-}
-
-.tsk-spin {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: tsk-spin 1.4s linear infinite;
-}
-
-@keyframes tsk-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.tsk-unit__fins {
-  fill: none;
-  stroke: #b3b8c2;
-  stroke-width: 1.2;
-}
-
-.tsk-unit__stem {
-  stroke: #959ba6;
-  stroke-width: 2;
-}
-
-.tsk-unit__screen {
-  fill: #1f2937;
-}
-
-.tsk-unit__acid {
-  fill: #f4a3c8;
-}
-
-.tsk-unit__base-liquid {
-  fill: #a9b6f7;
-}
-
-.tsk-reactor__shell {
-  fill: #dcdfe5;
-  stroke: #959ba6;
-  stroke-width: 1.3;
-}
-
-.tsk-reactor__inside {
-  fill: #f2f3f6;
-}
-
-.tsk-reactor__liquid path {
-  fill: url(#tsk-liquid);
-}
-
-.tsk-reactor__liquid {
-  animation: tsk-wave 3.4s ease-in-out infinite alternate;
-}
-
-@keyframes tsk-wave {
-  to {
-    transform: translateX(-26px);
-  }
-}
-
-.tsk-reactor__bubbles circle {
-  fill: rgba(255, 255, 255, 0.85);
-  animation: tsk-bubble 2.4s ease-in infinite;
-}
-
-@keyframes tsk-bubble {
-  0% {
-    transform: translateY(0);
-    opacity: 0;
-  }
-  18% {
-    opacity: 0.9;
-  }
-  100% {
-    transform: translateY(-62px);
-    opacity: 0;
-  }
-}
-
-.tsk-reactor__shaft {
-  stroke: #3a3f47;
-  stroke-width: 2.4;
-}
-
-.tsk-reactor__blade {
-  fill: #4b5260;
-}
-
-.tsk-reactor__motor {
-  fill: #cfd3da;
-  stroke: #959ba6;
-  stroke-width: 1.2;
-}
-
-.tsk-reactor__probe {
-  fill: #f5c518;
-  stroke: #a37a06;
-  stroke-width: 0.8;
-}
-
-.tsk-reactor__badge rect {
-  fill: #fff;
-  stroke: #3a8fe0;
-  stroke-width: 1;
-}
-
-.tsk-reactor__badge text {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  font-size: 8px;
-  font-weight: 700;
-  fill: #1d4ed8;
-  text-anchor: middle;
-}
-
-.tsk-plate rect {
-  fill: #fff;
-  stroke: #1d1d1f;
-  stroke-width: 0.9;
-}
-
-.tsk-plate text {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  font-size: 7px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  fill: #1d1d1f;
-  text-anchor: middle;
-}
-
-/* Wiring wizard */
 .tsk-wiz {
+  position: absolute;
+  inset: 18px 30px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 14px;
   background: #fff;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.08),
+    0 22px 48px -12px rgba(0, 0, 0, 0.4);
 }
 
 .tsk-wiz__head {
@@ -1501,6 +1251,24 @@
   border-radius: 7px;
 }
 
+.tsk-chipset {
+  width: 8px;
+  height: 8px;
+  border: 1.4px solid #8e8e93;
+  border-radius: 2px;
+  box-sizing: border-box;
+}
+
+.tsk-controllers {
+  flex: 1;
+  min-height: 0;
+  margin-top: 0;
+}
+
+.tsk-row--plc {
+  height: 38px;
+}
+
 .tsk-segment.is-active {
   background: #fff;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, #0d9488 45%, #fff);
@@ -1596,16 +1364,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tsk-pipe__flow,
-  .tsk-spin,
-  .tsk-reactor__liquid,
-  .tsk-reactor__bubbles circle,
   .tsk-ack {
     animation: none;
-  }
-
-  .tsk-reactor__bubbles circle {
-    opacity: 0;
   }
 
   .tour__screen,
