@@ -8,7 +8,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowUp, CloseOutline } from "react-ionicons";
-import avatar from "./avatar.webp";
+import AiAgentIcon from "./AiAgentIcon";
 import "./AiAgentPanel.css";
 
 export const AI_AGENT_PANEL_ID = "cp-ai";
@@ -86,7 +86,9 @@ export default function AiAgentPanel({ open, onClose }: AiAgentPanelProps) {
   const bubble = (role: Message["role"], text: string, key?: number) => (
     <div key={key} className={`cp-ai__row cp-ai__row--${role}`}>
       {role === "agent" ? (
-        <img className="cp-ai__avatar" src={avatar} alt="" width={28} height={28} draggable={false} />
+        <span className="cp-ai__avatar">
+          <AiAgentIcon size={20} />
+        </span>
       ) : null}
       <div className={`cp-ai__msg cp-ai__msg--${role}`}>{text}</div>
     </div>
@@ -106,14 +108,9 @@ export default function AiAgentPanel({ open, onClose }: AiAgentPanelProps) {
       <div className="cp-ai__inner">
         <header className="cp-ai__head">
           <div className="cp-ai__heading">
-            <img
-              className="cp-ai__avatar cp-ai__avatar--head"
-              src={avatar}
-              alt=""
-              width={32}
-              height={32}
-              draggable={false}
-            />
+            <span className="cp-ai__avatar cp-ai__avatar--head">
+              <AiAgentIcon size={26} />
+            </span>
             <h2 className="cp-ai__title">{t("aiAgent.title")}</h2>
           </div>
           <button

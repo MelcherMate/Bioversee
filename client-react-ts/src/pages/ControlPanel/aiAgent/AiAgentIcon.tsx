@@ -1,7 +1,7 @@
 /**
  * The agent's octopus as a line icon, drawn like the other header icons:
- * an ink outline with accent details (the eyes). Traced from the profile
- * picture (avatar.webp) and made symmetric.
+ * an ink outline with accent details (the eyes). Used on the header button
+ * and as the agent's picture in the panel.
  */
 export default function AiAgentIcon({ size = 26 }: { size?: number }) {
   return (
