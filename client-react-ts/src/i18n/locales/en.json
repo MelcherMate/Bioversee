@@ -607,12 +607,12 @@
     "layerThermal": "Thermal jacket"
   },
   "aiAgent": {
-    "title": "AI agent",
-    "open": "Open AI agent",
-    "close": "Close AI agent",
+    "title": "Opi",
+    "open": "Open Opi, the AI agent",
+    "close": "Close Opi",
     "refresh": "New chat",
-    "greeting": "Hi! What shall we work on today?",
-    "placeholder": "Ask the agent…",
+    "greeting": "Hi, I'm Opi! What shall we work on today?",
+    "placeholder": "Ask Opi…",
     "send": "Send",
     "statusThinking": "Thinking…",
     "statusRead": "Looking it up…",

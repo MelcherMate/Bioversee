@@ -607,12 +607,12 @@
     "layerThermal": "Temperiermantel"
   },
   "aiAgent": {
-    "title": "KI-Agent",
-    "open": "KI-Agent öffnen",
-    "close": "KI-Agent schließen",
+    "title": "Opi",
+    "open": "Opi, den KI-Agenten, öffnen",
+    "close": "Opi schließen",
     "refresh": "Neuer Chat",
-    "greeting": "Hallo! Woran wollen wir heute arbeiten?",
-    "placeholder": "Agenten fragen…",
+    "greeting": "Hallo, ich bin Opi! Woran wollen wir heute arbeiten?",
+    "placeholder": "Opi fragen…",
     "send": "Senden",
     "statusThinking": "Ich überlege…",
     "statusRead": "Ich schaue nach…",

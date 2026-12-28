@@ -607,12 +607,12 @@
     "layerThermal": "Hőköpeny"
   },
   "aiAgent": {
-    "title": "AI-ügynök",
-    "open": "AI-ügynök megnyitása",
-    "close": "AI-ügynök bezárása",
+    "title": "Opi",
+    "open": "Opi, az AI-ügynök megnyitása",
+    "close": "Opi bezárása",
     "refresh": "Új beszélgetés",
-    "greeting": "Szia! Min dolgozzunk ma együtt?",
-    "placeholder": "Kérdezd az ügynököt…",
+    "greeting": "Szia, Opi vagyok! Min dolgozzunk ma együtt?",
+    "placeholder": "Kérdezd Opit…",
     "send": "Küldés",
     "statusThinking": "Gondolkodom…",
     "statusRead": "Utánanézek…",
