@@ -788,7 +788,8 @@
       "partly": "Fast fertig: {{units}} Einheit(en) und {{pipes}} Rohr(e) sind drin, aber das hat nicht geklappt: {{missing}}. Du kannst sie im Bearbeitungsmodus von Hand ergänzen.",
       "failed": "Ich konnte die Anlage nicht anlegen. Bitte versuche es noch einmal.",
       "defaultPlantName": "Neue Anlage"
-    }
+    },
+    "statusBuild": "Plane den Aufbau…"
   },
   "tagging": {
     "eyebrow": "R&I-Beschriftung",

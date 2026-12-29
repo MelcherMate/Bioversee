@@ -39,7 +39,7 @@ type Message = {
   /** The answer is still coming in. */
   pending?: boolean;
   /** What the agent is doing while the answer has not started. */
-  status?: "read" | "write" | "navigate" | null;
+  status?: "read" | "write" | "navigate" | "build" | null;
   /** Buttons the agent offers (unit tags and the like). */
   options?: string[];
   /** A change the agent proposes, waiting for Allow or Deny. */
@@ -215,7 +215,7 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
         {
           onDelta: (delta) => {
             received = true;
-            patch((m) => ({ ...m, text: m.text + delta, status: null }));
+            patch((m) => ({ ...m, text: m.text + delta }));
           },
           onTool: (kind) => patch((m) => ({ ...m, status: kind })),
           onOptions: (options) => {
@@ -402,17 +402,31 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
       !message.options &&
       !message.proposal &&
       !message.navigations?.length;
-    const body = waiting
-      ? t(
-          message.status === "navigate"
-            ? "aiAgent.statusNavigate"
-            : message.status === "write"
-              ? "aiAgent.statusWrite"
-              : message.status === "read"
-                ? "aiAgent.statusRead"
-                : "aiAgent.statusThinking"
-        )
-      : message.text;
+    const statusText = t(
+      message.status === "navigate"
+        ? "aiAgent.statusNavigate"
+        : message.status === "write"
+          ? "aiAgent.statusWrite"
+          : message.status === "build"
+            ? "aiAgent.statusBuild"
+            : message.status === "read"
+              ? "aiAgent.statusRead"
+              : "aiAgent.statusThinking"
+    );
+    const body = waiting ? (
+      <span className="cp-ai__working">
+        <span className="cp-ai__dots" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+        {statusText}
+      </span>
+    ) : (
+      message.text
+    );
+    // Text is already there but Opi is not finished (more tools, a card still coming).
+    const stillWorking = message.pending && !waiting;
     const asUser = message.role === "user";
     const proposal = message.proposal;
     const showOptions = Boolean(message.options?.length) && isLast && !busy && !approving;
@@ -432,6 +446,16 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
             >
               {body}
             </div>
+          </div>
+        ) : null}
+        {stillWorking ? (
+          <div className="cp-ai__working cp-ai__working--below" role="status">
+            <span className="cp-ai__dots" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
+            {statusText}
           </div>
         ) : null}
         {proposal ? (
@@ -554,6 +578,16 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
 
         <div ref={logRef} className="cp-ai__log" role="log" aria-live="polite">
           {messages.map((m, i) => bubble(m, i === messages.length - 1))}
+          {approving ? (
+            <div className="cp-ai__working cp-ai__working--below" role="status">
+              <span className="cp-ai__dots" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>
+              {t("aiAgent.statusWrite")}
+            </div>
+          ) : null}
         </div>
 
         <form className="cp-ai__composer" onSubmit={send}>

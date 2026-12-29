@@ -82,7 +82,7 @@ export class AgentRequestError extends Error {
 export type AgentHandlers = {
   onDelta: (text: string) => void;
   /** The agent is reading ("read"), changing ("write"), or navigating ("navigate"). */
-  onTool?: (kind: "read" | "write" | "navigate") => void;
+  onTool?: (kind: "read" | "write" | "navigate" | "build") => void;
   /** Buttons to pick from, for example unit tags. */
   onOptions?: (options: string[]) => void;
   /** A change that waits for Allow or Deny. */
@@ -184,9 +184,11 @@ export async function streamAgentReply(
       handlers.onTool?.(
         toolName === "navigate_ui"
           ? "navigate"
-          : toolName.startsWith("set_")
-            ? "write"
-            : "read"
+          : toolName === "build_plant"
+            ? "build"
+            : /^(set_|fill_|drain_|ack_|save_|test_|delete_|reset_|run_)/.test(toolName)
+              ? "write"
+              : "read"
       );
     } else if (event.type === "options" && Array.isArray(event.options)) {
       handlers.onOptions?.(event.options.filter((o): o is string => typeof o === "string"));

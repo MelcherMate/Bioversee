@@ -388,6 +388,51 @@
   color: var(--bv-text-tertiary);
 }
 
+/* Opi is still working: three soft dots and what it is doing. */
+.cp-ai__working {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--bv-text-tertiary);
+}
+.cp-ai__working--below {
+  margin-left: 36px;
+  font-size: 12.5px;
+}
+.cp-ai__dots {
+  display: inline-flex;
+  gap: 3px;
+}
+.cp-ai__dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--bv-accent);
+  opacity: 0.3;
+  animation: cp-ai-dot 1.2s ease-in-out infinite;
+}
+.cp-ai__dots i:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.cp-ai__dots i:nth-child(3) {
+  animation-delay: 0.4s;
+}
+@keyframes cp-ai-dot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.3;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cp-ai__dots i {
+    animation: none;
+    opacity: 0.6;
+  }
+}
 .cp-ai__msg--error {
   border-bottom-left-radius: 6px;
   background: var(--bv-danger-soft);

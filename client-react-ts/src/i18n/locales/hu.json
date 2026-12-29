@@ -788,7 +788,8 @@
       "partly": "Majdnem kész: {{units}} egység és {{pipes}} cső a helyén, de ezek nem sikerültek: {{missing}}. Szerkesztő módban kézzel hozzáadhatod őket.",
       "failed": "Nem tudtam létrehozni az üzemet. Próbáld újra.",
       "defaultPlantName": "Új üzem"
-    }
+    },
+    "statusBuild": "Tervezem az építést…"
   },
   "tagging": {
     "eyebrow": "P&ID jelölés",

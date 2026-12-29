@@ -31,8 +31,8 @@ export interface AgentDeps {
 
 const MISTRAL_URL = "https://api.mistral.ai/v1/chat/completions";
 /** Most turns the model may take (each can call tools) for one question. */
-const MAX_ROUNDS = 6;
-const MAX_TOOL_CALLS = 14;
+const MAX_ROUNDS = 8;
+const MAX_TOOL_CALLS = 20;
 const MAX_HISTORY_MESSAGES = 20;
 const MAX_MESSAGE_CHARS = 4000;
 const MAX_TOOL_RESULT_CHARS = 12000;
@@ -261,21 +261,34 @@ export async function handleChat(req: Request, deps: AgentDeps, cors: Record<str
       try {
         let toolCallsUsed = 0;
         let breakBeforeText = false;
-        const onText = (text: string) => {
+        // The first turn streams live. Later turns are held back until their tools ran: when a
+        // proposal was refused and the model retries, its "let me fix that" text is dropped, so
+        // the user sees a clean answer instead of the model's trial and error.
+        let live = true;
+        let held = "";
+        const emitText = (text: string) => {
           // Text before and after a tool call would run together otherwise.
           if (breakBeforeText) send({ type: "delta", text: "\n\n" });
           breakBeforeText = false;
           send({ type: "delta", text });
         };
+        const onText = (text: string) => {
+          if (live) emitText(text);
+          else held += text;
+        };
         let finished = false;
         for (let round = 0; round < MAX_ROUNDS && !finished; round++) {
           // The last round has to be the answer.
+          live = round === 0;
+          held = "";
           const turn = await mistralTurn(messages, deps, abort.signal, onText, round < MAX_ROUNDS - 1);
           if (!turn.toolCalls.length) {
+            if (held) emitText(held);
             finished = true;
             break;
           }
-          breakBeforeText = turn.content.trim().length > 0;
+          if (live) breakBeforeText = turn.content.trim().length > 0;
+          let refused = false;
           messages.push({
             role: "assistant",
             content: turn.content,
@@ -300,6 +313,12 @@ export async function handleChat(req: Request, deps: AgentDeps, cors: Record<str
               name: call.name,
               content: (JSON.stringify(result) ?? "null").slice(0, MAX_TOOL_RESULT_CHARS),
             });
+            if (result && typeof result === "object" && "error" in result) refused = true;
+          }
+          // Held text of a turn whose tools all worked (for example "here it is" with a navigation) is shown.
+          if (!live && held.trim() && !refused) {
+            emitText(held);
+            breakBeforeText = true;
           }
         }
         if (!finished) throw new AgentError("failed");

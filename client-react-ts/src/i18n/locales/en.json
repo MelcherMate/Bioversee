@@ -788,7 +788,8 @@
       "partly": "Mostly done: {{units}} unit(s) and {{pipes}} pipe(s) are in, but these didn't work: {{missing}}. You can add them by hand in edit mode.",
       "failed": "I couldn't create the plant. Please try again.",
       "defaultPlantName": "New plant"
-    }
+    },
+    "statusBuild": "Planning the build…"
   },
   "tagging": {
     "eyebrow": "P&ID Annotation",
