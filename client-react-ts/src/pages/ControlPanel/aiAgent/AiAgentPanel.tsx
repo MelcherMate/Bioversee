@@ -533,7 +533,6 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
         </header>
 
         <div ref={logRef} className="cp-ai__log" role="log" aria-live="polite">
-          {bubble({ id: 0, role: "agent", text: t("aiAgent.greeting") }, false)}
           {messages.map((m, i) => bubble(m, i === messages.length - 1))}
         </div>
 

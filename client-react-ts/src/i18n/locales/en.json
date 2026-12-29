@@ -613,7 +613,6 @@
     "open": "Open Opi, the AI agent",
     "close": "Close Opi",
     "refresh": "New chat",
-    "greeting": "Hi, I'm Opi! What shall we work on today?",
     "placeholder": "Ask Opi…",
     "send": "Send",
     "statusThinking": "Thinking…",
