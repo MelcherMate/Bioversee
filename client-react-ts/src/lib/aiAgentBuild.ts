@@ -69,8 +69,8 @@ export type BuildOutcome = {
 };
 
 /** Canvas spacing: a reactor is about 360 x 520 on the canvas, a fitting about 100 x 100. */
-const REACTOR_W = 480;
-const REACTOR_H = 640;
+const REACTOR_W = 600;
+const REACTOR_H = 920;
 const FITTING_W = 240;
 const FITTING_H = 220;
 const isReactorKind = (kind: string) => kind === "bioreactor" || kind === "membrane_bioreactor";

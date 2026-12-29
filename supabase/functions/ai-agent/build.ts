@@ -212,7 +212,8 @@ export async function checkBuild(args: Json, ctx: ToolContext): Promise<{ plan: 
   const rawUnits = Array.isArray(args.units) ? args.units : [];
   const rawPipes = Array.isArray(args.pipes) ? args.pipes : [];
   if (!rawUnits.length && !newName) return fail("build_empty", "Give at least one unit (or only new_plant_name to create an empty plant).");
-  if (rawUnits.length > MAX_BUILD_UNITS) return fail("build_too_big", `At most ${MAX_BUILD_UNITS} units in one build.`, { max: MAX_BUILD_UNITS });
+  // Auto forks count on top (they come back in the plan when the user presses Allow).
+  if (rawUnits.length > MAX_BUILD_UNITS * 2) return fail("build_too_big", `At most ${MAX_BUILD_UNITS} units in one build.`, { max: MAX_BUILD_UNITS });
   if (rawPipes.length > MAX_BUILD_PIPES) return fail("build_too_big", `At most ${MAX_BUILD_PIPES} pipes in one build.`, { max: MAX_BUILD_PIPES });
 
   const units: BuildUnit[] = [];
@@ -281,7 +282,9 @@ export async function checkBuild(args: Json, ctx: ToolContext): Promise<{ plan: 
       ...(u.dosing === false ? ["dose"] : []),
     ];
   };
-  const pipes: BuildPipe[] = [];
+  type End = { end: BuildEnd; kind: string; key: string; label: string };
+  type Draft = { a: End; pa: string; b: End; pb: string };
+  const drafts: Draft[] = [];
   for (const raw of rawPipes) {
     const p = asObject(raw);
     let a = resolveEnd(text(p.from));
@@ -305,13 +308,65 @@ export async function checkBuild(args: Json, ctx: ToolContext): Promise<{ plan: 
       return fail("build_bad_pipe", `The pipe ${a.label}.${pa} -> ${b.label}.${pb} joins two inlets or two outlets.`);
     }
     for (const [end, port] of [[a, pa], [b, pb]] as const) {
-      const k = `${end.key}::${port}`;
-      if (busy.has(k)) {
+      if (busy.has(`${end.key}::${port}`)) {
         return fail("build_port_busy", `The ${port} port of ${end.label} already has a pipe. Each port takes one pipe; put a fork or cross in between to split.`, { unit: end.label, port });
       }
+    }
+    drafts.push({ a, pa, b, pb });
+  }
+
+  // One port, several pipes (one water source feeding four reactors, four drains into one
+  // sink): the canvas allows one pipe per port, so forks are put in between automatically.
+  let forkNo = 0;
+  const addFork = (branches: number) => {
+    const kind = branches >= 3 ? "fork3" : "fork2";
+    let ref = "";
+    do ref = `fork-${++forkNo}`;
+    while (byRef.has(ref));
+    const unit: BuildUnit = { ref, kind, tag: null };
+    units.push(unit);
+    byRef.set(ref, unit);
+    const end: End = { end: { ref }, kind, key: `ref:${ref}`, label: ref };
+    return { end, branches: kind === "fork3" ? ["left", "center", "right"] : ["left", "right"] };
+  };
+  /** Replaces the pipes in `group` (all sharing one port on `side`) with a fork tree. */
+  const split = (group: Draft[], side: "a" | "b"): Draft[] => {
+    if (group.length < 2) return group;
+    const sharedEnd = side === "a" ? group[0]!.a : group[0]!.b;
+    const sharedPort = side === "a" ? group[0]!.pa : group[0]!.pb;
+    const fork = addFork(group.length);
+    const trunk: Draft =
+      side === "a"
+        ? { a: sharedEnd, pa: sharedPort, b: fork.end, pb: "stem" }
+        : { a: fork.end, pa: "stem", b: sharedEnd, pb: sharedPort };
+    const out: Draft[] = [trunk];
+    const n = fork.branches.length;
+    fork.branches.forEach((branch, i) => {
+      const part = group.filter((_, j) => j % n === i);
+      if (!part.length) return;
+      const moved = part.map((d) => (side === "a" ? { ...d, a: fork.end, pa: branch } : { ...d, b: fork.end, pb: branch }));
+      out.push(...split(moved, side));
+    });
+    return out;
+  };
+  const groupBy = (list: Draft[], side: "a" | "b") => {
+    const m = new Map<string, Draft[]>();
+    for (const d of list) {
+      const k = side === "a" ? `${d.a.key}::${d.pa}` : `${d.b.key}::${d.pb}`;
+      m.set(k, [...(m.get(k) ?? []), d]);
+    }
+    return [...m.values()];
+  };
+  let finalDrafts = groupBy(drafts, "a").flatMap((g) => split(g, "a"));
+  finalDrafts = groupBy(finalDrafts, "b").flatMap((g) => split(g, "b"));
+  if (units.length > MAX_BUILD_UNITS * 2) return fail("build_too_big", `That needs too many units (${units.length}). Build it in parts.`, { max: MAX_BUILD_UNITS });
+  const pipes: BuildPipe[] = [];
+  for (const d of finalDrafts) {
+    for (const k of [`${d.a.key}::${d.pa}`, `${d.b.key}::${d.pb}`]) {
+      if (busy.has(k)) return fail("build_port_busy", "Two pipes ended up on one port. Simplify the piping and try again.");
       busy.add(k);
     }
-    pipes.push({ from: a.end, from_port: pa, to: b.end, to_port: pb });
+    pipes.push({ from: d.a.end, from_port: d.pa, to: d.b.end, to_port: d.pb });
   }
   return { plan: { plant_id: plantId, new_plant_name: newName || null, units, pipes }, plantName };
 }
@@ -350,7 +405,7 @@ export async function proposeBuild(args: Json, ctx: ToolContext): Promise<unknow
     const checked = await checkBuild(args, ctx);
     if ("error" in checked) return checked;
     const { plan, plantName } = checked;
-    // A new plant's name comes from the user (typed or picked from options), never from Opi alone.
+    // A new plant's name must have come up in the chat (the user typed it, or confirmed Opi's suggestion).
     const said = (ctx.userText ?? "").toLowerCase();
     if (plan.new_plant_name && ctx.userText !== undefined && !said.includes(plan.new_plant_name.toLowerCase())) {
       return fail("build_ask_name", "Ask the user what the plant should be called first: offer_options with two or three short names that fit, plus \"I'll type it\". Use the name they pick, exactly.");

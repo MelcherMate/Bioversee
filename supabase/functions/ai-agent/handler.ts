@@ -255,7 +255,7 @@ export async function handleChat(req: Request, deps: AgentDeps, cors: Record<str
         db: deps.db,
         userId: deps.userId,
         plantId: screen?.plantId,
-        userText: history.filter((m) => m.role === "user").map((m) => m.content).join("\n"),
+        userText: history.map((m) => m.content).join("\n"),
         emit: (event) => send(event),
       };
       try {
