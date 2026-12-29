@@ -105,6 +105,16 @@ function scrollElementIntoPanes(el: HTMLElement, smooth: boolean): void {
   }
 }
 
+/** Rounded rectangle as an SVG sub-path (for the clip-path of the dimmed page). */
+function roundedRectPath(x: number, y: number, w: number, h: number, r: number): string {
+  const k = Math.max(0, Math.min(r, w / 2, h / 2));
+  return (
+    `M${x + k} ${y}H${x + w - k}A${k} ${k} 0 0 1 ${x + w} ${y + k}V${y + h - k}` +
+    `A${k} ${k} 0 0 1 ${x + w - k} ${y + h}H${x + k}A${k} ${k} 0 0 1 ${x} ${y + h - k}` +
+    `V${y + k}A${k} ${k} 0 0 1 ${x + k} ${y}Z`
+  );
+}
+
 export default function OpiSpotlight() {
   const { t } = useTranslation();
   const [spec, setSpec] = useState<OpiSpotlightSpec | null>(null);
@@ -123,6 +133,12 @@ export default function OpiSpotlight() {
     let scrolledCount = 0;
     let userScrolled = false;
     let rafId = 0;
+    // Load first, highlight second: nothing is drawn until the target exists, has
+    // stopped moving (page, tab or wizard transitions, scrolling) and a short
+    // minimum time has passed since the request.
+    let ready = false;
+    let stableKey = "";
+    let stableSince = performance.now();
     let settleScrollTimer: number | null = null;
     let dismissTimer: number | null = null;
     let resizeObs: ResizeObserver | null = null;
@@ -133,6 +149,16 @@ export default function OpiSpotlight() {
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       const rect = el.getBoundingClientRect();
+      if (!ready) {
+        const now = performance.now();
+        const key = `${Math.round(rect.left)},${Math.round(rect.top)},${Math.round(rect.width)},${Math.round(rect.height)}`;
+        if (key !== stableKey) {
+          stableKey = key;
+          stableSince = now;
+        }
+        if (now - startedAt >= 450 && now - stableSince >= 240 && rect.width >= 2 && rect.height >= 2) ready = true;
+        else return;
+      }
       if (rect.width < 2 || rect.height < 2) {
         setBox(null);
         return;
@@ -254,7 +280,7 @@ export default function OpiSpotlight() {
         computeBox(targetEl);
       }
 
-      if ((elapsed < 1600 || !targetEl) && elapsed < 4200) {
+      if ((elapsed < 1600 || !targetEl || !ready) && elapsed < 4200) {
         rafId = window.requestAnimationFrame(tick);
       }
     };
@@ -373,8 +399,23 @@ export default function OpiSpotlight() {
         : Math.max(10, box.y + 8);
   const badgeLeft = clamp(box.x, 12, Math.max(12, vw - 240));
 
+  // Shade the rest of the page like the tutorial does, but keep the highlighted
+  // spot and Opi's own panel clear so the answer stays readable. A full-screen
+  // modal already has its own backdrop.
+  let dimPath: string | null = null;
+  if (!box.large) {
+    dimPath = `M0 0H${vw}V${vh}H0Z${roundedRectPath(box.x, box.y, box.width, box.height, box.radius)}`;
+    const panel = document.getElementById("cp-ai")?.getBoundingClientRect();
+    if (panel && panel.width > 40 && panel.height > 40) {
+      const apart =
+        panel.right <= box.x || panel.left >= box.x + box.width || panel.bottom <= box.y || panel.top >= box.y + box.height;
+      if (apart) dimPath += roundedRectPath(panel.left, panel.top, panel.width, panel.height, 18);
+    }
+  }
+
   return createPortal(
     <div className="opi-spot-layer" aria-hidden="false">
+      {dimPath ? <div className="opi-spot-dim" style={{ clipPath: `path(evenodd, "${dimPath}")` }} /> : null}
       <div
         className={`opi-spot-ring${box.large ? " is-large-surface" : ""}`}
         style={{

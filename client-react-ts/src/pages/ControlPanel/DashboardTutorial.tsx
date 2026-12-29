@@ -47,7 +47,6 @@ type StepDef = {
   titleKey: string;
   bodyKey: string;
   hintKey?: string;
-  nextLabelKey?: string;
   preferredSide: PreferredSide;
   pad?: number;
   radius?: number;
@@ -83,7 +82,6 @@ const SEQUENCE_STEPS: readonly StepDef[] = [
     titleKey: "tutorial.seq.plantName.title",
     bodyKey: "tutorial.seq.plantName.body",
     hintKey: "tutorial.seq.plantName.hint",
-    nextLabelKey: "tutorial.openCanvas",
     preferredSide: "right",
     pad: 5,
     radius: 13,
@@ -105,7 +103,6 @@ const SEQUENCE_STEPS: readonly StepDef[] = [
     selectors: ['[data-tour="blueprint-workspace"]'],
     titleKey: "tutorial.seq.canvasPiping.title",
     bodyKey: "tutorial.seq.canvasPiping.body",
-    nextLabelKey: "tutorial.continueToPlc",
     preferredSide: "inside-top-left",
     pad: 4,
     radius: 18,
@@ -117,7 +114,6 @@ const SEQUENCE_STEPS: readonly StepDef[] = [
     titleKey: "tutorial.seq.plcSetup.title",
     bodyKey: "tutorial.seq.plcSetup.body",
     hintKey: "tutorial.seq.plcSetup.hint",
-    nextLabelKey: "tutorial.continueToAlarms",
     preferredSide: "top",
     pad: 6,
     radius: 18,
@@ -798,15 +794,7 @@ export default function DashboardTutorial({
     cardSize.height,
   );
 
-  const nextLabel = isLastStep
-    ? t("tutorial.finishTutorial")
-    : currentStep.id === "plant-create"
-      ? hasPlant
-        ? t("tutorial.useCurrentPlant")
-        : t("controlPanel.addPlant")
-      : currentStep.nextLabelKey
-        ? t(currentStep.nextLabelKey)
-        : t("tutorial.next");
+  const nextLabel = t("tutorial.next");
 
   return createPortal(
     <div className="bv-tour-layer" aria-live="polite">
