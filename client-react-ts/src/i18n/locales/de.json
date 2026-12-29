@@ -432,6 +432,8 @@
     "share": "Teilen",
     "newPlant": "Neue Anlage",
     "addPlant": "Add Plant",
+    "collapsePlants": "Anlagenleiste einklappen",
+    "expandPlants": "Anlagenleiste ausklappen",
     "newPlantPlaceholder": "Anlagenname",
     "createPlant": "Erstellen",
     "deletePlant": "Anlage löschen",

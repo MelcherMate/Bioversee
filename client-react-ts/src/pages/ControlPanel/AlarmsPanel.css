@@ -738,7 +738,7 @@
   text-align: right;
 }
 
-@media (max-width: 1180px) {
+@container cp-overview (max-width: 880px) {
   .cp-alarms {
     flex: 1 0 auto;
     grid-template-columns: 1fr;
@@ -759,7 +759,7 @@
   }
 }
 
-@media (max-width: 720px) {
+@container cp-overview (max-width: 580px) {
   .cp-alarms__param-row {
     grid-template-columns: 1fr;
     gap: 7px;
@@ -783,5 +783,53 @@
 
   .cp-alarms__add {
     grid-template-columns: 1fr;
+  }
+}
+
+@container cp-overview (max-width: 440px) {
+  .cp-alarms__param-row {
+    padding: 8px 10px;
+  }
+
+  .cp-alarms__tier-row {
+    grid-template-columns: 30px 72px 58px minmax(48px, 1fr) 58px;
+    gap: 5px;
+  }
+
+  .cp-alarms__toggle {
+    width: 30px;
+    height: 17px;
+  }
+
+  .cp-alarms__toggle::after {
+    width: 13px;
+    height: 13px;
+  }
+
+  .cp-alarms__toggle:checked::after {
+    transform: translateX(13px);
+  }
+
+  .cp-alarms__tier-badge {
+    padding: 0 5px;
+    font-size: 10px;
+  }
+
+  .cp-alarms__bound-box {
+    width: 58px;
+  }
+
+  .cp-alarms__bound-box input {
+    padding-left: 4px;
+    font-size: 11px;
+  }
+
+  .cp-alarms__unit {
+    padding-right: 4px;
+    font-size: 9.5px;
+  }
+
+  .cp-alarms__slider {
+    margin: 0 4px;
   }
 }

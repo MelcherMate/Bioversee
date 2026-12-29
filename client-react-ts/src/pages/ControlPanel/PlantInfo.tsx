@@ -149,11 +149,13 @@ export default function PlantInfo({
             </span>
           </div>
           <div className="cp-kpi__value">
-            <span>{liveCount}</span>
-            <span className="cp-kpi__sep" aria-hidden>
-              /
+            <span className="cp-kpi__primary">{liveCount}</span>
+            <span className="cp-kpi__denom">
+              <span className="cp-kpi__sep" aria-hidden>
+                /
+              </span>
+              <span className="cp-kpi__muted">{processUnits.length}</span>
             </span>
-            <span className="cp-kpi__muted">{processUnits.length}</span>
           </div>
           <div className="cp-kpi__foot">
             <span className="cp-kpi__sub">
@@ -171,12 +173,16 @@ export default function PlantInfo({
             </span>
           </div>
           <div className="cp-kpi__value">
-            <span>{formatLiters(totalHoldUpL)}</span>
-            <span className="cp-kpi__sep" aria-hidden>
-              /
+            <span className="cp-kpi__primary">
+              {formatLiters(totalHoldUpL)}
             </span>
-            <span className="cp-kpi__muted">
-              {formatLiters(totalCapacityL)}
+            <span className="cp-kpi__denom">
+              <span className="cp-kpi__sep" aria-hidden>
+                /
+              </span>
+              <span className="cp-kpi__muted">
+                {formatLiters(totalCapacityL)}
+              </span>
             </span>
           </div>
           <div className="cp-kpi__foot cp-kpi__foot--bar">
@@ -202,7 +208,10 @@ export default function PlantInfo({
                   {t("controlPanel.dashKpiHealth")}
                 </span>
               </div>
-              <div className="cp-kpi__value cp-kpi__health">
+              <div
+                className="cp-kpi__value cp-kpi__health"
+                title={t("controlPanel.dashNominal")}
+              >
                 <span className="cp-kpi__health-icon" aria-hidden>
                   <CheckmarkCircleOutline
                     color="currentColor"
@@ -210,7 +219,9 @@ export default function PlantInfo({
                     width="19px"
                   />
                 </span>
-                <span>{t("controlPanel.dashNominal")}</span>
+                <span className="cp-kpi__health-text">
+                  {t("controlPanel.dashNominal")}
+                </span>
               </div>
               <div className="cp-kpi__foot">
                 <span className="cp-kpi__sub">

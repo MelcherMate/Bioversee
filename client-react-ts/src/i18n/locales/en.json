@@ -432,6 +432,8 @@
     "share": "Share",
     "newPlant": "New plant",
     "addPlant": "Add Plant",
+    "collapsePlants": "Collapse plants panel",
+    "expandPlants": "Expand plants panel",
     "newPlantPlaceholder": "Plant name",
     "createPlant": "Create",
     "deletePlant": "Delete plant",

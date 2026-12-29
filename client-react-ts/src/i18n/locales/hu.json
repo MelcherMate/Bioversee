@@ -432,6 +432,8 @@
     "share": "Megosztás",
     "newPlant": "Új üzem",
     "addPlant": "Add Plant",
+    "collapsePlants": "Üzemek panel összecsukása",
+    "expandPlants": "Üzemek panel kinyitása",
     "newPlantPlaceholder": "Üzem neve",
     "createPlant": "Létrehozás",
     "deletePlant": "Üzem törlése",

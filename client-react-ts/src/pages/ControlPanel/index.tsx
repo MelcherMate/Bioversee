@@ -52,6 +52,36 @@ export default function ControlPanel({ user }: ControlPanelProps) {
     useState<DashboardSection>("process");
   const [tutorialActive, setTutorialActive] = useState(false);
   const [agentOpen, setAgentOpen] = useState(false);
+  const [viewportWidth, setViewportWidth] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth : 1440
+  );
+  const [manualPlantsCollapsed, setManualPlantsCollapsed] = useState<
+    boolean | null
+  >(null);
+  const [renamingPlant, setRenamingPlant] = useState(false);
+
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  const isStackedPlants = viewportWidth <= 760;
+  const hasNoPlantsYet = !loading && plants.length === 0;
+  const autoCollapsePlants =
+    !isStackedPlants &&
+    !hasNoPlantsYet &&
+    (viewportWidth <= 1060 || (agentOpen && viewportWidth <= 1320));
+
+  useEffect(() => {
+    setManualPlantsCollapsed(null);
+  }, [autoCollapsePlants, isStackedPlants]);
+
+  const plantsCollapsed =
+    !isStackedPlants &&
+    !renamingPlant &&
+    !tutorialActive &&
+    (manualPlantsCollapsed ?? autoCollapsePlants);
 
   useEffect(() => {
     if (tab !== "blueprint" && editing) setEditing(false);
@@ -91,12 +121,25 @@ export default function ControlPanel({ user }: ControlPanelProps) {
   }, []);
 
   return (
-    <div className={`cp ${tab === "blueprint" ? "cp--blueprint" : ""}`}>
+    <div
+      className={[
+        "cp",
+        tab === "blueprint" ? "cp--blueprint" : "",
+        plantsCollapsed ? "cp--plants-collapsed" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    >
       <div className="cp__layout">
         <PlantSidebar
           plants={plants}
           activePlantId={activePlantId}
           loading={loading}
+          collapsed={plantsCollapsed}
+          onToggleCollapse={() =>
+            setManualPlantsCollapsed((prev) => !(prev ?? autoCollapsePlants))
+          }
+          onRenamingChange={setRenamingPlant}
           onSelect={setActivePlantId}
           onRefresh={refreshPlants}
         />

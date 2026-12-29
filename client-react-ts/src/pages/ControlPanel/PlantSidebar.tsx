@@ -10,10 +10,97 @@ type PlantSidebarProps = {
   plants: Plant[];
   activePlantId: string | null;
   loading: boolean;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
+  onRenamingChange?: (renaming: boolean) => void;
   onSelect: (id: string) => void;
   onRefresh: () => Promise<unknown>;
   onCreated?: (plantId: string) => void;
 };
+
+function plantMonogram(name: string): string {
+  const tokens = name
+    .trim()
+    .split(/[\s\-_/]+/)
+    .filter(Boolean);
+  if (tokens.length === 0) return "P";
+  if (tokens.length === 1) {
+    const chars = Array.from(tokens[0]!);
+    const trailingNum = tokens[0]!.match(/(\d{1,2})$/)?.[1];
+    if (trailingNum && chars.length > trailingNum.length) {
+      return `${chars[0]!.toUpperCase()}${trailingNum}`;
+    }
+    return chars.slice(0, 2).join("").toUpperCase();
+  }
+  const last = tokens[tokens.length - 1]!;
+  if (/^\d{1,2}[A-Za-z]?$/.test(last)) {
+    const prefix = tokens
+      .slice(0, Math.min(2, tokens.length - 1))
+      .map((w) => Array.from(w)[0] ?? "")
+      .join("");
+    return `${prefix}${last}`.toUpperCase().slice(0, 4);
+  }
+  if (tokens.length >= 3 && Array.from(last).length === 1) {
+    return tokens
+      .slice(0, 2)
+      .concat(last)
+      .map((w) => Array.from(w)[0] ?? "")
+      .join("")
+      .toUpperCase();
+  }
+  return tokens
+    .slice(0, 2)
+    .map((w) => Array.from(w)[0] ?? "")
+    .join("")
+    .toUpperCase();
+}
+
+function SidebarToggleIcon({ collapsed }: { collapsed: boolean }) {
+  return (
+    <svg
+      width="17"
+      height="17"
+      viewBox="0 0 18 18"
+      fill="none"
+      aria-hidden="true"
+    >
+      <rect
+        x="2"
+        y="3"
+        width="14"
+        height="12"
+        rx="2.6"
+        stroke="currentColor"
+        strokeWidth="1.4"
+      />
+      <line
+        x1="6.75"
+        y1="3.5"
+        x2="6.75"
+        y2="14.5"
+        stroke="currentColor"
+        strokeWidth="1.4"
+      />
+      {collapsed ? (
+        <path
+          d="M9.8 7.2L11.8 9L9.8 10.8"
+          stroke="currentColor"
+          strokeWidth="1.4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      ) : (
+        <path
+          d="M11.6 7.2L9.6 9L11.6 10.8"
+          stroke="currentColor"
+          strokeWidth="1.4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      )}
+    </svg>
+  );
+}
 
 type MenuState = {
   plant: Plant;
@@ -33,6 +120,9 @@ export default function PlantSidebar({
   plants,
   activePlantId,
   loading,
+  collapsed = false,
+  onToggleCollapse,
+  onRenamingChange,
   onSelect,
   onRefresh,
   onCreated,
@@ -47,6 +137,11 @@ export default function PlantSidebar({
   const [deleting, setDeleting] = useState<Plant | null>(null);
   const renameRef = useRef<HTMLInputElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const updateRenamingId = (next: string | null) => {
+    setRenamingId(next);
+    onRenamingChange?.(next !== null);
+  };
 
   useEffect(() => {
     if (!renamingId) return;
@@ -81,14 +176,14 @@ export default function PlantSidebar({
     if (plant.role !== "owner") return;
     setMenu(null);
     onSelect(plant.id);
-    setRenamingId(plant.id);
+    updateRenamingId(plant.id);
     setRenameDraft(plant.name);
     setError(null);
   };
 
   const commitRename = async (plant: Plant) => {
     const name = renameDraft.trim();
-    setRenamingId(null);
+    updateRenamingId(null);
     if (!name || name === plant.name) {
       setRenameDraft(plant.name);
       return;
@@ -136,7 +231,7 @@ export default function PlantSidebar({
       const id = await createMyPlant(t("controlPanel.defaultPlantName"));
       await onRefresh();
       onSelect(id);
-      setRenamingId(id);
+      updateRenamingId(id);
       setRenameDraft(t("controlPanel.defaultPlantName"));
       onCreated?.(id);
     } catch (err) {
@@ -151,30 +246,78 @@ export default function PlantSidebar({
 
   return (
     <aside
-      className="cp-plants"
+      className={`cp-plants${collapsed ? " is-collapsed" : ""}`}
       role="navigation"
       aria-label={t("controlPanel.plants")}
     >
       <header className="cp-plants__head">
-        <h2 className="cp-plants__title">{t("controlPanel.plants")}</h2>
-        <div className="cp-plants__actions">
-          <button
-            type="button"
-            className="cp-plants__add-btn"
-            data-tour="new-plant"
-            disabled={busy}
-            onClick={() => void onAdd()}
-          >
-            <span className="cp-plants__add-icon" aria-hidden>
-              <AddOutline color="currentColor" height="15px" width="15px" />
-            </span>
-            <span>{t("controlPanel.addPlant")}</span>
-          </button>
-        </div>
+        {collapsed ? (
+          onToggleCollapse ? (
+            <button
+              type="button"
+              className="cp-plants__collapse-btn"
+              aria-label={t("controlPanel.expandPlants")}
+              title={t("controlPanel.expandPlants")}
+              aria-expanded={false}
+              onClick={onToggleCollapse}
+            >
+              <SidebarToggleIcon collapsed />
+            </button>
+          ) : null
+        ) : (
+          <>
+            <h2 className="cp-plants__title">{t("controlPanel.plants")}</h2>
+            <div className="cp-plants__actions">
+              <button
+                type="button"
+                className="cp-plants__add-btn"
+                data-tour="new-plant"
+                disabled={busy}
+                title={t("controlPanel.addPlant")}
+                onClick={() => void onAdd()}
+              >
+                <span className="cp-plants__add-icon" aria-hidden>
+                  <AddOutline color="currentColor" height="15px" width="15px" />
+                </span>
+                <span className="cp-plants__add-label">
+                  {t("controlPanel.addPlant")}
+                </span>
+              </button>
+              {onToggleCollapse ? (
+                <button
+                  type="button"
+                  className="cp-plants__collapse-btn"
+                  aria-label={t("controlPanel.collapsePlants")}
+                  title={t("controlPanel.collapsePlants")}
+                  aria-expanded={true}
+                  onClick={onToggleCollapse}
+                >
+                  <SidebarToggleIcon collapsed={false} />
+                </button>
+              ) : null}
+            </div>
+          </>
+        )}
       </header>
 
       <div className="cp-plants__body">
-        {error && <p className="cp-plants__error">{error}</p>}
+        {collapsed ? (
+          <button
+            type="button"
+            className="cp-plants__add-btn cp-plants__add-btn--rail"
+            data-tour="new-plant"
+            disabled={busy}
+            aria-label={t("controlPanel.addPlant")}
+            title={t("controlPanel.addPlant")}
+            onClick={() => void onAdd()}
+          >
+            <span className="cp-plants__add-icon" aria-hidden>
+              <AddOutline color="currentColor" height="17px" width="17px" />
+            </span>
+          </button>
+        ) : null}
+
+        {error && !collapsed && <p className="cp-plants__error">{error}</p>}
 
         <ul
           className="cp-plants__list"
@@ -206,7 +349,7 @@ export default function PlantSidebar({
                         if (e.key === "Enter") e.currentTarget.blur();
                         if (e.key === "Escape") {
                           setRenameDraft(plant.name);
-                          setRenamingId(null);
+                          updateRenamingId(null);
                         }
                       }}
                       onClick={(e) => e.stopPropagation()}
@@ -216,6 +359,8 @@ export default function PlantSidebar({
                       type="button"
                       role="option"
                       aria-selected={active}
+                      aria-label={plant.name}
+                      title={plant.name}
                       data-tour={active ? "active-plant-item" : undefined}
                       className={`cp-plants__item ${active ? "is-active" : ""}`}
                       onClick={() => onSelect(plant.id)}
@@ -227,6 +372,9 @@ export default function PlantSidebar({
                       }}
                     >
                       <span className="cp-plants__item-dot" aria-hidden />
+                      <span className="cp-plants__item-monogram" aria-hidden>
+                        {plantMonogram(plant.name)}
+                      </span>
                       <span className="cp-plants__item-name">{plant.name}</span>
                     </button>
                   )}

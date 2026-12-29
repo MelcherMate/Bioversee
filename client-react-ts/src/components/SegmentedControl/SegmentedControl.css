@@ -5,6 +5,9 @@
   display: grid;
   grid-template-columns: repeat(var(--bv-segment-count, 2), minmax(0, 1fr));
   gap: var(--bv-segment-gap);
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   padding: var(--bv-segment-pad);
   background: var(--bv-fill);
   border: 1px solid var(--bv-line);
@@ -61,6 +64,11 @@
 .bv-segment__btn {
   position: relative;
   z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  overflow: hidden;
   appearance: none;
   border: none;
   background: transparent;

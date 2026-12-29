@@ -489,8 +489,16 @@ export default function Overview({
               ariaLabel: t("controlPanel.dashTabProcess"),
               label: (
                 <span className="cp-seg-label">
-                  <PulseOutline color="currentColor" height="15px" width="15px" />
-                  <span>{t("controlPanel.dashTabProcess")}</span>
+                  <span className="cp-seg-label__icon" aria-hidden>
+                    <PulseOutline
+                      color="currentColor"
+                      height="15px"
+                      width="15px"
+                    />
+                  </span>
+                  <span className="cp-seg-label__text">
+                    {t("controlPanel.dashTabProcess")}
+                  </span>
                   <span className="cp-dash-tab__count">
                     {processDevices.length}
                   </span>
@@ -503,12 +511,16 @@ export default function Overview({
               ariaLabel: t("controlPanel.dashTabControllers"),
               label: (
                 <span className="cp-seg-label">
-                  <HardwareChipOutline
-                    color="currentColor"
-                    height="15px"
-                    width="15px"
-                  />
-                  <span>{t("controlPanel.dashTabControllers")}</span>
+                  <span className="cp-seg-label__icon" aria-hidden>
+                    <HardwareChipOutline
+                      color="currentColor"
+                      height="15px"
+                      width="15px"
+                    />
+                  </span>
+                  <span className="cp-seg-label__text">
+                    {t("controlPanel.dashTabControllers")}
+                  </span>
                   <span className="cp-dash-tab__count">
                     {plcControllers.length}
                   </span>
@@ -521,12 +533,16 @@ export default function Overview({
               ariaLabel: t("controlPanel.dashTabAlarms"),
               label: (
                 <span className="cp-seg-label">
-                  <NotificationsOutline
-                    color="currentColor"
-                    height="15px"
-                    width="15px"
-                  />
-                  <span>{t("controlPanel.dashTabAlarms")}</span>
+                  <span className="cp-seg-label__icon" aria-hidden>
+                    <NotificationsOutline
+                      color="currentColor"
+                      height="15px"
+                      width="15px"
+                    />
+                  </span>
+                  <span className="cp-seg-label__text">
+                    {t("controlPanel.dashTabAlarms")}
+                  </span>
                   <span
                     className={`cp-dash-tab__count${
                       activeAlarmCount > 0 ? " is-alert" : ""
