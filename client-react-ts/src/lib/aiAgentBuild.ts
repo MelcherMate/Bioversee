@@ -32,7 +32,7 @@ import {
   toPlantTagPatch,
   type PlantDeviceTag,
 } from "./plantTags";
-import type { PortSensorKind } from "./reactorPorts";
+import { withCount, type PortItemKind, type PortSensorKind } from "./reactorPorts";
 
 export type BuildUnit = {
   ref: string;
@@ -43,6 +43,11 @@ export type BuildUnit = {
   shape?: "capsule" | "slender";
   sensor_kind?: string;
   architecture?: string;
+  measure?: string[];
+  stirrer?: boolean;
+  aerator?: boolean;
+  thermal_jacket?: boolean;
+  dosing?: boolean;
 };
 export type BuildEnd = { ref: string } | { device_id: string; kind: string };
 export type BuildPipe = { from: BuildEnd; from_port: string; to: BuildEnd; to_port: string };
@@ -167,6 +172,15 @@ export async function runPlantBuild(plan: BuildPlan, t: TFunction): Promise<Buil
         const config = defaultBioreactorConfig();
         if (unit.shape) config.vessel_shape = unit.shape;
         if (unit.volume_l) config.volume_m3 = m3FromLiters(unit.volume_l);
+        if (typeof unit.stirrer === "boolean") config.equipment.stirrer = unit.stirrer;
+        if (typeof unit.aerator === "boolean") config.equipment.aerator = unit.aerator;
+        if (typeof unit.thermal_jacket === "boolean") config.equipment.thermal_jacket = unit.thermal_jacket;
+        // Lid probes and the dosing port live in the lid ports, like in the Add Device dialog.
+        if (unit.measure || typeof unit.dosing === "boolean") {
+          const probes = (unit.measure ?? ["pressure", "temperature", "ph"]) as PortItemKind[];
+          const items: PortItemKind[] = unit.dosing === false ? probes : [...probes.slice(0, 1), "dose", ...probes.slice(1)];
+          config.ports = withCount({ count: items.length, slots: items }, Math.max(6, items.length));
+        }
         patch = toBioreactorConfigPatch(config);
       } else if (unit.kind === "membrane_bioreactor") {
         const config = defaultMembraneReactorConfig((unit.architecture as MembraneArchitecture) || undefined);

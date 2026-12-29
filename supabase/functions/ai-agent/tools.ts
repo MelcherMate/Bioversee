@@ -89,6 +89,8 @@ export interface ToolContext {
   emit?: (event: UiEvent) => void;
   /** Set once a change was proposed in this question: one at a time. */
   proposed?: boolean;
+  /** Everything the user wrote in this chat (only while chatting, not on Allow). */
+  userText?: string;
 }
 
 export interface ToolDefinition {

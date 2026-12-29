@@ -81,7 +81,7 @@ export const BUILD_TOOLS: ToolDefinition[] = [
     function: {
       name: "build_plant",
       description:
-        "Propose creating a NEW plant and/or placing units on a plant and connecting them with pipes, all in one step. The user sees the whole build and presses Allow; then the app creates it with default settings and opens the Plant view. Use it for 'create a plant', 'add a pump', 'build me a plant with ...'. Every unit gets a short ref (r1, p1 ...) that pipes use; pipes can also name existing units of the plant by tag. Pipes run from an outlet to an inlet. Plant owners only for existing plants; anyone may create a new plant.",
+        "Propose creating a NEW plant and/or placing units on a plant and connecting them with pipes, all in one step. The user sees the whole build and presses Allow; then the app creates it with default settings and opens the Plant view. Use it once the user has said or picked what to build; for a vague request ('create a plant for me') first ask with offer_options. Every unit gets a short ref (r1, p1 ...) that pipes use; pipes can also name existing units of the plant by tag. Pipes run from an outlet to an inlet. Plant owners only for existing plants; anyone may create a new plant.",
       parameters: object(
         {
           new_plant_name: { type: "string", description: "Name of a NEW plant to create (leave out to build on the plant on screen or plant_id)." },
@@ -99,6 +99,16 @@ export const BUILD_TOOLS: ToolDefinition[] = [
                 shape: { type: "string", enum: ["capsule", "slender"], description: "Bioreactors: vessel shape." },
                 sensor_kind: { type: "string", enum: SENSOR_KINDS, description: "Inline sensors: what it measures." },
                 architecture: { type: "string", enum: ARCHITECTURES, description: "Membrane bioreactors only." },
+                measure: {
+                  type: "array",
+                  maxItems: 7,
+                  items: { type: "string", enum: SENSOR_KINDS },
+                  description: "Bioreactors: what the probes in the lid measure (for example temperature, ph, dissolvedOxygen, pressure, level). Leave out for the default (pressure, temperature, pH).",
+                },
+                stirrer: { type: "boolean", description: "Bioreactors: with a stirrer (default true)." },
+                aerator: { type: "boolean", description: "Bioreactors: with aeration (default true)." },
+                thermal_jacket: { type: "boolean", description: "Bioreactors: with a heating/cooling jacket (default true)." },
+                dosing: { type: "boolean", description: "Bioreactors: with an acid/base dosing port (default true)." },
               },
               ["ref", "kind"],
             ),
@@ -132,6 +142,11 @@ export type BuildUnit = {
   shape?: "capsule" | "slender";
   sensor_kind?: string;
   architecture?: string;
+  measure?: string[];
+  stirrer?: boolean;
+  aerator?: boolean;
+  thermal_jacket?: boolean;
+  dosing?: boolean;
 };
 /** One end of a pipe: a unit of this build, or one that exists already. */
 export type BuildEnd = { ref: string } | { device_id: string; kind: string };
@@ -225,6 +240,18 @@ export async function checkBuild(args: Json, ctx: ToolContext): Promise<{ plan: 
       }
     }
     if (kind === "bioreactor" && (u.shape === "capsule" || u.shape === "slender")) unit.shape = u.shape;
+    if (kind === "bioreactor") {
+      if (Array.isArray(u.measure)) {
+        const m = [...new Set(u.measure.map(String))];
+        const bad = m.find((x) => !SENSOR_KINDS.includes(x));
+        if (bad) return fail("build_bad_unit", `Unknown measurement "${bad}". Allowed: ${SENSOR_KINDS.join(", ")}.`);
+        if (m.length > 7) return fail("build_bad_unit", "A reactor lid holds at most 8 ports (7 probes plus dosing).");
+        unit.measure = m;
+      }
+      for (const k of ["stirrer", "aerator", "thermal_jacket", "dosing"] as const) {
+        if (typeof u[k] === "boolean") unit[k] = u[k] as boolean;
+      }
+    }
     if (kind === "membrane_bioreactor" && ARCHITECTURES.includes(text(u.architecture))) unit.architecture = text(u.architecture);
     if (kind === "sensor") {
       const s = text(u.sensor_kind) || "temperature";
@@ -243,6 +270,17 @@ export async function checkBuild(args: Json, ctx: ToolContext): Promise<{ plan: 
     return null;
   };
 
+  /** Ports a new reactor will not have because the user left that part out. */
+  const offPorts = (end: { end: BuildEnd }): string[] => {
+    if (!("ref" in end.end)) return [];
+    const u = byRef.get(end.end.ref.toLowerCase());
+    if (!u || u.kind !== "bioreactor") return [];
+    return [
+      ...(u.aerator === false ? ["air"] : []),
+      ...(u.thermal_jacket === false ? ["jacket_in", "jacket_out"] : []),
+      ...(u.dosing === false ? ["dose"] : []),
+    ];
+  };
   const pipes: BuildPipe[] = [];
   for (const raw of rawPipes) {
     const p = asObject(raw);
@@ -254,6 +292,9 @@ export async function checkBuild(args: Json, ctx: ToolContext): Promise<{ plan: 
     const portsB = UNIT_PORTS[b.kind] ?? [];
     let pa = text(p.from_port) || (portsA.includes("outlet") ? "outlet" : portsA[0] ?? "");
     let pb = text(p.to_port) || (portsB.includes("inlet") ? "inlet" : portsB[0] ?? "");
+    const offA = offPorts(a), offB = offPorts(b);
+    if (offA.includes(pa)) return fail("build_bad_port", `${a.label} is built without the part that has the ${pa} port. Switch it on or drop that pipe.`, { unit: a.label, port: pa });
+    if (offB.includes(pb)) return fail("build_bad_port", `${b.label} is built without the part that has the ${pb} port. Switch it on or drop that pipe.`, { unit: b.label, port: pb });
     if (!portsA.includes(pa)) return fail("build_bad_port", `${a.label} (${a.kind}) has no port "${pa}". Its ports: ${portsA.join(", ")}.`, { unit: a.label, port: pa });
     if (!portsB.includes(pb)) return fail("build_bad_port", `${b.label} (${b.kind}) has no port "${pb}". Its ports: ${portsB.join(", ")}.`, { unit: b.label, port: pb });
     // Written the wrong way round (into an outlet / out of an inlet): turn it.
@@ -275,11 +316,28 @@ export async function checkBuild(args: Json, ctx: ToolContext): Promise<{ plan: 
   return { plan: { plant_id: plantId, new_plant_name: newName || null, units, pipes }, plantName };
 }
 
+const PROBE_LABEL: Record<string, string> = {
+  temperature: "T",
+  ph: "pH",
+  dissolvedOxygen: "DO",
+  orp: "ORP",
+  conductivity: "EC",
+  turbidity: "NTU",
+  ammonia: "NH4",
+  nitrate: "NO3",
+  chlorine: "Cl2",
+  cod: "COD",
+  pressure: "P",
+  level: "Level",
+  levelHydrostatic: "Level",
+  floatLevel: "Float",
+};
+
 function linesOf(plan: BuildPlan, plantName: string): ProposalLine[] {
   const lines: ProposalLine[] = [{ key: plan.new_plant_name ? "new_plant" : "plant", text: plantName }];
   for (const u of plan.units.slice(0, 12)) {
-    const extra = u.kind === "sensor" ? ` (${u.sensor_kind})` : u.volume_l ? ` · ${u.volume_l} L` : "";
-    lines.push({ key: `kind_${u.kind}`, text: `${u.tag ?? "auto"}${extra}` });
+    const extra = u.kind === "sensor" ? PROBE_LABEL[u.sensor_kind ?? ""] ?? "" : [u.volume_l ? `${u.volume_l} L` : "", (u.measure ?? []).map((m) => PROBE_LABEL[m] ?? m).join(" ")].filter(Boolean).join(" · ");
+    lines.push({ key: `kind_${u.kind}`, text: [u.tag, extra].filter(Boolean).join(" · ") });
   }
   if (plan.units.length > 12) lines.push({ key: "more_units", text: String(plan.units.length - 12) });
   if (plan.pipes.length) lines.push({ key: "pipes", text: String(plan.pipes.length) });
@@ -292,6 +350,11 @@ export async function proposeBuild(args: Json, ctx: ToolContext): Promise<unknow
     const checked = await checkBuild(args, ctx);
     if ("error" in checked) return checked;
     const { plan, plantName } = checked;
+    // A new plant's name comes from the user (typed or picked from options), never from Opi alone.
+    const said = (ctx.userText ?? "").toLowerCase();
+    if (plan.new_plant_name && ctx.userText !== undefined && !said.includes(plan.new_plant_name.toLowerCase())) {
+      return fail("build_ask_name", "Ask the user what the plant should be called first: offer_options with two or three short names that fit, plus \"I'll type it\". Use the name they pick, exactly.");
+    }
     const proposal: Proposal = {
       tool: "build_plant",
       device_id: "",
