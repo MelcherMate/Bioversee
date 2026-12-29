@@ -1,0 +1,350 @@
+// Building plants from text: Opi proposes a whole build (a new plant or more units
+// for an existing one, plus the pipes between them) as ONE Allow card. The server
+// checks the plan here, twice (when proposing and again on Allow); the browser then
+// creates it with the same functions the Add Plant button and the device library use,
+// so every unit gets the app's normal default settings and its place on the canvas.
+import {
+  asObject,
+  fail,
+  logAction,
+  object,
+  rows,
+  tagOf,
+  text,
+  UUID,
+  type Failure,
+  type Json,
+  type Proposal,
+  type ProposalLine,
+  type ToolContext,
+  type ToolDefinition,
+} from "./tools.ts";
+
+export const MAX_BUILD_UNITS = 30;
+export const MAX_BUILD_PIPES = 60;
+
+/** What Opi can place, with the ports each one has (the same handles the canvas uses). */
+export const UNIT_PORTS: Readonly<Record<string, readonly string[]>> = {
+  bioreactor: ["inlet", "outlet", "jacket_in", "jacket_out", "air", "dose"],
+  membrane_bioreactor: ["inlet", "outlet", "permeate", "jacket_in", "jacket_out"],
+  pump: ["inlet", "outlet"],
+  valve: ["inlet", "outlet"],
+  sensor: ["inlet", "outlet"],
+  jacket_utility: ["inlet", "outlet"],
+  water_source: ["outlet"],
+  air_compressor: ["outlet"],
+  dose_utility: ["outlet"],
+  water_sink: ["inlet"],
+  membrane_cell: ["inlet", "outlet", "retentate"],
+  cross: ["n", "s", "e", "w"],
+  fork2: ["stem", "left", "right"],
+  fork3: ["stem", "left", "center", "right"],
+};
+const UNIT_KINDS = Object.keys(UNIT_PORTS);
+/** Ports that only take flow in, and ports that only give flow out (pipes run out -> in). */
+const IN_ONLY: Readonly<Record<string, readonly string[]>> = {
+  bioreactor: ["inlet", "jacket_in", "air", "dose"],
+  membrane_bioreactor: ["inlet", "jacket_in"],
+  pump: ["inlet"],
+  water_sink: ["inlet"],
+};
+const OUT_ONLY: Readonly<Record<string, readonly string[]>> = {
+  bioreactor: ["outlet", "jacket_out"],
+  membrane_bioreactor: ["outlet", "permeate", "jacket_out"],
+  pump: ["outlet"],
+  water_source: ["outlet"],
+  air_compressor: ["outlet"],
+  dose_utility: ["outlet"],
+};
+export const SENSOR_KINDS = [
+  "temperature",
+  "ph",
+  "dissolvedOxygen",
+  "orp",
+  "conductivity",
+  "turbidity",
+  "ammonia",
+  "nitrate",
+  "chlorine",
+  "cod",
+  "pressure",
+  "level",
+  "levelHydrostatic",
+  "floatLevel",
+];
+const ARCHITECTURES = ["submerged_hollow_fiber", "submerged_flat_sheet", "slurry_photoreactor"];
+const TAG = /^[A-Z0-9][A-Z0-9_/]*(-[A-Z0-9_/]+){0,3}$/;
+
+export const BUILD_TOOLS: ToolDefinition[] = [
+  {
+    type: "function",
+    function: {
+      name: "build_plant",
+      description:
+        "Propose creating a NEW plant and/or placing units on a plant and connecting them with pipes, all in one step. The user sees the whole build and presses Allow; then the app creates it with default settings and opens the Plant view. Use it for 'create a plant', 'add a pump', 'build me a plant with ...'. Every unit gets a short ref (r1, p1 ...) that pipes use; pipes can also name existing units of the plant by tag. Pipes run from an outlet to an inlet. Plant owners only for existing plants; anyone may create a new plant.",
+      parameters: object(
+        {
+          new_plant_name: { type: "string", description: "Name of a NEW plant to create (leave out to build on the plant on screen or plant_id)." },
+          plant_id: { type: "string", description: "Existing plant to build on (optional; the plant on screen is the default)." },
+          units: {
+            type: "array",
+            maxItems: MAX_BUILD_UNITS,
+            items: object(
+              {
+                ref: { type: "string", description: "Short id inside this build, for example r1, p1, v1." },
+                kind: { type: "string", enum: UNIT_KINDS, description: "What to place." },
+                tag: { type: "string", description: "Tag, for example BR-101 or 100-P-101. Leave out to number it automatically." },
+                service: { type: "string", description: "Short service text, for example 'Seed fermentor'." },
+                volume_l: { type: "number", description: "Bioreactors: working volume in liters." },
+                shape: { type: "string", enum: ["capsule", "slender"], description: "Bioreactors: vessel shape." },
+                sensor_kind: { type: "string", enum: SENSOR_KINDS, description: "Inline sensors: what it measures." },
+                architecture: { type: "string", enum: ARCHITECTURES, description: "Membrane bioreactors only." },
+              },
+              ["ref", "kind"],
+            ),
+          },
+          pipes: {
+            type: "array",
+            maxItems: MAX_BUILD_PIPES,
+            items: object(
+              {
+                from: { type: "string", description: "ref of a new unit, or the tag of an existing unit." },
+                from_port: { type: "string", description: "Port on 'from' (default outlet). Bioreactor: outlet or jacket_out." },
+                to: { type: "string", description: "ref of a new unit, or the tag of an existing unit." },
+                to_port: { type: "string", description: "Port on 'to' (default inlet). Bioreactor: inlet, jacket_in, air or dose." },
+              },
+              ["from", "to"],
+            ),
+          },
+        },
+        ["units"],
+      ),
+    },
+  },
+];
+
+export type BuildUnit = {
+  ref: string;
+  kind: string;
+  tag: string | null;
+  service?: string;
+  volume_l?: number;
+  shape?: "capsule" | "slender";
+  sensor_kind?: string;
+  architecture?: string;
+};
+/** One end of a pipe: a unit of this build, or one that exists already. */
+export type BuildEnd = { ref: string } | { device_id: string; kind: string };
+export type BuildPipe = { from: BuildEnd; from_port: string; to: BuildEnd; to_port: string };
+export type BuildPlan = {
+  plant_id: string | null;
+  new_plant_name: string | null;
+  units: BuildUnit[];
+  pipes: BuildPipe[];
+};
+
+/** The kind of an existing unit, in the build's words. */
+function kindOfDevice(d: Json): string {
+  const type = text(d.type);
+  if (type === "bioreactor" || type === "membrane_bioreactor") return type;
+  if (type === "pipe_fitting") {
+    const cfg = asObject(d.config);
+    const k = text(asObject(cfg.fitting).kind) || text(cfg.kind);
+    if (k === "hot_water_source" || k === "cold_water_source") return "jacket_utility";
+    if (k === "acid_source" || k === "base_source") return "dose_utility";
+    return k;
+  }
+  return type;
+}
+
+const clean = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+
+/** Checks a build. Returns the plan in a clean form, or what is wrong with it (in words the model can fix). */
+export async function checkBuild(args: Json, ctx: ToolContext): Promise<{ plan: BuildPlan; plantName: string } | Failure> {
+  const newName = clean(args.new_plant_name, 80);
+  let plantId: string | null = null;
+  let plantName = newName;
+  const existing = new Map<string, Json>();
+  const usedTags = new Set<string>();
+  const busy = new Set<string>();
+  if (!newName) {
+    const plants = rows(await ctx.db.rpc("list_my_plants"));
+    const wanted = typeof args.plant_id === "string" && UUID.test(args.plant_id) ? args.plant_id : ctx.plantId;
+    const plant = wanted ? plants.find((p) => p.id === wanted) : plants.length === 1 ? plants[0] : undefined;
+    if (!plant) {
+      return fail("no_plant", wanted ? "The user has no access to that plant." : "Which plant? Give new_plant_name to create one, or ask which existing plant.");
+    }
+    if (text(plant.role) !== "owner") {
+      return fail("need_owner", "Only the plant's owner can add units to it. A new plant can be created instead.", { role: text(plant.role) });
+    }
+    plantId = text(plant.id);
+    plantName = text(plant.name);
+    for (const d of rows(await ctx.db.from("devices").select("id, name, type, plant_id, config").eq("plant_id", plantId).limit(500))) {
+      const tag = tagOf(asObject(d.config)).toUpperCase();
+      if (tag) {
+        usedTags.add(tag);
+        existing.set(tag, d);
+      }
+      existing.set(text(d.name).toUpperCase(), existing.get(text(d.name).toUpperCase()) ?? d);
+    }
+    // Ports of existing units that already have a pipe.
+    for (const c of rows(await ctx.db.from("plant_connections").select("source_device_id, target_device_id, source_handle, target_handle").eq("plant_id", plantId).limit(1000))) {
+      busy.add(`${text(c.source_device_id)}::${text(c.source_handle)}`);
+      busy.add(`${text(c.target_device_id)}::${text(c.target_handle)}`);
+    }
+  }
+
+  const rawUnits = Array.isArray(args.units) ? args.units : [];
+  const rawPipes = Array.isArray(args.pipes) ? args.pipes : [];
+  if (!rawUnits.length && !newName) return fail("build_empty", "Give at least one unit (or only new_plant_name to create an empty plant).");
+  if (rawUnits.length > MAX_BUILD_UNITS) return fail("build_too_big", `At most ${MAX_BUILD_UNITS} units in one build.`, { max: MAX_BUILD_UNITS });
+  if (rawPipes.length > MAX_BUILD_PIPES) return fail("build_too_big", `At most ${MAX_BUILD_PIPES} pipes in one build.`, { max: MAX_BUILD_PIPES });
+
+  const units: BuildUnit[] = [];
+  const byRef = new Map<string, BuildUnit>();
+  for (const raw of rawUnits) {
+    const u = asObject(raw);
+    const ref = clean(u.ref, 24);
+    const kind = text(u.kind);
+    if (!ref || byRef.has(ref.toLowerCase())) return fail("build_bad_unit", `Every unit needs its own ref; "${ref}" is missing or used twice.`);
+    if (!UNIT_PORTS[kind]) return fail("build_bad_unit", `Unknown kind "${kind}" for ${ref}. Allowed: ${UNIT_KINDS.join(", ")}.`, { kind });
+    const tag = clean(u.tag, 32).toUpperCase().replace(/\s+/g, "") || null;
+    if (tag) {
+      if (!TAG.test(tag)) return fail("build_bad_tag", `"${tag}" is not a valid tag (letters, digits and dashes, like BR-101).`, { tag });
+      if (usedTags.has(tag)) return fail("build_tag_taken", `The tag ${tag} is already used in this plant.`, { tag });
+      usedTags.add(tag);
+    }
+    const unit: BuildUnit = { ref, kind, tag };
+    const service = clean(u.service, 60);
+    if (service) unit.service = service;
+    if (kind === "bioreactor" || kind === "membrane_bioreactor") {
+      if (u.volume_l !== undefined) {
+        const v = typeof u.volume_l === "number" ? u.volume_l : NaN;
+        if (!Number.isFinite(v) || v < 0.1 || v > 1_000_000) return fail("build_bad_volume", "volume_l must be between 0.1 and 1,000,000 liters.");
+        unit.volume_l = Math.round(v * 1000) / 1000;
+      }
+    }
+    if (kind === "bioreactor" && (u.shape === "capsule" || u.shape === "slender")) unit.shape = u.shape;
+    if (kind === "membrane_bioreactor" && ARCHITECTURES.includes(text(u.architecture))) unit.architecture = text(u.architecture);
+    if (kind === "sensor") {
+      const s = text(u.sensor_kind) || "temperature";
+      if (!SENSOR_KINDS.includes(s)) return fail("build_bad_unit", `Unknown sensor_kind "${s}". Allowed: ${SENSOR_KINDS.join(", ")}.`);
+      unit.sensor_kind = s;
+    }
+    units.push(unit);
+    byRef.set(ref.toLowerCase(), unit);
+  }
+
+  const resolveEnd = (name: string): { end: BuildEnd; kind: string; key: string; label: string } | null => {
+    const unit = byRef.get(name.toLowerCase());
+    if (unit) return { end: { ref: unit.ref }, kind: unit.kind, key: `ref:${unit.ref}`, label: unit.tag ?? unit.ref };
+    const d = existing.get(name.trim().toUpperCase());
+    if (d) return { end: { device_id: text(d.id), kind: kindOfDevice(d) }, kind: kindOfDevice(d), key: text(d.id), label: tagOf(asObject(d.config)) || text(d.name) };
+    return null;
+  };
+
+  const pipes: BuildPipe[] = [];
+  for (const raw of rawPipes) {
+    const p = asObject(raw);
+    let a = resolveEnd(text(p.from));
+    let b = resolveEnd(text(p.to));
+    if (!a || !b) return fail("build_bad_pipe", `A pipe names "${!a ? text(p.from) : text(p.to)}", which is neither a unit of this build nor a unit of the plant.`, { name: !a ? text(p.from) : text(p.to) });
+    if (a.key === b.key) return fail("build_bad_pipe", "A pipe cannot connect a unit to itself.");
+    const portsA = UNIT_PORTS[a.kind] ?? [];
+    const portsB = UNIT_PORTS[b.kind] ?? [];
+    let pa = text(p.from_port) || (portsA.includes("outlet") ? "outlet" : portsA[0] ?? "");
+    let pb = text(p.to_port) || (portsB.includes("inlet") ? "inlet" : portsB[0] ?? "");
+    if (!portsA.includes(pa)) return fail("build_bad_port", `${a.label} (${a.kind}) has no port "${pa}". Its ports: ${portsA.join(", ")}.`, { unit: a.label, port: pa });
+    if (!portsB.includes(pb)) return fail("build_bad_port", `${b.label} (${b.kind}) has no port "${pb}". Its ports: ${portsB.join(", ")}.`, { unit: b.label, port: pb });
+    // Written the wrong way round (into an outlet / out of an inlet): turn it.
+    if (IN_ONLY[a.kind]?.includes(pa) || OUT_ONLY[b.kind]?.includes(pb)) {
+      [a, b, pa, pb] = [b, a, pb, pa];
+    }
+    if (IN_ONLY[a.kind]?.includes(pa) || OUT_ONLY[b.kind]?.includes(pb)) {
+      return fail("build_bad_pipe", `The pipe ${a.label}.${pa} -> ${b.label}.${pb} joins two inlets or two outlets.`);
+    }
+    for (const [end, port] of [[a, pa], [b, pb]] as const) {
+      const k = `${end.key}::${port}`;
+      if (busy.has(k)) {
+        return fail("build_port_busy", `The ${port} port of ${end.label} already has a pipe. Each port takes one pipe; put a fork or cross in between to split.`, { unit: end.label, port });
+      }
+      busy.add(k);
+    }
+    pipes.push({ from: a.end, from_port: pa, to: b.end, to_port: pb });
+  }
+  return { plan: { plant_id: plantId, new_plant_name: newName || null, units, pipes }, plantName };
+}
+
+function linesOf(plan: BuildPlan, plantName: string): ProposalLine[] {
+  const lines: ProposalLine[] = [{ key: plan.new_plant_name ? "new_plant" : "plant", text: plantName }];
+  for (const u of plan.units.slice(0, 12)) {
+    const extra = u.kind === "sensor" ? ` (${u.sensor_kind})` : u.volume_l ? ` · ${u.volume_l} L` : "";
+    lines.push({ key: `kind_${u.kind}`, text: `${u.tag ?? "auto"}${extra}` });
+  }
+  if (plan.units.length > 12) lines.push({ key: "more_units", text: String(plan.units.length - 12) });
+  if (plan.pipes.length) lines.push({ key: "pipes", text: String(plan.pipes.length) });
+  return lines;
+}
+
+export async function proposeBuild(args: Json, ctx: ToolContext): Promise<unknown> {
+  if (ctx.proposed) return { error: "One change at a time. The user has to answer the first one before you propose another." };
+  try {
+    const checked = await checkBuild(args, ctx);
+    if ("error" in checked) return checked;
+    const { plan, plantName } = checked;
+    const proposal: Proposal = {
+      tool: "build_plant",
+      device_id: "",
+      unit: plantName,
+      name: "build",
+      ...(plan.plant_id ? { plant_id: plan.plant_id } : {}),
+      lines: linesOf(plan, plantName),
+      params: { plan },
+    };
+    ctx.proposed = true;
+    ctx.emit?.({ type: "confirm", proposal });
+    return {
+      status: "waiting_for_the_user",
+      note: "The user now sees the whole build with Allow and Deny. Nothing exists yet. Say in one or two short sentences what you will build (plant, units, how they are piped) and stop. Do not say it is done.",
+      build: { plant: plantName, new_plant: Boolean(plan.new_plant_name), units: plan.units.length, pipes: plan.pipes.length },
+    };
+  } catch (err) {
+    console.error("ai-agent: build check failed", err);
+    return { error: "That could not be checked right now." };
+  }
+}
+
+/** Allow on a build: the plan is checked again from scratch, then the browser builds it. */
+export async function applyBuild(raw: unknown, ctx: ToolContext): Promise<Json> {
+  const p = asObject(raw);
+  const plan = asObject(asObject(p.params).plan);
+  // Back into the tool's own input form, so the very same checks run again.
+  const endName = (e: unknown, unitsById: Map<string, string>) => {
+    const o = asObject(e);
+    return typeof o.ref === "string" ? o.ref : unitsById.get(text(o.device_id)) ?? "";
+  };
+  const ids = new Map<string, string>();
+  if (typeof plan.plant_id === "string" && UUID.test(plan.plant_id)) {
+    for (const d of rows(await ctx.db.from("devices").select("id, name, config").eq("plant_id", plan.plant_id).limit(500))) {
+      ids.set(text(d.id), tagOf(asObject(d.config)) || text(d.name));
+    }
+  }
+  const args: Json = {
+    ...(plan.new_plant_name ? { new_plant_name: plan.new_plant_name } : { plant_id: typeof plan.plant_id === "string" ? plan.plant_id : "-" }),
+    units: Array.isArray(plan.units) ? plan.units : [],
+    pipes: (Array.isArray(plan.pipes) ? plan.pipes : []).map((x) => {
+      const pipe = asObject(x);
+      return { from: endName(pipe.from, ids), from_port: pipe.from_port, to: endName(pipe.to, ids), to_port: pipe.to_port };
+    }),
+  };
+  const checked = await checkBuild(args, { ...ctx, plantId: undefined });
+  if ("error" in checked) return { ok: false, ...checked };
+  await logAction(ctx, {
+    tool: "build_plant",
+    plant_id: checked.plan.plant_id,
+    new_plant: checked.plan.new_plant_name,
+    units: checked.plan.units.length,
+    pipes: checked.plan.pipes.length,
+  });
+  return { ok: true, tool: "build_plant", unit: checked.plantName, name: "build", plan: checked.plan as unknown as Json };
+}

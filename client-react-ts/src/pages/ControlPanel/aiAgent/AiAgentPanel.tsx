@@ -18,6 +18,7 @@ import {
 } from "../../../lib/aiAgent";
 import { PLANT_ALARM_RULES_CHANGED_EVENT, sendQueuedAlarms } from "../../../lib/alarms";
 import { readTransferLevel, runShellCommand, runTransfer } from "../../../lib/aiAgentActions";
+import { runPlantBuild } from "../../../lib/aiAgentBuild";
 import {
   dispatchOpiNavigation,
   isModalDestination,
@@ -306,6 +307,25 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
         const key = status === "started" ? `${kind}Started` : status;
         const neutral = started || status === "full" || status === "empty";
         say(neutral ? "agent" : "error", t(`aiAgent.transfer.${key}`, { unit: result.unit, liters: result.liters }));
+      } else if (result.tool === "build_plant" && result.plan) {
+        // The server checked the whole build. The browser creates it like the Add buttons do.
+        setState("allowed");
+        say("agent", t("aiAgent.build.running"));
+        const built = await runPlantBuild(result.plan, t);
+        if (built.error || !built.plantId) {
+          say("error", t("aiAgent.build.failed"));
+        } else {
+          const missing = [...built.failedUnits, ...built.failedPipes];
+          say(
+            missing.length ? "error" : "agent",
+            missing.length
+              ? t("aiAgent.build.partly", { units: built.created, pipes: built.pipes, missing: missing.slice(0, 6).join(", ") })
+              : t("aiAgent.build.done", { units: built.created, pipes: built.pipes })
+          );
+          const plantId = built.plantId;
+          // Give the plant list a moment to pick up a new plant, then show it.
+          window.setTimeout(() => dispatchOpiNavigation({ destination: "plant_view", plant_id: plantId }), 700);
+        }
       } else if (result.tool === "run_shell_command") {
         // The server checked and logged it. The browser sends it to the controller like the Remote Shell tab.
         setState("allowed");

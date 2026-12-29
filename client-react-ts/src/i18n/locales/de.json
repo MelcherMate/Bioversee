@@ -702,7 +702,17 @@
       "plc_unchanged": "Die PLC ist bereits in diesem Zustand.",
       "bad_command": "Ich brauche einen einzelnen Befehl in einer Zeile, höchstens 500 Zeichen.",
       "command_blocked": "Diesen Befehl führe ich nicht über Opi aus. Nutze den Tab Remote Shell, wenn du ihn wirklich brauchst.",
-      "no_controller": "Diese Einheit hat keine Steuerung, auf der Befehle laufen können."
+      "no_controller": "Diese Einheit hat keine Steuerung, auf der Befehle laufen können.",
+      "need_owner": "Nur der Eigentümer dieser Anlage kann Einheiten hinzufügen. Ich kann es stattdessen als neue Anlage bauen.",
+      "build_empty": "Es gibt noch nichts zu bauen. Sag mir, was hinein soll.",
+      "build_too_big": "Das ist zu viel auf einmal (höchstens {{max}}). Bauen wir es in Teilen.",
+      "build_bad_unit": "Eine der Einheiten kann ich nicht platzieren. Beschreib sie bitte anders.",
+      "build_bad_tag": "Das Tag {{tag}} sieht nicht richtig aus. Tags sehen aus wie BR-101.",
+      "build_tag_taken": "Das Tag {{tag}} ist in dieser Anlage schon vergeben.",
+      "build_bad_volume": "Das Volumen muss zwischen 0,1 L und 1.000.000 L liegen.",
+      "build_bad_pipe": "Eines der Rohre passt nicht zusammen. Frag mich noch einmal, dann plane ich die Verrohrung neu.",
+      "build_bad_port": "{{unit}} hat keinen Anschluss {{port}}.",
+      "build_port_busy": "Der Anschluss {{port}} von {{unit}} hat schon ein Rohr."
     },
     "action": {
       "set_alarm_limit": "Alarmgrenze",
@@ -712,7 +722,8 @@
       "test_webhook": "Webhook testen",
       "delete_webhook": "Webhook löschen",
       "set_plc_active": "PLC-Verdrahtungsplan",
-      "run_shell_command": "Befehl ausführen"
+      "run_shell_command": "Befehl ausführen",
+      "build_plant": "Anlage bauen"
     },
     "rules": {
       "tmp_high": "TMP hoch",
@@ -734,7 +745,25 @@
       "webhook": "Webhook",
       "label": "Name",
       "plc_active": "PLC-Plan",
-      "command": "Befehl"
+      "command": "Befehl",
+      "kind_bioreactor": "Bioreaktor",
+      "kind_membrane_bioreactor": "Membranbioreaktor",
+      "kind_pump": "Pumpe",
+      "kind_valve": "Ventil",
+      "kind_sensor": "Inline-Sensor",
+      "kind_jacket_utility": "Heiz-/Kühlkreis",
+      "kind_water_source": "Wasserquelle",
+      "kind_air_compressor": "Luftkompressor",
+      "kind_dose_utility": "Dosiereinheit",
+      "kind_water_sink": "Abfluss",
+      "kind_membrane_cell": "Membranzelle",
+      "kind_cross": "Kreuzstück",
+      "kind_fork2": "2-Wege-Abzweig",
+      "kind_fork3": "3-Wege-Abzweig",
+      "new_plant": "Neue Anlage",
+      "plant": "Anlage",
+      "more_units": "Weitere Einheiten",
+      "pipes": "Rohre"
     },
     "doneTool": {
       "set_alarm_limit": "Erledigt. Die Grenze {{kind}} von {{unit}} ist gespeichert.",
@@ -743,7 +772,8 @@
       "save_webhook": "Erledigt. Der Webhook von {{unit}} ist gespeichert.",
       "test_webhook": "Erledigt. Eine Testnachricht ist zum Webhook unterwegs.",
       "delete_webhook": "Erledigt. Der Webhook ist gelöscht.",
-      "set_plc_active": "Erledigt. Der PLC-Plan von {{unit}} ist umgeschaltet."
+      "set_plc_active": "Erledigt. Der PLC-Plan von {{unit}} ist umgeschaltet.",
+      "build_plant": "Fertig. Ich habe {{units}} Einheit(en) und {{pipes}} Rohr(e) platziert. Hier ist die Anlagenansicht."
     },
     "shell": {
       "running": "Läuft auf {{unit}}. Das kann ein paar Sekunden dauern.",
@@ -751,6 +781,13 @@
       "exit": "Exit-Code {{code}}",
       "timeout": "Die Steuerung von {{unit}} hat nicht rechtzeitig geantwortet. Ist sie online? Im Tab Remote Shell kannst du nachsehen.",
       "send": "Ich konnte den Befehl nicht an {{unit}} senden. Bitte versuche es noch einmal."
+    },
+    "build": {
+      "running": "Ich baue es jetzt. Das dauert ein paar Sekunden.",
+      "done": "Fertig. Ich habe {{units}} Einheit(en) und {{pipes}} Rohr(e) platziert. Hier ist die Anlagenansicht.",
+      "partly": "Fast fertig: {{units}} Einheit(en) und {{pipes}} Rohr(e) sind drin, aber das hat nicht geklappt: {{missing}}. Du kannst sie im Bearbeitungsmodus von Hand ergänzen.",
+      "failed": "Ich konnte die Anlage nicht anlegen. Bitte versuche es noch einmal.",
+      "defaultPlantName": "Neue Anlage"
     }
   },
   "tagging": {

@@ -37,7 +37,8 @@ export type AgentProposalTool =
   | "test_webhook"
   | "delete_webhook"
   | "set_plc_active"
-  | "run_shell_command";
+  | "run_shell_command"
+  | "build_plant";
 export type AgentProposal = {
   tool: AgentProposalTool;
   device_id: string;
@@ -226,6 +227,8 @@ export type ApproveResult =
       count?: number;
       /** The shell command the browser now runs. */
       command?: string;
+      /** A checked plant build the browser now creates (build_plant). */
+      plan?: import("./aiAgentBuild").BuildPlan;
     }
   | {
       ok: false;

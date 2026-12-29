@@ -702,7 +702,17 @@
       "plc_unchanged": "The PLC is already in that state.",
       "bad_command": "That needs one command on a single line, up to 500 characters.",
       "command_blocked": "I won't run that one through Opi. Use the Remote Shell tab if you really need it.",
-      "no_controller": "This unit has no controller to run commands on."
+      "no_controller": "This unit has no controller to run commands on.",
+      "need_owner": "Only the owner of this plant can add units to it. I can build it as a new plant instead.",
+      "build_empty": "There is nothing to build yet. Tell me what should go in.",
+      "build_too_big": "That's too much for one go (at most {{max}}). Let's build it in parts.",
+      "build_bad_unit": "One of the units isn't something I can place. Try describing it differently.",
+      "build_bad_tag": "The tag {{tag}} doesn't look right. Tags look like BR-101.",
+      "build_tag_taken": "The tag {{tag}} is already used in this plant.",
+      "build_bad_volume": "The volume has to be between 0.1 L and 1,000,000 L.",
+      "build_bad_pipe": "One of the pipes doesn't fit together. Ask me again and I'll redo the piping.",
+      "build_bad_port": "{{unit}} has no {{port}} port.",
+      "build_port_busy": "The {{port}} port of {{unit}} already has a pipe."
     },
     "action": {
       "set_alarm_limit": "Alarm limit",
@@ -712,7 +722,8 @@
       "test_webhook": "Test webhook",
       "delete_webhook": "Delete webhook",
       "set_plc_active": "PLC wiring plan",
-      "run_shell_command": "Run command"
+      "run_shell_command": "Run command",
+      "build_plant": "Build plant"
     },
     "rules": {
       "tmp_high": "TMP high",
@@ -734,7 +745,25 @@
       "webhook": "Webhook",
       "label": "Name",
       "plc_active": "PLC plan",
-      "command": "Command"
+      "command": "Command",
+      "kind_bioreactor": "Bioreactor",
+      "kind_membrane_bioreactor": "Membrane bioreactor",
+      "kind_pump": "Pump",
+      "kind_valve": "Valve",
+      "kind_sensor": "Inline sensor",
+      "kind_jacket_utility": "Heating/cooling loop",
+      "kind_water_source": "Water source",
+      "kind_air_compressor": "Air compressor",
+      "kind_dose_utility": "Dosing unit",
+      "kind_water_sink": "Drain",
+      "kind_membrane_cell": "Membrane cell",
+      "kind_cross": "Cross",
+      "kind_fork2": "2-way fork",
+      "kind_fork3": "3-way fork",
+      "new_plant": "New plant",
+      "plant": "Plant",
+      "more_units": "More units",
+      "pipes": "Pipes"
     },
     "doneTool": {
       "set_alarm_limit": "Done. The {{kind}} limit of {{unit}} is saved.",
@@ -743,7 +772,8 @@
       "save_webhook": "Done. The webhook of {{unit}} is saved.",
       "test_webhook": "Done. A test message is on its way to the webhook.",
       "delete_webhook": "Done. The webhook is deleted.",
-      "set_plc_active": "Done. The PLC plan of {{unit}} is switched."
+      "set_plc_active": "Done. The PLC plan of {{unit}} is switched.",
+      "build_plant": "Done. I placed {{units}} unit(s) and {{pipes}} pipe(s). Here's the Plant view."
     },
     "shell": {
       "running": "Running it on {{unit}}. This can take a few seconds.",
@@ -751,6 +781,13 @@
       "exit": "Exit code {{code}}",
       "timeout": "The controller of {{unit}} didn't answer in time. Is it online? You can check in the Remote Shell tab.",
       "send": "I couldn't send the command to {{unit}}. Please try again."
+    },
+    "build": {
+      "running": "Building it now. This takes a few seconds.",
+      "done": "Done. I placed {{units}} unit(s) and {{pipes}} pipe(s). Here's the Plant view.",
+      "partly": "Mostly done: {{units}} unit(s) and {{pipes}} pipe(s) are in, but these didn't work: {{missing}}. You can add them by hand in edit mode.",
+      "failed": "I couldn't create the plant. Please try again.",
+      "defaultPlantName": "New plant"
     }
   },
   "tagging": {

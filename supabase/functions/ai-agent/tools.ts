@@ -45,7 +45,8 @@ export type ProposalTool =
   | "test_webhook"
   | "delete_webhook"
   | "set_plc_active"
-  | "run_shell_command";
+  | "run_shell_command"
+  | "build_plant";
 
 /** One row on a proposal card, for actions that are more than one value: the website words the label. */
 export interface ProposalLine {

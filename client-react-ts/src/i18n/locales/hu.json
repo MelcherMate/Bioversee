@@ -702,7 +702,17 @@
       "plc_unchanged": "A PLC már ebben az állapotban van.",
       "bad_command": "Egyetlen, egysoros parancs kell, legfeljebb 500 karakter.",
       "command_blocked": "Ezt a parancsot nem futtatom az Opin keresztül. Ha tényleg kell, használd a Remote Shell fület.",
-      "no_controller": "Ennek az egységnek nincs vezérlője, amin parancsot lehetne futtatni."
+      "no_controller": "Ennek az egységnek nincs vezérlője, amin parancsot lehetne futtatni.",
+      "need_owner": "Ehhez az üzemhez csak a tulajdonos adhat egységeket. Helyette megépíthetem új üzemként.",
+      "build_empty": "Még nincs mit építeni. Mondd el, mi kerüljön bele.",
+      "build_too_big": "Ez túl sok egyszerre (legfeljebb {{max}}). Építsük meg részletekben.",
+      "build_bad_unit": "Az egyik egységet nem tudom elhelyezni. Írd le másképp.",
+      "build_bad_tag": "A(z) {{tag}} címke nem tűnik jónak. A címkék így néznek ki: BR-101.",
+      "build_tag_taken": "A(z) {{tag}} címke már foglalt ebben az üzemben.",
+      "build_bad_volume": "A térfogatnak 0,1 L és 1 000 000 L között kell lennie.",
+      "build_bad_pipe": "Az egyik cső nem illeszkedik. Kérd újra, és újratervezem a csövezést.",
+      "build_bad_port": "A(z) {{unit}} egységnek nincs {{port}} csatlakozója.",
+      "build_port_busy": "A(z) {{unit}} {{port}} csatlakozóján már van cső."
     },
     "action": {
       "set_alarm_limit": "Riasztási határ",
@@ -712,7 +722,8 @@
       "test_webhook": "Webhook tesztelése",
       "delete_webhook": "Webhook törlése",
       "set_plc_active": "PLC bekötési terv",
-      "run_shell_command": "Parancs futtatása"
+      "run_shell_command": "Parancs futtatása",
+      "build_plant": "Üzem építése"
     },
     "rules": {
       "tmp_high": "TMP magas",
@@ -734,7 +745,25 @@
       "webhook": "Webhook",
       "label": "Név",
       "plc_active": "PLC-terv",
-      "command": "Parancs"
+      "command": "Parancs",
+      "kind_bioreactor": "Bioreaktor",
+      "kind_membrane_bioreactor": "Membrán-bioreaktor",
+      "kind_pump": "Szivattyú",
+      "kind_valve": "Szelep",
+      "kind_sensor": "Inline érzékelő",
+      "kind_jacket_utility": "Fűtő/hűtő kör",
+      "kind_water_source": "Vízforrás",
+      "kind_air_compressor": "Légkompresszor",
+      "kind_dose_utility": "Adagoló egység",
+      "kind_water_sink": "Leeresztő",
+      "kind_membrane_cell": "Membráncella",
+      "kind_cross": "Keresztidom",
+      "kind_fork2": "Kétutas elágazó",
+      "kind_fork3": "Háromutas elágazó",
+      "new_plant": "Új üzem",
+      "plant": "Üzem",
+      "more_units": "További egységek",
+      "pipes": "Csövek"
     },
     "doneTool": {
       "set_alarm_limit": "Kész. A(z) {{unit}} {{kind}} határa elmentve.",
@@ -743,7 +772,8 @@
       "save_webhook": "Kész. A(z) {{unit}} webhookja elmentve.",
       "test_webhook": "Kész. A tesztüzenet úton van a webhookhoz.",
       "delete_webhook": "Kész. A webhook törölve.",
-      "set_plc_active": "Kész. A(z) {{unit}} PLC-terve átkapcsolva."
+      "set_plc_active": "Kész. A(z) {{unit}} PLC-terve átkapcsolva.",
+      "build_plant": "Kész. Elhelyeztem {{units}} egységet és {{pipes}} csövet. Itt az üzemnézet."
     },
     "shell": {
       "running": "Fut a(z) {{unit}} egységen. Ez eltarthat pár másodpercig.",
@@ -751,6 +781,13 @@
       "exit": "Kilépési kód: {{code}}",
       "timeout": "A(z) {{unit}} vezérlője nem válaszolt időben. Online van? A Remote Shell fülön megnézheted.",
       "send": "Nem tudtam elküldeni a parancsot a(z) {{unit}} egységnek. Próbáld újra."
+    },
+    "build": {
+      "running": "Most építem. Ez pár másodperc.",
+      "done": "Kész. Elhelyeztem {{units}} egységet és {{pipes}} csövet. Itt az üzemnézet.",
+      "partly": "Majdnem kész: {{units}} egység és {{pipes}} cső a helyén, de ezek nem sikerültek: {{missing}}. Szerkesztő módban kézzel hozzáadhatod őket.",
+      "failed": "Nem tudtam létrehozni az üzemet. Próbáld újra.",
+      "defaultPlantName": "Új üzem"
     }
   },
   "tagging": {
