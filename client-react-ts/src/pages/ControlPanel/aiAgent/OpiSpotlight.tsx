@@ -406,7 +406,12 @@ export default function OpiSpotlight() {
   if (!box.large) {
     dimPath = `M0 0H${vw}V${vh}H0Z${roundedRectPath(box.x, box.y, box.width, box.height, box.radius)}`;
     const panel = document.getElementById("cp-ai")?.getBoundingClientRect();
-    if (panel && panel.width > 40 && panel.height > 40) {
+    // Only when the panel is really on top: a modal (the wiring wizard) can cover it.
+    const topNode =
+      panel && panel.width > 40 && panel.height > 40
+        ? document.elementFromPoint(panel.left + panel.width / 2, panel.top + Math.min(40, panel.height / 2))
+        : null;
+    if (panel && topNode && document.getElementById("cp-ai")?.contains(topNode)) {
       const apart =
         panel.right <= box.x || panel.left >= box.x + box.width || panel.bottom <= box.y || panel.top >= box.y + box.height;
       if (apart) dimPath += roundedRectPath(panel.left, panel.top, panel.width, panel.height, 18);
