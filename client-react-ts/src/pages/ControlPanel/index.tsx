@@ -2,10 +2,12 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { HelpCircleOutline } from "react-ionicons";
 import { useSearchParams } from "react-router-dom";
+import { subscribeOpiNavigation } from "../../lib/opiNavigation";
 import { usePlantContext } from "../../lib/PlantContext";
 import type { AppUser } from "../../lib/user";
 import AiAgentPanel from "./aiAgent/AiAgentPanel";
 import AiAgentToggle from "./aiAgent/AiAgentToggle";
+import OpiSpotlight from "./aiAgent/OpiSpotlight";
 import BlueprintView from "./blueprint/BlueprintView";
 import { BLUEPRINT_VIEW, isBlueprintSearch, VIEW_PARAM } from "./blueprintRoute";
 import DashboardTutorial from "./DashboardTutorial";
@@ -120,6 +122,74 @@ export default function ControlPanel({ user }: ControlPanelProps) {
     setFocusDeviceId(null);
   }, []);
 
+  useEffect(() => {
+    return subscribeOpiNavigation((nav) => {
+      if (nav.plant_id && nav.plant_id !== activePlantId) {
+        setActivePlantId(nav.plant_id);
+      }
+
+      if (nav.destination === "plants_sidebar") {
+        setManualPlantsCollapsed(false);
+        return;
+      }
+
+      if (nav.destination === "guided_tour") {
+        if (nav.target === "start") setTutorialActive(true);
+        return;
+      }
+
+      if (
+        nav.destination === "plant_view" ||
+        nav.destination === "unit_controls" ||
+        nav.destination === "unit_charts"
+      ) {
+        setTab("blueprint");
+        if (nav.destination === "plant_view") {
+          if (nav.edit_mode !== undefined) {
+            setEditing(nav.edit_mode);
+          }
+          if (nav.device_id) {
+            setFocusDeviceId(nav.device_id);
+          }
+        } else {
+          setEditing(false);
+        }
+        return;
+      }
+
+      if (
+        nav.destination === "dashboard_summary" ||
+        nav.destination === "plant_team"
+      ) {
+        setTab("overview");
+        return;
+      }
+
+      if (nav.destination === "dashboard_process") {
+        setTab("overview");
+        setOverviewSection("process");
+        return;
+      }
+
+      if (
+        nav.destination === "dashboard_controllers" ||
+        nav.destination === "plc_wizard" ||
+        nav.destination === "plc_service" ||
+        nav.destination === "plc_terminal" ||
+        nav.destination === "qr_labels"
+      ) {
+        setTab("overview");
+        setOverviewSection("controllers");
+        return;
+      }
+
+      if (nav.destination === "dashboard_alarms") {
+        setTab("overview");
+        setOverviewSection("alarms");
+      }
+    });
+  }, [activePlantId, setActivePlantId, setTab]);
+
   return (
     <div
       className={[
@@ -159,6 +229,7 @@ export default function ControlPanel({ user }: ControlPanelProps) {
               <div className="cp-main__tools">
                 <button
                   type="button"
+                  data-opi="tour-btn"
                   className={`cp-tour-btn${tutorialActive ? " is-active" : ""}`}
                   aria-label={t("tutorial.openGuide")}
                   title={t("tutorial.openGuide")}
@@ -201,6 +272,7 @@ export default function ControlPanel({ user }: ControlPanelProps) {
                 <Overview
                   plant={activePlant}
                   user={user}
+                  active={tab === "overview"}
                   section={overviewSection}
                   onSectionChange={setOverviewSection}
                   onOpenBlueprint={onOpenBlueprint}
@@ -214,6 +286,7 @@ export default function ControlPanel({ user }: ControlPanelProps) {
                 <BlueprintView
                   plantId={activePlantId}
                   user={user}
+                  active={tab === "blueprint"}
                   editing={editing}
                   focusDeviceId={focusDeviceId}
                   onFocusConsumed={clearFocusDevice}
@@ -246,6 +319,7 @@ export default function ControlPanel({ user }: ControlPanelProps) {
         setEditing={setEditing}
         setSection={setOverviewSection}
       />
+      <OpiSpotlight />
     </div>
   );
 }

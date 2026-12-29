@@ -142,7 +142,7 @@ export default function PlantInfo({
         }`}
         data-tour="kpi-strip"
       >
-        <div className="cp-kpi">
+        <div className="cp-kpi" data-opi="kpi-units">
           <div className="cp-kpi__head">
             <span className="cp-kpi__label">
               {t("controlPanel.dashKpiUnits")}
@@ -166,7 +166,7 @@ export default function PlantInfo({
           </div>
         </div>
 
-        <div className="cp-kpi">
+        <div className="cp-kpi" data-opi="kpi-holdup">
           <div className="cp-kpi__head">
             <span className="cp-kpi__label">
               {t("controlPanel.dashKpiHoldup")}
@@ -198,6 +198,7 @@ export default function PlantInfo({
 
         <div
           className={`cp-kpi cp-kpi--diag ${healthClass}`}
+          data-opi="kpi-diagnostics"
           role="region"
           aria-label={t("controlPanel.dashKpiHealth")}
         >
@@ -315,7 +316,7 @@ export default function PlantInfo({
           )}
         </div>
 
-        <div className="cp-kpi">
+        <div className="cp-kpi" data-opi="kpi-lines">
           <div className="cp-kpi__head">
             <span className="cp-kpi__label">
               {t("controlPanel.dashKpiLines")}

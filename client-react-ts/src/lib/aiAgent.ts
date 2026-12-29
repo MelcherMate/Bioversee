@@ -1,3 +1,4 @@
+import type { AgentUiNavigation } from "./opiNavigation";
 import { supabase } from "./supabase";
 
 /**
@@ -79,12 +80,14 @@ export class AgentRequestError extends Error {
 
 export type AgentHandlers = {
   onDelta: (text: string) => void;
-  /** The agent is reading ("read") or changing ("write") something. */
-  onTool?: (kind: "read" | "write") => void;
+  /** The agent is reading ("read"), changing ("write"), or navigating ("navigate"). */
+  onTool?: (kind: "read" | "write" | "navigate") => void;
   /** Buttons to pick from, for example unit tags. */
   onOptions?: (options: string[]) => void;
   /** A change that waits for Allow or Deny. */
   onConfirm?: (proposal: AgentProposal) => void;
+  /** Live UI navigation and spotlight highlighting. */
+  onNavigate?: (action: AgentUiNavigation) => void;
 };
 
 const ERROR_CODES: readonly string[] = [
@@ -167,6 +170,7 @@ export async function streamAgentReply(
       code?: string;
       options?: unknown;
       proposal?: AgentProposal;
+      action?: AgentUiNavigation;
     };
     try {
       event = JSON.parse(line.slice(5).trim());
@@ -175,11 +179,20 @@ export async function streamAgentReply(
     }
     if (event.type === "delta" && event.text) handlers.onDelta(event.text);
     else if (event.type === "tool") {
-      handlers.onTool?.(String(event.name).startsWith("set_") ? "write" : "read");
+      const toolName = String(event.name);
+      handlers.onTool?.(
+        toolName === "navigate_ui"
+          ? "navigate"
+          : toolName.startsWith("set_")
+            ? "write"
+            : "read"
+      );
     } else if (event.type === "options" && Array.isArray(event.options)) {
       handlers.onOptions?.(event.options.filter((o): o is string => typeof o === "string"));
     } else if (event.type === "confirm" && event.proposal) {
       handlers.onConfirm?.(event.proposal);
+    } else if (event.type === "navigate" && event.action) {
+      handlers.onNavigate?.(event.action);
     } else if (event.type === "done") finished = true;
     else if (event.type === "error") throw new AgentRequestError(asCode(event.code));
   };

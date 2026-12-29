@@ -21,6 +21,7 @@ import {
 } from "recharts";
 import { getSensorReadings } from "../../lib/actuators";
 import type { AccessibleDevice } from "../../lib/devices";
+import { subscribeOpiNavigation } from "../../lib/opiNavigation";
 import { subscribePlcLive } from "../../lib/plcLive";
 import { deviceDisplayTag } from "./dashboardMetrics";
 
@@ -79,6 +80,18 @@ export default function MultiUnitChart({
   const [seriesByDevice, setSeriesByDevice] = useState<
     Record<string, { value: number; created_at: string }[]>
   >({});
+
+  useEffect(() => {
+    return subscribeOpiNavigation((nav) => {
+      if (
+        nav.destination === "dashboard_process" &&
+        nav.channel &&
+        CHANNELS.some((c) => c.id === nav.channel)
+      ) {
+        setChannel(nav.channel);
+      }
+    });
+  }, []);
 
   const deviceKey = useMemo(
     () => devices.map((d) => d.id).join(","),
@@ -195,7 +208,10 @@ export default function MultiUnitChart({
   };
 
   return (
-    <section className="cp-panel cp-panel--telemetry">
+    <section
+      className="cp-panel cp-panel--telemetry"
+      data-opi="telemetry-chart"
+    >
       <div className="cp-panel__head">
         <div className="cp-panel__title-group">
           <h3 className="cp-panel__title">
@@ -230,6 +246,7 @@ export default function MultiUnitChart({
           <button
             type="button"
             className="cp-panel__csv"
+            data-opi="export-csv"
             disabled={chartRows.length === 0}
             title={t("controlPanel.dashExportCsv")}
             onClick={exportCsv}

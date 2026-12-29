@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AddOutline,
@@ -9,6 +9,7 @@ import {
 } from "react-ionicons";
 import QrLabelModal from "../../components/QrLabelModal";
 import type { AccessibleDevice } from "../../lib/devices";
+import { subscribeOpiNavigation } from "../../lib/opiNavigation";
 import { usePlantContext } from "../../lib/PlantContext";
 import type { QrLabelItem } from "../../lib/qrCode";
 import type { ControllerModalTab } from "./ControllerSpecModal";
@@ -32,6 +33,26 @@ export default function ControllersPanel({
   const { plants } = usePlantContext();
   const [filter, setFilter] = useState<ControllerFilter>("all");
   const [qrRow, setQrRow] = useState<PlantControllerRow | null>(null);
+
+  useEffect(() => {
+    return subscribeOpiNavigation((nav) => {
+      if (
+        nav.destination === "dashboard_controllers" ||
+        nav.destination === "qr_labels"
+      ) {
+        setFilter("all");
+      }
+      if (nav.destination === "qr_labels") {
+        const wanted = nav.controller_device_id ?? nav.device_id;
+        const hit = wanted
+          ? (rows.find((r) => r.device.id === wanted) ?? rows[0] ?? null)
+          : (rows[0] ?? null);
+        if (hit) setQrRow(hit);
+      } else {
+        setQrRow(null);
+      }
+    });
+  }, [rows]);
 
   const qrItems = useMemo<QrLabelItem[]>(() => {
     if (!qrRow) return [];
@@ -179,6 +200,7 @@ export default function ControllersPanel({
             return (
               <article
                 key={row.device.id}
+                data-plc-device={row.device.id}
                 className={`cp-ctrl-card ${
                   row.online ? "is-online" : "is-offline"
                 }`}
@@ -304,6 +326,7 @@ export default function ControllersPanel({
                     <button
                       type="button"
                       className="cp-ctrl-card__port"
+                      data-opi-plc-btn="wiring"
                       onClick={() => onConfigure(row.device, "hardware")}
                     >
                       <HardwareChipOutline
@@ -316,6 +339,7 @@ export default function ControllersPanel({
                     <button
                       type="button"
                       className="cp-ctrl-card__port"
+                      data-opi-plc-btn="service"
                       onClick={() => onConfigure(row.device, "service")}
                     >
                       <SettingsOutline
@@ -328,6 +352,7 @@ export default function ControllersPanel({
                     <button
                       type="button"
                       className="cp-ctrl-card__port"
+                      data-opi-plc-btn="qr"
                       onClick={() => setQrRow(row)}
                       title={t("plcWizard.qrLabelsHint")}
                     >
@@ -342,6 +367,7 @@ export default function ControllersPanel({
                   <button
                     type="button"
                     className="cp-ctrl-card__shell"
+                    data-opi-plc-btn="shell"
                     onClick={() => onConfigure(row.device, "terminal")}
                   >
                     <TerminalOutline

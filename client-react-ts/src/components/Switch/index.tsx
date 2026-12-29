@@ -147,6 +147,7 @@ function Switch(props: SwitchProps) {
       className={`bv-switch${props.val ? " bv-switch--on" : ""}${
         disabled ? " bv-switch--disabled" : ""
       }${interlockLabel ? " bv-switch--interlocked" : ""}`}
+      data-opi-control={props.name}
       htmlFor={`${props.deviceId}-${props.name}`}
       title={interlockLabel ?? props.title}
     >

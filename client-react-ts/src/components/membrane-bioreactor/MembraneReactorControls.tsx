@@ -142,7 +142,10 @@ export default function MembraneReactorControls({
         </section>
       ) : null}
 
-      <section className="controlPanel__section controlPanel__section--level">
+      <section
+        className="controlPanel__section controlPanel__section--level"
+        data-opi-control="water_level"
+      >
         <WaterLevelMeter
           fillUnits={level.fillUnits}
           capacityLiters={level.capacityL}

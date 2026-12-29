@@ -37,6 +37,10 @@ import {
 } from "../../lib/alarms";
 import { notifyControllerStatus } from "../../lib/notifications";
 import { emitNotificationsChanged } from "../../lib/notificationsSync";
+import {
+  subscribeOpiNavigation,
+  type OpiNavigationEvent,
+} from "../../lib/opiNavigation";
 import { DEVICES_CHANGED_EVENT, notifyDevicesChanged } from "../../lib/onboarding";
 import { isInlineFittingDevice, isInlineSensorDevice } from "../../lib/pipeFittings";
 import { listPlantConnections, type PlantConnection } from "../../lib/plantGraph";
@@ -65,6 +69,7 @@ export type DashboardSection = "process" | "controllers" | "alarms";
 type OverviewProps = {
   plant: Plant | null;
   user: AppUser;
+  active?: boolean;
   section?: DashboardSection;
   onSectionChange?: (next: DashboardSection) => void;
   onOpenBlueprint: (deviceId?: string) => void;
@@ -75,6 +80,7 @@ const POLL_MS = 5000;
 export default function Overview({
   plant,
   user,
+  active = true,
   section: controlledSection,
   onSectionChange,
   onOpenBlueprint,
@@ -120,11 +126,83 @@ export default function Overview({
   const [controllerTab, setControllerTab] =
     useState<Exclude<ControllerModalTab, "hardware">>("service");
   /** PLC setup wizard: `device: null` adds a new PLC. */
-  const [wizard, setWizard] = useState<{ device: AccessibleDevice | null } | null>(
-    null
-  );
+  const [wizard, setWizard] = useState<{
+    device: AccessibleDevice | null;
+    opiNav?: OpiNavigationEvent;
+  } | null>(null);
+  const [pendingNav, setPendingNav] = useState<OpiNavigationEvent | null>(null);
+  const activeRef = useRef(active);
+  activeRef.current = active;
 
   const closeWizard = useCallback(() => setWizard(null), []);
+
+  useEffect(() => {
+    return subscribeOpiNavigation((nav) => {
+      setPendingNav(nav);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!pendingNav || !plant) return;
+    if (pendingNav.plant_id && pendingNav.plant_id !== plant.id) return;
+
+    const needsDevices =
+      pendingNav.destination === "plc_wizard" ||
+      pendingNav.destination === "plc_service" ||
+      pendingNav.destination === "plc_terminal" ||
+      pendingNav.destination === "unit_settings";
+    if (needsDevices && loading && devices.length === 0) return;
+
+    const nav = pendingNav;
+    setPendingNav(null);
+
+    // Clear conflicting Overview modals before opening the requested surface.
+    setShareOpen(false);
+    setSettingsDevice(null);
+    setControllerDevice(null);
+    if (nav.destination !== "plc_wizard") {
+      setWizard(null);
+    }
+
+    if (nav.destination === "plant_team") {
+      setShareOpen(true);
+      return;
+    }
+
+    if (nav.destination === "unit_settings" && activeRef.current) {
+      const dev = nav.device_id
+        ? (devices.find((d) => d.id === nav.device_id) ?? null)
+        : (devices[0] ?? null);
+      if (dev) setSettingsDevice(dev);
+      return;
+    }
+
+    if (nav.destination === "plc_wizard") {
+      const ctrlId = nav.controller_device_id;
+      const ctrlDev =
+        ctrlId != null
+          ? (devices.find((d) => d.id === ctrlId) ?? null)
+          : null;
+      setWizard({ device: ctrlDev, opiNav: nav });
+      return;
+    }
+
+    if (
+      nav.destination === "plc_service" ||
+      nav.destination === "plc_terminal"
+    ) {
+      const ctrlId = nav.controller_device_id ?? nav.device_id;
+      const ctrlDev = ctrlId
+        ? (devices.find((d) => d.id === ctrlId) ?? null)
+        : null;
+      if (ctrlDev) {
+        setControllerTab(
+          nav.destination === "plc_terminal" ? "terminal" : "service",
+        );
+        setControllerDevice(ctrlDev);
+      }
+    }
+  }, [pendingNav, plant, loading, devices]);
 
   const load = useCallback(async () => {
     if (!plantId || !plant) {
@@ -603,7 +681,10 @@ export default function Overview({
                   refreshTick={refreshTick}
                 />
 
-                <section className="cp-panel cp-panel--streams">
+                <section
+                  className="cp-panel cp-panel--streams"
+                  data-opi="flow-streams"
+                >
                   <div className="cp-panel__head">
                     <div className="cp-panel__title-group">
                       <h3 className="cp-panel__title">
@@ -755,6 +836,7 @@ export default function Overview({
       <PlcWizard
         open={wizard !== null}
         device={wizard?.device ?? null}
+        opiNav={wizard?.opiNav ?? null}
         plant={plant}
         plantDevices={devices}
         credentials={credentials}

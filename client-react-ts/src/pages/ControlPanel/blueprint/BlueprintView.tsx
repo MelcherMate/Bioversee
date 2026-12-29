@@ -78,6 +78,7 @@ import {
   DEVICES_CHANGED_EVENT,
   notifyDevicesChanged,
 } from "../../../lib/onboarding";
+import { subscribeOpiNavigation } from "../../../lib/opiNavigation";
 import {
   defaultPipeFittingConfig,
   defaultPipeSensorConfig,
@@ -483,6 +484,7 @@ const DOCK_CLOSE_MS = 600;
 type BlueprintInnerProps = {
   plantId: string;
   user: AppUser;
+  active?: boolean;
   editing: boolean;
   focusDeviceId?: string | null;
   onFocusConsumed?: () => void;
@@ -491,6 +493,7 @@ type BlueprintInnerProps = {
 function BlueprintInner({
   plantId,
   user,
+  active = true,
   editing,
   focusDeviceId,
   onFocusConsumed,
@@ -941,6 +944,56 @@ function BlueprintInner({
     }, 80);
     onFocusConsumed?.();
   }, [focusDeviceId, nodes, onFocusConsumed]);
+
+  const activeTabRef = useRef(active);
+  activeTabRef.current = active;
+
+  useEffect(() => {
+    return subscribeOpiNavigation((nav) => {
+      if (nav.plant_id && nav.plant_id !== plantId) return;
+
+      if (
+        nav.destination === "unit_controls" ||
+        nav.destination === "unit_charts"
+      ) {
+        const targetId =
+          nav.device_id ??
+          nodesRef.current.find(
+            (n) => n.type === "reactor" || n.type === "membraneReactor",
+          )?.id ??
+          null;
+        if (!targetId) return;
+        setSettingsDevice(null);
+        setTagDevice(null);
+        setContextMenu(null);
+        setSelectedId(targetId);
+        setSelectedIds([targetId]);
+        setSelectedPipeId(null);
+        setDockedId(targetId);
+        window.setTimeout(() => {
+          void fitViewRef.current({
+            nodes: [{ id: targetId }],
+            padding: 0.45,
+            maxZoom: 0.85,
+            duration: 450,
+          });
+        }, 120);
+        return;
+      }
+
+      if (nav.destination === "unit_settings" && activeTabRef.current) {
+        const dev = nav.device_id
+          ? (nodesRef.current.find((n) => n.id === nav.device_id)?.data
+              .device ?? null)
+          : (nodesRef.current[0]?.data.device ?? null);
+        if (dev) {
+          setContextMenu(null);
+          setTagDevice(null);
+          setSettingsDevice(dev);
+        }
+      }
+    });
+  }, [plantId]);
 
   // Keep painted-only dragHandle in sync (HMR / older in-memory nodes).
   const expectedNodeDragHandle = (n: Node<BlueprintNodeData>) =>
@@ -3187,6 +3240,7 @@ function BlueprintInner({
 type BlueprintViewProps = {
   plantId: string | null;
   user: AppUser;
+  active?: boolean;
   /** Moving, wiring and adding units is edit-mode only; operating is always allowed. */
   editing: boolean;
   focusDeviceId?: string | null;
@@ -3196,6 +3250,7 @@ type BlueprintViewProps = {
 export default function BlueprintView({
   plantId,
   user,
+  active = true,
   editing,
   focusDeviceId,
   onFocusConsumed,
@@ -3213,6 +3268,7 @@ export default function BlueprintView({
       <BlueprintInner
         plantId={plantId}
         user={user}
+        active={active}
         editing={editing}
         focusDeviceId={focusDeviceId}
         onFocusConsumed={onFocusConsumed}

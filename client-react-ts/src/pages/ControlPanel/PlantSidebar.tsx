@@ -247,6 +247,7 @@ export default function PlantSidebar({
   return (
     <aside
       className={`cp-plants${collapsed ? " is-collapsed" : ""}`}
+      data-opi="plants-sidebar"
       role="navigation"
       aria-label={t("controlPanel.plants")}
     >
@@ -361,6 +362,7 @@ export default function PlantSidebar({
                       aria-selected={active}
                       aria-label={plant.name}
                       title={plant.name}
+                      data-plant-id={plant.id}
                       data-tour={active ? "active-plant-item" : undefined}
                       className={`cp-plants__item ${active ? "is-active" : ""}`}
                       onClick={() => onSelect(plant.id)}

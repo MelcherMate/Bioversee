@@ -37,6 +37,7 @@ import {
 import { listMyNotifications, unreadCount } from "../../lib/notifications";
 import { subscribeMyNotifications } from "../../lib/notificationsSync";
 import { subscribeMyDevices } from "../../lib/devicesSync";
+import { subscribeOpiNavigation } from "../../lib/opiNavigation";
 import { useOptionalPlantContext } from "../../lib/PlantContext";
 import { pathForDeviceType, deviceTypeFromPath, fallbackPathAfterLostDevice, APP_HOME_PATH, leavePlant } from "../../lib/sharing";
 import {
@@ -202,6 +203,24 @@ const Navbar = ({ user }: NavbarProps) => {
     setSettingsDevice(null);
     setSettingsAnchor(null);
   }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    return subscribeOpiNavigation((nav) => {
+      setShowAccount(false);
+      setConfirmDeleteAccount(false);
+      setShowAddDevice(false);
+      setShowNotifications(false);
+      setShowAppSettings(false);
+      setContextMenu(null);
+      if (nav.destination === "app_settings") {
+        setShowAppSettings(true);
+      } else if (nav.destination === "notifications") {
+        setShowNotifications(true);
+      } else if (nav.destination === "account_menu") {
+        setShowAccount(true);
+      }
+    });
+  }, []);
 
   const closeOverlays = () => {
     setShowAccount(false);
@@ -533,6 +552,7 @@ const Navbar = ({ user }: NavbarProps) => {
           <div className="topbar__settings-wrap">
             <button
               type="button"
+              data-opi="nav-settings-btn"
               className={`topbar__icon-btn ${showAppSettings ? "is-active" : ""}`}
               aria-label={t("nav.settings")}
               aria-expanded={showAppSettings}
@@ -589,6 +609,7 @@ const Navbar = ({ user }: NavbarProps) => {
           <div className="topbar__notif-wrap">
             <button
               type="button"
+              data-opi="nav-notifications-btn"
               className={`topbar__icon-btn ${showNotifications ? "is-active" : ""}`}
               aria-label={
                 unread > 0
@@ -627,6 +648,7 @@ const Navbar = ({ user }: NavbarProps) => {
           <div className="topbar__account" ref={accountRef}>
             <button
               type="button"
+              data-opi="nav-account-btn"
               className="topbar__avatar-btn"
               aria-label={t("nav.accountMenu")}
               onClick={() => {

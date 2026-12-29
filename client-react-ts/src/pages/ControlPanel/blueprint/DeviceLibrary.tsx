@@ -20,6 +20,7 @@ import {
   type MembraneArchitecture,
 } from "../../../lib/membraneReactorConfig";
 import { DEVICE_TYPE_META } from "../../../lib/deviceIcons";
+import { subscribeOpiNavigation } from "../../../lib/opiNavigation";
 import {
   PIPE_FITTING_TILES,
   PROCESS_EQUIPMENT_TILES,
@@ -158,6 +159,22 @@ function DeviceLibrary({
   useEffect(() => {
     saveWindowState(win);
   }, [win]);
+
+  useEffect(() => {
+    return subscribeOpiNavigation((nav) => {
+      if (nav.destination !== "plant_view") return;
+      if (
+        nav.target === "device_library" ||
+        nav.target?.startsWith("library_")
+      ) {
+        setWin((prev) => (prev.collapsed ? { ...prev, collapsed: false } : prev));
+        if (nav.target === "library_reactors") setCategory("reactors");
+        else if (nav.target === "library_equipment") setCategory("equipment");
+        else if (nav.target === "library_piping") setCategory("piping");
+        else if (nav.target === "library_sensors") setCategory("sensors");
+      }
+    });
+  }, []);
 
   const interactive = open && !win.collapsed;
   const isSideLayout = win.dock === "left" || win.dock === "right";

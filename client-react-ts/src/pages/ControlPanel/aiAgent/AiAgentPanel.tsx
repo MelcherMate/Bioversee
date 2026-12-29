@@ -18,6 +18,11 @@ import {
 } from "../../../lib/aiAgent";
 import { PLANT_ALARM_RULES_CHANGED_EVENT, sendQueuedAlarms } from "../../../lib/alarms";
 import { readTransferLevel, runShellCommand, runTransfer } from "../../../lib/aiAgentActions";
+import {
+  dispatchOpiNavigation,
+  isModalDestination,
+  type AgentUiNavigation,
+} from "../../../lib/opiNavigation";
 import AiAgentIcon from "./AiAgentIcon";
 import "./AiAgentPanel.css";
 
@@ -33,11 +38,13 @@ type Message = {
   /** The answer is still coming in. */
   pending?: boolean;
   /** What the agent is doing while the answer has not started. */
-  status?: "read" | "write" | null;
+  status?: "read" | "write" | "navigate" | null;
   /** Buttons the agent offers (unit tags and the like). */
   options?: string[];
   /** A change the agent proposes, waiting for Allow or Deny. */
   proposal?: { data: AgentProposal; state: ProposalState };
+  /** UI navigation(s) Opi performed during this turn, replayable from the chat. */
+  navigations?: AgentUiNavigation[];
 };
 
 /** Five lines (14px text, 1.45 line height) plus the input's 7px padding above and below. */
@@ -159,6 +166,18 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
     return uom ? `${value} ${uom}` : String(value);
   };
 
+  const performNavigation = (action: AgentUiNavigation) => {
+    // On narrow screens Opi lies over the dashboard; close the drawer when spotlighting
+    // an inline surface behind it so the user sees the highlighted area right away.
+    if (
+      typeof window !== "undefined" &&
+      window.innerWidth <= 1060 &&
+      !isModalDestination(action.destination)
+    ) {
+      onClose();
+    }
+    dispatchOpiNavigation(action);
+  };
   const sendText = async (raw: string) => {
     const text = raw.trim();
     if (!text || busy || approving) return;
@@ -206,6 +225,15 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
             received = true;
             patch((m) => ({ ...m, proposal: { data, state: "pending" }, status: null }));
           },
+          onNavigate: (action) => {
+            received = true;
+            patch((m) => ({
+              ...m,
+              navigations: [...(m.navigations ?? []), action],
+              status: null,
+            }));
+            performNavigation(action);
+          },
         },
         abort.signal
       );
@@ -217,7 +245,7 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
       setMessages((list) => {
         const reply = list.find((m) => m.id === replyId);
         const kept =
-          reply?.text || reply?.options || reply?.proposal
+          reply?.text || reply?.options || reply?.proposal || reply?.navigations?.length
             ? list.map((m) => (m.id === replyId ? { ...m, pending: false, status: null } : m))
             : list.filter((m) => m.id !== replyId);
         return [...kept, { id: nextId.current++, role: "error", text: message }];
@@ -348,14 +376,21 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
   };
 
   const bubble = (message: Message, isLast: boolean) => {
-    const waiting = message.pending && !message.text && !message.options && !message.proposal;
+    const waiting =
+      message.pending &&
+      !message.text &&
+      !message.options &&
+      !message.proposal &&
+      !message.navigations?.length;
     const body = waiting
       ? t(
-          message.status === "write"
-            ? "aiAgent.statusWrite"
-            : message.status === "read"
-              ? "aiAgent.statusRead"
-              : "aiAgent.statusThinking"
+          message.status === "navigate"
+            ? "aiAgent.statusNavigate"
+            : message.status === "write"
+              ? "aiAgent.statusWrite"
+              : message.status === "read"
+                ? "aiAgent.statusRead"
+                : "aiAgent.statusThinking"
         )
       : message.text;
     const asUser = message.role === "user";
@@ -424,6 +459,25 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
             ) : (
               <div className="cp-ai__proposal-state">{t(`aiAgent.proposal.${proposal.state}`)}</div>
             )}
+          </div>
+        ) : null}
+        {message.navigations?.length ? (
+          <div className="cp-ai__nav-chips">
+            {message.navigations.map((nav, index) => (
+              <button
+                key={`${nav.destination}-${index}`}
+                type="button"
+                className="cp-ai__nav-chip"
+                onClick={() => performNavigation(nav)}
+              >
+                <span className="cp-ai__nav-chip-arrow" aria-hidden="true">
+                  ↗
+                </span>
+                <span>
+                  {nav.label || t("aiAgent.showHighlight")}
+                </span>
+              </button>
+            ))}
           </div>
         ) : null}
         {showOptions ? (

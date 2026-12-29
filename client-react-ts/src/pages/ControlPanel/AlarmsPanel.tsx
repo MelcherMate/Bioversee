@@ -838,7 +838,7 @@ export default function AlarmsPanel({
           </div>
 
           {isAdmin ? (
-            <div className="cp-alarms__actions">
+            <div className="cp-alarms__actions" data-opi="alarms-save-actions">
               {savedNotice ? (
                 <span className="cp-alarms__saved">
                   <span className="cp-alarms__icon" aria-hidden>
@@ -915,7 +915,11 @@ export default function AlarmsPanel({
             );
 
             return (
-              <div key={channel} className="cp-alarms__param-row">
+              <div
+                key={channel}
+                className="cp-alarms__param-row"
+                data-alarm-channel={channel}
+              >
                 <div className="cp-alarms__param-info">
                   <span className="cp-alarms__rule-name">{paramLabel}</span>
                   <span className="cp-alarms__scale-note">
@@ -1049,7 +1053,7 @@ export default function AlarmsPanel({
       </form>
 
       <div className="cp-alarms__side" data-tour="alarms-routing">
-        <section className="cp-panel">
+        <section className="cp-panel" data-opi="alarms-webhooks">
           <div className="cp-panel__head">
             <div className="cp-panel__title-group">
               <h3 className="cp-panel__title">{t("alarms.webhooks")}</h3>
@@ -1204,7 +1208,7 @@ export default function AlarmsPanel({
           )}
         </section>
 
-        <section className="cp-panel">
+        <section className="cp-panel" data-opi="alarms-recipients">
           <div className="cp-panel__head">
             <div className="cp-panel__title-group">
               <h3 className="cp-panel__title">{t("alarms.recipients")}</h3>

@@ -253,7 +253,11 @@ export function SignalList({
         const allOn = main.length > 0 && onCount === main.length;
         const showName = first.deviceName && first.deviceName !== first.tag;
         return (
-          <section key={first.deviceId} className="wire-group">
+          <section
+            key={first.deviceId}
+            className="wire-group"
+            data-wire-group={first.deviceId}
+          >
             <header className="wire-group__head">
               <span className="wire-mono wire-group__tag">{first.tag}</span>
               {showName ? (
@@ -301,6 +305,8 @@ export function SignalList({
                   <div
                     key={s.id}
                     id={`wire-sig-${s.id}`}
+                    data-wire-sig={s.id}
+                    data-wire-sig-key={s.key}
                     role="switch"
                     aria-checked={on}
                     aria-disabled={disabled || undefined}

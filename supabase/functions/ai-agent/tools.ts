@@ -24,8 +24,13 @@ export interface AgentDb {
   rpc(fn: string, args?: Json): PromiseLike<QueryResult>;
 }
 
-/** What the agent shows the user besides text: buttons to pick from, or a change to allow or deny. */
-export type UiEvent = { type: "options"; options: string[] } | { type: "confirm"; proposal: Proposal };
+import type { UiNavigation } from "./navigate.ts";
+
+/** What the agent shows the user besides text: buttons to pick from, a change to allow or deny, or live UI navigation & spotlighting. */
+export type UiEvent =
+  | { type: "options"; options: string[] }
+  | { type: "confirm"; proposal: Proposal }
+  | { type: "navigate"; action: UiNavigation };
 
 /** A change the agent proposes. Nothing is written until the user presses Allow. */
 export type ProposalTool =
@@ -376,11 +381,22 @@ async function listDevices(args: Json, ctx: ToolContext): Promise<unknown> {
     units: devices.map((d) => {
       const config = asObject(d.config);
       const controller = asObject(config.controller);
+      const bio = asObject(config.bioreactor);
+      const rawPorts = Array.isArray(bio.ports)
+        ? bio.ports
+        : Array.isArray(config.ports)
+          ? config.ports
+          : [];
+      const portSensors = rawPorts
+        .map((p) => (typeof p === "string" ? p : text(asObject(p).kind)))
+        .filter((k) => Boolean(k) && k !== "dose");
       return {
         id: d.id,
         name: d.name,
         type: d.type,
         kind: text(config.kind) || undefined,
+        sensor_kind: text(config.sensorKind) || undefined,
+        sensors: portSensors.length ? portSensors : undefined,
         tag: tagOf(config) || undefined,
         plant_id: d.plant_id,
         my_role: roles.get(text(d.id)) ?? "viewer",

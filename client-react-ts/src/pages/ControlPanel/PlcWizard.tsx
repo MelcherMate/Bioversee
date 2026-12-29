@@ -105,6 +105,11 @@ import {
   type WiringSetupData,
 } from "../../lib/plcWiringPlan";
 import QrLabelModal from "../../components/QrLabelModal";
+import {
+  candidateSignalKeys,
+  setOpiSpotlight,
+  type OpiNavigationEvent,
+} from "../../lib/opiNavigation";
 import type { QrLabelItem } from "../../lib/qrCode";
 import "./ControllerSpecModal.css";
 import { ONLINE_MS } from "./dashboardMetrics";
@@ -127,6 +132,8 @@ type PlcWizardProps = {
   open: boolean;
   /** The controller's device, or null to add a new PLC (paired during install). */
   device: AccessibleDevice | null;
+  /** Optional navigation & highlight instruction from Opi. */
+  opiNav?: OpiNavigationEvent | null;
   plant: Plant;
   /** Every device in the plant, pipe fittings included (they carry signals). */
   plantDevices: AccessibleDevice[];
@@ -136,6 +143,45 @@ type PlcWizardProps = {
   onClose: () => void;
   onSaved: () => void | Promise<void>;
 };
+
+function matchWizardSignal(
+  signals: PlanSignal[],
+  deviceId: string | null,
+  rawSignal: string | null,
+): PlanSignal | null {
+  const scoped = deviceId
+    ? signals.filter((s) => s.deviceId === deviceId)
+    : signals;
+  if (!rawSignal) {
+    return deviceId && scoped.length === 1 ? (scoped[0] ?? null) : null;
+  }
+  const candidates = candidateSignalKeys(rawSignal).map((k) =>
+    k.toLowerCase().replace(/[\s\-_]+/g, ""),
+  );
+  const norm = (v: string) => v.toLowerCase().replace(/[\s\-_]+/g, "");
+  const searchIn = (pool: PlanSignal[]): PlanSignal | null => {
+    for (const c of candidates) {
+      const exact = pool.find(
+        (s) =>
+          norm(s.key) === c ||
+          norm(s.agentName) === c ||
+          norm(s.id) === c,
+      );
+      if (exact) return exact;
+    }
+    for (const c of candidates) {
+      if (c.length < 2) continue;
+      const partial = pool.find(
+        (s) =>
+          norm(s.key).startsWith(c) ||
+          norm(s.agentName).includes(c),
+      );
+      if (partial) return partial;
+    }
+    return null;
+  };
+  return searchIn(scoped) ?? (deviceId ? searchIn(signals) : null);
+}
 
 /** Where the controller downloads the installer (never a dev / preview host). */
 function publicSetupOrigin(): string {
@@ -221,6 +267,7 @@ function sortSetups(list: WiringSetup[]): WiringSetup[] {
 export default function PlcWizard({
   open,
   device,
+  opiNav = null,
   plant,
   plantDevices,
   credentials,
@@ -785,6 +832,70 @@ export default function PlcWizard({
       added.disconnect();
     };
   }, [open, step]);
+
+  const handledOpiSeqRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!open || !opiNav || opiNav.destination !== "plc_wizard") return;
+    const wantedStep: Step =
+      opiNav.wizard_step === "controller"
+        ? 1
+        : opiNav.wizard_step === "install"
+          ? 3
+          : opiNav.wizard_step === "send"
+            ? 4
+            : 2;
+
+    if (!device && opiNav.device_id) {
+      const candidate = plantDevices.find((d) => d.id === opiNav.device_id);
+      if (candidate && !isInlineFittingDevice(candidate)) {
+        setConnectedId((prev) => prev ?? candidate.id);
+      }
+    }
+
+    setPicking(null);
+    setStep(wantedStep);
+    setMaxStep((prev) => (wantedStep > prev ? wantedStep : prev));
+
+    if (wantedStep === 2 && (opiNav.signal || opiNav.device_id)) {
+      if (signals.length === 0) return;
+      if (handledOpiSeqRef.current === opiNav.seq) return;
+      handledOpiSeqRef.current = opiNav.seq;
+
+      const matched = matchWizardSignal(
+        signals,
+        opiNav.device_id ?? null,
+        opiNav.signal ?? null,
+      );
+      if (matched) {
+        // Ensure the signal's unit isn't disabled when spotlighting a non-primary unit's sensor.
+        setData((prev) =>
+          prev.disabled.includes(matched.id)
+            ? {
+                ...prev,
+                disabled: prev.disabled.filter((id) => id !== matched.id),
+              }
+            : prev,
+        );
+        setHighlight(matched.id);
+        setOpiSpotlight({
+          selectors: [`[data-wire-sig="${matched.id}"]`],
+          fallbackSelectors: [
+            `[data-wire-group="${matched.deviceId}"]`,
+            '[data-opi="plc-signals"]',
+            ".plc-wiz",
+          ],
+          label: opiNav.label || describe(matched.id),
+          pad: 5,
+          radius: 12,
+          delayMs: 140,
+        });
+      }
+      return;
+    }
+
+    handledOpiSeqRef.current = opiNav.seq;
+  }, [open, opiNav, device, plantDevices, signals, describe]);
 
   if (!open) return null;
 
@@ -1517,7 +1628,7 @@ export default function PlcWizard({
       : t("plcWizard.unitHint");
 
   const unitsCard = (
-    <section className="plc-wiz__card plc-wiz__units">
+    <section className="plc-wiz__card plc-wiz__units" data-opi="plc-units">
       <div className="ctrl-modal__field">
         <span className="ctrl-modal__label" id="plc-wiz-unit-label">
           {t("plcWizard.unitLabel")}
@@ -1576,6 +1687,7 @@ export default function PlcWizard({
             {unitRows.map((row) => (
               <li
                 key={row.id}
+                data-plc-unit={row.id}
                 className={`plc-wiz__unit-row${row.connected ? " is-connected" : ""}`}
               >
                 <span className="wire-mono plc-wiz__unit-tag">{row.tag}</span>
@@ -1635,7 +1747,7 @@ export default function PlcWizard({
       {!canEdit ? (
         <p className="plc-wiz__callout">{t("plcWizard.readOnly")}</p>
       ) : null}
-      <section className="plc-wiz__card plc-wiz__id-card">
+      <section className="plc-wiz__card plc-wiz__id-card" data-opi="plc-tag">
         <TagBuilder
           idPrefix="plc-wiz-tag"
           value={idTag}
@@ -1663,7 +1775,7 @@ export default function PlcWizard({
 
       {unitsCard}
 
-      <section className="plc-wiz__card">
+      <section className="plc-wiz__card" data-opi="plc-platform">
         <p className="ctrl-modal__label">
           {t("controllerPanel.platformLabel")}
         </p>
@@ -1675,7 +1787,7 @@ export default function PlcWizard({
         />
       </section>
 
-      <section className="plc-wiz__card">
+      <section className="plc-wiz__card" data-opi="plc-modules">
         <p className="ctrl-modal__label">{t("controllerPanel.modulesLabel")}</p>
         {platformMeta.family === "revpi" ? (
           <ModuleSteppers
@@ -1696,7 +1808,10 @@ export default function PlcWizard({
         )}
       </section>
 
-      <details className="plc-wiz__card plc-wiz__advanced">
+      <details
+        className="plc-wiz__card plc-wiz__advanced"
+        data-opi="plc-advanced"
+      >
         <summary>{t("plcWizard.advanced")}</summary>
         <div className="ctrl-modal__row2">
           <label className="ctrl-modal__field">
@@ -1823,7 +1938,7 @@ export default function PlcWizard({
   ) : null;
 
   const setupsBar = (
-    <div className="plc-wiz__setups">
+    <div className="plc-wiz__setups" data-opi="plc-setups">
       <label className="plc-wiz__setup-field">
         <span className="ctrl-modal__label">{t("plcWizard.setup")}</span>
         <select
@@ -1996,7 +2111,10 @@ export default function PlcWizard({
       {syncBar}
       {setupsBar}
       <div className="plc-wiz__split">
-        <div className="plc-wiz__pane plc-wiz__pane--signals">
+        <div
+          className="plc-wiz__pane plc-wiz__pane--signals"
+          data-opi="plc-signals"
+        >
           <div className="plc-wiz__pane-head">
             <strong>{t("plcWizard.signals")}</strong>
             <div className="plc-wiz__pills">
@@ -2056,9 +2174,16 @@ export default function PlcWizard({
           />
         </div>
 
-        <div className="plc-wiz__pane plc-wiz__pane--board">
+        <div
+          className="plc-wiz__pane plc-wiz__pane--board"
+          data-opi="plc-board"
+        >
           {issues.length > 0 ? (
-            <section className="plc-wiz__issues is-bad" aria-live="polite">
+            <section
+              className="plc-wiz__issues is-bad"
+              data-opi="plc-conflicts"
+              aria-live="polite"
+            >
               <strong>
                 {t("plcWizard.conflicts", { count: issues.length })}
               </strong>
@@ -2128,7 +2253,7 @@ export default function PlcWizard({
             }}
           />
 
-          <details className="plc-wiz__parts">
+          <details className="plc-wiz__parts" data-opi="plc-parts">
             <summary>{t("wiring.parts")}</summary>
             <ul>
               {plan.parts.map((part) => (
@@ -2241,7 +2366,10 @@ export default function PlcWizard({
           </ol>
         </section>
 
-        <section className="plc-wiz__card plc-wiz__cmd-card">
+        <section
+          className="plc-wiz__card plc-wiz__cmd-card"
+          data-opi="plc-install-cmd"
+        >
           <span className="ctrl-modal__label">
             {t("plcWizard.commandLabel")}
           </span>
@@ -2291,7 +2419,7 @@ export default function PlcWizard({
           </div>
         </section>
 
-        <section className="plc-wiz__card">
+        <section className="plc-wiz__card" data-opi="plc-install-status">
           <ol className="plc-wiz__timeline">
             {timeline.map((item) => (
               <li key={item.key} className={`is-${item.state}`}>
@@ -2339,7 +2467,10 @@ export default function PlcWizard({
     </div>
   ) : (
     <div className="plc-wiz__body plc-wiz__body--send">
-      <section className="plc-wiz__card plc-wiz__send">
+      <section
+        className="plc-wiz__card plc-wiz__send"
+        data-opi="plc-send-card"
+      >
         <div className="plc-wiz__send-head">
           <h3 className="plc-wiz__h3">
             {t("plcWizard.sendTitle", { plc: plcId })}
@@ -2416,7 +2547,7 @@ export default function PlcWizard({
       </section>
 
       {cloud ? (
-        <section className="plc-wiz__card">
+        <section className="plc-wiz__card" data-opi="plc-loop-check">
           <div className="plc-wiz__send-head">
             <h3 className="plc-wiz__h3">{t("wiring.loopCheck")}</h3>
             <span className={`wire-tag${reportOnline ? "" : " wire-tag--add"}`}>
@@ -2457,7 +2588,7 @@ export default function PlcWizard({
                   const st = report?.channels[row.signal.symbol];
                   const isOutput = row.cls === "do" || row.cls === "ao";
                   return (
-                    <tr key={row.signal.id}>
+                    <tr key={row.signal.id} data-loop-signal={row.signal.id}>
                       <td className="wire-mono">{row.terminal}</td>
                       <td className="wire-mono">{row.signal.tag}</td>
                       <td>{t(row.signal.labelKey, row.signal.labelParams)}</td>
@@ -2712,6 +2843,7 @@ export default function PlcWizard({
               <button
                 type="button"
                 className="plc-wiz__btn plc-wiz__btn--guide"
+                data-opi="plc-pdf-guide"
                 disabled={guideBusy}
                 title={t("plcWizard.downloadGuideHint")}
                 onClick={() => void downloadGuidePdf()}
@@ -2742,6 +2874,7 @@ export default function PlcWizard({
                 <button
                   type="button"
                   className="plc-wiz__btn"
+                  data-opi="plc-qr-labels"
                   title={t("plcWizard.qrLabelsHint")}
                   onClick={() => setQrModalOpen(true)}
                 >
@@ -2751,6 +2884,7 @@ export default function PlcWizard({
               <button
                 type="button"
                 className="plc-wiz__btn"
+                data-opi="plc-print-sheet"
                 onClick={printSheet}
               >
                 {t("plcWizard.print")}

@@ -439,6 +439,7 @@ function Knob(props: KnobProps) {
       className={`bv-knob${disabled ? " bv-knob--disabled" : ""}${
         dragging ? " is-dragging" : ""
       }${live ? " is-live" : ""}${freeSpin ? " bv-knob--free" : " bv-knob--stepped"}`}
+      data-opi-control={props.name}
       title={props.title}
       style={
         {

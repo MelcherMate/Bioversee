@@ -48,6 +48,7 @@ function AppSettingsPanel({ open, onClose }: AppSettingsPanelProps) {
   return (
     <div
       className="app-settings bv-popover"
+      data-opi="app-settings"
       ref={fitRef}
       role="dialog"
       aria-label={t("nav.settings")}
@@ -67,7 +68,7 @@ function AppSettingsPanel({ open, onClose }: AppSettingsPanelProps) {
         </button>
       </div>
 
-      <section className="app-settings__section">
+      <section className="app-settings__section" data-opi="app-settings-theme">
         <p className="app-settings__label">{t("appearance.theme")}</p>
         <SegmentedControl
           aria-label={t("appearance.theme")}
@@ -92,7 +93,7 @@ function AppSettingsPanel({ open, onClose }: AppSettingsPanelProps) {
         />
       </section>
 
-      <section className="app-settings__section">
+      <section className="app-settings__section" data-opi="app-settings-accent">
         <p className="app-settings__label">{t("appearance.accent")}</p>
         <div
           className="app-settings__swatches"
@@ -125,7 +126,7 @@ function AppSettingsPanel({ open, onClose }: AppSettingsPanelProps) {
         </div>
       </section>
 
-      <section className="app-settings__section">
+      <section className="app-settings__section" data-opi="app-settings-language">
         <p className="app-settings__label">{t("appearance.language")}</p>
         <SegmentedControl
           aria-label={t("appearance.language")}

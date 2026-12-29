@@ -5,13 +5,15 @@
 //   { type: "tool", name }    the agent is reading or changing something
 //   { type: "options", options }   buttons for the user to pick from
 //   { type: "confirm", proposal }   a change waiting for Allow or Deny
+//   { type: "navigate", action }   open a view/popup/tab and spotlight a UI area
 //   { type: "done" }          finished
 //   { type: "error", code }   "unavailable" | "busy" | "failed"
+import { NAVIGATE_TOOL_NAMES, NAVIGATE_TOOLS, runNavigateTool } from "./navigate.ts";
 import { systemPrompt, type Screen } from "./prompt.ts";
 import { applyPlantProposal, isPlantProposal, PLANT_TOOL_NAMES, PLANT_TOOLS, runPlantTool } from "./plant.ts";
 import { applyProposal, runTool, TOOLS, type AgentDb, type Json, type ToolContext } from "./tools.ts";
 
-const ALL_TOOLS = [...TOOLS, ...PLANT_TOOLS];
+const ALL_TOOLS = [...TOOLS, ...PLANT_TOOLS, ...NAVIGATE_TOOLS];
 
 export type { AgentDb } from "./tools.ts";
 
@@ -273,10 +275,15 @@ export async function handleChat(req: Request, deps: AgentDeps, cors: Record<str
           });
           for (const call of turn.toolCalls) {
             send({ type: "tool", name: call.name });
+            const runner = NAVIGATE_TOOL_NAMES.has(call.name)
+              ? runNavigateTool
+              : PLANT_TOOL_NAMES.has(call.name)
+                ? runPlantTool
+                : runTool;
             const result =
               ++toolCallsUsed > MAX_TOOL_CALLS
                 ? { error: "Too many tool calls for one question. Answer with what you have." }
-                : await (PLANT_TOOL_NAMES.has(call.name) ? runPlantTool : runTool)(call.name, parseArguments(call.arguments), toolContext);
+                : await runner(call.name, parseArguments(call.arguments), toolContext);
             messages.push({
               role: "tool",
               tool_call_id: call.id,

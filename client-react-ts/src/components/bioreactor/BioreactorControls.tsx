@@ -147,7 +147,10 @@ export default function BioreactorControls({
           </div>
         </section>
       ) : null}
-      <section className="controlPanel__section controlPanel__section--level">
+      <section
+        className="controlPanel__section controlPanel__section--level"
+        data-opi-control="water_level"
+      >
         <WaterLevelMeter {...level} />
       </section>
     </div>

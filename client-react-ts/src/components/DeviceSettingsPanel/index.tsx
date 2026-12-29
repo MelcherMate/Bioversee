@@ -512,6 +512,7 @@ function DeviceSettingsPanel({
         <button
           type="button"
           className="device-settings__cancel"
+          data-opi="unit-settings-qr"
           disabled={busy}
           onClick={() => setQrOpen(true)}
           style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
@@ -587,7 +588,10 @@ function DeviceSettingsPanel({
             className={`device-settings__body${isReactor ? "" : " device-settings__body--single"}`}
           >
             <div className="device-settings__col">
-              <section className="device-settings__section">
+              <section
+                className="device-settings__section"
+                data-opi="unit-settings-tag"
+              >
                 <div className="device-settings__tag-top">
                   <div className="device-settings__tag-top-left">
                     <p className="device-settings__label">
@@ -766,7 +770,10 @@ function DeviceSettingsPanel({
               </section>
 
               {isInlineSensor ? (
-                <section className="device-settings__section">
+                <section
+                  className="device-settings__section"
+                  data-opi="unit-settings-sensor"
+                >
                   <p className="device-settings__label">
                     {t("piping.sensorsSection")}
                   </p>
@@ -822,7 +829,10 @@ function DeviceSettingsPanel({
               ) : null}
 
               {isBioreactor ? (
-                <section className="device-settings__section">
+                <section
+                  className="device-settings__section"
+                  data-opi="unit-settings-shape"
+                >
                   <p className="device-settings__label">
                     {t("vesselShape.title")}
                   </p>
@@ -849,7 +859,10 @@ function DeviceSettingsPanel({
 
               {isMembraneReactor ? (
                 <>
-                  <section className="device-settings__section">
+                  <section
+                    className="device-settings__section"
+                    data-opi="unit-settings-shape"
+                  >
                     <p className="device-settings__label">
                       {t("pmr.architectureTitle")}
                     </p>
@@ -933,7 +946,10 @@ function DeviceSettingsPanel({
 
               {isReactor ? (
                 <>
-                  <section className="device-settings__section device-settings__equip-section">
+                  <section
+                    className="device-settings__section device-settings__equip-section"
+                    data-opi="unit-settings-equipment"
+                  >
                     <p className="device-settings__label">
                       {t("equipment.title")}
                     </p>
@@ -958,7 +974,10 @@ function DeviceSettingsPanel({
                   </section>
 
                   {isBioreactor ? (
-                    <section className="device-settings__section">
+                    <section
+                      className="device-settings__section"
+                      data-opi="unit-settings-ports"
+                    >
                       <PortsEditor
                         value={config.ports}
                         onChange={(ports) => setConfig((prev) => ({ ...prev, ports }))}
@@ -968,7 +987,10 @@ function DeviceSettingsPanel({
                       />
                     </section>
                   ) : null}
-                  <section className="device-settings__section">
+                  <section
+                    className="device-settings__section"
+                    data-opi="unit-settings-piping"
+                  >
                     <ReactorPipingFields
                       value={isMembraneReactor ? pmrConfig.piping : config.piping}
                       onChange={setPiping}

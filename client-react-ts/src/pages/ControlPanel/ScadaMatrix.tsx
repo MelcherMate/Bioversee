@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowForwardOutline, SettingsOutline } from "react-ionicons";
 import {
@@ -7,6 +7,7 @@ import {
 } from "../../../../supabase/functions/_shared/alarmRules.ts";
 import type { AccessibleDevice, DeviceCardSnapshot } from "../../lib/devices";
 import { DEVICE_TYPE_META } from "../../lib/deviceIcons";
+import { subscribeOpiNavigation } from "../../lib/opiNavigation";
 import {
   fittingDisplayNameKey,
   isInlineFittingDevice,
@@ -44,6 +45,17 @@ export default function ScadaMatrix({
   const [includeInline, setIncludeInline] = useState(false);
   const [sortBy, setSortBy] = useState<SortKey>("tag");
   const [sortAsc, setSortAsc] = useState(true);
+
+  useEffect(() => {
+    return subscribeOpiNavigation((nav) => {
+      if (nav.destination === "dashboard_process" && nav.device_id) {
+        const target = devices.find((d) => d.id === nav.device_id);
+        if (target && isInlineFittingDevice(target)) {
+          setIncludeInline(true);
+        }
+      }
+    });
+  }, [devices]);
 
   const snapById = useMemo(
     () => new Map(snapshots.map((s) => [s.id, s])),
@@ -90,9 +102,9 @@ export default function ScadaMatrix({
   };
 
   return (
-    <div className="cp-scada">
+    <div className="cp-scada" data-opi="scada-table">
       <div className="cp-scada__toolbar">
-        <label className="cp-scada__toggle">
+        <label className="cp-scada__toggle" data-opi="scada-show-inline">
           <input
             type="checkbox"
             checked={includeInline}
@@ -193,7 +205,11 @@ export default function ScadaMatrix({
               const press = metrics.get("pressure")?.value;
 
               return (
-                <tr key={dev.id} className={alerts.length > 0 ? "is-alert" : ""}>
+                <tr
+                  key={dev.id}
+                  data-scada-device={dev.id}
+                  className={alerts.length > 0 ? "is-alert" : ""}
+                >
                   <td>
                     <span className="cp-card__tag">{tag?.full || dev.name}</span>
                   </td>
