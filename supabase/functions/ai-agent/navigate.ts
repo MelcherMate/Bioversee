@@ -144,6 +144,93 @@ export const NAVIGATE_TOOL_NAMES = new Set(
   NAVIGATE_TOOLS.map((t) => t.function.name),
 );
 
+function matchesGenericTypeQuery(device: Json, rawQuery: string): boolean {
+  const q = rawQuery
+    .trim()
+    .toLowerCase()
+    .replace(/^(the|my|our|a|an)\s+/i, "")
+    .replace(/[\s\-_]+/g, "");
+  if (!q) return false;
+  const dtype = text(device.type).toLowerCase();
+  const cfg = asObject(device.config);
+  const kind = text(cfg.kind).toLowerCase();
+  const sensorKind = text(cfg.sensorKind).toLowerCase();
+
+  if (q === "bioreactor" || q === "reactor" || q === "tank" || q === "vessel") {
+    return dtype === "bioreactor" || dtype === "membrane_bioreactor";
+  }
+  if (
+    q === "membranebioreactor" ||
+    q === "membranereactor" ||
+    q === "mbr" ||
+    q === "pmr"
+  ) {
+    return dtype === "membrane_bioreactor";
+  }
+  if (q === "pump") return kind === "pump";
+  if (q === "valve") return kind === "valve";
+  if (q === "compressor" || q === "aircompressor") {
+    return kind === "air_compressor";
+  }
+  if (q === "sensor" || q === "probe") return kind === "sensor";
+  if (sensorKind && q.includes(sensorKind)) return true;
+  return false;
+}
+
+function deviceCarriesSignal(device: Json, rawSignal: string): boolean {
+  const sig = rawSignal.trim().toLowerCase().replace(/[\s\-_]+/g, "");
+  if (!sig) return false;
+  const dtype = text(device.type);
+  const cfg = asObject(device.config);
+  if (dtype === "bioreactor") {
+    if (sig === "rotor" || sig === "stirrer" || sig === "mixer") return true;
+    if (sig === "aerator" || sig === "air") return true;
+    const bio = asObject(cfg.bioreactor);
+    const ports = Array.isArray(bio.ports)
+      ? bio.ports
+      : Array.isArray(cfg.ports)
+        ? cfg.ports
+        : [];
+    return ports.some((p) => {
+      const k = (typeof p === "string" ? p : text(asObject(p).kind))
+        .toLowerCase()
+        .replace(/[\s\-_]+/g, "");
+      return Boolean(k) && (k === sig || k.startsWith(sig) || sig.includes(k));
+    });
+  }
+  if (dtype === "membrane_bioreactor") {
+    return [
+      "temperature",
+      "temp",
+      "ph",
+      "tmp",
+      "turbidity",
+      "uv",
+      "uvirradiance",
+      "uvlamp",
+      "uvintensity",
+      "rotor",
+      "stirrer",
+      "aerator",
+      "permeate",
+      "permeatepump",
+      "backwash",
+      "backwashvalve",
+    ].includes(sig);
+  }
+  if (dtype === "pipe_fitting") {
+    const kind = text(cfg.kind);
+    const sk = text(cfg.sensorKind).toLowerCase().replace(/[\s\-_]+/g, "");
+    if (kind === "sensor") {
+      return Boolean(sk) && (sk === sig || sk.startsWith(sig) || sig.includes(sk));
+    }
+    if (kind === "pump" || kind === "air_compressor") {
+      return sig === "run" || sig === "pump" || sig === "compressor";
+    }
+    if (kind === "valve") return sig === "position" || sig === "valve";
+  }
+  return false;
+}
 function isControllerCarrier(device: Json): boolean {
   const cfg = asObject(device.config);
   return Boolean(cfg.plc_plan) || Boolean(text(asObject(cfg.controller).platform));
@@ -240,13 +327,49 @@ export async function runNavigateTool(
       { ...ctx, plantId: plant?.id ?? ctx.plantId },
       { unit: args.unit, device_id: args.device_id },
     );
-    if ("error" in found) return found;
-    loadedUnitObj = found.unit;
-    deviceId = text(found.unit.id);
-    unitTag = tagOf(asObject(found.unit.config)) || text(found.unit.name);
-    const unitPlantId = text(found.unit.plant_id);
-    if (unitPlantId && (!plant || plant.id !== unitPlantId)) {
-      plant = plants.find((p) => p.id === unitPlantId) ?? plant;
+    if (!("error" in found)) {
+      loadedUnitObj = found.unit;
+      deviceId = text(found.unit.id);
+      unitTag = tagOf(asObject(found.unit.config)) || text(found.unit.name);
+      const unitPlantId = text(found.unit.plant_id);
+      if (unitPlantId && (!plant || plant.id !== unitPlantId)) {
+        plant = plants.find((p) => p.id === unitPlantId) ?? plant;
+      }
+    } else if (plant && typeof args.unit === "string") {
+      // Fallback when the model passed a generic type like "bioreactor" or "pump" instead of the P&ID tag.
+      const plantUnits = rows(
+        await ctx.db
+          .from("devices")
+          .select("id, name, type, plant_id, config")
+          .eq("plant_id", plant.id)
+          .limit(200),
+      );
+      let byType = plantUnits.filter((u) =>
+        matchesGenericTypeQuery(u, text(args.unit)),
+      );
+      if (byType.length > 1 && typeof args.signal === "string" && args.signal.trim()) {
+        const withSig = byType.filter((u) =>
+          deviceCarriesSignal(u, text(args.signal)),
+        );
+        if (withSig.length > 0) byType = withSig;
+      }
+      if (byType.length === 1) {
+        const only = byType[0]!;
+        loadedUnitObj = only;
+        deviceId = text(only.id);
+        unitTag = tagOf(asObject(only.config)) || text(only.name);
+      } else if (byType.length > 1) {
+        return {
+          error: `Multiple units match "${args.unit}". Ask which one with offer_options.`,
+          candidates: byType.map(
+            (u) => tagOf(asObject(u.config)) || text(u.name),
+          ),
+        };
+      } else {
+        return found;
+      }
+    } else {
+      return found;
     }
   }
 
@@ -254,40 +377,59 @@ export async function runNavigateTool(
     ? args.target.trim().slice(0, 60)
     : undefined;
 
-  // Auto-resolve sole unit when unit_settings / unit_controls / unit_charts omits unit.
+  // Auto-resolve unit when omitted on unit_settings / unit_controls / unit_charts,
+  // OR on plc_wizard when a sensor/actuator signal was requested without naming the unit.
   if (
     !deviceId &&
     plant &&
     (destination === "unit_settings" ||
       destination === "unit_controls" ||
-      destination === "unit_charts")
+      destination === "unit_charts" ||
+      (destination === "plc_wizard" && typeof args.signal === "string" && args.signal.trim()))
   ) {
     const plantUnits = rows(
       await ctx.db
         .from("devices")
         .select("id, name, type, plant_id, config")
         .eq("plant_id", plant.id)
-        .limit(50),
+        .limit(200),
     );
-    const candidates =
-      destination === "unit_controls" || destination === "unit_charts"
-        ? plantUnits.filter(
-            (u) =>
-              u.type === "bioreactor" || u.type === "membrane_bioreactor",
-          )
-        : plantUnits;
-    if (candidates.length === 1) {
-      const only = candidates[0]!;
-      loadedUnitObj = only;
-      deviceId = text(only.id);
-      unitTag = tagOf(asObject(only.config)) || text(only.name);
+    if (destination === "plc_wizard") {
+      const sigMatches = plantUnits.filter((u) =>
+        deviceCarriesSignal(u, text(args.signal)),
+      );
+      const pick =
+        sigMatches.length === 1
+          ? sigMatches[0]
+          : plantUnits.length === 1
+            ? plantUnits[0]
+            : undefined;
+      if (pick) {
+        loadedUnitObj = pick;
+        deviceId = text(pick.id);
+        unitTag = tagOf(asObject(pick.config)) || text(pick.name);
+      }
     } else {
-      return {
-        error:
-          candidates.length === 0
-            ? "There is no matching unit in this plant yet."
-            : "Multiple units exist in this plant. Call list_devices or offer_options to pick which unit.",
-      };
+      const candidates =
+        destination === "unit_controls" || destination === "unit_charts"
+          ? plantUnits.filter(
+              (u) =>
+                u.type === "bioreactor" || u.type === "membrane_bioreactor",
+            )
+          : plantUnits;
+      if (candidates.length === 1) {
+        const only = candidates[0]!;
+        loadedUnitObj = only;
+        deviceId = text(only.id);
+        unitTag = tagOf(asObject(only.config)) || text(only.name);
+      } else {
+        return {
+          error:
+            candidates.length === 0
+              ? "There is no matching unit in this plant yet."
+              : "Multiple units exist in this plant. Call list_devices or offer_options to pick which unit.",
+        };
+      }
     }
   }
 
@@ -449,6 +591,6 @@ export async function runNavigateTool(
   return {
     status: "navigated",
     opened: action,
-    note: "The app has already opened the destination and highlighted the target area on the user's screen. Explain in 1-2 short sentences what you opened and what they can do in the highlighted area.",
+    note: "It is now open and highlighted on the user's screen. Reply naturally like a friendly human colleague in 1 short sentence (e.g. 'Here's the pH sensor row — you can pick a new pin from the dropdown on the right, or click the target icon to choose it on the board.'). Never say 'spotlighted', never re-introduce yourself, and do not recite the plant name unless you switched plants.",
   };
 }

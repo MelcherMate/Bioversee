@@ -1,4 +1,4 @@
-/* Non-blocking Opi spotlight ring & floating badge (Tesla Grok-style guidance). */
+/* Calm, non-blocking Opi highlight frame & small corner label. */
 
 .opi-spot-layer {
   position: fixed;
@@ -11,58 +11,24 @@
   position: fixed;
   z-index: 2701;
   pointer-events: none;
-  box-shadow:
-    0 0 0 9999px rgba(15, 23, 42, 0.22),
-    0 0 0 2.5px var(--bv-accent, #0d9488),
-    0 0 0 8px color-mix(in srgb, var(--bv-accent, #0d9488) 28%, transparent),
-    0 12px 32px rgba(15, 23, 42, 0.16);
-  animation: opi-spot-pulse 1.9s ease-in-out infinite;
-  transition:
-    left 0.26s cubic-bezier(0.22, 1, 0.36, 1),
-    top 0.26s cubic-bezier(0.22, 1, 0.36, 1),
-    width 0.26s cubic-bezier(0.22, 1, 0.36, 1),
-    height 0.26s cubic-bezier(0.22, 1, 0.36, 1),
-    border-radius 0.26s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.22s ease;
+  box-sizing: border-box;
+  border: 1.75px solid var(--bv-accent, #0d9488);
+  background: color-mix(in srgb, var(--bv-accent, #0d9488) 3.5%, transparent);
+  box-shadow: 0 0 0 3.5px color-mix(in srgb, var(--bv-accent, #0d9488) 13%, transparent);
+  animation: opi-spot-in 0.16s ease-out;
 }
 
-/* Large modal ring: skip the outer dim curtain when the modal backdrop already dims the page. */
 .opi-spot-ring.is-large-surface {
-  box-shadow:
-    0 0 0 2.5px var(--bv-accent, #0d9488),
-    0 0 0 8px color-mix(in srgb, var(--bv-accent, #0d9488) 28%, transparent);
-  animation: opi-spot-pulse-clean 1.9s ease-in-out infinite;
+  background: transparent;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--bv-accent, #0d9488) 11%, transparent);
 }
 
-@keyframes opi-spot-pulse {
-  0%,
-  100% {
-    box-shadow:
-      0 0 0 9999px rgba(15, 23, 42, 0.22),
-      0 0 0 2.5px var(--bv-accent, #0d9488),
-      0 0 0 6px color-mix(in srgb, var(--bv-accent, #0d9488) 22%, transparent),
-      0 12px 32px rgba(15, 23, 42, 0.16);
+@keyframes opi-spot-in {
+  from {
+    opacity: 0;
   }
-  50% {
-    box-shadow:
-      0 0 0 9999px rgba(15, 23, 42, 0.22),
-      0 0 0 3px var(--bv-accent, #0d9488),
-      0 0 0 11px color-mix(in srgb, var(--bv-accent, #0d9488) 34%, transparent),
-      0 12px 32px rgba(15, 23, 42, 0.18);
-  }
-}
-
-@keyframes opi-spot-pulse-clean {
-  0%,
-  100% {
-    box-shadow:
-      0 0 0 2.5px var(--bv-accent, #0d9488),
-      0 0 0 6px color-mix(in srgb, var(--bv-accent, #0d9488) 22%, transparent);
-  }
-  50% {
-    box-shadow:
-      0 0 0 3px var(--bv-accent, #0d9488),
-      0 0 0 11px color-mix(in srgb, var(--bv-accent, #0d9488) 34%, transparent);
+  to {
+    opacity: 1;
   }
 }
 
@@ -71,30 +37,25 @@
   z-index: 2702;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  max-width: min(320px, calc(100vw - 24px));
-  height: 30px;
-  padding: 0 6px 0 9px;
+  gap: 6px;
+  max-width: min(300px, calc(100vw - 24px));
+  height: 25px;
+  padding: 0 5px 0 8px;
   border-radius: 999px;
   border: 1px solid var(--bv-accent-border);
   background: var(--bv-card, #ffffff);
   color: var(--bv-text);
-  box-shadow:
-    0 10px 26px rgba(15, 23, 42, 0.22),
-    0 2px 6px rgba(15, 23, 42, 0.1);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
   pointer-events: auto;
-  transition:
-    left 0.26s cubic-bezier(0.22, 1, 0.36, 1),
-    top 0.26s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.2s ease;
+  animation: opi-spot-in 0.16s ease-out;
 }
 
 .opi-spot-badge__icon {
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  width: 20px;
-  height: 20px;
+  width: 17px;
+  height: 17px;
   border-radius: 50%;
   background: var(--bv-accent-soft);
 }
@@ -104,8 +65,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
-  font-weight: 700;
+  font-size: 11.5px;
+  font-weight: 650;
   letter-spacing: -0.01em;
 }
 
@@ -113,20 +74,17 @@
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  width: 20px;
-  height: 20px;
+  width: 17px;
+  height: 17px;
   padding: 0;
   border: none;
   border-radius: 50%;
   background: var(--bv-fill);
   color: var(--bv-text-secondary);
   font: inherit;
-  font-size: 13px;
+  font-size: 12px;
   line-height: 1;
   cursor: pointer;
-  transition:
-    background 0.15s ease,
-    color 0.15s ease;
 }
 
 .opi-spot-badge__close:hover {
@@ -138,6 +96,5 @@
   .opi-spot-ring,
   .opi-spot-badge {
     animation: none;
-    transition: none;
   }
 }

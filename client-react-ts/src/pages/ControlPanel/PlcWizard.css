@@ -114,7 +114,8 @@
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  animation: plc-wiz-fade 0.2s ease;
+  overflow: hidden;
+  animation: plc-wiz-fade 0.16s ease;
 }
 
 .plc-wiz__body {
@@ -365,8 +366,10 @@
   display: grid;
   flex: 1;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   gap: 14px;
   min-height: 0;
+  overflow: hidden;
 }
 
 .plc-wiz__pane {
@@ -852,6 +855,8 @@
 
   .plc-wiz__split {
     grid-template-columns: 1fr;
+    grid-template-rows: auto;
+    overflow: visible;
   }
 
   .plc-wiz__pane {

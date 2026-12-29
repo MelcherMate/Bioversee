@@ -227,8 +227,7 @@
   cursor: pointer;
   transition:
     background 0.16s var(--bv-ease, ease),
-    border-color 0.16s var(--bv-ease, ease),
-    transform 0.14s var(--bv-ease, ease);
+    border-color 0.16s var(--bv-ease, ease);
 }
 
 .cp-ai__nav-chip > span:last-child {
@@ -246,7 +245,6 @@
 
 .cp-ai__nav-chip:hover {
   background: var(--bv-accent-soft);
-  transform: translateY(-1px);
 }
 
 .cp-ai__proposal {

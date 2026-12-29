@@ -29,7 +29,6 @@ function findVisibleElement(selectors: readonly string[]): HTMLElement | null {
       continue;
     }
     for (const el of nodes) {
-      // Expand any closed <details> ancestor or self so hidden rows become visible.
       let cur: HTMLElement | null = el;
       while (cur) {
         if (cur instanceof HTMLDetailsElement && !cur.open) {
@@ -59,15 +58,51 @@ function clamp(n: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, n));
 }
 
-function isScrollableSurface(el: HTMLElement): boolean {
+function isWholeModalOrCanvas(el: HTMLElement): boolean {
   return (
-    !el.classList.contains("plc-wiz") &&
-    !el.classList.contains("ctrl-modal__dialog") &&
-    !el.classList.contains("device-settings__dialog") &&
-    !el.classList.contains("share-panel") &&
-    !el.classList.contains("qr-modal__dialog") &&
-    el.getAttribute("data-tour") !== "blueprint-workspace"
+    el.classList.contains("plc-wiz") ||
+    el.classList.contains("ctrl-modal__dialog") ||
+    el.classList.contains("device-settings__dialog") ||
+    el.classList.contains("share-panel") ||
+    el.classList.contains("qr-modal__dialog") ||
+    el.getAttribute("data-tour") === "blueprint-workspace"
   );
+}
+
+/**
+ * Scrolls every scrollable ancestor pane (e.g. `.plc-wiz__pane--signals`,
+ * `.cp-alarms__ranges`, `.cp-overview__content`) so `el` sits comfortably in view.
+ */
+function scrollElementIntoPanes(el: HTMLElement, smooth: boolean): void {
+  if (isWholeModalOrCanvas(el)) return;
+  let parent = el.parentElement;
+  while (parent && parent !== document.body && parent !== document.documentElement) {
+    const style = window.getComputedStyle(parent);
+    const oy = style.overflowY;
+    if (
+      (oy === "auto" || oy === "scroll") &&
+      parent.scrollHeight > parent.clientHeight + 2
+    ) {
+      const elRect = el.getBoundingClientRect();
+      const pRect = parent.getBoundingClientRect();
+      const margin = Math.min(44, pRect.height * 0.16);
+      if (
+        elRect.top < pRect.top + margin ||
+        elRect.bottom > pRect.bottom - margin
+      ) {
+        const targetTop =
+          parent.scrollTop +
+          (elRect.top - pRect.top) -
+          pRect.height / 2 +
+          Math.min(elRect.height, pRect.height * 0.6) / 2;
+        parent.scrollTo({
+          top: Math.max(0, targetTop),
+          behavior: smooth ? "smooth" : "auto",
+        });
+      }
+    }
+    parent = parent.parentElement;
+  }
 }
 
 export default function OpiSpotlight() {
@@ -85,8 +120,10 @@ export default function OpiSpotlight() {
 
     let cancelled = false;
     let targetEl: HTMLElement | null = null;
-    let scrolledOnce = false;
+    let scrolledCount = 0;
+    let userScrolled = false;
     let rafId = 0;
+    let settleScrollTimer: number | null = null;
     let dismissTimer: number | null = null;
     let resizeObs: ResizeObserver | null = null;
     const startedAt = performance.now();
@@ -96,20 +133,68 @@ export default function OpiSpotlight() {
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       const rect = el.getBoundingClientRect();
-      if (rect.width < 2 || rect.height < 2) return;
-      const pad = spec.pad ?? 6;
-      const x = clamp(rect.left - pad, 4, Math.max(4, vw - 12));
-      const y = clamp(rect.top - pad, 4, Math.max(4, vh - 12));
-      const right = clamp(rect.right + pad, x + 8, vw - 4);
-      const bottom = clamp(rect.bottom + pad, y + 8, vh - 4);
-      const width = right - x;
-      const height = bottom - y;
+      if (rect.width < 2 || rect.height < 2) {
+        setBox(null);
+        return;
+      }
+
+      const pad = spec.pad ?? 5;
+      let left = rect.left - pad;
+      let top = rect.top - pad;
+      let right = rect.right + pad;
+      let bottom = rect.bottom + pad;
+
+      // Clip against any clipping/scrolling ancestor so scrolling the pane never
+      // leaves the highlight ring floating over modal headers or footers.
+      let parent = el.parentElement;
+      while (
+        parent &&
+        parent !== document.body &&
+        parent !== document.documentElement
+      ) {
+        const st = window.getComputedStyle(parent);
+        const clipsY =
+          st.overflowY === "auto" ||
+          st.overflowY === "scroll" ||
+          st.overflowY === "hidden" ||
+          st.overflowY === "clip";
+        const clipsX =
+          st.overflowX === "auto" ||
+          st.overflowX === "scroll" ||
+          st.overflowX === "hidden" ||
+          st.overflowX === "clip";
+        if (clipsY || clipsX) {
+          const pr = parent.getBoundingClientRect();
+          if (clipsY) {
+            top = Math.max(top, pr.top + 1);
+            bottom = Math.min(bottom, pr.bottom - 1);
+          }
+          if (clipsX) {
+            left = Math.max(left, pr.left + 1);
+            right = Math.min(right, pr.right - 1);
+          }
+        }
+        parent = parent.parentElement;
+      }
+
+      left = Math.max(4, left);
+      top = Math.max(4, top);
+      right = Math.min(vw - 4, right);
+      bottom = Math.min(vh - 4, bottom);
+
+      const width = right - left;
+      const height = bottom - top;
+      if (width < 10 || height < 10) {
+        setBox(null);
+        return;
+      }
+
       const large = width > vw * 0.58 && height > vh * 0.58;
       setBox((prev) => {
         if (
           prev &&
-          Math.abs(prev.x - x) < 0.5 &&
-          Math.abs(prev.y - y) < 0.5 &&
+          Math.abs(prev.x - left) < 0.5 &&
+          Math.abs(prev.y - top) < 0.5 &&
           Math.abs(prev.width - width) < 0.5 &&
           Math.abs(prev.height - height) < 0.5 &&
           prev.large === large
@@ -117,11 +202,11 @@ export default function OpiSpotlight() {
           return prev;
         }
         return {
-          x,
-          y,
+          x: left,
+          y: top,
           width,
           height,
-          radius: spec.radius ?? 14,
+          radius: spec.radius ?? 12,
           large,
         };
       });
@@ -138,42 +223,39 @@ export default function OpiSpotlight() {
       return null;
     };
 
+    const attachTarget = (next: HTMLElement) => {
+      targetEl = next;
+      if (scrolledCount === 0 && !userScrolled) {
+        scrolledCount = 1;
+        scrollElementIntoPanes(next, true);
+        // Re-center once modal height/width transitions settle (e.g. PlcWizard 0.45s resize).
+        settleScrollTimer = window.setTimeout(() => {
+          if (!cancelled && !userScrolled && targetEl && targetEl.isConnected) {
+            scrollElementIntoPanes(targetEl, true);
+            computeBox(targetEl);
+          }
+        }, 480);
+      }
+      resizeObs?.disconnect();
+      resizeObs = new ResizeObserver(() => {
+        if (targetEl && targetEl.isConnected) computeBox(targetEl);
+      });
+      resizeObs.observe(next);
+      computeBox(next);
+    };
+
     const tick = () => {
       if (cancelled) return;
       const elapsed = performance.now() - startedAt;
       if (!targetEl || !targetEl.isConnected) {
         const next = resolveTarget();
-        if (next) {
-          targetEl = next;
-          if (!scrolledOnce && isScrollableSurface(next)) {
-            scrolledOnce = true;
-            try {
-              next.scrollIntoView({
-                block: "center",
-                inline: "nearest",
-                behavior: "smooth",
-              });
-            } catch {
-              /* ignore */
-            }
-          }
-          resizeObs?.disconnect();
-          resizeObs = new ResizeObserver(() => {
-            if (targetEl && targetEl.isConnected) computeBox(targetEl);
-          });
-          resizeObs.observe(next);
-        }
-      }
-
-      if (targetEl && targetEl.isConnected) {
+        if (next) attachTarget(next);
+      } else {
         computeBox(targetEl);
       }
 
-      // Keep smooth rAF tracking while animations/transitions settle, then rely on observers/events.
-      if (elapsed < 2200 || !targetEl) {
-        if (elapsed < 4500) {
-          rafId = window.requestAnimationFrame(tick);
-        }
+      if ((elapsed < 1600 || !targetEl) && elapsed < 4200) {
+        rafId = window.requestAnimationFrame(tick);
       }
     };
 
@@ -185,21 +267,29 @@ export default function OpiSpotlight() {
       }
     };
 
+    const onUserWheelOrTouch = () => {
+      userScrolled = true;
+    };
+
     const mutObs = new MutationObserver(() => {
       if (!targetEl || !targetEl.isConnected) {
         const next = resolveTarget();
-        if (next) {
-          targetEl = next;
-          computeBox(next);
-        }
+        if (next) attachTarget(next);
       }
     });
     mutObs.observe(document.body, { childList: true, subtree: true });
 
     window.addEventListener("scroll", onScrollOrResize, true);
     window.addEventListener("resize", onScrollOrResize);
+    window.addEventListener("wheel", onUserWheelOrTouch, {
+      capture: true,
+      passive: true,
+    });
+    window.addEventListener("touchmove", onUserWheelOrTouch, {
+      capture: true,
+      passive: true,
+    });
 
-    // Dismiss smoothly once the user clicks to interact (ignoring clicks inside Opi's own chat panel).
     const onPointerDown = (e: PointerEvent) => {
       if (performance.now() - startedAt < 450) return;
       const node = e.target instanceof Node ? e.target : null;
@@ -208,12 +298,31 @@ export default function OpiSpotlight() {
       if (agentPanel?.contains(node)) return;
       if (node instanceof Element && node.closest(".opi-spot-badge")) return;
 
+      // Ignore native scrollbar drags on an ancestor scroll pane of the target.
+      if (
+        node instanceof HTMLElement &&
+        targetEl &&
+        node.contains(targetEl) &&
+        node !== targetEl
+      ) {
+        const r = node.getBoundingClientRect();
+        const onVerticalScrollbar =
+          node.scrollHeight > node.clientHeight &&
+          e.clientX >= r.left + node.clientWidth;
+        const onHorizontalScrollbar =
+          node.scrollWidth > node.clientWidth &&
+          e.clientY >= r.top + node.clientHeight;
+        if (onVerticalScrollbar || onHorizontalScrollbar) {
+          userScrolled = true;
+          return;
+        }
+      }
+
       if (targetEl?.contains(node)) {
-        // Let the user's click operate the highlighted control and fade the ring shortly after.
         if (dismissTimer === null) {
           dismissTimer = window.setTimeout(() => {
             clearOpiSpotlight();
-          }, 550);
+          }, 420);
         }
       } else {
         clearOpiSpotlight();
@@ -228,7 +337,7 @@ export default function OpiSpotlight() {
 
     const autoClear = window.setTimeout(() => {
       clearOpiSpotlight();
-    }, 16_000);
+    }, 15_000);
 
     window.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("keydown", onKeyDown);
@@ -236,12 +345,15 @@ export default function OpiSpotlight() {
     return () => {
       cancelled = true;
       window.cancelAnimationFrame(rafId);
+      if (settleScrollTimer !== null) window.clearTimeout(settleScrollTimer);
       if (dismissTimer !== null) window.clearTimeout(dismissTimer);
       window.clearTimeout(autoClear);
       resizeObs?.disconnect();
       mutObs.disconnect();
       window.removeEventListener("scroll", onScrollOrResize, true);
       window.removeEventListener("resize", onScrollOrResize);
+      window.removeEventListener("wheel", onUserWheelOrTouch, true);
+      window.removeEventListener("touchmove", onUserWheelOrTouch, true);
       window.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("keydown", onKeyDown);
     };
@@ -251,15 +363,15 @@ export default function OpiSpotlight() {
 
   const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
   const vh = typeof window !== "undefined" ? window.innerHeight : 800;
-  const badgeH = 30;
-  const gap = 8;
+  const badgeH = 25;
+  const gap = 6;
   const badgeTop =
     box.y >= badgeH + gap + 8
       ? box.y - badgeH - gap
       : box.y + box.height + badgeH + gap <= vh - 8
         ? box.y + box.height + gap
-        : Math.max(10, box.y + 10);
-  const badgeLeft = clamp(box.x, 12, Math.max(12, vw - 260));
+        : Math.max(10, box.y + 8);
+  const badgeLeft = clamp(box.x, 12, Math.max(12, vw - 240));
 
   return createPortal(
     <div className="opi-spot-layer" aria-hidden="false">
@@ -281,7 +393,7 @@ export default function OpiSpotlight() {
         }}
       >
         <span className="opi-spot-badge__icon" aria-hidden="true">
-          <AiAgentIcon size={14} />
+          <AiAgentIcon size={13} />
         </span>
         <span className="opi-spot-badge__text">
           {spec.label || t("aiAgent.spotlightDefault")}
