@@ -7,7 +7,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowUp, CloseOutline, RefreshOutline } from "react-ionicons";
+import { ArrowUp, CheckmarkOutline, CloseOutline, CopyOutline, RefreshOutline } from "react-ionicons";
 import {
   AgentRequestError,
   approveChange,
@@ -78,7 +78,9 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [approving, setApproving] = useState(false);
+  const [copied, setCopied] = useState(false);
   const nextId = useRef(1);
+  const copiedRef = useRef<number | null>(null);
   const panelRef = useRef<HTMLElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -101,6 +103,7 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
     () => () => {
       abortRef.current?.abort();
       if (watchRef.current !== null) window.clearTimeout(watchRef.current);
+      if (copiedRef.current !== null) window.clearTimeout(copiedRef.current);
     },
     []
   );
@@ -645,6 +648,67 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
     );
   };
 
+  const formatTranscript = () => {
+    const out: string[] = [];
+    for (const m of messages) {
+      const who = m.role === "user" ? "User" : m.role === "error" ? "Error" : "Opi";
+      if (m.text.trim()) out.push(`**${who}:** ${m.text.trim()}`);
+      if (m.proposal) {
+        const p = m.proposal.data;
+        const lines: string[] = [`[Proposal: ${p.unit} — ${actionLabel(p)} (${m.proposal.state})]`];
+        if (p.params && p.lines?.length) {
+          for (const line of p.lines) {
+            const label = t(`aiAgent.lines.${line.key}`);
+            if (line.text !== undefined) lines.push(`  - ${label}: ${line.text}`);
+            else lines.push(`  - ${label}: ${valueLabel(line.from, line.uom)} -> ${valueLabel(line.to, line.uom)}`);
+          }
+        } else {
+          lines.push(`  - ${valueLabel(p.from, p.uom)} -> ${valueLabel(p.to, p.uom)}`);
+        }
+        out.push(lines.join("\n"));
+      }
+      if (m.buildProgress) {
+        const bp = m.buildProgress;
+        const lines: string[] = [
+          `[Build ${bp.phase}: ${bp.completed}/${bp.total} · units ${bp.unitsDone}/${bp.unitsTotal} · pipes ${bp.pipesDone}/${bp.pipesTotal} · flipped ${bp.flippedCount} · rotated ${bp.rotatedCount}]`,
+        ];
+        for (const s of bp.steps) {
+          lines.push(`  - ${s.status === "ok" ? "OK" : "ERR"} ${s.label}${s.detail ? ` (${s.detail})` : ""}`);
+        }
+        out.push(lines.join("\n"));
+      }
+      if (m.options?.length) {
+        out.push(`[Options: ${m.options.join(" | ")}]`);
+      }
+      if (m.navigations?.length) {
+        out.push(`[Navigated: ${m.navigations.map((n) => n.label || n.destination).join(", ")}]`);
+      }
+    }
+    return out.join("\n\n");
+  };
+
+  const copyChat = async () => {
+    const text = formatTranscript();
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+    }
+    setCopied(true);
+    if (copiedRef.current !== null) window.clearTimeout(copiedRef.current);
+    copiedRef.current = window.setTimeout(() => setCopied(false), 1800);
+  };
+
+  const copyLabel = t(copied ? "aiAgent.copiedChat" : "aiAgent.copyChat");
+
   return (
     <aside
       ref={panelRef}
@@ -662,6 +726,20 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
             <h2 className="cp-ai__title">{t("aiAgent.title")}</h2>
           </div>
           <div className="cp-ai__actions">
+            <button
+              type="button"
+              className="cp-ai__icon-btn"
+              aria-label={copyLabel}
+              title={copyLabel}
+              disabled={messages.length === 0}
+              onClick={() => void copyChat()}
+            >
+              {copied ? (
+                <CheckmarkOutline color="var(--bv-success)" width="19px" height="19px" />
+              ) : (
+                <CopyOutline color="currentColor" width="19px" height="19px" />
+              )}
+            </button>
             <button
               type="button"
               className="cp-ai__icon-btn"

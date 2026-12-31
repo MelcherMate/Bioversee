@@ -13,6 +13,7 @@ import { EQUIPMENT_DRAW_SIZE } from "../components/process-equipment/geometry";
 import {
   defaultBioreactorConfig,
   defaultBioreactorGeometry,
+  parseBioreactorConfig,
   type BioreactorConfig,
   type PipeDirection,
 } from "./bioreactorGeometry";
@@ -432,17 +433,7 @@ function resolveOverlaps(
 
 /** Computes node-local metrics for an existing reactor using its actual saved config. */
 function existingReactorMetrics(anchor: ExistingNodeAnchor) {
-  const cfg = defaultBioreactorConfig();
-  const raw = anchor.config ?? {};
-  const shape = raw.vessel_shape === "slender" ? "slender" : "capsule";
-  const rawPiping = (raw.piping ?? {}) as { inlet?: PipeDirection; outlet?: PipeDirection };
-  cfg.vessel_shape = shape;
-  if (rawPiping.inlet) cfg.piping.inlet = rawPiping.inlet;
-  if (rawPiping.outlet) cfg.piping.outlet = rawPiping.outlet;
-  const rawPorts = raw.ports as { count?: number; slots?: (PortItemKind | null)[] } | undefined;
-  if (rawPorts && Array.isArray(rawPorts.slots)) {
-    cfg.ports = { count: rawPorts.count ?? rawPorts.slots.length, slots: rawPorts.slots };
-  }
+  const cfg = parseBioreactorConfig(anchor.config ?? {});
   const l = layoutFromGeometry(
     defaultBioreactorGeometry(),
     cfg.vessel_shape,
@@ -534,7 +525,7 @@ export function solvePlantLayout(
       } else {
         const onRight = m.ports.dose.x >= m.centerX;
         placements.set(u.ref, {
-          x: Math.round(onRight ? rx + m.w + 64 : rx - FITTING_BOX - 64),
+          x: Math.round(onRight ? rx + m.w + 80 : rx - FITTING_BOX - 80),
           y: Math.round(ry + 62),
           w: FITTING_BOX,
           h: FITTING_BOX,
@@ -726,7 +717,7 @@ export function solvePlantLayout(
 
   // 5. Place reactors — diagonal cascade across stages so outlet->inlet pipes never overlap!
   const reactorFixed = new Set<string>();
-  const CELL_STEP_X = 640; // Clear reactor + dose_utility on right + air_compressor on left
+  const CELL_STEP_X = 720; // Clear reactor + dose_utility on right + air_compressor on left
   const CASCADE_STEP_Y = 460; // Enough drop so reactor[i].outlet sits cleanly above reactor[i+1].inlet
   const PARALLEL_STEP_Y = 980; // Room for reactor + jacket_utility underneath + next train's top inlet
 

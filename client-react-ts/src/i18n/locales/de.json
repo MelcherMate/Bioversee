@@ -613,6 +613,8 @@
     "open": "Opi, den KI-Agenten, öffnen",
     "close": "Opi schließen",
     "refresh": "Neuer Chat",
+    "copyChat": "Chat kopieren",
+    "copiedChat": "Kopiert!",
     "placeholder": "Opi fragen…",
     "send": "Senden",
     "statusThinking": "Ich überlege…",

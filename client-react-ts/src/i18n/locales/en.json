@@ -613,6 +613,8 @@
     "open": "Open Opi, the AI agent",
     "close": "Close Opi",
     "refresh": "New chat",
+    "copyChat": "Copy chat",
+    "copiedChat": "Copied!",
     "placeholder": "Ask Opi…",
     "send": "Send",
     "statusThinking": "Thinking…",

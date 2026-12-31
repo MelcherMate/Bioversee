@@ -613,6 +613,8 @@
     "open": "Opi, az AI-ügynök megnyitása",
     "close": "Opi bezárása",
     "refresh": "Új beszélgetés",
+    "copyChat": "Csevegés másolása",
+    "copiedChat": "Másolva!",
     "placeholder": "Kérdezd Opit…",
     "send": "Küldés",
     "statusThinking": "Gondolkodom…",
