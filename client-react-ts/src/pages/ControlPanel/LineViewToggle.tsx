@@ -44,10 +44,14 @@ export default function LineViewToggle({
     clip: Clip;
     url: string;
     run: number;
+    /** The strip's first frame is on screen, so the still underneath can be hidden. */
+    covered: boolean;
     done: boolean;
   } | null>(null);
   const timer = useRef<number | null>(null);
   const run = useRef(0);
+  /** The clip whose strip is already being waited for (the ref runs on every render). */
+  const covering = useRef(0);
   /** Mirrors `active`; updated before toggle so the sync effect does not replay. */
   const previous = useRef(active);
   const stemRef = useRef(stem);
@@ -74,7 +78,7 @@ export default function LineViewToggle({
       setPlaying(null);
       return;
     }
-    setPlaying({ clip, url, run: ++run.current, done: false });
+    setPlaying({ clip, url, run: ++run.current, covered: false, done: false });
     // The strip holds its last frame. When the motion is over, the still underneath is made
     // visible first and the strip is removed two frames later, so there is never a gap.
     timer.current = window.setTimeout(
@@ -112,6 +116,23 @@ export default function LineViewToggle({
     window.requestAnimationFrame(() => window.requestAnimationFrame(onToggle));
   };
 
+  /** Called when the strip is in the page: hide the still only after the strip has been painted. */
+  const onStripMounted = (img: HTMLImageElement | null, runId: number) => {
+    if (!img || covering.current === runId) return;
+    covering.current = runId;
+    const cover = () =>
+      window.requestAnimationFrame(() =>
+        window.requestAnimationFrame(() =>
+          setPlaying((p) => (p && p.run === runId && !p.covered ? { ...p, covered: true } : p)),
+        ),
+      );
+    if (img.decode) void img.decode().then(cover, cover);
+    else cover();
+  };
+  // While a clip plays the still stays on the picture the clip starts from, so the
+  // destination never shows early; it switches to the destination when the clip ends.
+  const motion = playing && !playing.done ? playing.clip : null;
+  const stillState: Still = motion ? (motion === "unroll" ? "rolled" : "open") : active ? "open" : "rolled";
   const label = active ? t("controlPanel.overview") : t("controlPanel.line");
   return (
     <button
@@ -125,17 +146,18 @@ export default function LineViewToggle({
     >
       <img
         className="cp-line-toggle__still"
-        src={stillUrl(stem, active ? "open" : "rolled")}
+        src={stillUrl(stem, stillState)}
         alt=""
         width={26}
         height={26}
         draggable={false}
-        style={{ opacity: playing && !playing.done ? 0 : 1 }}
+        style={{ opacity: playing?.covered && !playing.done ? 0 : 1 }}
       />
       {playing ? (
         <span className="cp-line-toggle__clip" aria-hidden="true">
           <img
             key={playing.run}
+            ref={(img) => onStripMounted(img, playing.run)}
             className="cp-line-toggle__strip"
             src={playing.url}
             alt=""
