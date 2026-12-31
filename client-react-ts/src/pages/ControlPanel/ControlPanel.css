@@ -518,37 +518,20 @@
   box-shadow: inset 0 0 0 1px var(--cp-edit);
 }
 
-/* The icon: a strip of frames moved by whole frames, on the compositor. At rest it
-   shows the strip's last frame; a click replays the clip from its first frame. */
+/* The icon: two stacked strips of frames (see LineViewToggle); JS moves the visible one
+   by whole frames with a compositor animation. */
 .cp-line-toggle__clip {
-  display: block;
+  display: grid;
   width: 26px;
   height: 26px;
   overflow: hidden;
 }
 .cp-line-toggle__strip {
+  grid-area: 1 / 1;
   display: block;
-  width: calc(26px * var(--frames));
   max-width: none;
   height: 26px;
-  transform: translate3d(calc(-26px * (var(--frames) - 1)), 0, 0);
-}
-.cp-line-toggle__strip.is-playing {
-  will-change: transform;
-  animation: cp-line-clip var(--ms) steps(var(--frames), jump-none) both;
-}
-@keyframes cp-line-clip {
-  from {
-    transform: translate3d(0, 0, 0);
-  }
-  to {
-    transform: translate3d(calc(-26px * (var(--frames) - 1)), 0, 0);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .cp-line-toggle__strip.is-playing {
-    animation: none;
-  }
+  will-change: transform, opacity;
 }
 
 .cp-edit-toggle img,
