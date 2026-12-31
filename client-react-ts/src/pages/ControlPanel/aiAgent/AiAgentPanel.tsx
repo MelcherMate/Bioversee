@@ -18,7 +18,7 @@ import {
 } from "../../../lib/aiAgent";
 import { PLANT_ALARM_RULES_CHANGED_EVENT, sendQueuedAlarms } from "../../../lib/alarms";
 import { readTransferLevel, runShellCommand, runTransfer } from "../../../lib/aiAgentActions";
-import { runPlantBuild } from "../../../lib/aiAgentBuild";
+import { runPlantBuild, type BuildProgress } from "../../../lib/aiAgentBuild";
 import {
   dispatchOpiNavigation,
   isModalDestination,
@@ -46,6 +46,8 @@ type Message = {
   proposal?: { data: AgentProposal; state: ProposalState };
   /** UI navigation(s) Opi performed during this turn, replayable from the chat. */
   navigations?: AgentUiNavigation[];
+  /** Live progress and breakdown card while/after running build_plant. */
+  buildProgress?: BuildProgress;
 };
 
 /** Five lines (14px text, 1.45 line height) plus the input's 7px padding above and below. */
@@ -308,19 +310,54 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
         const neutral = started || status === "full" || status === "empty";
         say(neutral ? "agent" : "error", t(`aiAgent.transfer.${key}`, { unit: result.unit, liters: result.liters }));
       } else if (result.tool === "build_plant" && result.plan) {
-        // The server checked the whole build. The browser creates it like the Add buttons do.
+        // The server checked the whole build. The browser creates it with live step-by-step progress.
         setState("allowed");
-        say("agent", t("aiAgent.build.running"));
-        const built = await runPlantBuild(result.plan, t);
+        const progressMsgId = nextId.current++;
+        setMessages((list) => [
+          ...list,
+          {
+            id: progressMsgId,
+            role: "agent",
+            text: "",
+            buildProgress: {
+              phase: "layout",
+              completed: 0,
+              total: Math.max(1, result.plan!.units.length + result.plan!.pipes.length + (result.plan!.plant_id ? 0 : 1)),
+              current: t("aiAgent.build.stepLayout"),
+              rotatedCount: 0,
+              flippedCount: 0,
+              unitsDone: 0,
+              unitsTotal: result.plan!.units.length,
+              pipesDone: 0,
+              pipesTotal: result.plan!.pipes.length,
+              steps: [],
+            },
+          },
+        ]);
+        const built = await runPlantBuild(result.plan, t, (progress) => {
+          setMessages((list) =>
+            list.map((m) => (m.id === progressMsgId ? { ...m, buildProgress: progress } : m))
+          );
+        });
         if (built.error || !built.plantId) {
           say("error", t("aiAgent.build.failed"));
         } else {
           const missing = [...built.failedUnits, ...built.failedPipes];
-          say(
-            missing.length ? "error" : "agent",
-            missing.length
-              ? t("aiAgent.build.partly", { units: built.created, pipes: built.pipes, missing: missing.slice(0, 6).join(", ") })
-              : t("aiAgent.build.done", { units: built.created, pipes: built.pipes })
+          setMessages((list) =>
+            list.map((m) =>
+              m.id === progressMsgId
+                ? {
+                    ...m,
+                    text: missing.length
+                      ? t("aiAgent.build.partly", {
+                          units: built.created,
+                          pipes: built.pipes,
+                          missing: missing.slice(0, 6).join(", "),
+                        })
+                      : t("aiAgent.build.done", { units: built.created, pipes: built.pipes }),
+                  }
+                : m
+            )
           );
           const plantId = built.plantId;
           // Give the plant list a moment to pick up a new plant, then show it.
@@ -505,6 +542,74 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
             )}
           </div>
         ) : null}
+        {message.buildProgress ? (() => {
+          const bp = message.buildProgress;
+          const pct = Math.min(100, Math.round((bp.completed / Math.max(1, bp.total)) * 100));
+          const hasErrors = bp.steps.some((s) => s.status === "error");
+          const isDone = bp.phase === "done";
+          const isErr = bp.phase === "error" || (isDone && hasErrors);
+          const stateClass = bp.phase === "error" ? "is-error" : isDone ? (hasErrors ? "is-warn" : "is-done") : "is-running";
+          return (
+            <div className={`cp-ai__build-card ${stateClass}`} role="status">
+              <div className="cp-ai__build-head">
+                <span className="cp-ai__build-title">
+                  {bp.phase === "done"
+                    ? hasErrors
+                      ? t("aiAgent.build.cardPartly")
+                      : t("aiAgent.build.cardDone")
+                    : bp.phase === "error"
+                      ? t("aiAgent.build.cardFailed")
+                      : t("aiAgent.build.cardRunning")}
+                </span>
+                <span className="cp-ai__build-pct">
+                  {bp.completed}/{bp.total} · {pct}%
+                </span>
+              </div>
+              <div className="cp-ai__build-track" aria-hidden="true">
+                <div className="cp-ai__build-fill" style={{ width: `${pct}%` }} />
+              </div>
+              <div className="cp-ai__build-current">
+                {isErr && bp.phase === "error" ? t("aiAgent.build.failed") : bp.current}
+              </div>
+              <div className="cp-ai__build-chips">
+                <span className="cp-ai__build-chip">
+                  {t("aiAgent.build.chipUnits", { done: bp.unitsDone, total: bp.unitsTotal })}
+                </span>
+                <span className="cp-ai__build-chip">
+                  {t("aiAgent.build.chipPipes", { done: bp.pipesDone, total: bp.pipesTotal })}
+                </span>
+                {bp.flippedCount > 0 ? (
+                  <span className="cp-ai__build-chip">
+                    {t("aiAgent.build.chipFlipped", { count: bp.flippedCount })}
+                  </span>
+                ) : null}
+                {bp.rotatedCount > 0 ? (
+                  <span className="cp-ai__build-chip">
+                    {t("aiAgent.build.chipRotated", { count: bp.rotatedCount })}
+                  </span>
+                ) : null}
+              </div>
+              {bp.steps.length > 0 ? (
+                <details className="cp-ai__build-log" open={bp.phase !== "done"}>
+                  <summary className="cp-ai__build-log-summary">
+                    {t("aiAgent.build.detailsToggle", { count: bp.steps.length })}
+                  </summary>
+                  <ul className="cp-ai__build-steps">
+                    {bp.steps.map((s) => (
+                      <li key={s.id} className={`cp-ai__build-step is-${s.status}`}>
+                        <span className="cp-ai__build-step-mark" aria-hidden="true">
+                          {s.status === "ok" ? "✓" : "!"}
+                        </span>
+                        <span className="cp-ai__build-step-label">{s.label}</span>
+                        {s.detail ? <span className="cp-ai__build-step-detail">{s.detail}</span> : null}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ) : null}
+            </div>
+          );
+        })() : null}
         {message.navigations?.length ? (
           <div className="cp-ai__nav-chips">
             {message.navigations.map((nav, index) => (
@@ -578,7 +683,7 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
 
         <div ref={logRef} className="cp-ai__log" role="log" aria-live="polite">
           {messages.map((m, i) => bubble(m, i === messages.length - 1))}
-          {approving ? (
+          {approving && !messages.some((m) => m.buildProgress && m.buildProgress.phase !== "done" && m.buildProgress.phase !== "error") ? (
             <div className="cp-ai__working cp-ai__working--below" role="status">
               <span className="cp-ai__dots" aria-hidden="true">
                 <i />

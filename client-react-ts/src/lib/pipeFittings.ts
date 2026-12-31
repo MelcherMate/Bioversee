@@ -267,6 +267,21 @@ export function equipmentUsesSelectableBore(kind: PipeFittingKind): boolean {
   );
 }
 
+/** Whether a fitting kind supports left↔right (or top↔bottom for forks) flipping. */
+export function fittingCanFlip(kind: PipeFittingKind): boolean {
+  return (
+    isForkKind(kind) ||
+    kind === "pump" ||
+    kind === "water_source" ||
+    kind === "water_sink" ||
+    kind === "air_compressor" ||
+    isJacketUtilityKind(kind) ||
+    isDoseUtilityKind(kind) ||
+    kind === "membrane_cell" ||
+    kind === "sensor"
+  );
+}
+
 export function isJacketUtilityKind(kind: PipeFittingKind): boolean {
   return (
     kind === "jacket_utility" ||
@@ -486,14 +501,7 @@ export function parsePipeFittingConfig(
       ? rotationRaw
       : 0;
 
-  const canFlip =
-    isForkKind(kind) ||
-    kind === "pump" ||
-    kind === "water_source" ||
-    kind === "water_sink" ||
-    isJacketUtilityKind(kind) ||
-    kind === "membrane_cell" ||
-    kind === "sensor";
+  const canFlip = fittingCanFlip(kind);
   const flip = canFlip && (legacyMerge || raw?.flip === true);
   const openKinds =
     kind === "valve" ||
@@ -627,14 +635,7 @@ export function pipeFittingConfigPatch(
     config.kind === "cross" ||
     config.kind === "sensor" ||
     equipmentUsesSelectableBore(config.kind);
-  const canFlip =
-    isForkKind(config.kind) ||
-    config.kind === "pump" ||
-    config.kind === "water_source" ||
-    config.kind === "water_sink" ||
-    isJacketUtilityKind(config.kind) ||
-    config.kind === "membrane_cell" ||
-    config.kind === "sensor";
+  const canFlip = fittingCanFlip(config.kind);
   const openKinds =
     config.kind === "valve" ||
     config.kind === "water_source" ||
@@ -910,9 +911,11 @@ export function fittingPortSeats(config: PipeFittingConfig): FittingPortPoint[] 
       const flipX = (x: number) => (config.flip ? size - x : x);
       return [{ id: "outlet", x: flipX(cx + WATER_SOURCE_OUTLET_DX), y: cy }];
     }
-    case "air_compressor":
+    case "air_compressor": {
       // Seat on the discharge collar face; the plant air pipe joins there.
-      return [{ id: "outlet", x: cx + AIR_COMPRESSOR_OUTLET_DX, y: cy }];
+      const flipX = (x: number) => (config.flip ? size - x : x);
+      return [{ id: "outlet", x: flipX(cx + AIR_COMPRESSOR_OUTLET_DX), y: cy }];
+    }
     case "dose_utility":
     case "acid_source":
     case "base_source": {

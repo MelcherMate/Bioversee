@@ -785,9 +785,33 @@
     "build": {
       "running": "Ich baue es jetzt. Das dauert ein paar Sekunden.",
       "done": "Fertig. Ich habe {{units}} Einheit(en) und {{pipes}} Rohr(e) platziert. Hier ist die Anlagenansicht.",
+      "doneShort": "{{units}} Einheit(en) und {{pipes}} Rohr(e) platziert.",
       "partly": "Fast fertig: {{units}} Einheit(en) und {{pipes}} Rohr(e) sind drin, aber das hat nicht geklappt: {{missing}}. Du kannst sie im Bearbeitungsmodus von Hand ergänzen.",
       "failed": "Ich konnte die Anlage nicht anlegen. Bitte versuche es noch einmal.",
-      "defaultPlantName": "Neue Anlage"
+      "defaultPlantName": "Neue Anlage",
+      "cardRunning": "Anlage wird gebaut…",
+      "cardDone": "Anlage gebaut",
+      "cardPartly": "Mit Hinweisen gebaut",
+      "cardFailed": "Bau fehlgeschlagen",
+      "stepPlant": "Lege Anlage {{name}} an…",
+      "stepPlantDone": "Angelegt",
+      "stepLayout": "Berechne diagonales Layout & Ausrichtungen…",
+      "stepUnit": "Erstelle {{unit}} · {{kind}}",
+      "stepPipe": "Verbinde {{pipe}}",
+      "missingEnd": "Verbundenes Gerät fehlt",
+      "invalidConnection": "Durch Rohrregeln blockiert",
+      "orientSummary": "{{rotated}} gedreht, {{flipped}} gespiegelt",
+      "chipUnits": "Einheiten {{done}}/{{total}}",
+      "chipPipes": "Rohre {{done}}/{{total}}",
+      "chipFlipped": "{{count}} gespiegelt",
+      "chipRotated": "{{count}} gedreht",
+      "detailsToggle": "Baudetails ({{count}})",
+      "strategy": {
+        "cascade": "Diagonales Kaskaden-Layout",
+        "parallel": "Paralleles Layout",
+        "single": "Einzelreaktor-Zelle",
+        "mixed": "Hybrid-Layout"
+      }
     },
     "statusBuild": "Plane den Aufbau…"
   },

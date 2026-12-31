@@ -785,9 +785,33 @@
     "build": {
       "running": "Building it now. This takes a few seconds.",
       "done": "Done. I placed {{units}} unit(s) and {{pipes}} pipe(s). Here's the Plant view.",
+      "doneShort": "Placed {{units}} unit(s) and {{pipes}} pipe(s).",
       "partly": "Mostly done: {{units}} unit(s) and {{pipes}} pipe(s) are in, but these didn't work: {{missing}}. You can add them by hand in edit mode.",
       "failed": "I couldn't create the plant. Please try again.",
-      "defaultPlantName": "New plant"
+      "defaultPlantName": "New plant",
+      "cardRunning": "Building plant…",
+      "cardDone": "Plant built",
+      "cardPartly": "Built with warnings",
+      "cardFailed": "Build failed",
+      "stepPlant": "Creating plant {{name}}…",
+      "stepPlantDone": "Created",
+      "stepLayout": "Solving diagonal layout & device orientations…",
+      "stepUnit": "Creating {{unit}} · {{kind}}",
+      "stepPipe": "Connecting {{pipe}}",
+      "missingEnd": "Missing connected unit",
+      "invalidConnection": "Blocked by pipe rules",
+      "orientSummary": "{{rotated}} rotated, {{flipped}} flipped",
+      "chipUnits": "Units {{done}}/{{total}}",
+      "chipPipes": "Pipes {{done}}/{{total}}",
+      "chipFlipped": "{{count}} flipped",
+      "chipRotated": "{{count}} rotated",
+      "detailsToggle": "Build details ({{count}})",
+      "strategy": {
+        "cascade": "Diagonal cascade layout",
+        "parallel": "Parallel train layout",
+        "single": "Single reactor cell layout",
+        "mixed": "Hybrid staged layout"
+      }
     },
     "statusBuild": "Planning the build…"
   },

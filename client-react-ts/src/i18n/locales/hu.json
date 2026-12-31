@@ -785,9 +785,33 @@
     "build": {
       "running": "Most építem. Ez pár másodperc.",
       "done": "Kész. Elhelyeztem {{units}} egységet és {{pipes}} csövet. Itt az üzemnézet.",
+      "doneShort": "{{units}} egység és {{pipes}} cső elhelyezve.",
       "partly": "Majdnem kész: {{units}} egység és {{pipes}} cső a helyén, de ezek nem sikerültek: {{missing}}. Szerkesztő módban kézzel hozzáadhatod őket.",
       "failed": "Nem tudtam létrehozni az üzemet. Próbáld újra.",
-      "defaultPlantName": "Új üzem"
+      "defaultPlantName": "Új üzem",
+      "cardRunning": "Üzem építése…",
+      "cardDone": "Üzem felépítve",
+      "cardPartly": "Figyelmeztetéssel kész",
+      "cardFailed": "Az építés sikertelen",
+      "stepPlant": "{{name}} üzem létrehozása…",
+      "stepPlantDone": "Létrehozva",
+      "stepLayout": "Átlós elrendezés és tájolás számítása…",
+      "stepUnit": "Létrehozás: {{unit}} · {{kind}}",
+      "stepPipe": "Összekötés: {{pipe}}",
+      "missingEnd": "Hiányzó kapcsolódó egység",
+      "invalidConnection": "Csőszabály miatt tiltva",
+      "orientSummary": "{{rotated}} elforgatva, {{flipped}} tükrözve",
+      "chipUnits": "Egységek {{done}}/{{total}}",
+      "chipPipes": "Csövek {{done}}/{{total}}",
+      "chipFlipped": "{{count}} tükrözve",
+      "chipRotated": "{{count}} elforgatva",
+      "detailsToggle": "Építési részletek ({{count}})",
+      "strategy": {
+        "cascade": "Átlós kaszkád elrendezés",
+        "parallel": "Párhuzamos elrendezés",
+        "single": "Egyreaktoros cella",
+        "mixed": "Hibrid elrendezés"
+      }
     },
     "statusBuild": "Tervezem az építést…"
   },

@@ -35,7 +35,7 @@ const MAX_ROUNDS = 8;
 const MAX_TOOL_CALLS = 20;
 const MAX_HISTORY_MESSAGES = 20;
 const MAX_MESSAGE_CHARS = 4000;
-const MAX_TOOL_RESULT_CHARS = 12000;
+const MAX_TOOL_RESULT_CHARS = 20000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type ChatMessage = { role: "user" | "assistant"; content: string };
@@ -105,7 +105,7 @@ async function mistralTurn(
         tool_choice: allowTools ? "auto" : "none",
         stream: true,
         temperature: 0.2,
-        max_tokens: 1500,
+        max_tokens: 4096,
       }),
       signal,
     });

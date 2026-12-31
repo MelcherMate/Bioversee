@@ -20,8 +20,22 @@ import {
   type ToolDefinition,
 } from "./tools.ts";
 
-export const MAX_BUILD_UNITS = 30;
-export const MAX_BUILD_PIPES = 60;
+export const MAX_BUILD_UNITS = 60;
+export const MAX_BUILD_PIPES = 120;
+
+const VALID_ROTATIONS = new Set([0, 90, 180, 270]);
+const FLIPPABLE_KINDS = new Set([
+  "fork2",
+  "fork3",
+  "pump",
+  "water_source",
+  "water_sink",
+  "air_compressor",
+  "jacket_utility",
+  "dose_utility",
+  "membrane_cell",
+  "sensor",
+]);
 
 /** What Opi can place, with the ports each one has (the same handles the canvas uses). */
 export const UNIT_PORTS: Readonly<Record<string, readonly string[]>> = {
@@ -109,6 +123,11 @@ export const BUILD_TOOLS: ToolDefinition[] = [
                 aerator: { type: "boolean", description: "Bioreactors: with aeration (default true)." },
                 thermal_jacket: { type: "boolean", description: "Bioreactors: with a heating/cooling jacket (default true)." },
                 dosing: { type: "boolean", description: "Bioreactors: with an acid/base dosing port (default true)." },
+                dose_side: { type: "string", enum: ["left", "right"], description: "Bioreactors: which side of the lid holds the dosing inlet port (default right when dosing is enabled)." },
+                inlet_dir: { type: "string", enum: ["left", "straight", "right"], description: "Bioreactors: optional top inlet elbow direction. Leave out for automatic clean routing." },
+                outlet_dir: { type: "string", enum: ["left", "straight", "right"], description: "Bioreactors: optional bottom outlet elbow direction. Leave out for automatic clean routing." },
+                rotation: { type: "number", enum: [0, 90, 180, 270], description: "Fittings only: optional clockwise rotation in degrees (0, 90, 180, 270). Leave out for automatic orientation." },
+                flip: { type: "boolean", description: "Fittings only: optional horizontal mirror (vertical for forks). Leave out for automatic orientation." },
               },
               ["ref", "kind"],
             ),
@@ -147,6 +166,11 @@ export type BuildUnit = {
   aerator?: boolean;
   thermal_jacket?: boolean;
   dosing?: boolean;
+  dose_side?: "left" | "right";
+  inlet_dir?: "left" | "straight" | "right";
+  outlet_dir?: "left" | "straight" | "right";
+  rotation?: 0 | 90 | 180 | 270;
+  flip?: boolean;
 };
 /** One end of a pipe: a unit of this build, or one that exists already. */
 export type BuildEnd = { ref: string } | { device_id: string; kind: string };
@@ -252,12 +276,23 @@ export async function checkBuild(args: Json, ctx: ToolContext): Promise<{ plan: 
       for (const k of ["stirrer", "aerator", "thermal_jacket", "dosing"] as const) {
         if (typeof u[k] === "boolean") unit[k] = u[k] as boolean;
       }
+      if (u.dose_side === "left" || u.dose_side === "right") unit.dose_side = u.dose_side;
+      if (u.inlet_dir === "left" || u.inlet_dir === "straight" || u.inlet_dir === "right") unit.inlet_dir = u.inlet_dir;
+      if (u.outlet_dir === "left" || u.outlet_dir === "straight" || u.outlet_dir === "right") unit.outlet_dir = u.outlet_dir;
     }
     if (kind === "membrane_bioreactor" && ARCHITECTURES.includes(text(u.architecture))) unit.architecture = text(u.architecture);
     if (kind === "sensor") {
       const s = text(u.sensor_kind) || "temperature";
       if (!SENSOR_KINDS.includes(s)) return fail("build_bad_unit", `Unknown sensor_kind "${s}". Allowed: ${SENSOR_KINDS.join(", ")}.`);
       unit.sensor_kind = s;
+    }
+    if (kind !== "bioreactor" && kind !== "membrane_bioreactor" && kind !== "cross") {
+      if (typeof u.rotation === "number" && VALID_ROTATIONS.has(u.rotation)) {
+        unit.rotation = u.rotation as 0 | 90 | 180 | 270;
+      }
+    }
+    if (FLIPPABLE_KINDS.has(kind) && typeof u.flip === "boolean") {
+      unit.flip = u.flip;
     }
     units.push(unit);
     byRef.set(ref.toLowerCase(), unit);
@@ -388,13 +423,55 @@ const PROBE_LABEL: Record<string, string> = {
   floatLevel: "Float",
 };
 
+function countByKind(plan: BuildPlan): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const u of plan.units) counts[u.kind] = (counts[u.kind] ?? 0) + 1;
+  return counts;
+}
+
 function linesOf(plan: BuildPlan, plantName: string): ProposalLine[] {
   const lines: ProposalLine[] = [{ key: plan.new_plant_name ? "new_plant" : "plant", text: plantName }];
-  for (const u of plan.units.slice(0, 12)) {
-    const extra = u.kind === "sensor" ? PROBE_LABEL[u.sensor_kind ?? ""] ?? "" : [u.volume_l ? `${u.volume_l} L` : "", (u.measure ?? []).map((m) => PROBE_LABEL[m] ?? m).join(" ")].filter(Boolean).join(" · ");
-    lines.push({ key: `kind_${u.kind}`, text: [u.tag, extra].filter(Boolean).join(" · ") });
+  // Show every unit category cleanly with exact counts so nothing is hidden on big plants.
+  if (plan.units.length <= 12) {
+    for (const u of plan.units) {
+      const extra =
+        u.kind === "sensor"
+          ? PROBE_LABEL[u.sensor_kind ?? ""] ?? ""
+          : [
+              u.volume_l ? `${u.volume_l} L` : "",
+              (u.measure ?? []).map((m) => PROBE_LABEL[m] ?? m).join(" "),
+              u.dose_side ? `dose:${u.dose_side}` : "",
+            ]
+              .filter(Boolean)
+              .join(" · ");
+      lines.push({ key: `kind_${u.kind}`, text: [u.tag, extra].filter(Boolean).join(" · ") });
+    }
+  } else {
+    const groups = new Map<string, BuildUnit[]>();
+    for (const u of plan.units) {
+      const list = groups.get(u.kind) ?? [];
+      list.push(u);
+      groups.set(u.kind, list);
+    }
+    for (const [kind, list] of groups.entries()) {
+      const first = list[0]!;
+      const vols = [...new Set(list.map((u) => u.volume_l).filter(Boolean))];
+      const tags = list.map((u) => u.tag).filter(Boolean) as string[];
+      const parts: string[] = [`${list.length}×`];
+      if (tags.length === 1) parts.push(tags[0]!);
+      else if (tags.length > 1) parts.push(`${tags[0]}…${tags[tags.length - 1]}`);
+      if (kind === "bioreactor" || kind === "membrane_bioreactor") {
+        if (vols.length === 1) parts.push(`${vols[0]} L`);
+        const probes = (first.measure ?? []).map((m) => PROBE_LABEL[m] ?? m).join(" ");
+        if (probes) parts.push(probes);
+        if (first.dose_side) parts.push(`dose:${first.dose_side}`);
+      } else if (kind === "sensor") {
+        const sKinds = [...new Set(list.map((u) => PROBE_LABEL[u.sensor_kind ?? ""] ?? u.sensor_kind ?? "").filter(Boolean))];
+        if (sKinds.length) parts.push(sKinds.join(", "));
+      }
+      lines.push({ key: `kind_${kind}`, text: parts.join(" · ") });
+    }
   }
-  if (plan.units.length > 12) lines.push({ key: "more_units", text: String(plan.units.length - 12) });
   if (plan.pipes.length) lines.push({ key: "pipes", text: String(plan.pipes.length) });
   return lines;
 }
@@ -421,10 +498,11 @@ export async function proposeBuild(args: Json, ctx: ToolContext): Promise<unknow
     };
     ctx.proposed = true;
     ctx.emit?.({ type: "confirm", proposal });
+    const byKind = countByKind(plan);
     return {
       status: "waiting_for_the_user",
-      note: "The user now sees the whole build with Allow and Deny. Nothing exists yet. Say in one or two short sentences what you will build (plant, units, how they are piped) and stop. Do not say it is done.",
-      build: { plant: plantName, new_plant: Boolean(plan.new_plant_name), units: plan.units.length, pipes: plan.pipes.length },
+      note: "The user now sees the whole build with Allow and Deny. Nothing exists yet. Summarize ONLY the exact units and pipes shown in `build` (never mention equipment that is not in `build.by_kind`), mention layout/auto-orientation briefly if helpful, and stop. Do not say it is done.",
+      build: { plant: plantName, new_plant: Boolean(plan.new_plant_name), units: plan.units.length, by_kind: byKind, pipes: plan.pipes.length },
     };
   } catch (err) {
     console.error("ai-agent: build check failed", err);

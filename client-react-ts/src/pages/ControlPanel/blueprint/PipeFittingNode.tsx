@@ -85,6 +85,7 @@ import { fittingStepKey } from "../../../lib/plantFlow";
 import type { PlantTransferSnapshot } from "../../../lib/plantTransferJobs";
 import {
   boreOd,
+  fittingCanFlip,
   fittingDrawSize,
   fittingHandleOd,
   fittingPortSeats,
@@ -727,16 +728,11 @@ function FittingDrawing({
   const wide = fittingHandleOd(config, "wide");
   const thin = fittingHandleOd(config, "thin");
 
-  // Legacy merger forks mirror top↔bottom; pumps / sources / sinks / jacket skids / inline sensors mirror left↔right.
+  // Legacy merger forks mirror top↔bottom; pumps / sources / sinks / air / dose / jacket skids / inline sensors mirror left↔right.
   const flipTransform =
     fork && config.flip
       ? `matrix(1 0 0 -1 0 ${2 * cy})`
-      : (config.kind === "pump" ||
-            config.kind === "water_source" ||
-            config.kind === "water_sink" ||
-            config.kind === "sensor" ||
-            isJacketUtilityKind(config.kind)) &&
-          config.flip
+      : !fork && fittingCanFlip(config.kind) && config.flip
         ? `matrix(-1 0 0 1 ${2 * cx} 0)`
         : undefined;
 
@@ -1384,14 +1380,7 @@ export default function PipeFittingNode({
         : null;
 
   const canRotate = config.kind !== "cross";
-  const canFlip =
-    isForkKind(config.kind) ||
-    config.kind === "pump" ||
-    config.kind === "water_source" ||
-    config.kind === "water_sink" ||
-    isJacketUtilityKind(config.kind) ||
-    config.kind === "membrane_cell" ||
-    config.kind === "sensor";
+  const canFlip = fittingCanFlip(config.kind);
   const docked = dockedId === id;
   const showTools =
     editing &&

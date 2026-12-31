@@ -2,13 +2,20 @@
  * Runs a plant build Opi proposed and the user allowed. The server checked the plan
  * (who may build where, kinds, ports, tags); here it is created with the same
  * functions the Add Plant button, the Add Device dialog and the device library use,
- * so every unit gets the app's normal defaults, a tag and a place on the canvas.
+ * laid out with the geometry-aware P&ID solver (aiAgentLayout.ts), and streamed back
+ * as live progress updates so the chat shows every device, orientation and pipe.
  */
 import type { TFunction } from "i18next";
+import {
+  buildReactorPorts,
+  solvePlantLayout,
+  type SolvedLayout,
+} from "./aiAgentLayout";
 import {
   defaultBioreactorConfig,
   m3FromLiters,
   toBioreactorConfigPatch,
+  type PipeDirection,
 } from "./bioreactorGeometry";
 import { createMyDevice, listAccessibleDevicesInPlant, updateMyDeviceConfig, type DeviceType } from "./devices";
 import { defaultMembraneReactorConfig, toMembraneReactorConfigPatch, type MembraneArchitecture } from "./membraneReactorConfig";
@@ -17,9 +24,11 @@ import { checkPipeConnection, fixedPortRole, type NetworkDevice, type NetworkEdg
 import {
   defaultPipeFittingConfig,
   defaultPipeSensorConfig,
+  fittingCanFlip,
   fittingDisplayNameKey,
   pipeFittingConfigPatch,
   type PipeFittingConfig,
+  type PipeFittingRotation,
   type PipeFittingTileKind,
 } from "./pipeFittings";
 import { createPlantConnection, listPlantConnections, listPlantLayouts, upsertPlantLayout } from "./plantGraph";
@@ -32,7 +41,7 @@ import {
   toPlantTagPatch,
   type PlantDeviceTag,
 } from "./plantTags";
-import { withCount, type PortItemKind, type PortSensorKind } from "./reactorPorts";
+import type { PortSensorKind } from "./reactorPorts";
 
 export type BuildUnit = {
   ref: string;
@@ -48,6 +57,11 @@ export type BuildUnit = {
   aerator?: boolean;
   thermal_jacket?: boolean;
   dosing?: boolean;
+  dose_side?: "left" | "right";
+  inlet_dir?: PipeDirection;
+  outlet_dir?: PipeDirection;
+  rotation?: PipeFittingRotation;
+  flip?: boolean;
 };
 export type BuildEnd = { ref: string } | { device_id: string; kind: string };
 export type BuildPipe = { from: BuildEnd; from_port: string; to: BuildEnd; to_port: string };
@@ -58,98 +72,152 @@ export type BuildPlan = {
   pipes: BuildPipe[];
 };
 
+export type BuildStepLog = {
+  id: string;
+  group: "plant" | "layout" | "unit" | "pipe";
+  label: string;
+  detail?: string;
+  status: "ok" | "error";
+};
+
+export type BuildProgress = {
+  phase: "plant" | "layout" | "units" | "pipes" | "done" | "error";
+  completed: number;
+  total: number;
+  current: string;
+  strategy?: SolvedLayout["strategy"];
+  rotatedCount: number;
+  flippedCount: number;
+  unitsDone: number;
+  unitsTotal: number;
+  pipesDone: number;
+  pipesTotal: number;
+  steps: BuildStepLog[];
+};
+
 export type BuildOutcome = {
   plantId: string | null;
   created: number;
   pipes: number;
+  rotated: number;
+  flipped: number;
+  strategy: SolvedLayout["strategy"];
   /** Units or pipes that could not be made (for an honest summary). */
   failedUnits: string[];
   failedPipes: string[];
+  steps: BuildStepLog[];
   error?: string;
 };
 
-/** Canvas spacing: a reactor is about 360 x 520 on the canvas, a fitting about 100 x 100. */
-const REACTOR_W = 600;
-const REACTOR_H = 920;
-const FITTING_W = 240;
-const FITTING_H = 220;
-const isReactorKind = (kind: string) => kind === "bioreactor" || kind === "membrane_bioreactor";
+/** Gap below existing plant units when appending to a plant. */
+const EXISTING_GAP_Y = 260;
 
-/** Columns from the pipe direction (sources left, sinks right), rows in order of appearance. */
-function layout(plan: BuildPlan): Map<string, { x: number; y: number }> {
-  const refs = plan.units.map((u) => u.ref);
-  const next = new Map<string, string[]>(refs.map((r) => [r, []]));
-  const indeg = new Map<string, number>(refs.map((r) => [r, 0]));
-  for (const p of plan.pipes) {
-    if (!("ref" in p.from) || !("ref" in p.to)) continue;
-    next.get(p.from.ref)?.push(p.to.ref);
-    indeg.set(p.to.ref, (indeg.get(p.to.ref) ?? 0) + 1);
-  }
-  const col = new Map<string, number>();
-  const queue = refs.filter((r) => (indeg.get(r) ?? 0) === 0);
-  for (const r of queue) col.set(r, 0);
-  // Longest path, but never more passes than units (loops such as a jacket circuit).
-  for (let guard = 0; guard < refs.length * refs.length && queue.length; guard++) {
-    const r = queue.shift()!;
-    for (const n of next.get(r) ?? []) {
-      const c = (col.get(r) ?? 0) + 1;
-      if (c > (col.get(n) ?? -1) && c < refs.length) {
-        col.set(n, c);
-        queue.push(n);
-      }
-    }
-  }
-  // Each column is as wide as its widest unit; units stack downwards in it.
-  const kindOf = new Map(plan.units.map((u) => [u.ref, u.kind]));
-  const widths = new Map<number, number>();
-  for (const r of refs) {
-    const c = col.get(r) ?? 0;
-    widths.set(c, Math.max(widths.get(c) ?? 0, isReactorKind(kindOf.get(r) ?? "") ? REACTOR_W : FITTING_W));
-  }
-  const xOf = new Map<number, number>();
-  let x = 0;
-  for (const c of [...widths.keys()].sort((a, b) => a - b)) {
-    xOf.set(c, x);
-    x += widths.get(c)!;
-  }
-  const filled = new Map<number, number>();
-  const out = new Map<string, { x: number; y: number }>();
-  for (const r of refs) {
-    const c = col.get(r) ?? 0;
-    const reactor = isReactorKind(kindOf.get(r) ?? "");
-    const y = filled.get(c) ?? 0;
-    filled.set(c, y + (reactor ? REACTOR_H : FITTING_H));
-    // Fittings sit a bit lower, next to a reactor's side nozzles rather than its lid.
-    out.set(r, { x: xOf.get(c)! + (reactor ? 0 : 40), y: y + (reactor ? 0 : 120) });
-  }
-  return out;
+function fittingConfig(
+  unit: BuildUnit,
+  rotation: PipeFittingRotation,
+  flip: boolean
+): PipeFittingConfig {
+  const base =
+    unit.kind === "sensor"
+      ? defaultPipeSensorConfig((unit.sensor_kind ?? "temperature") as PortSensorKind)
+      : defaultPipeFittingConfig(unit.kind as PipeFittingTileKind, "wide");
+  return {
+    ...base,
+    rotation,
+    ...(fittingCanFlip(base.kind) ? { flip } : {}),
+  };
 }
 
-function fittingConfig(unit: BuildUnit): PipeFittingConfig {
-  if (unit.kind === "sensor") return defaultPipeSensorConfig((unit.sensor_kind ?? "temperature") as PortSensorKind);
-  return defaultPipeFittingConfig(unit.kind as PipeFittingTileKind, "wide");
+function orientationNote(rotation: PipeFittingRotation, flip: boolean): string | undefined {
+  const parts: string[] = [];
+  if (rotation !== 0) parts.push(`${rotation}°`);
+  if (flip) parts.push("flipped");
+  return parts.length ? parts.join(", ") : undefined;
 }
 
-export async function runPlantBuild(plan: BuildPlan, t: TFunction): Promise<BuildOutcome> {
-  const outcome: BuildOutcome = { plantId: plan.plant_id, created: 0, pipes: 0, failedUnits: [], failedPipes: [] };
+export async function runPlantBuild(
+  plan: BuildPlan,
+  t: TFunction,
+  onProgress?: (progress: BuildProgress) => void
+): Promise<BuildOutcome> {
+  const needsNewPlant = !plan.plant_id;
+  const total = (needsNewPlant ? 1 : 0) + plan.units.length + plan.pipes.length;
+  const steps: BuildStepLog[] = [];
+  let completed = 0;
+  let unitsDone = 0;
+  let pipesDone = 0;
+  const emit = (
+    phase: BuildProgress["phase"],
+    current: string,
+    solved?: { strategy: SolvedLayout["strategy"]; rotatedCount: number; flippedCount: number }
+  ) => {
+    onProgress?.({
+      phase,
+      completed,
+      total: Math.max(1, total),
+      current,
+      strategy: solved?.strategy,
+      rotatedCount: solved?.rotatedCount ?? 0,
+      flippedCount: solved?.flippedCount ?? 0,
+      unitsDone,
+      unitsTotal: plan.units.length,
+      pipesDone,
+      pipesTotal: plan.pipes.length,
+      steps: [...steps],
+    });
+  };
+
+  const solved = solvePlantLayout(plan);
+  const outcome: BuildOutcome = {
+    plantId: plan.plant_id,
+    created: 0,
+    pipes: 0,
+    rotated: solved.rotatedCount,
+    flipped: solved.flippedCount,
+    strategy: solved.strategy,
+    failedUnits: [],
+    failedPipes: [],
+    steps,
+  };
+
   let plantId = plan.plant_id;
   try {
     if (!plantId) {
-      plantId = await createMyPlant(plan.new_plant_name || t("aiAgent.build.defaultPlantName"));
+      const pName = plan.new_plant_name || t("aiAgent.build.defaultPlantName");
+      emit("plant", t("aiAgent.build.stepPlant", { name: pName }), solved);
+      plantId = await createMyPlant(pName);
       outcome.plantId = plantId;
+      completed++;
+      steps.push({ id: "plant", group: "plant", label: pName, detail: t("aiAgent.build.stepPlantDone"), status: "ok" });
+      emit("layout", t("aiAgent.build.stepLayout"), solved);
     }
   } catch (err) {
     outcome.error = err instanceof Error ? err.message : String(err);
+    steps.push({ id: "plant", group: "plant", label: plan.new_plant_name || t("aiAgent.build.defaultPlantName"), detail: outcome.error, status: "error" });
+    emit("error", t("aiAgent.build.failed"), solved);
     return outcome;
   }
 
+  // Record the solved layout & orientation strategy cleanly in the log.
+  steps.push({
+    id: "layout",
+    group: "layout",
+    label: t(`aiAgent.build.strategy.${solved.strategy}`),
+    detail:
+      solved.rotatedCount || solved.flippedCount
+        ? t("aiAgent.build.orientSummary", { rotated: solved.rotatedCount, flipped: solved.flippedCount })
+        : undefined,
+    status: "ok",
+  });
+
   // What is on the plant already: tags (for numbering), positions (to place the build below), pipes.
   const existing = plan.plant_id ? await listAccessibleDevicesInPlant(plantId).catch(() => []) : [];
-  const usedTags: PlantDeviceTag[] = existing.map((d) => parsePlantTag(d.config)).filter((x): x is PlantDeviceTag => Boolean(x));
+  const usedTags: PlantDeviceTag[] = existing
+    .map((d) => parsePlantTag(d.config))
+    .filter((x): x is PlantDeviceTag => Boolean(x));
   const layouts = plan.plant_id ? await listPlantLayouts(plantId).catch(() => []) : [];
-  const top = layouts.length ? Math.max(...layouts.map((l) => l.y)) + REACTOR_H : 60;
-  const left = layouts.length ? Math.min(...layouts.map((l) => l.x)) : 80;
-  const grid = layout(plan);
+  const top = layouts.length ? Math.max(...layouts.map((l) => l.y)) + 520 + EXISTING_GAP_Y : 0;
+  const left = layouts.length ? Math.min(...layouts.map((l) => l.x)) : 0;
 
   const network: NetworkDevice[] = existing.map((d) => ({ id: d.id, type: d.type, name: d.name, config: d.config }));
   const edges: NetworkEdge[] = plan.plant_id
@@ -163,11 +231,20 @@ export async function runPlantBuild(plan: BuildPlan, t: TFunction): Promise<Buil
     : [];
 
   const idOfRef = new Map<string, string>();
+  const tagOfRef = new Map<string, string>();
   for (const unit of plan.units) {
+    const at = solved.placements.get(unit.ref) ?? { x: 80, y: 60, w: 144, h: 144, rotation: 0 as PipeFittingRotation, flip: false };
+    const reactor = unit.kind === "bioreactor" || unit.kind === "membrane_bioreactor";
+    const type: DeviceType = reactor ? (unit.kind as DeviceType) : "pipe_fitting";
+    const fallbackLabel = unit.tag ?? unit.ref;
+    emit(
+      "units",
+      t("aiAgent.build.stepUnit", { unit: fallbackLabel, kind: t(`aiAgent.lines.kind_${unit.kind}`) }),
+      solved
+    );
     try {
-      const reactor = unit.kind === "bioreactor" || unit.kind === "membrane_bioreactor";
-      const type: DeviceType = reactor ? (unit.kind as DeviceType) : "pipe_fitting";
       let patch: Record<string, unknown>;
+      let orientDetail: string | undefined;
       if (unit.kind === "bioreactor") {
         const config = defaultBioreactorConfig();
         if (unit.shape) config.vessel_shape = unit.shape;
@@ -175,20 +252,25 @@ export async function runPlantBuild(plan: BuildPlan, t: TFunction): Promise<Buil
         if (typeof unit.stirrer === "boolean") config.equipment.stirrer = unit.stirrer;
         if (typeof unit.aerator === "boolean") config.equipment.aerator = unit.aerator;
         if (typeof unit.thermal_jacket === "boolean") config.equipment.thermal_jacket = unit.thermal_jacket;
-        // Lid probes and the dosing port live in the lid ports, like in the Add Device dialog.
-        if (unit.measure || typeof unit.dosing === "boolean") {
-          const probes = (unit.measure ?? ["pressure", "temperature", "ph"]) as PortItemKind[];
-          const items: PortItemKind[] = unit.dosing === false ? probes : [...probes.slice(0, 1), "dose", ...probes.slice(1)];
-          config.ports = withCount({ count: items.length, slots: items }, Math.max(6, items.length));
-        }
+        if (typeof unit.dosing === "boolean") config.equipment.dosing = unit.dosing;
+        if (at.inletDir) config.piping.inlet = at.inletDir;
+        if (at.outletDir) config.piping.outlet = at.outletDir;
+        config.ports = buildReactorPorts(config, unit.measure, unit.dosing, unit.dose_side ?? "right");
         patch = toBioreactorConfigPatch(config);
+        const bits: string[] = [];
+        if (unit.volume_l) bits.push(`${unit.volume_l} L`);
+        if (unit.dosing !== false) bits.push(`dose:${unit.dose_side ?? "right"}`);
+        orientDetail = bits.length ? bits.join(" · ") : undefined;
       } else if (unit.kind === "membrane_bioreactor") {
         const config = defaultMembraneReactorConfig((unit.architecture as MembraneArchitecture) || undefined);
         if (unit.volume_l) config.volume_m3 = m3FromLiters(unit.volume_l);
         patch = toMembraneReactorConfigPatch(config);
+        orientDetail = unit.volume_l ? `${unit.volume_l} L` : undefined;
       } else {
-        patch = pipeFittingConfigPatch(fittingConfig(unit));
+        patch = pipeFittingConfigPatch(fittingConfig(unit, at.rotation, at.flip));
+        orientDetail = orientationNote(at.rotation, at.flip);
       }
+
       // The tag the user gave, or the next free number for this kind (BR-101, P-102 ...).
       let tag = unit.tag ? tagFromString(unit.tag) : null;
       if (!tag) {
@@ -198,34 +280,60 @@ export async function runPlantBuild(plan: BuildPlan, t: TFunction): Promise<Buil
       }
       if (unit.service) tag = { ...tag, service: unit.service };
       usedTags.push(tag);
-      const name = reactor ? tag.full : t(fittingDisplayNameKey(fittingConfig(unit)));
+      const name = reactor ? tag.full : t(fittingDisplayNameKey(fittingConfig(unit, at.rotation, at.flip)));
       const id = await createMyDevice({ type, name, plantId });
       const config = { ...patch, ...toPlantTagPatch(tag) };
       await updateMyDeviceConfig(id, config);
-      const at = grid.get(unit.ref) ?? { x: 0, y: 0 };
       await upsertPlantLayout({ plantId, deviceId: id, x: left + at.x, y: top + at.y });
       idOfRef.set(unit.ref, id);
+      tagOfRef.set(unit.ref, tag.full);
       network.push({ id, type, name, config });
       outcome.created++;
-    } catch {
-      outcome.failedUnits.push(unit.tag ?? unit.ref);
+      unitsDone++;
+      completed++;
+      steps.push({
+        id: `u:${unit.ref}`,
+        group: "unit",
+        label: `${tag.full} · ${t(`aiAgent.lines.kind_${unit.kind}`)}`,
+        detail: orientDetail,
+        status: "ok",
+      });
+    } catch (err) {
+      completed++;
+      unitsDone++;
+      outcome.failedUnits.push(fallbackLabel);
+      steps.push({
+        id: `u:${unit.ref}`,
+        group: "unit",
+        label: `${fallbackLabel} · ${t(`aiAgent.lines.kind_${unit.kind}`)}`,
+        detail: err instanceof Error ? err.message : undefined,
+        status: "error",
+      });
     }
+    emit("units", `${tagOfRef.get(unit.ref) ?? fallbackLabel}`, solved);
   }
 
   const idOf = (end: BuildEnd) => ("ref" in end ? idOfRef.get(end.ref) : end.device_id);
   const label = (end: BuildEnd) => {
     if (!("ref" in end)) return end.device_id.slice(0, 6);
+    const resolved = tagOfRef.get(end.ref);
+    if (resolved) return resolved;
     const u = plan.units.find((x) => x.ref === end.ref);
     return u?.tag ?? end.ref;
   };
-  for (const pipe of plan.pipes) {
-    const what = `${label(pipe.from)} → ${label(pipe.to)}`;
+  for (let i = 0; i < plan.pipes.length; i++) {
+    const pipe = plan.pipes[i]!;
+    const what = `${label(pipe.from)}.${pipe.from_port} → ${label(pipe.to)}.${pipe.to_port}`;
+    emit("pipes", t("aiAgent.build.stepPipe", { pipe: what }), solved);
     let source = idOf(pipe.from);
     let target = idOf(pipe.to);
     let sh = pipe.from_port;
     let th = pipe.to_port;
     if (!source || !target) {
       outcome.failedPipes.push(what);
+      completed++;
+      pipesDone++;
+      steps.push({ id: `p:${i}`, group: "pipe", label: what, detail: t("aiAgent.build.missingEnd"), status: "error" });
       continue;
     }
     // Same checks as drawing the pipe by hand: direction and the rest of the network.
@@ -236,6 +344,9 @@ export async function runPlantBuild(plan: BuildPlan, t: TFunction): Promise<Buil
     const check = checkPipeConnection(network, edges, { deviceId: source, handleId: sh }, { deviceId: target, handleId: th });
     if (!check.ok) {
       outcome.failedPipes.push(what);
+      completed++;
+      pipesDone++;
+      steps.push({ id: `p:${i}`, group: "pipe", label: what, detail: t("aiAgent.build.invalidConnection"), status: "error" });
       continue;
     }
     if (check.forward === false) [source, target, sh, th] = [target, source, th, sh];
@@ -243,10 +354,18 @@ export async function runPlantBuild(plan: BuildPlan, t: TFunction): Promise<Buil
       const c = await createPlantConnection({ plantId, sourceDeviceId: source, targetDeviceId: target, sourceHandle: sh, targetHandle: th });
       edges.push({ id: c.id, source, sourceHandle: sh, target, targetHandle: th });
       outcome.pipes++;
-    } catch {
+      completed++;
+      pipesDone++;
+      steps.push({ id: `p:${i}`, group: "pipe", label: what, status: "ok" });
+    } catch (err) {
       outcome.failedPipes.push(what);
+      completed++;
+      pipesDone++;
+      steps.push({ id: `p:${i}`, group: "pipe", label: what, detail: err instanceof Error ? err.message : undefined, status: "error" });
     }
+    emit("pipes", what, solved);
   }
   notifyDevicesChanged();
+  emit("done", t("aiAgent.build.doneShort", { units: outcome.created, pipes: outcome.pipes }), solved);
   return outcome;
 }

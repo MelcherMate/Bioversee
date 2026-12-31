@@ -311,6 +311,155 @@
   opacity: 0.65;
 }
 
+/* Live plant build progress card & collapsible step breakdown. */
+.cp-ai__build-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-left: 36px;
+  padding: 11px 13px;
+  border-radius: 14px;
+  border: 1px solid var(--bv-line);
+  background: var(--bv-fill);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.cp-ai__build-card.is-running {
+  border-color: var(--bv-accent-border);
+}
+
+.cp-ai__build-card.is-done {
+  border-color: color-mix(in srgb, var(--bv-success) 40%, var(--bv-line));
+}
+
+.cp-ai__build-card.is-warn,
+.cp-ai__build-card.is-error {
+  border-color: color-mix(in srgb, var(--bv-danger) 45%, var(--bv-line));
+}
+
+.cp-ai__build-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cp-ai__build-title {
+  font-weight: 700;
+  color: var(--bv-text);
+}
+
+.cp-ai__build-pct {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  color: var(--bv-text-secondary);
+}
+
+.cp-ai__build-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bv-text) 10%, transparent);
+  overflow: hidden;
+}
+
+.cp-ai__build-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--bv-accent);
+  transition: width 180ms ease;
+}
+
+.cp-ai__build-card.is-done .cp-ai__build-fill {
+  background: var(--bv-success);
+}
+
+.cp-ai__build-card.is-error .cp-ai__build-fill,
+.cp-ai__build-card.is-warn .cp-ai__build-fill {
+  background: var(--bv-danger);
+}
+
+.cp-ai__build-current {
+  font-size: 12px;
+  color: var(--bv-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cp-ai__build-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.cp-ai__build-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bv-text) 6%, transparent);
+  color: var(--bv-text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.cp-ai__build-log {
+  border-top: 1px solid var(--bv-line);
+  padding-top: 6px;
+}
+
+.cp-ai__build-log-summary {
+  cursor: pointer;
+  user-select: none;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--bv-text-secondary);
+}
+
+.cp-ai__build-steps {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  max-height: 180px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.cp-ai__build-step {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--bv-text-secondary);
+}
+
+.cp-ai__build-step-mark {
+  flex: 0 0 12px;
+  font-weight: 700;
+  color: var(--bv-success);
+}
+
+.cp-ai__build-step.is-error .cp-ai__build-step-mark,
+.cp-ai__build-step.is-error .cp-ai__build-step-label {
+  color: var(--bv-danger);
+}
+
+.cp-ai__build-step-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--bv-text);
+}
+
+.cp-ai__build-step-detail {
+  flex: 0 0 auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  color: var(--bv-text-tertiary);
+}
+
 /* Allow and Deny: two buttons under the agent's message, inside its card. */
 .cp-ai__decide {
   display: flex;
