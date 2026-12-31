@@ -19,6 +19,7 @@ import {
 import { PLANT_ALARM_RULES_CHANGED_EVENT, sendQueuedAlarms } from "../../../lib/alarms";
 import { readTransferLevel, runShellCommand, runTransfer } from "../../../lib/aiAgentActions";
 import { runPlantBuild, type BuildProgress } from "../../../lib/aiAgentBuild";
+import { runDeleteDevices, runUpdateDeviceSettings } from "../../../lib/aiAgentManage";
 import {
   dispatchOpiNavigation,
   isModalDestination,
@@ -369,6 +370,92 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
           // Give the plant list a moment to pick up a new plant, then show it.
           window.setTimeout(() => dispatchOpiNavigation({ destination: "plant_view", plant_id: plantId }), 700);
         }
+      } else if (result.tool === "delete_devices" && result.delete_plan) {
+        setState("allowed");
+        const dp = result.delete_plan;
+        const progressMsgId = nextId.current++;
+        setMessages((list) => [
+          ...list,
+          {
+            id: progressMsgId,
+            role: "agent",
+            text: "",
+            fromUi: true,
+            buildProgress: {
+              phase: "units",
+              completed: 0,
+              total: Math.max(1, dp.devices.length + dp.pipe_count),
+              current: t("aiAgent.manage.deleteStart", { count: dp.devices.length }),
+              rotatedCount: 0,
+              flippedCount: 0,
+              unitsDone: 0,
+              unitsTotal: dp.devices.length,
+              pipesDone: 0,
+              pipesTotal: dp.pipe_count,
+              steps: [],
+            },
+          },
+        ]);
+        const outcome = await runDeleteDevices(dp, t, (progress) => {
+          setMessages((list) =>
+            list.map((m) => (m.id === progressMsgId ? { ...m, buildProgress: progress } : m))
+          );
+        });
+        setMessages((list) =>
+          list.map((m) =>
+            m.id === progressMsgId
+              ? {
+                  ...m,
+                  text: outcome.failed.length
+                    ? t("aiAgent.manage.deletePartly", { count: outcome.ok, missing: outcome.failed.join(", ") })
+                    : t("aiAgent.manage.deleteDone", { count: outcome.ok }),
+                }
+              : m
+          )
+        );
+      } else if (result.tool === "update_device_settings" && result.update_plan) {
+        setState("allowed");
+        const up = result.update_plan;
+        const progressMsgId = nextId.current++;
+        setMessages((list) => [
+          ...list,
+          {
+            id: progressMsgId,
+            role: "agent",
+            text: "",
+            fromUi: true,
+            buildProgress: {
+              phase: "units",
+              completed: 0,
+              total: Math.max(1, up.devices.length),
+              current: t("aiAgent.manage.updateStart", { count: up.devices.length }),
+              rotatedCount: 0,
+              flippedCount: 0,
+              unitsDone: 0,
+              unitsTotal: up.devices.length,
+              pipesDone: 0,
+              pipesTotal: 0,
+              steps: [],
+            },
+          },
+        ]);
+        const outcome = await runUpdateDeviceSettings(up, t, (progress) => {
+          setMessages((list) =>
+            list.map((m) => (m.id === progressMsgId ? { ...m, buildProgress: progress } : m))
+          );
+        });
+        setMessages((list) =>
+          list.map((m) =>
+            m.id === progressMsgId
+              ? {
+                  ...m,
+                  text: outcome.failed.length
+                    ? t("aiAgent.manage.updatePartly", { count: outcome.ok, missing: outcome.failed.join(", ") })
+                    : t("aiAgent.manage.updateDone", { count: outcome.ok }),
+                }
+              : m
+          )
+        );
       } else if (result.tool === "run_shell_command") {
         // The server checked and logged it. The browser sends it to the controller like the Remote Shell tab.
         setState("allowed");

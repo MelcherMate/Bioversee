@@ -725,7 +725,9 @@
       "delete_webhook": "Webhook törlése",
       "set_plc_active": "PLC bekötési terv",
       "run_shell_command": "Parancs futtatása",
-      "build_plant": "Üzem építése"
+      "build_plant": "Üzem építése",
+      "delete_devices": "Eszközök törlése",
+      "update_device_settings": "Eszközbeállítások módosítása"
     },
     "rules": {
       "tmp_high": "TMP magas",
@@ -765,7 +767,27 @@
       "new_plant": "Új üzem",
       "plant": "Üzem",
       "more_units": "További egységek",
-      "pipes": "Csövek"
+      "pipes": "Csövek",
+      "remove_units": "Törlendő",
+      "target_units": "Egységek",
+      "setting_tag": "Tag",
+      "setting_service": "Funkció",
+      "setting_name": "Név",
+      "setting_volume": "Térfogat",
+      "setting_shape": "Forma",
+      "setting_measure": "Szondák",
+      "setting_dose_side": "Adagoló oldal",
+      "setting_inlet_dir": "Bemeneti irány",
+      "setting_outlet_dir": "Kimeneti irány",
+      "setting_rotation": "Elforgatás",
+      "setting_flip": "Tükrözés",
+      "setting_bore": "Csőátmérő",
+      "setting_sensor_kind": "Szenzortípus",
+      "setting_architecture": "Architektúra",
+      "setting_stirrer": "Keverő",
+      "setting_aerator": "Levegőztető",
+      "setting_thermal_jacket": "Hűtő/fűtő köpeny",
+      "setting_dosing": "Adagoló port"
     },
     "doneTool": {
       "set_alarm_limit": "Kész. A(z) {{unit}} {{kind}} határa elmentve.",
@@ -775,7 +797,9 @@
       "test_webhook": "Kész. A tesztüzenet úton van a webhookhoz.",
       "delete_webhook": "Kész. A webhook törölve.",
       "set_plc_active": "Kész. A(z) {{unit}} PLC-terve átkapcsolva.",
-      "build_plant": "Kész. Elhelyeztem {{units}} egységet és {{pipes}} csövet. Itt az üzemnézet."
+      "build_plant": "Kész. Elhelyeztem {{units}} egységet és {{pipes}} csövet. Itt az üzemnézet.",
+      "delete_devices": "Kész. {{count}} eszköz törölve.",
+      "update_device_settings": "Kész. {{count}} eszköz frissítve."
     },
     "shell": {
       "running": "Fut a(z) {{unit}} egységen. Ez eltarthat pár másodpercig.",
@@ -814,6 +838,20 @@
         "single": "Egyreaktoros cella",
         "mixed": "Hibrid elrendezés"
       }
+    },
+    "manage": {
+      "deleteStart": "{{count}} eszköz törlése…",
+      "removingPipe": "Kapcsolódó cső törlése…",
+      "pipeRemoved": "Kapcsolódó cső törölve",
+      "removingUnit": "{{unit}} törlése…",
+      "removed": "Törölve",
+      "deleteDone": "{{count}} eszköz törölve.",
+      "deletePartly": "{{count}} eszköz törölve, sikertelen: {{missing}}.",
+      "updateStart": "{{count}} eszköz frissítése…",
+      "updatingUnit": "{{unit}} frissítése…",
+      "notFound": "Eszköz nem található",
+      "updateDone": "{{count}} eszköz frissítve.",
+      "updatePartly": "{{count}} eszköz frissítve, sikertelen: {{missing}}."
     },
     "statusBuild": "Tervezem az építést…"
   },

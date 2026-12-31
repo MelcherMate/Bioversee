@@ -38,7 +38,9 @@ export type AgentProposalTool =
   | "delete_webhook"
   | "set_plc_active"
   | "run_shell_command"
-  | "build_plant";
+  | "build_plant"
+  | "delete_devices"
+  | "update_device_settings";
 export type AgentProposal = {
   tool: AgentProposalTool;
   device_id: string;
@@ -231,6 +233,10 @@ export type ApproveResult =
       command?: string;
       /** A checked plant build the browser now creates (build_plant). */
       plan?: import("./aiAgentBuild").BuildPlan;
+      /** A checked device deletion plan the browser now runs (delete_devices). */
+      delete_plan?: import("./aiAgentManage").DeletePlan;
+      /** A checked device settings update plan the browser now runs (update_device_settings). */
+      update_plan?: import("./aiAgentManage").UpdateSettingsPlan;
     }
   | {
       ok: false;

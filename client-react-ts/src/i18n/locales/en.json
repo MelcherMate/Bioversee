@@ -725,7 +725,9 @@
       "delete_webhook": "Delete webhook",
       "set_plc_active": "PLC wiring plan",
       "run_shell_command": "Run command",
-      "build_plant": "Build plant"
+      "build_plant": "Build plant",
+      "delete_devices": "Remove devices",
+      "update_device_settings": "Update device settings"
     },
     "rules": {
       "tmp_high": "TMP high",
@@ -765,7 +767,27 @@
       "new_plant": "New plant",
       "plant": "Plant",
       "more_units": "More units",
-      "pipes": "Pipes"
+      "pipes": "Pipes",
+      "remove_units": "Remove",
+      "target_units": "Units",
+      "setting_tag": "Tag",
+      "setting_service": "Service",
+      "setting_name": "Name",
+      "setting_volume": "Volume",
+      "setting_shape": "Shape",
+      "setting_measure": "Probes",
+      "setting_dose_side": "Dosing side",
+      "setting_inlet_dir": "Inlet direction",
+      "setting_outlet_dir": "Outlet direction",
+      "setting_rotation": "Rotation",
+      "setting_flip": "Flip",
+      "setting_bore": "Pipe bore",
+      "setting_sensor_kind": "Sensor type",
+      "setting_architecture": "Architecture",
+      "setting_stirrer": "Stirrer",
+      "setting_aerator": "Aerator",
+      "setting_thermal_jacket": "Thermal jacket",
+      "setting_dosing": "Dosing port"
     },
     "doneTool": {
       "set_alarm_limit": "Done. The {{kind}} limit of {{unit}} is saved.",
@@ -775,7 +797,9 @@
       "test_webhook": "Done. A test message is on its way to the webhook.",
       "delete_webhook": "Done. The webhook is deleted.",
       "set_plc_active": "Done. The PLC plan of {{unit}} is switched.",
-      "build_plant": "Done. I placed {{units}} unit(s) and {{pipes}} pipe(s). Here's the Plant view."
+      "build_plant": "Done. I placed {{units}} unit(s) and {{pipes}} pipe(s). Here's the Plant view.",
+      "delete_devices": "Done. Removed {{count}} device(s).",
+      "update_device_settings": "Done. Updated {{count}} device(s)."
     },
     "shell": {
       "running": "Running it on {{unit}}. This can take a few seconds.",
@@ -814,6 +838,20 @@
         "single": "Single reactor cell layout",
         "mixed": "Hybrid staged layout"
       }
+    },
+    "manage": {
+      "deleteStart": "Removing {{count}} device(s)…",
+      "removingPipe": "Removing connected pipe…",
+      "pipeRemoved": "Connected pipe removed",
+      "removingUnit": "Removing {{unit}}…",
+      "removed": "Removed",
+      "deleteDone": "Removed {{count}} device(s).",
+      "deletePartly": "Removed {{count}} device(s), couldn't remove: {{missing}}.",
+      "updateStart": "Updating {{count}} device(s)…",
+      "updatingUnit": "Updating {{unit}}…",
+      "notFound": "Device not found",
+      "updateDone": "Updated {{count}} device(s).",
+      "updatePartly": "Updated {{count}} device(s), couldn't update: {{missing}}."
     },
     "statusBuild": "Planning the build…"
   },

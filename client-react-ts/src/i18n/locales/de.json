@@ -725,7 +725,9 @@
       "delete_webhook": "Webhook löschen",
       "set_plc_active": "PLC-Verdrahtungsplan",
       "run_shell_command": "Befehl ausführen",
-      "build_plant": "Anlage bauen"
+      "build_plant": "Anlage bauen",
+      "delete_devices": "Geräte entfernen",
+      "update_device_settings": "Geräteeinstellungen ändern"
     },
     "rules": {
       "tmp_high": "TMP hoch",
@@ -765,7 +767,27 @@
       "new_plant": "Neue Anlage",
       "plant": "Anlage",
       "more_units": "Weitere Einheiten",
-      "pipes": "Rohre"
+      "pipes": "Rohre",
+      "remove_units": "Entfernen",
+      "target_units": "Einheiten",
+      "setting_tag": "Tag",
+      "setting_service": "Funktion",
+      "setting_name": "Name",
+      "setting_volume": "Volumen",
+      "setting_shape": "Form",
+      "setting_measure": "Sonden",
+      "setting_dose_side": "Dosierseite",
+      "setting_inlet_dir": "Zulaufrichtung",
+      "setting_outlet_dir": "Ablaufrichtung",
+      "setting_rotation": "Drehung",
+      "setting_flip": "Spiegeln",
+      "setting_bore": "Rohrweite",
+      "setting_sensor_kind": "Sensortyp",
+      "setting_architecture": "Architektur",
+      "setting_stirrer": "Rührer",
+      "setting_aerator": "Belüfter",
+      "setting_thermal_jacket": "Temperiermantel",
+      "setting_dosing": "Dosieranschluss"
     },
     "doneTool": {
       "set_alarm_limit": "Erledigt. Die Grenze {{kind}} von {{unit}} ist gespeichert.",
@@ -775,7 +797,9 @@
       "test_webhook": "Erledigt. Eine Testnachricht ist zum Webhook unterwegs.",
       "delete_webhook": "Erledigt. Der Webhook ist gelöscht.",
       "set_plc_active": "Erledigt. Der PLC-Plan von {{unit}} ist umgeschaltet.",
-      "build_plant": "Fertig. Ich habe {{units}} Einheit(en) und {{pipes}} Rohr(e) platziert. Hier ist die Anlagenansicht."
+      "build_plant": "Fertig. Ich habe {{units}} Einheit(en) und {{pipes}} Rohr(e) platziert. Hier ist die Anlagenansicht.",
+      "delete_devices": "Fertig. {{count}} Gerät(e) entfernt.",
+      "update_device_settings": "Fertig. {{count}} Gerät(e) aktualisiert."
     },
     "shell": {
       "running": "Läuft auf {{unit}}. Das kann ein paar Sekunden dauern.",
@@ -814,6 +838,20 @@
         "single": "Einzelreaktor-Zelle",
         "mixed": "Hybrid-Layout"
       }
+    },
+    "manage": {
+      "deleteStart": "Entferne {{count}} Gerät(e)…",
+      "removingPipe": "Entferne verbundenes Rohr…",
+      "pipeRemoved": "Verbundenes Rohr entfernt",
+      "removingUnit": "Entferne {{unit}}…",
+      "removed": "Entfernt",
+      "deleteDone": "{{count}} Gerät(e) entfernt.",
+      "deletePartly": "{{count}} Gerät(e) entfernt, nicht möglich bei: {{missing}}.",
+      "updateStart": "Aktualisiere {{count}} Gerät(e)…",
+      "updatingUnit": "Aktualisiere {{unit}}…",
+      "notFound": "Gerät nicht gefunden",
+      "updateDone": "{{count}} Gerät(e) aktualisiert.",
+      "updatePartly": "{{count}} Gerät(e) aktualisiert, nicht möglich bei: {{missing}}."
     },
     "statusBuild": "Plane den Aufbau…"
   },

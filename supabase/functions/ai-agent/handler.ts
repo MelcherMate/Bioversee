@@ -9,12 +9,13 @@
 //   { type: "done" }          finished
 //   { type: "error", code }   "unavailable" | "busy" | "failed"
 import { applyBuild, BUILD_TOOLS, proposeBuild } from "./build.ts";
+import { applyManageProposal, isManageProposal, MANAGE_TOOL_NAMES, MANAGE_TOOLS, runManageTool } from "./manage.ts";
 import { NAVIGATE_TOOL_NAMES, NAVIGATE_TOOLS, runNavigateTool } from "./navigate.ts";
 import { systemPrompt, type Screen } from "./prompt.ts";
 import { applyPlantProposal, isPlantProposal, PLANT_TOOL_NAMES, PLANT_TOOLS, runPlantTool } from "./plant.ts";
 import { applyProposal, runTool, TOOLS, type AgentDb, type Json, type ToolContext } from "./tools.ts";
 
-const ALL_TOOLS = [...TOOLS, ...PLANT_TOOLS, ...NAVIGATE_TOOLS, ...BUILD_TOOLS];
+const ALL_TOOLS = [...TOOLS, ...PLANT_TOOLS, ...NAVIGATE_TOOLS, ...BUILD_TOOLS, ...MANAGE_TOOLS];
 
 export type { AgentDb } from "./tools.ts";
 
@@ -211,9 +212,11 @@ export async function handleChat(req: Request, deps: AgentDeps, cors: Record<str
     const result =
       tool === "build_plant"
         ? await applyBuild(body.approve, approveContext)
-        : isPlantProposal(body.approve)
-          ? await applyPlantProposal(body.approve, approveContext)
-          : await applyProposal(body.approve, approveContext);
+        : isManageProposal(body.approve)
+          ? await applyManageProposal(body.approve, approveContext)
+          : isPlantProposal(body.approve)
+            ? await applyPlantProposal(body.approve, approveContext)
+            : await applyProposal(body.approve, approveContext);
     return json(result, result.error === "bad_request" ? 400 : 200, cors);
   }
 
@@ -298,11 +301,13 @@ export async function handleChat(req: Request, deps: AgentDeps, cors: Record<str
             send({ type: "tool", name: call.name });
             const runner = call.name === "build_plant"
               ? (_n: string, args: Json, ctx: ToolContext) => proposeBuild(args, ctx)
-              : NAVIGATE_TOOL_NAMES.has(call.name)
-              ? runNavigateTool
-              : PLANT_TOOL_NAMES.has(call.name)
-                ? runPlantTool
-                : runTool;
+              : MANAGE_TOOL_NAMES.has(call.name)
+                ? runManageTool
+                : NAVIGATE_TOOL_NAMES.has(call.name)
+                  ? runNavigateTool
+                  : PLANT_TOOL_NAMES.has(call.name)
+                    ? runPlantTool
+                    : runTool;
             const result =
               ++toolCallsUsed > MAX_TOOL_CALLS
                 ? { error: "Too many tool calls for one question. Answer with what you have." }
