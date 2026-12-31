@@ -2,27 +2,26 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useIconVariant } from "./iconStem";
 
-const assets = import.meta.glob<string>("../../assets/icons/line-view/*.png", {
-  eager: true,
-  import: "default",
-});
+const assets = import.meta.glob<string>(
+  "../../assets/icons/line-view/*-strip.png",
+  { eager: true, import: "default" },
+);
 
-type Still = "open" | "rolled";
 type Clip = "rollup" | "unroll";
 
 /**
- * The roll/unroll motion is a sprite strip (frames side by side, see
- * scripts/line-icon-strips.py) moved with a CSS `steps()` transform animation.
- * That runs on the compositor, so it keeps its pace while the page is busy
- * switching to the blueprint. (An animated WebP is decoded on the main thread and
- * stuttered right then.) 40 ms per frame, then the crisp PNG still takes over.
+ * The icon is always one sprite strip (frames side by side, see
+ * scripts/line-icon-strips.py), moved with a CSS `steps()` transform animation on
+ * the compositor, so it keeps its pace while the page switches views.
+ *
+ * Nothing is swapped when a clip ends: the strip simply stays on its last frame
+ * (`forwards`), which IS the resting picture (unroll ends open, rollup ends rolled).
+ * Swapping to a separate still image at the end caused a visible hitch, because the
+ * swap waited for the busy main thread and the still was drawn slightly differently.
  */
 const FRAMES: Record<Clip, number> = { unroll: 15, rollup: 14 };
 const FRAME_MS = 40;
 
-function stillUrl(stem: string, variant: Still): string {
-  return assets[`../../assets/icons/line-view/${stem}-${variant}.png`] ?? "";
-}
 function stripUrl(stem: string, clip: Clip): string {
   return assets[`../../assets/icons/line-view/${stem}-${clip}-strip.png`] ?? "";
 }
@@ -40,99 +39,42 @@ export default function LineViewToggle({
   const { t } = useTranslation();
   const { accent, theme } = useIconVariant();
   const stem = `${accent}-${theme}`;
-  const [playing, setPlaying] = useState<{
-    clip: Clip;
-    url: string;
-    run: number;
-    /** The strip's first frame is on screen, so the still underneath can be hidden. */
-    covered: boolean;
-    done: boolean;
-  } | null>(null);
-  const timer = useRef<number | null>(null);
+  /** The clip on screen; `run` 0 means "show its last frame without playing". */
+  const [shown, setShown] = useState<{ clip: Clip; run: number }>(() => ({
+    clip: active ? "unroll" : "rollup",
+    run: 0,
+  }));
   const run = useRef(0);
-  /** The clip whose strip is already being waited for (the ref runs on every render). */
-  const covering = useRef(0);
   /** Mirrors `active`; updated before toggle so the sync effect does not replay. */
   const previous = useRef(active);
-  const stemRef = useRef(stem);
-  stemRef.current = stem;
 
-  // Have the pictures decoded before the first click.
+  // Have both strips decoded before the first click.
   useEffect(() => {
-    for (const url of [
-      stillUrl(stem, "open"),
-      stillUrl(stem, "rolled"),
-      stripUrl(stem, "rollup"),
-      stripUrl(stem, "unroll"),
-    ]) {
+    for (const clip of ["rollup", "unroll"] as const) {
       const img = new Image();
-      img.src = url;
+      img.src = stripUrl(stem, clip);
       void img.decode?.().catch(() => {});
     }
   }, [stem]);
 
-  const playClip = (clip: Clip) => {
-    const url = stripUrl(stemRef.current, clip);
-    if (timer.current) window.clearTimeout(timer.current);
-    if (!url) {
-      setPlaying(null);
-      return;
-    }
-    setPlaying({ clip, url, run: ++run.current, covered: false, done: false });
-    // The strip holds its last frame. When the motion is over, the still underneath is made
-    // visible first and the strip is removed two frames later, so there is never a gap.
-    timer.current = window.setTimeout(
-      () => {
-        setPlaying((p) => (p ? { ...p, done: true } : p));
-        window.requestAnimationFrame(() =>
-          window.requestAnimationFrame(() =>
-            setPlaying((p) => (p?.done ? null : p)),
-          ),
-        );
-      },
-      FRAMES[clip] * FRAME_MS + 20,
-    );
-  };
+  const play = (clip: Clip) => setShown({ clip, run: ++run.current });
 
   // External active changes (e.g. edit-title forcing Overview) still get a clip.
   useEffect(() => {
     if (previous.current === active) return;
     previous.current = active;
-    playClip(active ? "unroll" : "rollup");
+    play(active ? "unroll" : "rollup");
   }, [active]);
-
-  useEffect(
-    () => () => {
-      if (timer.current) window.clearTimeout(timer.current);
-    },
-    [],
-  );
 
   const onClick = () => {
     const next = !active;
     previous.current = next;
-    playClip(next ? "unroll" : "rollup");
+    play(next ? "unroll" : "rollup");
     // Let the first frame be painted before the heavy view switch starts.
     window.requestAnimationFrame(() => window.requestAnimationFrame(onToggle));
   };
 
-  /** Called when the strip is in the page: hide the still only after the strip has been painted. */
-  const onStripMounted = (img: HTMLImageElement | null, runId: number) => {
-    if (!img || covering.current === runId) return;
-    covering.current = runId;
-    const cover = () =>
-      window.requestAnimationFrame(() =>
-        window.requestAnimationFrame(() =>
-          setPlaying((p) => (p && p.run === runId && !p.covered ? { ...p, covered: true } : p)),
-        ),
-      );
-    if (img.decode) void img.decode().then(cover, cover);
-    else cover();
-  };
-  // While a clip plays the still stays on the picture the clip starts from, so the
-  // destination never shows early; it switches to the destination when the clip ends.
-  const motion = playing && !playing.done ? playing.clip : null;
-  const stillState: Still = motion ? (motion === "unroll" ? "rolled" : "open") : active ? "open" : "rolled";
+  const frames = FRAMES[shown.clip];
   const label = active ? t("controlPanel.overview") : t("controlPanel.line");
   return (
     <button
@@ -144,33 +86,21 @@ export default function LineViewToggle({
       title={label}
       onClick={onClick}
     >
-      <img
-        className="cp-line-toggle__still"
-        src={stillUrl(stem, stillState)}
-        alt=""
-        width={26}
-        height={26}
-        draggable={false}
-        style={{ opacity: playing?.covered && !playing.done ? 0 : 1 }}
-      />
-      {playing ? (
-        <span className="cp-line-toggle__clip" aria-hidden="true">
-          <img
-            key={playing.run}
-            ref={(img) => onStripMounted(img, playing.run)}
-            className="cp-line-toggle__strip"
-            src={playing.url}
-            alt=""
-            draggable={false}
-            style={
-              {
-                "--frames": FRAMES[playing.clip],
-                "--ms": `${FRAMES[playing.clip] * FRAME_MS}ms`,
-              } as React.CSSProperties
-            }
-          />
-        </span>
-      ) : null}
+      <span className="cp-line-toggle__clip" aria-hidden="true">
+        <img
+          key={`${stem}-${shown.clip}-${shown.run}`}
+          className={`cp-line-toggle__strip${shown.run ? " is-playing" : ""}`}
+          src={stripUrl(stem, shown.clip)}
+          alt=""
+          draggable={false}
+          style={
+            {
+              "--frames": frames,
+              "--ms": `${frames * FRAME_MS}ms`,
+            } as React.CSSProperties
+          }
+        />
+      </span>
     </button>
   );
 }
