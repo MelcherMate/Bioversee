@@ -20,8 +20,8 @@ import {
   type ToolDefinition,
 } from "./tools.ts";
 
-export const MAX_BUILD_UNITS = 60;
-export const MAX_BUILD_PIPES = 120;
+export const MAX_BUILD_UNITS = 80;
+export const MAX_BUILD_PIPES = 160;
 
 const VALID_ROTATIONS = new Set([0, 90, 180, 270]);
 const FLIPPABLE_KINDS = new Set([
@@ -123,6 +123,9 @@ export const BUILD_TOOLS: ToolDefinition[] = [
                 aerator: { type: "boolean", description: "Bioreactors: with aeration (default true)." },
                 thermal_jacket: { type: "boolean", description: "Bioreactors: with a heating/cooling jacket (default true)." },
                 dosing: { type: "boolean", description: "Bioreactors: with an acid/base dosing port (default true)." },
+                with_heat_exchanger: { type: "boolean", description: "Set true to automatically add and pipe a dedicated jacket_utility (heat exchanger) loop to this reactor." },
+                with_dosing_unit: { type: "boolean", description: "Bioreactors: set true to automatically add and pipe a dedicated dose_utility (dosing pump) to this reactor." },
+                with_air_compressor: { type: "boolean", description: "Bioreactors: set true to automatically add and pipe a dedicated air_compressor to this reactor." },
                 dose_side: { type: "string", enum: ["left", "right"], description: "Bioreactors: which side of the lid holds the dosing inlet port (default right when dosing is enabled)." },
                 inlet_dir: { type: "string", enum: ["left", "straight", "right"], description: "Bioreactors: optional top inlet elbow direction. Leave out for automatic clean routing." },
                 outlet_dir: { type: "string", enum: ["left", "straight", "right"], description: "Bioreactors: optional bottom outlet elbow direction. Leave out for automatic clean routing." },
@@ -145,8 +148,18 @@ export const BUILD_TOOLS: ToolDefinition[] = [
               ["from", "to"],
             ),
           },
+          attach_utilities: object({
+            reactors: {
+              type: "array",
+              items: { type: "string" },
+              description: "Tags of existing reactors to equip (e.g. ['FER-BR-01']), or ['all'] for every reactor in the plant.",
+            },
+            heat_exchanger: { type: "boolean", description: "Add a dedicated jacket_utility loop to each target reactor that does not already have one." },
+            dosing_unit: { type: "boolean", description: "Add a dedicated dose_utility to each target bioreactor that does not already have one." },
+            air_compressor: { type: "boolean", description: "Add a dedicated air_compressor to each target bioreactor that does not already have one." },
+          }),
         },
-        ["units"],
+        [],
       ),
     },
   },
@@ -166,6 +179,9 @@ export type BuildUnit = {
   aerator?: boolean;
   thermal_jacket?: boolean;
   dosing?: boolean;
+  with_heat_exchanger?: boolean;
+  with_dosing_unit?: boolean;
+  with_air_compressor?: boolean;
   dose_side?: "left" | "right";
   inlet_dir?: "left" | "straight" | "right";
   outlet_dir?: "left" | "straight" | "right";
@@ -235,7 +251,13 @@ export async function checkBuild(args: Json, ctx: ToolContext): Promise<{ plan: 
 
   const rawUnits = Array.isArray(args.units) ? args.units : [];
   const rawPipes = Array.isArray(args.pipes) ? args.pipes : [];
-  if (!rawUnits.length && !newName) return fail("build_empty", "Give at least one unit (or only new_plant_name to create an empty plant).");
+  const rawAttach = asObject(args.attach_utilities);
+  const attachTargets = Array.isArray(rawAttach.reactors) ? rawAttach.reactors.map((x) => text(x).trim().toUpperCase()).filter(Boolean) : [];
+  const attachHx = rawAttach.heat_exchanger === true;
+  const attachDose = rawAttach.dosing_unit === true;
+  const attachAir = rawAttach.air_compressor === true;
+  const hasAttach = Boolean(plantId && attachTargets.length && (attachHx || attachDose || attachAir));
+  if (!rawUnits.length && !newName && !hasAttach) return fail("build_empty", "Give at least one unit, attach_utilities for existing reactors, or new_plant_name.");
   // Auto forks count on top (they come back in the plan when the user presses Allow).
   if (rawUnits.length > MAX_BUILD_UNITS * 2) return fail("build_too_big", `At most ${MAX_BUILD_UNITS} units in one build.`, { max: MAX_BUILD_UNITS });
   if (rawPipes.length > MAX_BUILD_PIPES) return fail("build_too_big", `At most ${MAX_BUILD_PIPES} pipes in one build.`, { max: MAX_BUILD_PIPES });
@@ -273,14 +295,17 @@ export async function checkBuild(args: Json, ctx: ToolContext): Promise<{ plan: 
         if (m.length > 7) return fail("build_bad_unit", "A reactor lid holds at most 8 ports (7 probes plus dosing).");
         unit.measure = m;
       }
-      for (const k of ["stirrer", "aerator", "thermal_jacket", "dosing"] as const) {
+      for (const k of ["stirrer", "aerator", "thermal_jacket", "dosing", "with_heat_exchanger", "with_dosing_unit", "with_air_compressor"] as const) {
         if (typeof u[k] === "boolean") unit[k] = u[k] as boolean;
       }
       if (u.dose_side === "left" || u.dose_side === "right") unit.dose_side = u.dose_side;
       if (u.inlet_dir === "left" || u.inlet_dir === "straight" || u.inlet_dir === "right") unit.inlet_dir = u.inlet_dir;
       if (u.outlet_dir === "left" || u.outlet_dir === "straight" || u.outlet_dir === "right") unit.outlet_dir = u.outlet_dir;
     }
-    if (kind === "membrane_bioreactor" && ARCHITECTURES.includes(text(u.architecture))) unit.architecture = text(u.architecture);
+    if (kind === "membrane_bioreactor") {
+      if (ARCHITECTURES.includes(text(u.architecture))) unit.architecture = text(u.architecture);
+      if (typeof u.with_heat_exchanger === "boolean") unit.with_heat_exchanger = u.with_heat_exchanger;
+    }
     if (kind === "sensor") {
       const s = text(u.sensor_kind) || "temperature";
       if (!SENSOR_KINDS.includes(s)) return fail("build_bad_unit", `Unknown sensor_kind "${s}". Allowed: ${SENSOR_KINDS.join(", ")}.`);
@@ -348,6 +373,85 @@ export async function checkBuild(args: Json, ctx: ToolContext): Promise<{ plan: 
       }
     }
     drafts.push({ a, pa, b, pb });
+  }
+
+  // Declarative utility expansion: deterministically add requested heat exchangers,
+  // dosing units, and air compressors so large plants never miss equipment or pipes.
+  const usedPortKeys = new Set<string>(busy);
+  for (const d of drafts) {
+    usedPortKeys.add(`${d.a.key}::${d.pa}`);
+    usedPortKeys.add(`${d.b.key}::${d.pb}`);
+  }
+  const makeAutoRef = (prefix: string) => {
+    let n = 1;
+    let candidate = `${prefix}-${n}`;
+    while (byRef.has(candidate.toLowerCase())) {
+      n++;
+      candidate = `${prefix}-${n}`;
+    }
+    return candidate;
+  };
+  const addAutoUtil = (kind: "jacket_utility" | "dose_utility" | "air_compressor", target: End, labelHint: string) => {
+    const ref = makeAutoRef(kind === "jacket_utility" ? "hx" : kind === "dose_utility" ? "dose" : "air");
+    const utilUnit: BuildUnit = { ref, kind, tag: null };
+    units.push(utilUnit);
+    byRef.set(ref.toLowerCase(), utilUnit);
+    const utilEnd: End = { end: { ref }, kind, key: `ref:${ref}`, label: `${labelHint}-${ref}` };
+    if (kind === "jacket_utility") {
+      if (!usedPortKeys.has(`${target.key}::jacket_in`) && !usedPortKeys.has(`${target.key}::jacket_out`)) {
+        drafts.push({ a: utilEnd, pa: "outlet", b: target, pb: "jacket_in" });
+        drafts.push({ a: target, pa: "jacket_out", b: utilEnd, pb: "inlet" });
+        usedPortKeys.add(`${target.key}::jacket_in`);
+        usedPortKeys.add(`${target.key}::jacket_out`);
+      } else {
+        units.pop();
+        byRef.delete(ref.toLowerCase());
+      }
+    } else if (kind === "dose_utility") {
+      if (!usedPortKeys.has(`${target.key}::dose`)) {
+        drafts.push({ a: utilEnd, pa: "outlet", b: target, pb: "dose" });
+        usedPortKeys.add(`${target.key}::dose`);
+      } else {
+        units.pop();
+        byRef.delete(ref.toLowerCase());
+      }
+    } else {
+      if (!usedPortKeys.has(`${target.key}::air`)) {
+        drafts.push({ a: utilEnd, pa: "outlet", b: target, pb: "air" });
+        usedPortKeys.add(`${target.key}::air`);
+      } else {
+        units.pop();
+        byRef.delete(ref.toLowerCase());
+      }
+    }
+  };
+  for (const u of [...units]) {
+    if (u.kind !== "bioreactor" && u.kind !== "membrane_bioreactor") continue;
+    const target: End = { end: { ref: u.ref }, kind: u.kind, key: `ref:${u.ref}`, label: u.tag ?? u.ref };
+    if (u.with_heat_exchanger && u.thermal_jacket !== false) addAutoUtil("jacket_utility", target, u.ref);
+    if (u.kind === "bioreactor" && u.with_dosing_unit && u.dosing !== false) addAutoUtil("dose_utility", target, u.ref);
+    if (u.kind === "bioreactor" && u.with_air_compressor && u.aerator !== false) addAutoUtil("air_compressor", target, u.ref);
+    delete u.with_heat_exchanger;
+    delete u.with_dosing_unit;
+    delete u.with_air_compressor;
+  }
+  if (hasAttach && plantId) {
+    const allDevs = rows(await ctx.db.from("devices").select("id, name, type, plant_id, config").eq("plant_id", plantId).limit(500));
+    const wantAll = attachTargets.includes("ALL") || attachTargets.includes("*");
+    for (const d of allDevs) {
+      const k = kindOfDevice(d);
+      if (k !== "bioreactor" && k !== "membrane_bioreactor") continue;
+      const dTag = tagOf(asObject(d.config)).toUpperCase();
+      const dName = text(d.name).toUpperCase();
+      if (!wantAll && !attachTargets.includes(dTag) && !attachTargets.includes(dName)) continue;
+      const target: End = { end: { device_id: text(d.id), kind: k }, kind: k, key: text(d.id), label: dTag || text(d.name) };
+      if (attachHx) addAutoUtil("jacket_utility", target, dTag || text(d.id).slice(0, 6));
+      if (k === "bioreactor" && attachDose) addAutoUtil("dose_utility", target, dTag || text(d.id).slice(0, 6));
+      if (k === "bioreactor" && attachAir) addAutoUtil("air_compressor", target, dTag || text(d.id).slice(0, 6));
+    }
+    if (!units.length && !drafts.length) {
+      return fail("build_empty", "Those reactors already have the requested utilities (or no matching reactors were found).");
+    }
   }
 
   // One port, several pipes (one water source feeding four reactors, four drains into one

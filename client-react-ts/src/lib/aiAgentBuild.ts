@@ -9,6 +9,7 @@ import type { TFunction } from "i18next";
 import {
   buildReactorPorts,
   solvePlantLayout,
+  type ExistingNodeAnchor,
   type SolvedLayout,
 } from "./aiAgentLayout";
 import {
@@ -57,6 +58,9 @@ export type BuildUnit = {
   aerator?: boolean;
   thermal_jacket?: boolean;
   dosing?: boolean;
+  with_heat_exchanger?: boolean;
+  with_dosing_unit?: boolean;
+  with_air_compressor?: boolean;
   dose_side?: "left" | "right";
   inlet_dir?: PipeDirection;
   outlet_dir?: PipeDirection;
@@ -167,36 +171,52 @@ export async function runPlantBuild(
     });
   };
 
-  const solved = solvePlantLayout(plan);
+  let plantId = plan.plant_id;
   const outcome: BuildOutcome = {
     plantId: plan.plant_id,
     created: 0,
     pipes: 0,
-    rotated: solved.rotatedCount,
-    flipped: solved.flippedCount,
-    strategy: solved.strategy,
+    rotated: 0,
+    flipped: 0,
+    strategy: "mixed",
     failedUnits: [],
     failedPipes: [],
     steps,
   };
-
-  let plantId = plan.plant_id;
   try {
     if (!plantId) {
       const pName = plan.new_plant_name || t("aiAgent.build.defaultPlantName");
-      emit("plant", t("aiAgent.build.stepPlant", { name: pName }), solved);
+      emit("plant", t("aiAgent.build.stepPlant", { name: pName }));
       plantId = await createMyPlant(pName);
       outcome.plantId = plantId;
       completed++;
       steps.push({ id: "plant", group: "plant", label: pName, detail: t("aiAgent.build.stepPlantDone"), status: "ok" });
-      emit("layout", t("aiAgent.build.stepLayout"), solved);
+      emit("layout", t("aiAgent.build.stepLayout"));
     }
   } catch (err) {
     outcome.error = err instanceof Error ? err.message : String(err);
     steps.push({ id: "plant", group: "plant", label: plan.new_plant_name || t("aiAgent.build.defaultPlantName"), detail: outcome.error, status: "error" });
-    emit("error", t("aiAgent.build.failed"), solved);
+    emit("error", t("aiAgent.build.failed"));
     return outcome;
   }
+
+  // What is on the plant already: tags (for numbering), positions (to anchor new utilities or place builds below), pipes.
+  const existing = plan.plant_id ? await listAccessibleDevicesInPlant(plantId).catch(() => []) : [];
+  const usedTags: PlantDeviceTag[] = existing
+    .map((d) => parsePlantTag(d.config))
+    .filter((x): x is PlantDeviceTag => Boolean(x));
+  const layouts = plan.plant_id ? await listPlantLayouts(plantId).catch(() => []) : [];
+  const layoutById = new Map(layouts.map((l) => [l.device_id, l]));
+  const existingAnchors: ExistingNodeAnchor[] = [];
+  for (const d of existing) {
+    const l = layoutById.get(d.id);
+    if (l) existingAnchors.push({ id: d.id, kind: d.type, x: l.x, y: l.y, config: d.config });
+  }
+
+  const solved = solvePlantLayout(plan, existingAnchors);
+  outcome.rotated = solved.rotatedCount;
+  outcome.flipped = solved.flippedCount;
+  outcome.strategy = solved.strategy;
 
   // Record the solved layout & orientation strategy cleanly in the log.
   steps.push({
@@ -210,14 +230,13 @@ export async function runPlantBuild(
     status: "ok",
   });
 
-  // What is on the plant already: tags (for numbering), positions (to place the build below), pipes.
-  const existing = plan.plant_id ? await listAccessibleDevicesInPlant(plantId).catch(() => []) : [];
-  const usedTags: PlantDeviceTag[] = existing
-    .map((d) => parsePlantTag(d.config))
-    .filter((x): x is PlantDeviceTag => Boolean(x));
-  const layouts = plan.plant_id ? await listPlantLayouts(plantId).catch(() => []) : [];
-  const top = layouts.length ? Math.max(...layouts.map((l) => l.y)) + 520 + EXISTING_GAP_Y : 0;
-  const left = layouts.length ? Math.min(...layouts.map((l) => l.x)) : 0;
+  // When anchoring utilities directly to existing reactors, solved coordinates are already absolute.
+  const anchorsExistingOnly =
+    existingAnchors.length > 0 &&
+    plan.units.every((u) => u.kind !== "bioreactor" && u.kind !== "membrane_bioreactor") &&
+    plan.pipes.some((p) => "device_id" in p.from || "device_id" in p.to);
+  const top = anchorsExistingOnly ? 0 : layouts.length ? Math.max(...layouts.map((l) => l.y)) + 520 + EXISTING_GAP_Y : 0;
+  const left = anchorsExistingOnly ? 0 : layouts.length ? Math.min(...layouts.map((l) => l.x)) : 0;
 
   const network: NetworkDevice[] = existing.map((d) => ({ id: d.id, type: d.type, name: d.name, config: d.config }));
   const edges: NetworkEdge[] = plan.plant_id

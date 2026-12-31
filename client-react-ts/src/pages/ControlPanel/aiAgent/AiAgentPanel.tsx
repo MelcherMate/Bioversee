@@ -46,6 +46,8 @@ type Message = {
   proposal?: { data: AgentProposal; state: ProposalState };
   /** UI navigation(s) Opi performed during this turn, replayable from the chat. */
   navigations?: AgentUiNavigation[];
+  /** UI-generated status/completion text (excluded from LLM history so Opi doesn't imitate it). */
+  fromUi?: boolean;
   /** Live progress and breakdown card while/after running build_plant. */
   buildProgress?: BuildProgress;
 };
@@ -187,7 +189,7 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
 
     const history: AgentTurn[] = [
       ...messages
-        .filter((m) => (m.role === "user" || m.role === "agent") && m.text && !m.pending)
+        .filter((m) => (m.role === "user" || m.role === "agent") && m.text && !m.pending && !m.fromUi)
         .map((m): AgentTurn => ({ role: m.role === "user" ? "user" : "assistant", content: m.text })),
       { role: "user", content: text },
     ];
@@ -264,8 +266,8 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
     void sendText(draft);
   };
 
-  const say = (role: "agent" | "error", text: string) =>
-    setMessages((list) => [...list, { id: nextId.current++, role, text }]);
+  const say = (role: "agent" | "error", text: string, fromUi = false) =>
+    setMessages((list) => [...list, { id: nextId.current++, role, text, ...(fromUi ? { fromUi: true } : {}) }]);
 
   /** Allow or Deny under the input box. Allow writes the change, checked again by the server. */
   const decide = async (allow: boolean) => {
@@ -319,6 +321,7 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
             id: progressMsgId,
             role: "agent",
             text: "",
+            fromUi: true,
             buildProgress: {
               phase: "layout",
               completed: 0,

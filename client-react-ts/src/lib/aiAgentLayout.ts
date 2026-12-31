@@ -77,6 +77,14 @@ export type SolvedPlacement = {
   outletDir?: PipeDirection;
 };
 
+export type ExistingNodeAnchor = {
+  id: string;
+  kind: string;
+  x: number;
+  y: number;
+  config?: Record<string, unknown>;
+};
+
 export type SolvedLayout = {
   placements: Map<string, SolvedPlacement>;
   /** Human-readable strategy summary for the chat progress log. */
@@ -422,11 +430,140 @@ function resolveOverlaps(
   }
 }
 
-export function solvePlantLayout(plan: LayoutPlan): SolvedLayout {
+/** Computes node-local metrics for an existing reactor using its actual saved config. */
+function existingReactorMetrics(anchor: ExistingNodeAnchor) {
+  const cfg = defaultBioreactorConfig();
+  const raw = anchor.config ?? {};
+  const shape = raw.vessel_shape === "slender" ? "slender" : "capsule";
+  const rawPiping = (raw.piping ?? {}) as { inlet?: PipeDirection; outlet?: PipeDirection };
+  cfg.vessel_shape = shape;
+  if (rawPiping.inlet) cfg.piping.inlet = rawPiping.inlet;
+  if (rawPiping.outlet) cfg.piping.outlet = rawPiping.outlet;
+  const rawPorts = raw.ports as { count?: number; slots?: (PortItemKind | null)[] } | undefined;
+  if (rawPorts && Array.isArray(rawPorts.slots)) {
+    cfg.ports = { count: rawPorts.count ?? rawPorts.slots.length, slots: rawPorts.slots };
+  }
+  const l = layoutFromGeometry(
+    defaultBioreactorGeometry(),
+    cfg.vessel_shape,
+    cfg.piping,
+    cfg.ports
+  );
+  const pt = (id: keyof typeof l.ports) => ({
+    x: (l.wrapperMarginLeft + l.ports[id].x) * SCALE,
+    y: (l.wrapperMarginTop + l.ports[id].y) * SCALE,
+  });
+  return {
+    w: l.cardWidth * SCALE,
+    h: l.cardHeight * SCALE,
+    centerX: (l.wrapperMarginLeft + l.cardWidth / 2) * SCALE,
+    ports: {
+      inlet: pt("inlet"),
+      outlet: pt("outlet"),
+      jacket_in: pt("jacket_in"),
+      jacket_out: pt("jacket_out"),
+      air: pt("air"),
+      dose: pt("dose"),
+    },
+  };
+}
+
+export function solvePlantLayout(
+  plan: LayoutPlan,
+  existingAnchors: ExistingNodeAnchor[] = []
+): SolvedLayout {
   const unitByRef = new Map(plan.units.map((u) => [u.ref, u]));
   const adj = buildAdjacency(plan);
   const placements = new Map<string, SolvedPlacement>();
   const reactors = plan.units.filter((u) => isReactor(u.kind));
+  const existingById = new Map(existingAnchors.map((a) => [a.id, a]));
+
+  // Check if new units attach directly to existing reactors (e.g. attach_utilities).
+  const existingAttached = new Map<string, { anchor: ExistingNodeAnchor; role: "jacket" | "air" | "dose" }>();
+  if (existingById.size > 0) {
+    for (const u of plan.units) {
+      if (isReactor(u.kind)) continue;
+      if (u.kind !== "jacket_utility" && u.kind !== "dose_utility" && u.kind !== "air_compressor") continue;
+      for (const p of plan.pipes) {
+        const fromExisting = "device_id" in p.from ? existingById.get(p.from.device_id) : undefined;
+        const toExisting = "device_id" in p.to ? existingById.get(p.to.device_id) : undefined;
+        const fromIsMe = "ref" in p.from && p.from.ref === u.ref;
+        const toIsMe = "ref" in p.to && p.to.ref === u.ref;
+        const target = fromIsMe && toExisting && isReactor(toExisting.kind)
+          ? toExisting
+          : toIsMe && fromExisting && isReactor(fromExisting.kind)
+            ? fromExisting
+            : undefined;
+        if (target) {
+          const role = u.kind === "jacket_utility" ? "jacket" : u.kind === "dose_utility" ? "dose" : "air";
+          existingAttached.set(u.ref, { anchor: target, role });
+          break;
+        }
+      }
+    }
+  }
+
+  // If all new units are utilities attached to existing reactors, place each directly beside/under its reactor!
+  if (reactors.length === 0 && existingAttached.size > 0) {
+    for (const u of plan.units) {
+      const info = existingAttached.get(u.ref);
+      if (!info) continue;
+      const m = existingReactorMetrics(info.anchor);
+      const rx = info.anchor.x;
+      const ry = info.anchor.y;
+      if (info.role === "jacket") {
+        const flipAuto = m.ports.jacket_in.x > m.ports.jacket_out.x;
+        placements.set(u.ref, {
+          x: Math.round(rx + m.centerX - FITTING_BOX / 2),
+          y: Math.round(ry + m.h + 110),
+          w: FITTING_BOX,
+          h: FITTING_BOX,
+          rotation: u.rotation ?? 0,
+          flip: u.flip ?? flipAuto,
+        });
+      } else if (info.role === "air") {
+        const onRight = m.ports.air.x > m.centerX;
+        placements.set(u.ref, {
+          x: Math.round(onRight ? rx + m.w + 70 : rx - FITTING_BOX - 70),
+          y: Math.round(ry + m.h - 40),
+          w: FITTING_BOX,
+          h: FITTING_BOX,
+          rotation: u.rotation ?? 0,
+          flip: u.flip ?? onRight,
+        });
+      } else {
+        const onRight = m.ports.dose.x >= m.centerX;
+        placements.set(u.ref, {
+          x: Math.round(onRight ? rx + m.w + 64 : rx - FITTING_BOX - 64),
+          y: Math.round(ry + 62),
+          w: FITTING_BOX,
+          h: FITTING_BOX,
+          rotation: u.rotation ?? 0,
+          flip: u.flip ?? onRight,
+        });
+      }
+    }
+    const maxY = Math.max(...existingAnchors.map((a) => a.y + 520), 0);
+    let extraX = 80;
+    for (const u of plan.units) {
+      if (placements.has(u.ref)) continue;
+      placements.set(u.ref, {
+        x: extraX,
+        y: maxY + 180,
+        w: FITTING_BOX,
+        h: FITTING_BOX,
+        rotation: u.rotation ?? 0,
+        flip: fittingCanFlip(u.kind as PipeFittingTileKind) ? Boolean(u.flip) : false,
+      });
+      extraX += FITTING_BOX + 70;
+    }
+    return {
+      placements,
+      strategy: "mixed",
+      rotatedCount: [...placements.values()].filter((p) => p.rotation !== 0).length,
+      flippedCount: [...placements.values()].filter((p) => p.flip).length,
+    };
+  }
 
   // If there are no reactors at all, fall back to a crisp horizontal flow chain.
   if (reactors.length === 0) {
@@ -591,7 +728,7 @@ export function solvePlantLayout(plan: LayoutPlan): SolvedLayout {
   const reactorFixed = new Set<string>();
   const CELL_STEP_X = 640; // Clear reactor + dose_utility on right + air_compressor on left
   const CASCADE_STEP_Y = 460; // Enough drop so reactor[i].outlet sits cleanly above reactor[i+1].inlet
-  const PARALLEL_STEP_Y = 760; // Room for reactor + jacket_utility underneath + breathing room
+  const PARALLEL_STEP_Y = 980; // Room for reactor + jacket_utility underneath + next train's top inlet
 
   const hasAnyJacket = [...localParent.values()].some((v) => v.role === "jacket");
   const hasAnyDoseRight = reactors.some((r) => (r.dose_side ?? "right") === "right");
