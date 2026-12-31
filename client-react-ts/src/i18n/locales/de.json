@@ -617,6 +617,7 @@
     "copiedChat": "Kopiert!",
     "placeholder": "Opi fragen…",
     "send": "Senden",
+    "sendSelected": "Auswahl senden ({{count}})",
     "statusThinking": "Ich überlege…",
     "statusRead": "Ich schaue nach…",
     "statusWrite": "Ich führe die Änderung aus…",

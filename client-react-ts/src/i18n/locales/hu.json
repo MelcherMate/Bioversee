@@ -617,6 +617,7 @@
     "copiedChat": "Másolva!",
     "placeholder": "Kérdezd Opit…",
     "send": "Küldés",
+    "sendSelected": "Kijelöltek küldése ({{count}})",
     "statusThinking": "Gondolkodom…",
     "statusRead": "Utánanézek…",
     "statusWrite": "Végrehajtom a módosítást…",

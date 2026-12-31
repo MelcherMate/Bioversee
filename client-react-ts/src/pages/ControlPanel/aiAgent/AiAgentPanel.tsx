@@ -41,8 +41,10 @@ type Message = {
   pending?: boolean;
   /** What the agent is doing while the answer has not started. */
   status?: "read" | "write" | "navigate" | "build" | null;
-  /** Buttons the agent offers (unit tags and the like). */
+  /** Buttons or multi-select checkboxes the agent offers (unit tags, fixes, sensors). */
   options?: string[];
+  /** When true, options render as checkboxes with a Send button instead of single-click pills. */
+  optionsMulti?: boolean;
   /** A change the agent proposes, waiting for Allow or Deny. */
   proposal?: { data: AgentProposal; state: ProposalState };
   /** UI navigation(s) Opi performed during this turn, replayable from the chat. */
@@ -80,6 +82,7 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
   const [busy, setBusy] = useState(false);
   const [approving, setApproving] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [selectedOpts, setSelectedOpts] = useState<string[]>([]);
   const nextId = useRef(1);
   const copiedRef = useRef<number | null>(null);
   const panelRef = useRef<HTMLElement>(null);
@@ -208,6 +211,7 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
     ]);
     nextId.current += 2;
     setDraft("");
+    setSelectedOpts([]);
     setBusy(true);
 
     const abort = new AbortController();
@@ -226,9 +230,10 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
             patch((m) => ({ ...m, text: m.text + delta }));
           },
           onTool: (kind) => patch((m) => ({ ...m, status: kind })),
-          onOptions: (options) => {
+          onOptions: (options, multi) => {
             received = true;
-            patch((m) => ({ ...m, options, status: null }));
+            setSelectedOpts([]);
+            patch((m) => ({ ...m, options, optionsMulti: Boolean(multi), status: null }));
           },
           onConfirm: (data) => {
             received = true;
@@ -545,6 +550,38 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
               ? "aiAgent.statusRead"
               : "aiAgent.statusThinking"
     );
+    // Text is already there but Opi is not finished (more tools, a card still coming).
+    const stillWorking = message.pending && !waiting;
+    const asUser = message.role === "user";
+    const proposal = message.proposal;
+    const showOptions = Boolean(message.options?.length) && isLast && !busy && !approving;
+    // Safety net: if Opi wrote a plain-text bullet list instead of calling offer_options,
+    // turn those trailing bullets into interactive multi-select checkboxes with a Send button.
+    const bulletMatches =
+      !showOptions &&
+      !message.proposal &&
+      !message.pending &&
+      message.role === "agent" &&
+      isLast &&
+      !busy &&
+      !approving
+        ? message.text
+            .split("\n")
+            .map((l) => l.trim())
+            .filter((l) => /^[-•*]\s+\S/.test(l))
+            .map((l) => l.replace(/^[-•*]\s+/, "").trim())
+        : [];
+    const fallbackMulti = bulletMatches.length >= 2;
+    const activeOptions = showOptions ? message.options! : fallbackMulti ? bulletMatches : [];
+    const isMulti = showOptions ? Boolean(message.optionsMulti) : fallbackMulti;
+    const displayText =
+      fallbackMulti && message.text
+        ? message.text
+            .split("\n")
+            .filter((l) => !/^[-•*]\s+\S/.test(l.trim()))
+            .join("\n")
+            .trim()
+        : message.text;
     const body = waiting ? (
       <span className="cp-ai__working">
         <span className="cp-ai__dots" aria-hidden="true">
@@ -555,13 +592,8 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
         {statusText}
       </span>
     ) : (
-      message.text
+      displayText
     );
-    // Text is already there but Opi is not finished (more tools, a card still coming).
-    const stillWorking = message.pending && !waiting;
-    const asUser = message.role === "user";
-    const proposal = message.proposal;
-    const showOptions = Boolean(message.options?.length) && isLast && !busy && !approving;
     const showDecide = proposal?.state === "pending" && isLast && !busy;
     return (
       <div key={message.id} className="cp-ai__block">
@@ -740,14 +772,49 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
             ))}
           </div>
         ) : null}
-        {showOptions ? (
-          <div className="cp-ai__options" role="group" aria-label={t("aiAgent.chooseLabel")}>
-            {message.options!.map((option) => (
-              <button key={option} type="button" className="cp-ai__option" onClick={() => void sendText(option)}>
-                {option}
+        {activeOptions.length ? (
+          isMulti ? (
+            <div className="cp-ai__checklist" role="group" aria-label={t("aiAgent.chooseLabel")}>
+              {activeOptions.map((option) => {
+                const checked = selectedOpts.includes(option);
+                return (
+                  <label key={option} className={`cp-ai__check-item${checked ? " is-checked" : ""}`}>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() =>
+                        setSelectedOpts((prev) =>
+                          prev.includes(option) ? prev.filter((x) => x !== option) : [...prev, option]
+                        )
+                      }
+                    />
+                    <span className="cp-ai__check-box" aria-hidden="true">
+                      {checked ? "✓" : ""}
+                    </span>
+                    <span className="cp-ai__check-label">{option}</span>
+                  </label>
+                );
+              })}
+              <button
+                type="button"
+                className="cp-ai__check-send"
+                disabled={selectedOpts.length === 0}
+                onClick={() => void sendText(selectedOpts.join("; "))}
+              >
+                {selectedOpts.length > 0
+                  ? t("aiAgent.sendSelected", { count: selectedOpts.length })
+                  : t("aiAgent.send")}
               </button>
-            ))}
-          </div>
+            </div>
+          ) : (
+            <div className="cp-ai__options" role="group" aria-label={t("aiAgent.chooseLabel")}>
+              {activeOptions.map((option) => (
+                <button key={option} type="button" className="cp-ai__option" onClick={() => void sendText(option)}>
+                  {option}
+                </button>
+              ))}
+            </div>
+          )
         ) : null}
       </div>
     );

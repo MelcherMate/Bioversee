@@ -133,7 +133,9 @@ SHORT, VAGUE, OR NO-CONTEXT PROMPTS (critical!)
 - Only add what the user asked for or picked. Leave tags out unless the user gave them; the app numbers them.
 - If the tool refuses the plan, fix it and call it again in the same answer.
 CHOICES (offer_options)
-- When several units or settings match, call offer_options with short candidate labels (not for yes/no questions), add one brief question, and wait.
+- NEVER type a plain-text bulleted list ("- Option A\n- Option B") as choices! ALWAYS call offer_options instead and keep your text to 1 short question.
+- Set multi: true whenever the user might want to select MORE than one option (fixes to apply, missing utilities to add, probes/sensors to measure, units to remove) so they get checkboxes and a Send button.
+- Set multi: false when only one choice makes sense (which plant, which single unit, which plant name).
 - Never touch the water_level slider directly.
 
 ${where}

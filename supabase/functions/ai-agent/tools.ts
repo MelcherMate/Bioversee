@@ -28,7 +28,7 @@ import type { UiNavigation } from "./navigate.ts";
 
 /** What the agent shows the user besides text: buttons to pick from, a change to allow or deny, or live UI navigation & spotlighting. */
 export type UiEvent =
-  | { type: "options"; options: string[] }
+  | { type: "options"; options: string[]; multi?: boolean }
   | { type: "confirm"; proposal: Proposal }
   | { type: "navigate"; action: UiNavigation };
 
@@ -248,9 +248,12 @@ export const TOOLS: ToolDefinition[] = [
     function: {
       name: "offer_options",
       description:
-        "Show the user buttons to pick from, for example the tags of the units that fit, when it is unclear what they mean. Short labels (at most 8). Afterwards stop and wait: the chosen label comes back as the user's next message.",
+        "Show the user clickable choices instead of typing a bulleted list in text. Set multi: true whenever the user may pick one or MORE items (for example fixes to apply, missing utilities to add, sensors/probes to measure, or equipment to remove) so they get checkboxes and a Send button. Short labels (at most 8). Afterwards stop and wait: their selection comes back as the next message.",
       parameters: object(
-        { options: { type: "array", items: { type: "string" }, maxItems: 8, description: "Button labels, for example unit tags." } },
+        {
+          options: { type: "array", items: { type: "string" }, maxItems: 8, description: "Choice labels." },
+          multi: { type: "boolean", description: "True for multi-select checkboxes with a Send button; false (default) for single-click pills." },
+        },
         ["options"],
       ),
     },
@@ -672,8 +675,14 @@ function offerOptions(args: Json, ctx: ToolContext): unknown {
   const raw = Array.isArray(args.options) ? args.options : [];
   const options = [...new Set(raw.filter((o): o is string => typeof o === "string").map((o) => o.trim().slice(0, 60)).filter(Boolean))].slice(0, 8);
   if (options.length < 2) return { error: "Give at least two options." };
-  ctx.emit?.({ type: "options", options });
-  return { status: "shown", note: "The user sees the options as buttons. Stop now and wait for their choice." };
+  const multi = args.multi === true;
+  ctx.emit?.({ type: "options", options, ...(multi ? { multi: true } : {}) });
+  return {
+    status: "shown",
+    note: multi
+      ? "The user now sees checkboxes and a Send button. Stop now and do NOT repeat the options as a text list."
+      : "The user now sees the options as buttons. Stop now and do NOT repeat the options as a text list.",
+  };
 }
 
 export async function runTool(name: string, args: Json, ctx: ToolContext): Promise<unknown> {

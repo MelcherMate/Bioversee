@@ -85,8 +85,8 @@ export type AgentHandlers = {
   onDelta: (text: string) => void;
   /** The agent is reading ("read"), changing ("write"), or navigating ("navigate"). */
   onTool?: (kind: "read" | "write" | "navigate" | "build") => void;
-  /** Buttons to pick from, for example unit tags. */
-  onOptions?: (options: string[]) => void;
+  /** Buttons or checkboxes to pick from, for example unit tags or multiple fixes. */
+  onOptions?: (options: string[], multi?: boolean) => void;
   /** A change that waits for Allow or Deny. */
   onConfirm?: (proposal: AgentProposal) => void;
   /** Live UI navigation and spotlight highlighting. */
@@ -172,6 +172,7 @@ export async function streamAgentReply(
       name?: string;
       code?: string;
       options?: unknown;
+      multi?: unknown;
       proposal?: AgentProposal;
       action?: AgentUiNavigation;
     };
@@ -193,7 +194,10 @@ export async function streamAgentReply(
               : "read"
       );
     } else if (event.type === "options" && Array.isArray(event.options)) {
-      handlers.onOptions?.(event.options.filter((o): o is string => typeof o === "string"));
+      handlers.onOptions?.(
+        event.options.filter((o): o is string => typeof o === "string"),
+        Boolean(event.multi)
+      );
     } else if (event.type === "confirm" && event.proposal) {
       handlers.onConfirm?.(event.proposal);
     } else if (event.type === "navigate" && event.action) {
