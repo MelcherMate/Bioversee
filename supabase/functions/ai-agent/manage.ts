@@ -28,9 +28,20 @@ const ARCHITECTURES = ["submerged_hollow_fiber", "submerged_flat_sheet", "slurry
 const MAX_MANAGE_UNITS = 40;
 const ADMIN_ROLES = new Set(["owner", "admin"]);
 
-export const MANAGE_TOOL_NAMES = new Set(["delete_devices", "update_device_settings"]);
+export const MANAGE_TOOL_NAMES = new Set(["inspect_plant_pipes", "delete_devices", "update_device_settings"]);
 
 export const MANAGE_TOOLS: ToolDefinition[] = [
+  {
+    type: "function",
+    function: {
+      name: "inspect_plant_pipes",
+      description:
+        "Inspect the live plant topology on the canvas: every device (tag, kind, connected ports, open ports), every pipe connection, unconnected devices, and reactors missing utilities (heat exchanger, dosing unit, air compressor). Call this BEFORE answering questions about what is missing, fixing/reconnecting pipes, or cleaning up a plant.",
+      parameters: object({
+        plant_id: { type: "string", description: "Plant id (optional; the plant on screen is the default)." },
+      }),
+    },
+  },
   {
     type: "function",
     function: {
@@ -310,7 +321,109 @@ function summarizeSettings(s: DeviceSettingsPatch): ProposalLine[] {
   return lines;
 }
 
+const PORT_MAP: Readonly<Record<string, readonly string[]>> = {
+  bioreactor: ["inlet", "outlet", "jacket_in", "jacket_out", "air", "dose"],
+  membrane_bioreactor: ["inlet", "outlet", "permeate", "jacket_in", "jacket_out"],
+  pump: ["inlet", "outlet"],
+  valve: ["inlet", "outlet"],
+  sensor: ["inlet", "outlet"],
+  jacket_utility: ["inlet", "outlet"],
+  water_source: ["outlet"],
+  air_compressor: ["outlet"],
+  dose_utility: ["outlet"],
+  water_sink: ["inlet"],
+  membrane_cell: ["inlet", "outlet", "retentate"],
+  cross: ["n", "s", "e", "w"],
+  fork2: ["stem", "left", "right"],
+  fork3: ["stem", "left", "center", "right"],
+};
+
+function deviceKindOf(d: Json): string {
+  const type = text(d.type);
+  if (type === "bioreactor" || type === "membrane_bioreactor") return type;
+  if (type === "pipe_fitting") {
+    const cfg = asObject(d.config);
+    const k = text(asObject(cfg.fitting).kind) || text(cfg.kind);
+    if (k === "hot_water_source" || k === "cold_water_source") return "jacket_utility";
+    if (k === "acid_source" || k === "base_source") return "dose_utility";
+    return k;
+  }
+  return type;
+}
+
+async function inspectPlantPipes(args: Json, ctx: ToolContext): Promise<Json | Failure> {
+  const plants = rows(await ctx.db.rpc("list_my_plants"));
+  const wanted = typeof args.plant_id === "string" && UUID.test(args.plant_id) ? args.plant_id : ctx.plantId;
+  const plant = wanted ? plants.find((p) => p.id === wanted) : plants.length === 1 ? plants[0] : undefined;
+  if (!plant) return fail("no_plant", wanted ? "The user has no access to that plant." : "Which plant should I inspect?");
+  const plantId = text(plant.id);
+  const devices = rows(await ctx.db.from("devices").select("id, name, type, plant_id, config").eq("plant_id", plantId).limit(500));
+  const conns = rows(
+    await ctx.db
+      .from("plant_connections")
+      .select("source_device_id, target_device_id, source_handle, target_handle")
+      .eq("plant_id", plantId)
+      .limit(1000),
+  );
+  const byId = new Map(devices.map((d) => [text(d.id), d]));
+  const usedPorts = new Map<string, Set<string>>();
+  const mark = (id: string, handle: string) => {
+    const s = usedPorts.get(id) ?? new Set<string>();
+    if (handle) s.add(handle);
+    usedPorts.set(id, s);
+  };
+  const pipes: string[] = [];
+  for (const c of conns) {
+    const sid = text(c.source_device_id);
+    const tid = text(c.target_device_id);
+    const sh = text(c.source_handle);
+    const th = text(c.target_handle);
+    mark(sid, sh);
+    mark(tid, th);
+    const sDev = byId.get(sid);
+    const tDev = byId.get(tid);
+    pipes.push(`${sDev ? labelOf(sDev) : sid.slice(0, 6)}.${sh} -> ${tDev ? labelOf(tDev) : tid.slice(0, 6)}.${th}`);
+  }
+  const summaryDevices: Json[] = [];
+  const unconnected: string[] = [];
+  const reactorsMissing: Json[] = [];
+  for (const d of devices) {
+    const id = text(d.id);
+    const kind = deviceKindOf(d);
+    const label = labelOf(d);
+    const allPorts = PORT_MAP[kind] ?? [];
+    const connected = [...(usedPorts.get(id) ?? new Set<string>())];
+    const open = allPorts.filter((p) => !connected.includes(p));
+    if (connected.length === 0) unconnected.push(label);
+    summaryDevices.push({ tag: label, kind, connected_ports: connected, open_ports: open });
+    if (kind === "bioreactor" || kind === "membrane_bioreactor") {
+      const missing: string[] = [];
+      if (open.includes("jacket_in") || open.includes("jacket_out")) missing.push("heat_exchanger");
+      if (kind === "bioreactor" && open.includes("dose")) missing.push("dosing_unit");
+      if (kind === "bioreactor" && open.includes("air")) missing.push("air_compressor");
+      if (missing.length) reactorsMissing.push({ tag: label, missing });
+    }
+  }
+  return {
+    plant: text(plant.name),
+    device_count: devices.length,
+    pipe_count: pipes.length,
+    unconnected_devices: unconnected,
+    reactors_missing_utilities: reactorsMissing,
+    devices: summaryDevices.slice(0, 80),
+    pipes: pipes.slice(0, 120),
+  };
+}
+
 export async function runManageTool(name: string, args: Json, ctx: ToolContext): Promise<unknown> {
+  if (name === "inspect_plant_pipes") {
+    try {
+      return await inspectPlantPipes(args, ctx);
+    } catch (err) {
+      console.error("ai-agent: inspect_plant_pipes failed", err);
+      return { error: "Could not inspect the plant connections right now." };
+    }
+  }
   if (ctx.proposed) return { error: "One change at a time. The user has to answer the first one before you propose another." };
   try {
     if (name === "delete_devices") {

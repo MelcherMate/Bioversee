@@ -840,6 +840,14 @@
       }
     },
     "manage": {
+      "cardDeleteRunning": "Eszközök törlése…",
+      "cardDeleteDone": "Eszközök törölve",
+      "cardDeletePartly": "Figyelmeztetéssel törölve",
+      "cardDeleteFailed": "Törlés sikertelen",
+      "cardUpdateRunning": "Beállítások frissítése…",
+      "cardUpdateDone": "Beállítások frissítve",
+      "cardUpdatePartly": "Figyelmeztetéssel frissítve",
+      "cardUpdateFailed": "Frissítés sikertelen",
       "deleteStart": "{{count}} eszköz törlése…",
       "removingPipe": "Kapcsolódó cső törlése…",
       "pipeRemoved": "Kapcsolódó cső törölve",

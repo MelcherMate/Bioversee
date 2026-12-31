@@ -840,6 +840,14 @@
       }
     },
     "manage": {
+      "cardDeleteRunning": "Removing devices…",
+      "cardDeleteDone": "Devices removed",
+      "cardDeletePartly": "Removed with warnings",
+      "cardDeleteFailed": "Remove failed",
+      "cardUpdateRunning": "Updating settings…",
+      "cardUpdateDone": "Settings updated",
+      "cardUpdatePartly": "Updated with warnings",
+      "cardUpdateFailed": "Update failed",
       "deleteStart": "Removing {{count}} device(s)…",
       "removingPipe": "Removing connected pipe…",
       "pipeRemoved": "Connected pipe removed",

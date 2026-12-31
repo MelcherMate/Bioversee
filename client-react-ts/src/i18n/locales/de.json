@@ -840,6 +840,14 @@
       }
     },
     "manage": {
+      "cardDeleteRunning": "Geräte werden entfernt…",
+      "cardDeleteDone": "Geräte entfernt",
+      "cardDeletePartly": "Mit Hinweisen entfernt",
+      "cardDeleteFailed": "Entfernen fehlgeschlagen",
+      "cardUpdateRunning": "Einstellungen werden aktualisiert…",
+      "cardUpdateDone": "Einstellungen aktualisiert",
+      "cardUpdatePartly": "Mit Hinweisen aktualisiert",
+      "cardUpdateFailed": "Aktualisierung fehlgeschlagen",
       "deleteStart": "Entferne {{count}} Gerät(e)…",
       "removingPipe": "Entferne verbundenes Rohr…",
       "pipeRemoved": "Verbundenes Rohr entfernt",

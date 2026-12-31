@@ -85,6 +85,7 @@ export type BuildStepLog = {
 };
 
 export type BuildProgress = {
+  kind?: "build" | "delete" | "update";
   phase: "plant" | "layout" | "units" | "pipes" | "done" | "error";
   completed: number;
   total: number;

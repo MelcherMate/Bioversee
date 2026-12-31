@@ -92,6 +92,7 @@ export async function runDeleteDevices(
 
   const emit = (phase: BuildProgress["phase"], current: string) => {
     onProgress?.({
+      kind: "delete",
       phase,
       completed,
       total,
@@ -158,6 +159,7 @@ export async function runUpdateDeviceSettings(
 
   const emit = (phase: BuildProgress["phase"], current: string) => {
     onProgress?.({
+      kind: "update",
       phase,
       completed,
       total,

@@ -37,6 +37,7 @@ const MAX_TOOL_CALLS = 20;
 const MAX_HISTORY_MESSAGES = 20;
 const MAX_MESSAGE_CHARS = 4000;
 const MAX_TOOL_RESULT_CHARS = 20000;
+const PROMISE_RE = /\b(i['’]ll|i will|let me)\s+(add|build|create|put|rebuild|reconnect|remove|delete|update|fix|connect|place|wire|restore|re-add|reattach)\b/i;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type ChatMessage = { role: "user" | "assistant"; content: string };
@@ -280,12 +281,31 @@ export async function handleChat(req: Request, deps: AgentDeps, cors: Record<str
           else held += text;
         };
         let finished = false;
+        let nudgedPromise = false;
         for (let round = 0; round < MAX_ROUNDS && !finished; round++) {
           // The last round has to be the answer.
           live = round === 0;
           held = "";
           const turn = await mistralTurn(messages, deps, abort.signal, onText, round < MAX_ROUNDS - 1);
           if (!turn.toolCalls.length) {
+            // If the model promised to perform an edit/build in plain text without calling
+            // any tool (common on short/vague prompts like "please do" or "reconnect the pipes"),
+            // nudge it once to either call the real tool or ask with offer_options.
+            if (
+              !nudgedPromise &&
+              !toolContext.proposed &&
+              round < MAX_ROUNDS - 2 &&
+              PROMISE_RE.test(turn.content)
+            ) {
+              nudgedPromise = true;
+              messages.push({ role: "assistant", content: turn.content });
+              messages.push({
+                role: "system",
+                content:
+                  "You just promised to make a plant change without calling any tool. Nothing happened on screen. Either call inspect_plant_pipes / build_plant / delete_devices / update_device_settings RIGHT NOW to produce the real Allow card, OR if details are missing/ambiguous, ask one short clarifying question with offer_options.",
+              });
+              continue;
+            }
             if (held) emitText(held);
             finished = true;
             break;

@@ -257,7 +257,7 @@ export async function checkBuild(args: Json, ctx: ToolContext): Promise<{ plan: 
   const attachDose = rawAttach.dosing_unit === true;
   const attachAir = rawAttach.air_compressor === true;
   const hasAttach = Boolean(plantId && attachTargets.length && (attachHx || attachDose || attachAir));
-  if (!rawUnits.length && !newName && !hasAttach) return fail("build_empty", "Give at least one unit, attach_utilities for existing reactors, or new_plant_name.");
+  if (!rawUnits.length && !rawPipes.length && !newName && !hasAttach) return fail("build_empty", "Give at least one unit, pipe, attach_utilities for existing reactors, or new_plant_name.");
   // Auto forks count on top (they come back in the plan when the user presses Allow).
   if (rawUnits.length > MAX_BUILD_UNITS * 2) return fail("build_too_big", `At most ${MAX_BUILD_UNITS} units in one build.`, { max: MAX_BUILD_UNITS });
   if (rawPipes.length > MAX_BUILD_PIPES) return fail("build_too_big", `At most ${MAX_BUILD_PIPES} pipes in one build.`, { max: MAX_BUILD_PIPES });

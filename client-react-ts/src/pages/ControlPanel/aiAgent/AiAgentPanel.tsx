@@ -382,6 +382,7 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
             text: "",
             fromUi: true,
             buildProgress: {
+              kind: "delete",
               phase: "units",
               completed: 0,
               total: Math.max(1, dp.devices.length + dp.pipe_count),
@@ -425,6 +426,7 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
             text: "",
             fromUi: true,
             buildProgress: {
+              kind: "update",
               phase: "units",
               completed: 0,
               total: Math.max(1, up.devices.length),
@@ -646,13 +648,29 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
             <div className={`cp-ai__build-card ${stateClass}`} role="status">
               <div className="cp-ai__build-head">
                 <span className="cp-ai__build-title">
-                  {bp.phase === "done"
-                    ? hasErrors
-                      ? t("aiAgent.build.cardPartly")
-                      : t("aiAgent.build.cardDone")
-                    : bp.phase === "error"
-                      ? t("aiAgent.build.cardFailed")
-                      : t("aiAgent.build.cardRunning")}
+                  {bp.kind === "delete"
+                    ? bp.phase === "done"
+                      ? hasErrors
+                        ? t("aiAgent.manage.cardDeletePartly")
+                        : t("aiAgent.manage.cardDeleteDone")
+                      : bp.phase === "error"
+                        ? t("aiAgent.manage.cardDeleteFailed")
+                        : t("aiAgent.manage.cardDeleteRunning")
+                    : bp.kind === "update"
+                      ? bp.phase === "done"
+                        ? hasErrors
+                          ? t("aiAgent.manage.cardUpdatePartly")
+                          : t("aiAgent.manage.cardUpdateDone")
+                        : bp.phase === "error"
+                          ? t("aiAgent.manage.cardUpdateFailed")
+                          : t("aiAgent.manage.cardUpdateRunning")
+                      : bp.phase === "done"
+                        ? hasErrors
+                          ? t("aiAgent.build.cardPartly")
+                          : t("aiAgent.build.cardDone")
+                        : bp.phase === "error"
+                          ? t("aiAgent.build.cardFailed")
+                          : t("aiAgent.build.cardRunning")}
                 </span>
                 <span className="cp-ai__build-pct">
                   {bp.completed}/{bp.total} · {pct}%
