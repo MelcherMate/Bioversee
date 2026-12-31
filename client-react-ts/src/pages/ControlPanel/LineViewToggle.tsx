@@ -2,29 +2,29 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useIconVariant } from "./iconStem";
 
-const assets = import.meta.glob<string>(
-  "../../assets/icons/line-view/*.{png,webp}",
-  { eager: true, import: "default" }
-);
+const assets = import.meta.glob<string>("../../assets/icons/line-view/*.png", {
+  eager: true,
+  import: "default",
+});
 
 type Still = "open" | "rolled";
 type Clip = "rollup" | "unroll";
 
 /**
- * WebP motion timings (see scripts/recolor-line-icon.py):
- *   unroll ≈ 14×40ms = 560ms, rollup ≈ 15×40ms = 600ms,
- * then a long last-frame hold. Browsers with loop_count=1 may restart as soon
- * as the motion frames finish, so cut right at the end of motion — never during
- * a second play — and land on the crisp PNG still.
+ * The roll/unroll motion is a sprite strip (frames side by side, see
+ * scripts/line-icon-strips.py) moved with a CSS `steps()` transform animation.
+ * That runs on the compositor, so it keeps its pace while the page is busy
+ * switching to the blueprint. (An animated WebP is decoded on the main thread and
+ * stuttered right then.) 40 ms per frame, then the crisp PNG still takes over.
  */
-const PLAY_MS: Record<Clip, number> = {
-  unroll: 560,
-  rollup: 600,
-};
+const FRAMES: Record<Clip, number> = { unroll: 15, rollup: 14 };
+const FRAME_MS = 40;
 
-function assetUrl(stem: string, variant: Still | Clip): string {
-  const ext = variant === "open" || variant === "rolled" ? "png" : "webp";
-  return assets[`../../assets/icons/line-view/${stem}-${variant}.${ext}`] ?? "";
+function stillUrl(stem: string, variant: Still): string {
+  return assets[`../../assets/icons/line-view/${stem}-${variant}.png`] ?? "";
+}
+function stripUrl(stem: string, clip: Clip): string {
+  return assets[`../../assets/icons/line-view/${stem}-${clip}-strip.png`] ?? "";
 }
 
 type LineViewToggleProps = {
@@ -33,48 +33,51 @@ type LineViewToggleProps = {
   onToggle: () => void;
 };
 
-export default function LineViewToggle({ active, onToggle }: LineViewToggleProps) {
+export default function LineViewToggle({
+  active,
+  onToggle,
+}: LineViewToggleProps) {
   const { t } = useTranslation();
   const { accent, theme } = useIconVariant();
   const stem = `${accent}-${theme}`;
-  const [playingUrl, setPlayingUrl] = useState<string | null>(null);
-  const clips = useRef<Partial<Record<Clip, Blob>>>({});
+  const [playing, setPlaying] = useState<{
+    clip: Clip;
+    url: string;
+    run: number;
+  } | null>(null);
   const timer = useRef<number | null>(null);
+  const run = useRef(0);
   /** Mirrors `active`; updated before toggle so the sync effect does not replay. */
   const previous = useRef(active);
   const stemRef = useRef(stem);
   stemRef.current = stem;
 
+  // Have the pictures decoded before the first click.
   useEffect(() => {
-    let cancelled = false;
-    clips.current = {};
-    for (const still of ["open", "rolled"] as const) {
-      new Image().src = assetUrl(stem, still);
+    for (const url of [
+      stillUrl(stem, "open"),
+      stillUrl(stem, "rolled"),
+      stripUrl(stem, "rollup"),
+      stripUrl(stem, "unroll"),
+    ]) {
+      const img = new Image();
+      img.src = url;
+      void img.decode?.().catch(() => {});
     }
-    for (const clip of ["rollup", "unroll"] as const) {
-      void fetch(assetUrl(stem, clip))
-        .then((res) => res.blob())
-        .then((blob) => {
-          if (!cancelled) clips.current[clip] = blob;
-        })
-        .catch(() => {});
-    }
-    return () => {
-      cancelled = true;
-    };
   }, [stem]);
 
   const playClip = (clip: Clip) => {
-    const currentStem = stemRef.current;
-    const blob = clips.current[clip];
-    // Same-URL animated images share one timeline in the browser, so a
-    // play-once clip only replays when it gets a fresh URL each time.
-    const url = blob
-      ? URL.createObjectURL(blob)
-      : `${assetUrl(currentStem, clip)}?play=${Date.now()}`;
+    const url = stripUrl(stemRef.current, clip);
     if (timer.current) window.clearTimeout(timer.current);
-    setPlayingUrl(url);
-    timer.current = window.setTimeout(() => setPlayingUrl(null), PLAY_MS[clip]);
+    if (!url) {
+      setPlaying(null);
+      return;
+    }
+    setPlaying({ clip, url, run: ++run.current });
+    timer.current = window.setTimeout(
+      () => setPlaying(null),
+      FRAMES[clip] * FRAME_MS + 20,
+    );
   };
 
   // External active changes (e.g. edit-title forcing Overview) still get a clip.
@@ -84,30 +87,22 @@ export default function LineViewToggle({ active, onToggle }: LineViewToggleProps
     playClip(active ? "unroll" : "rollup");
   }, [active]);
 
-  useEffect(() => {
-    if (!playingUrl?.startsWith("blob:")) return;
-    return () => URL.revokeObjectURL(playingUrl);
-  }, [playingUrl]);
-
   useEffect(
     () => () => {
       if (timer.current) window.clearTimeout(timer.current);
     },
-    []
+    [],
   );
 
   const onClick = () => {
     const next = !active;
-    // Start the clip in the same turn as the view change so the first paint
-    // never flashes the destination still and then replays the whole roll.
     previous.current = next;
     playClip(next ? "unroll" : "rollup");
-    onToggle();
+    // Let the first frame be painted before the heavy view switch starts.
+    window.requestAnimationFrame(() => window.requestAnimationFrame(onToggle));
   };
 
-  const src = playingUrl ?? assetUrl(stem, active ? "open" : "rolled");
   const label = active ? t("controlPanel.overview") : t("controlPanel.line");
-
   return (
     <button
       type="button"
@@ -118,7 +113,31 @@ export default function LineViewToggle({ active, onToggle }: LineViewToggleProps
       title={label}
       onClick={onClick}
     >
-      <img src={src} alt="" width={26} height={26} draggable={false} />
+      {playing ? (
+        <span className="cp-line-toggle__clip" aria-hidden="true">
+          <img
+            key={playing.run}
+            className="cp-line-toggle__strip"
+            src={playing.url}
+            alt=""
+            draggable={false}
+            style={
+              {
+                "--frames": FRAMES[playing.clip],
+                "--ms": `${FRAMES[playing.clip] * FRAME_MS}ms`,
+              } as React.CSSProperties
+            }
+          />
+        </span>
+      ) : (
+        <img
+          src={stillUrl(stem, active ? "open" : "rolled")}
+          alt=""
+          width={26}
+          height={26}
+          draggable={false}
+        />
+      )}
     </button>
   );
 }
