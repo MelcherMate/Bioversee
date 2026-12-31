@@ -44,6 +44,7 @@ export default function LineViewToggle({
     clip: Clip;
     url: string;
     run: number;
+    done: boolean;
   } | null>(null);
   const timer = useRef<number | null>(null);
   const run = useRef(0);
@@ -73,9 +74,18 @@ export default function LineViewToggle({
       setPlaying(null);
       return;
     }
-    setPlaying({ clip, url, run: ++run.current });
+    setPlaying({ clip, url, run: ++run.current, done: false });
+    // The strip holds its last frame. When the motion is over, the still underneath is made
+    // visible first and the strip is removed two frames later, so there is never a gap.
     timer.current = window.setTimeout(
-      () => setPlaying(null),
+      () => {
+        setPlaying((p) => (p ? { ...p, done: true } : p));
+        window.requestAnimationFrame(() =>
+          window.requestAnimationFrame(() =>
+            setPlaying((p) => (p?.done ? null : p)),
+          ),
+        );
+      },
       FRAMES[clip] * FRAME_MS + 20,
     );
   };
@@ -113,6 +123,15 @@ export default function LineViewToggle({
       title={label}
       onClick={onClick}
     >
+      <img
+        className="cp-line-toggle__still"
+        src={stillUrl(stem, active ? "open" : "rolled")}
+        alt=""
+        width={26}
+        height={26}
+        draggable={false}
+        style={{ opacity: playing && !playing.done ? 0 : 1 }}
+      />
       {playing ? (
         <span className="cp-line-toggle__clip" aria-hidden="true">
           <img
@@ -129,15 +148,7 @@ export default function LineViewToggle({
             }
           />
         </span>
-      ) : (
-        <img
-          src={stillUrl(stem, active ? "open" : "rolled")}
-          alt=""
-          width={26}
-          height={26}
-          draggable={false}
-        />
-      )}
+      ) : null}
     </button>
   );
 }

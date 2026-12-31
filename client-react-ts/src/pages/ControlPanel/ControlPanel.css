@@ -519,6 +519,11 @@
 }
 
 /* The roll/unroll clip: a strip of frames moved by whole frames, on the compositor. */
+/* Still and clip share one grid cell, so the still is already painted when the clip leaves. */
+.cp-line-toggle__still,
+.cp-line-toggle__clip {
+  grid-area: 1 / 1;
+}
 .cp-line-toggle__clip {
   display: block;
   width: 26px;
