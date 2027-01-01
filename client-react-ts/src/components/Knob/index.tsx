@@ -7,10 +7,16 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import {
-  getLatestSliderState,
+  getLatestSliderStateIfPresent,
   insertSliderState,
 } from "../../lib/actuators";
-import { subscribeDeviceActuators } from "../../lib/actuatorsSync";
+import {
+  beginActuatorInteraction,
+  endActuatorInteraction,
+  getActuatorWriteSeq,
+  isActuatorBusyLocally,
+  subscribeDeviceActuators,
+} from "../../lib/actuatorsSync";
 import type { AppUser } from "../../lib/user";
 import AnimatedNumber from "../AnimatedNumber";
 import "./Knob.css";
@@ -55,8 +61,6 @@ const WHEEL_STREAM_GAP_MS = 50;
 const WHEEL_PX_PER_STEP = 40;
 /** Cap per event so one large accelerated delta can't jump far. */
 const WHEEL_MAX_STEPS = 5;
-/** After our own write lands, ignore polled and echoed values this long. */
-const WRITE_SETTLE_MS = 800;
 /** Needle glide toward a wheel step; restarts from where the needle is. */
 const WHEEL_GLIDE_MS = 260;
 /** Glide toward remote / committed values. */
@@ -149,20 +153,32 @@ function Knob(props: KnobProps) {
   const [displayValue, setDisplayValue] = useState(value);
   const setValRef = useRef(props.setVal);
   setValRef.current = props.setVal;
+  const valRef = useRef(value);
+  valRef.current = value;
   const draggingRef = useRef(false);
   const wheelingRef = useRef(false);
+  const interactionLockedRef = useRef(false);
   const dialRef = useRef<HTMLDivElement | null>(null);
   /** Latest value the user set; wheel steps accumulate from here. */
   const liveValueRef = useRef(value);
   const displayValueRef = useRef(value);
   const easeRafRef = useRef(0);
-  /** Our slider writes still in flight, and when the last one landed. */
-  const pendingWritesRef = useRef(0);
-  const writeSettleUntilRef = useRef(0);
   const wheelAtRef = useRef(0);
   const wheelAccRef = useRef(0);
   const wheelTimerRef = useRef<number | null>(null);
   const wheelStartValueRef = useRef(value);
+
+  const lockInteraction = () => {
+    if (interactionLockedRef.current || !props.deviceId) return;
+    interactionLockedRef.current = true;
+    beginActuatorInteraction(props.deviceId, "slider", props.name);
+  };
+
+  const unlockInteraction = () => {
+    if (!interactionLockedRef.current || !props.deviceId) return;
+    interactionLockedRef.current = false;
+    endActuatorInteraction(props.deviceId, "slider", props.name);
+  };
 
   // While the user turns the knob (drag or wheel) it shows their value as is.
   const live = dragging || wheeling;
@@ -229,17 +245,32 @@ function Knob(props: KnobProps) {
 
     let cancelled = false;
     const turning = () => draggingRef.current || wheelingRef.current;
-    // Until our write has landed (plus a short settle), the database and the
-    // 1 s backup poll can still return the value from before it.
-    const ownWritePending = () =>
-      pendingWritesRef.current > 0 || Date.now() < writeSettleUntilRef.current;
+
+    const applyIfChanged = (next: number) => {
+      if (!Number.isFinite(next)) return;
+      if (Math.abs(next - valRef.current) < 1e-6) return;
+      valRef.current = next;
+      setValRef.current(next);
+    };
 
     const pull = () => {
-      if (turning() || ownWritePending()) return;
-      getLatestSliderState(props.deviceId, props.name)
+      if (
+        turning() ||
+        isActuatorBusyLocally(props.deviceId, "slider", props.name)
+      ) {
+        return;
+      }
+      const seqBefore = getActuatorWriteSeq(props.deviceId, "slider", props.name);
+      getLatestSliderStateIfPresent(props.deviceId, props.name)
         .then((state) => {
-          if (cancelled || turning() || ownWritePending()) return;
-          setValRef.current(Number(state));
+          if (cancelled || state === null || turning()) return;
+          if (
+            isActuatorBusyLocally(props.deviceId, "slider", props.name) ||
+            getActuatorWriteSeq(props.deviceId, "slider", props.name) !== seqBefore
+          ) {
+            return;
+          }
+          applyIfChanged(Number(state));
         })
         .catch((error) => console.log(error));
     };
@@ -252,13 +283,7 @@ function Knob(props: KnobProps) {
 
       if (change) {
         if (change.kind !== "slider" || change.name !== props.name) return;
-        const next = Number(change.state);
-        // Accept other users/devices immediately; skip echoes of our own writes.
-        const fromSelf =
-          change.userId != null &&
-          change.userId.toLowerCase() === props.user.id.toLowerCase();
-        if (fromSelf && ownWritePending()) return;
-        setValRef.current(next);
+        applyIfChanged(Number(change.state));
         return;
       }
 
@@ -267,15 +292,11 @@ function Knob(props: KnobProps) {
 
     return () => {
       cancelled = true;
+      unlockInteraction();
       unsubscribe();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- deviceId / name / user.id only
   }, [props.deviceId, props.name, props.user.id]);
-
-  /** Readout rounding (no step snapping, so counting looks continuous). */
-  const roundDisplayValue = (next: number) => {
-    const clamped = Math.min(max, Math.max(min, next));
-    return Number(clamped.toFixed(decimals));
-  };
 
   const roundDisplay = (next: number) => {
     if (step && step > 0) {
@@ -291,19 +312,14 @@ function Knob(props: KnobProps) {
     if (disabled) return;
     const clamped = roundDisplay(next);
     liveValueRef.current = clamped;
+    valRef.current = clamped;
     props.setVal(clamped);
-    pendingWritesRef.current += 1;
     insertSliderState(
       props.deviceId,
       props.name,
       clamped,
       props.user.id,
-    )
-      .catch((error) => console.log(error))
-      .finally(() => {
-        pendingWritesRef.current = Math.max(0, pendingWritesRef.current - 1);
-        writeSettleUntilRef.current = Date.now() + WRITE_SETTLE_MS;
-      });
+    ).catch((error) => console.log(error));
   };
 
   const commitRef = useRef(commit);
@@ -318,8 +334,10 @@ function Knob(props: KnobProps) {
     wheelingRef.current = false;
     setWheeling(false);
     if (liveValueRef.current !== wheelStartValueRef.current) {
+      // Commit first so pendingWrites is > 0 before interaction lock releases.
       commitRef.current(liveValueRef.current);
     }
+    unlockInteraction();
   };
   const endWheelRef = useRef(endWheel);
   endWheelRef.current = endWheel;
@@ -334,6 +352,7 @@ function Knob(props: KnobProps) {
     const next = angleToValue(START_DEG + along, min, max);
     const rounded = roundDisplay(next);
     liveValueRef.current = rounded;
+    valRef.current = rounded;
     props.setVal(rounded);
   };
 
@@ -341,6 +360,7 @@ function Knob(props: KnobProps) {
     if (disabled) return;
     event.preventDefault();
     endWheel();
+    lockInteraction();
     draggingRef.current = true;
     setDragging(true);
     liveValueRef.current = value;
@@ -360,7 +380,9 @@ function Knob(props: KnobProps) {
     if (!draggingRef.current) return;
     draggingRef.current = false;
     setDragging(false);
+    // Commit first so pendingWrites > 0 before releasing the interaction lock.
     commit(liveValueRef.current);
+    unlockInteraction();
   };
 
   const onWheel = (event: WheelEvent) => {
@@ -383,6 +405,7 @@ function Knob(props: KnobProps) {
     steps = Math.max(-WHEEL_MAX_STEPS, Math.min(WHEEL_MAX_STEPS, steps));
 
     if (!wheelingRef.current) {
+      lockInteraction();
       wheelingRef.current = true;
       wheelStartValueRef.current = liveValueRef.current;
       setWheeling(true);
@@ -392,6 +415,7 @@ function Knob(props: KnobProps) {
       const next = roundDisplay(liveValueRef.current - steps * wheelStep);
       if (next !== liveValueRef.current) {
         liveValueRef.current = next;
+        valRef.current = next;
         props.setVal(next);
       }
     }
@@ -452,8 +476,7 @@ function Knob(props: KnobProps) {
         <div className="bv-knob__reading">
           <AnimatedNumber
             className="bv-knob__value"
-            // While wheeling, the readout counts along with the gliding needle.
-            value={wheeling ? roundDisplayValue(displayValue) : value}
+            value={value}
             decimals={decimals}
           />
           {unit ? <span className="bv-knob__unit">{unit.trim()}</span> : null}

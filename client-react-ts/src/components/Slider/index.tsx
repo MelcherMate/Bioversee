@@ -7,10 +7,16 @@ import {
   type PointerEvent,
 } from "react";
 import {
-  getLatestSliderState,
+  getLatestSliderStateIfPresent,
   insertSliderState,
 } from "../../lib/actuators";
-import { subscribeDeviceActuators } from "../../lib/actuatorsSync";
+import {
+  beginActuatorInteraction,
+  endActuatorInteraction,
+  getActuatorWriteSeq,
+  isActuatorBusyLocally,
+  subscribeDeviceActuators,
+} from "../../lib/actuatorsSync";
 import {
   formatInterlockLabel,
   nudgePlcDbWake,
@@ -48,25 +54,53 @@ function Slider(props: SliderProps) {
 
   const setValRef = useRef(props.setVal);
   setValRef.current = props.setVal;
+  const valRef = useRef(value);
+  valRef.current = value;
   const slidingRef = useRef(false);
-  /** Skip remote updates briefly after a local commit so we don't snap back. */
-  const localWriteUntilRef = useRef(0);
+  const interactionLockedRef = useRef(false);
   const lastLivePushAtRef = useRef(0);
+
+  const lockInteraction = () => {
+    if (interactionLockedRef.current || !props.deviceId) return;
+    interactionLockedRef.current = true;
+    beginActuatorInteraction(props.deviceId, "slider", props.name);
+  };
+
+  const unlockInteraction = () => {
+    if (!interactionLockedRef.current || !props.deviceId) return;
+    interactionLockedRef.current = false;
+    endActuatorInteraction(props.deviceId, "slider", props.name);
+  };
 
   useEffect(() => {
     if (!props.deviceId) return;
 
     let cancelled = false;
 
+    const applyIfChanged = (next: number) => {
+      if (!Number.isFinite(next) || next === valRef.current) return;
+      valRef.current = next;
+      setValRef.current(next);
+    };
+
     const pull = () => {
-      if (slidingRef.current || Date.now() < localWriteUntilRef.current) return;
-      getLatestSliderState(props.deviceId, props.name)
+      if (
+        slidingRef.current ||
+        isActuatorBusyLocally(props.deviceId, "slider", props.name)
+      ) {
+        return;
+      }
+      const seqBefore = getActuatorWriteSeq(props.deviceId, "slider", props.name);
+      getLatestSliderStateIfPresent(props.deviceId, props.name)
         .then((state) => {
-          if (cancelled) return;
-          if (slidingRef.current || Date.now() < localWriteUntilRef.current) {
+          if (cancelled || state === null || slidingRef.current) return;
+          if (
+            isActuatorBusyLocally(props.deviceId, "slider", props.name) ||
+            getActuatorWriteSeq(props.deviceId, "slider", props.name) !== seqBefore
+          ) {
             return;
           }
-          setValRef.current(Number(state));
+          applyIfChanged(Number(state));
         })
         .catch((error) => console.log(error));
     };
@@ -75,11 +109,11 @@ function Slider(props: SliderProps) {
 
     const unsubscribeDb = subscribeDeviceActuators(props.deviceId, (change) => {
       if (cancelled) return;
-      if (slidingRef.current || Date.now() < localWriteUntilRef.current) return;
+      if (slidingRef.current) return;
 
       if (change) {
         if (change.kind !== "slider" || change.name !== props.name) return;
-        setValRef.current(Number(change.state));
+        applyIfChanged(Number(change.state));
         return;
       }
 
@@ -97,28 +131,31 @@ function Slider(props: SliderProps) {
         const hwVal = Number(snap.actualSliders[props.name]);
         if (!Number.isFinite(hwVal)) return;
         if (reason) {
-          localWriteUntilRef.current = 0;
-          setValRef.current(hwVal);
+          applyIfChanged(hwVal);
           return;
         }
-        if (Date.now() >= localWriteUntilRef.current) {
-          setValRef.current(hwVal);
+        if (!isActuatorBusyLocally(props.deviceId, "slider", props.name)) {
+          applyIfChanged(hwVal);
         }
       }
     });
 
     return () => {
       cancelled = true;
+      unlockInteraction();
       unsubscribeDb();
       unsubscribePlc();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- deviceId / name / user.id only
   }, [props.deviceId, props.name, props.user.id]);
 
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
     if (disabled) return;
     const newValue = parseInt(event.target.value, 10);
+    lockInteraction();
     slidingRef.current = true;
     setIsSliding(true);
+    valRef.current = newValue;
     props.setVal(newValue);
 
     // Stream smooth ~16 Hz analog updates directly to PLC while dragging!
@@ -136,19 +173,19 @@ function Slider(props: SliderProps) {
   const commitValue = (raw: string) => {
     slidingRef.current = false;
     setIsSliding(false);
-    if (disabled) return;
+    if (disabled) {
+      unlockInteraction();
+      return;
+    }
 
     const newValue = parseInt(raw, 10);
-    if (!Number.isFinite(newValue)) return;
+    if (!Number.isFinite(newValue)) {
+      unlockInteraction();
+      return;
+    }
 
-    localWriteUntilRef.current = Date.now() + 1400;
+    valRef.current = newValue;
     props.setVal(newValue);
-
-    void sendLiveActuatorCommand(props.deviceId, {
-      kind: "slider",
-      name: props.name,
-      state: newValue,
-    });
 
     insertSliderState(
       props.deviceId,
@@ -160,10 +197,19 @@ function Slider(props: SliderProps) {
         void nudgePlcDbWake(props.deviceId);
       })
       .catch((error) => console.log(error));
+
+    unlockInteraction();
+
+    void sendLiveActuatorCommand(props.deviceId, {
+      kind: "slider",
+      name: props.name,
+      state: newValue,
+    });
   };
 
   const handlePointerDown = (event: PointerEvent<HTMLInputElement>) => {
     if (disabled) return;
+    lockInteraction();
     slidingRef.current = true;
     setIsSliding(true);
     event.currentTarget.setPointerCapture(event.pointerId);

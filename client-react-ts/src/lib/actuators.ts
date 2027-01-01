@@ -1,9 +1,14 @@
+import { beginActuatorLocalWrite } from "./actuatorsSync";
 import { supabase } from "./supabase";
 
-export async function getLatestSliderState(
+/**
+ * Latest persisted slider value, or `null` when no row has ever been written
+ * for `(deviceId, name)` (allowing callers to preserve non-zero defaults).
+ */
+export async function getLatestSliderStateIfPresent(
   deviceId: string,
   name: string,
-): Promise<number> {
+): Promise<number | null> {
   const { data, error } = await supabase
     .from("actuator_sliders")
     .select("state")
@@ -14,7 +19,17 @@ export async function getLatestSliderState(
     .maybeSingle();
 
   if (error) throw error;
-  return data ? Number(data.state) : 0;
+  if (!data || data.state === null || data.state === undefined) return null;
+  const num = Number(data.state);
+  return Number.isFinite(num) ? num : null;
+}
+
+export async function getLatestSliderState(
+  deviceId: string,
+  name: string,
+): Promise<number> {
+  const v = await getLatestSliderStateIfPresent(deviceId, name);
+  return v ?? 0;
 }
 
 export async function insertSliderState(
@@ -23,19 +38,34 @@ export async function insertSliderState(
   state: number,
   userId: string,
 ) {
-  const { error } = await supabase.from("actuator_sliders").insert({
-    device_id: deviceId,
+  const finishWrite = beginActuatorLocalWrite(
+    deviceId,
+    "slider",
     name,
     state,
-    user_id: userId,
-  });
-  if (error) throw error;
+    userId,
+  );
+  try {
+    const { error } = await supabase.from("actuator_sliders").insert({
+      device_id: deviceId,
+      name,
+      state,
+      user_id: userId,
+    });
+    if (error) throw error;
+  } finally {
+    finishWrite();
+  }
 }
 
-export async function getLatestSwitchState(
+/**
+ * Latest persisted switch value, or `null` when no row has ever been written
+ * for `(deviceId, name)` (allowing callers to preserve `true` defaults).
+ */
+export async function getLatestSwitchStateIfPresent(
   deviceId: string,
   name: string,
-): Promise<boolean> {
+): Promise<boolean | null> {
   const { data, error } = await supabase
     .from("actuator_switches")
     .select("state")
@@ -46,7 +76,16 @@ export async function getLatestSwitchState(
     .maybeSingle();
 
   if (error) throw error;
-  return data ? Boolean(data.state) : false;
+  if (!data || data.state === null || data.state === undefined) return null;
+  return Boolean(data.state);
+}
+
+export async function getLatestSwitchState(
+  deviceId: string,
+  name: string,
+): Promise<boolean> {
+  const v = await getLatestSwitchStateIfPresent(deviceId, name);
+  return v ?? false;
 }
 
 export async function insertSwitchState(
@@ -55,13 +94,24 @@ export async function insertSwitchState(
   state: boolean,
   userId: string,
 ) {
-  const { error } = await supabase.from("actuator_switches").insert({
-    device_id: deviceId,
+  const finishWrite = beginActuatorLocalWrite(
+    deviceId,
+    "switch",
     name,
     state,
-    user_id: userId,
-  });
-  if (error) throw error;
+    userId,
+  );
+  try {
+    const { error } = await supabase.from("actuator_switches").insert({
+      device_id: deviceId,
+      name,
+      state,
+      user_id: userId,
+    });
+    if (error) throw error;
+  } finally {
+    finishWrite();
+  }
 }
 
 export type SensorReading = {

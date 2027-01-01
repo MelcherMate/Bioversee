@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   getLatestSensorReading,
-  getLatestSliderState,
-  getLatestSwitchState,
+  getLatestSliderStateIfPresent,
+  getLatestSwitchStateIfPresent,
   insertSensorReading,
   insertSliderState,
+  insertSwitchState,
   SENSORS_CHANGED_EVENT,
 } from "../../lib/actuators";
-import { subscribeDeviceActuators } from "../../lib/actuatorsSync";
+import {
+  getActuatorWriteSeq,
+  isActuatorBusyLocally,
+  subscribeDeviceActuators,
+  type ActuatorChange,
+} from "../../lib/actuatorsSync";
 import { fluidMotionFactors } from "../../lib/bioreactorGeometry";
 import { canOperateDevice, type DeviceWithAccess } from "../../lib/devices";
 import { subscribePlcLive } from "../../lib/plcLive";
@@ -165,58 +171,160 @@ export function useProcessVesselController(
         ? 1500
         : 1000;
 
+  const deviceId = device?.id ?? null;
+
   useEffect(() => {
-    if (!device) return;
+    if (!deviceId) return;
     let active = true;
     levelHydratedRef.current = false;
-    const pull = () => {
-      void getLatestSliderState(device.id, WATER_LEVEL_KEY).then((v) => {
-        if (active && v != null) applyStoredLevelRef.current(v);
-      });
-      void getLatestSliderState(device.id, ROTOR_KEY).then((v) => {
-        if (active && v != null) setRotorVal(v);
-      });
-      void getLatestSwitchState(device.id, CIP_SWITCH_KEY).then((v) => {
-        if (active && v != null) setCipOn(v);
-      });
-      void getLatestSwitchState(device.id, OUTLET_OPEN_KEY).then((v) => {
-        if (active && v != null) setOutletOpen(v);
-      });
-      void getLatestSwitchState(device.id, RAKE_SWITCH_KEY).then((v) => {
-        if (active && v != null) setRakeOn(v);
-      });
-      void getLatestSliderState(device.id, RAKE_RPM_KEY).then((v) => {
-        if (active && v != null) setRakeRpm(v);
-      });
-      void getLatestSliderState(device.id, FLOC_RPM_KEY).then((v) => {
-        if (active && v != null) setFlocRpm(v);
-      });
-      void getLatestSwitchState(device.id, SLUDGE_VALVE_KEY).then((v) => {
-        if (active && v != null) setSludgeValveOpen(v);
-      });
-      void getLatestSliderState(device.id, SLUDGE_BLANKET_KEY).then((v) => {
-        if (active && v != null) setSludgeBlanketPct(v);
-      });
-      void getLatestSwitchState(device.id, COAG_DOSE_KEY).then((v) => {
-        if (active && v != null) setCoagDoseOn(v);
-      });
-      void getLatestSwitchState(device.id, WARM_PUMP_KEY).then((v) => {
-        if (active && v != null) setWarmPumpOn(v);
-      });
-      void getLatestSwitchState(device.id, COLD_PUMP_KEY).then((v) => {
-        if (active && v != null) setColdPumpOn(v);
-      });
-      void getLatestSensorReading(device.id, TEMPERATURE_KEY).then((r) => {
-        if (active && r != null) setTemperature(r);
-      });
-      void getLatestSensorReading(device.id, TURBIDITY_KEY).then((r) => {
-        if (active && r != null) setTurbidity(r);
-      });
+
+    const pullSlider = (name: string, apply: (val: number) => void) => {
+      if (isActuatorBusyLocally(deviceId, "slider", name)) return;
+      const seqBefore = getActuatorWriteSeq(deviceId, "slider", name);
+      void getLatestSliderStateIfPresent(deviceId, name)
+        .then((v) => {
+          if (!active || v === null) return;
+          if (
+            isActuatorBusyLocally(deviceId, "slider", name) ||
+            getActuatorWriteSeq(deviceId, "slider", name) !== seqBefore
+          ) {
+            return;
+          }
+          apply(v);
+        })
+        .catch(() => {});
     };
-    pull();
-    const unsubAct = subscribeDeviceActuators(device.id, pull);
-    const unsubPlc = subscribePlcLive(device.id, pull);
-    const onSensors = () => pull();
+
+    const pullSwitch = (name: string, apply: (val: boolean) => void) => {
+      if (isActuatorBusyLocally(deviceId, "switch", name)) return;
+      const seqBefore = getActuatorWriteSeq(deviceId, "switch", name);
+      void getLatestSwitchStateIfPresent(deviceId, name)
+        .then((v) => {
+          if (!active || v === null) return;
+          if (
+            isActuatorBusyLocally(deviceId, "switch", name) ||
+            getActuatorWriteSeq(deviceId, "switch", name) !== seqBefore
+          ) {
+            return;
+          }
+          apply(v);
+        })
+        .catch(() => {});
+    };
+
+    const pullActuators = () => {
+      pullSlider(WATER_LEVEL_KEY, (v) => applyStoredLevelRef.current(v));
+      pullSlider(ROTOR_KEY, (v) => setRotorVal((prev) => (prev === v ? prev : v)));
+      pullSwitch(CIP_SWITCH_KEY, (v) => setCipOn((prev) => (prev === v ? prev : v)));
+      pullSwitch(OUTLET_OPEN_KEY, (v) => setOutletOpen((prev) => (prev === v ? prev : v)));
+      pullSwitch(RAKE_SWITCH_KEY, (v) => setRakeOn((prev) => (prev === v ? prev : v)));
+      pullSlider(RAKE_RPM_KEY, (v) => setRakeRpm((prev) => (prev === v ? prev : v)));
+      pullSlider(FLOC_RPM_KEY, (v) => setFlocRpm((prev) => (prev === v ? prev : v)));
+      pullSwitch(SLUDGE_VALVE_KEY, (v) =>
+        setSludgeValveOpen((prev) => (prev === v ? prev : v))
+      );
+      pullSlider(SLUDGE_BLANKET_KEY, (v) =>
+        setSludgeBlanketPct((prev) => (prev === v ? prev : v))
+      );
+      pullSwitch(COAG_DOSE_KEY, (v) => setCoagDoseOn((prev) => (prev === v ? prev : v)));
+      pullSwitch(WARM_PUMP_KEY, (v) => setWarmPumpOn((prev) => (prev === v ? prev : v)));
+      pullSwitch(COLD_PUMP_KEY, (v) => setColdPumpOn((prev) => (prev === v ? prev : v)));
+    };
+
+    const pullSensors = () => {
+      void getLatestSensorReading(deviceId, TEMPERATURE_KEY)
+        .then((r) => {
+          if (active && r != null) setTemperature((prev) => (prev === r ? prev : r));
+        })
+        .catch(() => {});
+      void getLatestSensorReading(deviceId, TURBIDITY_KEY)
+        .then((r) => {
+          if (active && r != null) setTurbidity((prev) => (prev === r ? prev : r));
+        })
+        .catch(() => {});
+    };
+
+    const applyActuatorChange = (change?: ActuatorChange) => {
+      if (!active) return;
+      if (!change) {
+        pullActuators();
+        return;
+      }
+      if (change.kind === "slider") {
+        const val = Number(change.state);
+        if (!Number.isFinite(val)) return;
+        switch (change.name) {
+          case WATER_LEVEL_KEY:
+            applyStoredLevelRef.current(val);
+            break;
+          case ROTOR_KEY:
+            setRotorVal((prev) => (prev === val ? prev : val));
+            break;
+          case RAKE_RPM_KEY:
+            setRakeRpm((prev) => (prev === val ? prev : val));
+            break;
+          case FLOC_RPM_KEY:
+            setFlocRpm((prev) => (prev === val ? prev : val));
+            break;
+          case SLUDGE_BLANKET_KEY:
+            setSludgeBlanketPct((prev) => (prev === val ? prev : val));
+            break;
+        }
+        return;
+      }
+      const val = Boolean(change.state);
+      switch (change.name) {
+        case CIP_SWITCH_KEY:
+          setCipOn((prev) => (prev === val ? prev : val));
+          break;
+        case OUTLET_OPEN_KEY:
+          setOutletOpen((prev) => (prev === val ? prev : val));
+          break;
+        case RAKE_SWITCH_KEY:
+          setRakeOn((prev) => (prev === val ? prev : val));
+          break;
+        case SLUDGE_VALVE_KEY:
+          setSludgeValveOpen((prev) => (prev === val ? prev : val));
+          break;
+        case COAG_DOSE_KEY:
+          setCoagDoseOn((prev) => (prev === val ? prev : val));
+          break;
+        case WARM_PUMP_KEY:
+          setWarmPumpOn((prev) => (prev === val ? prev : val));
+          break;
+        case COLD_PUMP_KEY:
+          setColdPumpOn((prev) => (prev === val ? prev : val));
+          break;
+      }
+    };
+
+    pullActuators();
+    pullSensors();
+
+    const unsubAct = subscribeDeviceActuators(deviceId, applyActuatorChange);
+    // Live PLC channel strictly updates sensor telemetry & hardware interlocks
+    // (never triggers DB re-polls on local switch/slider writes).
+    const unsubPlc = subscribePlcLive(deviceId, (snap) => {
+      if (!active) return;
+      if (typeof snap.sensors.temperature === "number") {
+        setTemperature(snap.sensors.temperature);
+      }
+      if (typeof snap.sensors.turbidity === "number") {
+        setTurbidity(snap.sensors.turbidity);
+      }
+      if (snap.interlocks[ROTOR_KEY] && typeof snap.actualSliders[ROTOR_KEY] === "number") {
+        setRotorVal(snap.actualSliders[ROTOR_KEY]);
+      }
+      if (snap.interlocks[RAKE_SWITCH_KEY] && snap.actualSwitches[RAKE_SWITCH_KEY] === false) {
+        setRakeOn(false);
+      }
+    });
+    const onSensors = (event: Event) => {
+      const ids = (event as CustomEvent<{ deviceIds?: string[] }>).detail?.deviceIds;
+      if (!ids || ids.includes(deviceId)) {
+        pullSensors();
+      }
+    };
     window.addEventListener(SENSORS_CHANGED_EVENT, onSensors);
     return () => {
       active = false;
@@ -224,7 +332,7 @@ export function useProcessVesselController(
       unsubPlc();
       window.removeEventListener(SENSORS_CHANGED_EVENT, onSensors);
     };
-  }, [device, capacityL]);
+  }, [deviceId]);
 
   const readOnly = !device || !canOperateDevice(device.role);
 
@@ -398,12 +506,26 @@ export function useProcessVesselController(
       warm: warmPumpOn,
       setWarm: (v: boolean) => {
         setWarmPumpOn(v);
-        if (v) setColdPumpOn(false);
+        if (v && coldPumpOn) {
+          setColdPumpOn(false);
+          if (!readOnly) {
+            void insertSwitchState(device.id, COLD_PUMP_KEY, false, user.id).catch(
+              () => {}
+            );
+          }
+        }
       },
       cold: coldPumpOn,
       setCold: (v: boolean) => {
         setColdPumpOn(v);
-        if (v) setWarmPumpOn(false);
+        if (v && warmPumpOn) {
+          setWarmPumpOn(false);
+          if (!readOnly) {
+            void insertSwitchState(device.id, WARM_PUMP_KEY, false, user.id).catch(
+              () => {}
+            );
+          }
+        }
       },
       mode: warmPumpOn ? "warm" : coldPumpOn ? "cold" : "idle",
     },

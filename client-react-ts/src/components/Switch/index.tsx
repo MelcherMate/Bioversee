@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  getLatestSwitchState,
+  getLatestSwitchStateIfPresent,
   insertSwitchState,
 } from "../../lib/actuators";
-import { subscribeDeviceActuators } from "../../lib/actuatorsSync";
+import {
+  getActuatorWriteSeq,
+  isActuatorBusyLocally,
+  subscribeDeviceActuators,
+} from "../../lib/actuatorsSync";
 import {
   formatInterlockLabel,
   nudgePlcDbWake,
@@ -32,8 +36,8 @@ function Switch(props: SwitchProps) {
   const disabled = Boolean(props.disabled);
   const setValRef = useRef(props.setVal);
   setValRef.current = props.setVal;
-  const localWriteUntilRef = useRef(0);
-  const lastLocalValueRef = useRef(props.val);
+  const valRef = useRef(props.val);
+  valRef.current = props.val;
 
   const [interlock, setInterlock] = useState<InterlockReason | undefined>();
   const [awaitingAck, setAwaitingAck] = useState(false);
@@ -43,18 +47,25 @@ function Switch(props: SwitchProps) {
 
     let cancelled = false;
 
+    const applyIfChanged = (next: boolean) => {
+      if (next === valRef.current) return;
+      valRef.current = next;
+      setValRef.current(next);
+    };
+
     const pull = () => {
-      getLatestSwitchState(props.deviceId, props.name)
+      if (isActuatorBusyLocally(props.deviceId, "switch", props.name)) return;
+      const seqBefore = getActuatorWriteSeq(props.deviceId, "switch", props.name);
+      getLatestSwitchStateIfPresent(props.deviceId, props.name)
         .then((state) => {
-          if (cancelled) return;
-          const next = Boolean(state);
+          if (cancelled || state === null) return;
           if (
-            Date.now() < localWriteUntilRef.current &&
-            next === lastLocalValueRef.current
+            isActuatorBusyLocally(props.deviceId, "switch", props.name) ||
+            getActuatorWriteSeq(props.deviceId, "switch", props.name) !== seqBefore
           ) {
             return;
           }
-          setValRef.current(next);
+          applyIfChanged(Boolean(state));
         })
         .catch((error) => console.log(error));
     };
@@ -66,18 +77,7 @@ function Switch(props: SwitchProps) {
 
       if (change) {
         if (change.kind !== "switch" || change.name !== props.name) return;
-        const next = Boolean(change.state);
-        const fromSelf =
-          change.userId != null &&
-          change.userId.toLowerCase() === props.user.id.toLowerCase();
-        if (
-          fromSelf &&
-          Date.now() < localWriteUntilRef.current &&
-          next === lastLocalValueRef.current
-        ) {
-          return;
-        }
-        setValRef.current(next);
+        applyIfChanged(Boolean(change.state));
         return;
       }
 
@@ -95,15 +95,13 @@ function Switch(props: SwitchProps) {
       if (!snap.online) return;
       if (props.name in snap.actualSwitches && !pending) {
         const hwActual = Boolean(snap.actualSwitches[props.name]);
-        // If PLC safety interlock forced output OFF, snap UI & DB to truth immediately!
-        if (reason && hwActual !== lastLocalValueRef.current) {
-          localWriteUntilRef.current = 0;
-          lastLocalValueRef.current = hwActual;
-          setValRef.current(hwActual);
+        // If PLC safety interlock forced output OFF, snap UI to hardware truth immediately.
+        if (reason && hwActual !== valRef.current) {
+          applyIfChanged(hwActual);
           return;
         }
-        if (Date.now() >= localWriteUntilRef.current) {
-          setValRef.current(hwActual);
+        if (!isActuatorBusyLocally(props.deviceId, "switch", props.name)) {
+          applyIfChanged(hwActual);
         }
       }
     });
@@ -117,17 +115,9 @@ function Switch(props: SwitchProps) {
 
   const sendSwitchState = (newValue: boolean) => {
     if (disabled) return;
-    lastLocalValueRef.current = newValue;
-    localWriteUntilRef.current = Date.now() + 1400;
+    valRef.current = newValue;
 
-    // 1. Sub-60ms direct WebSocket broadcast to PLC
-    void sendLiveActuatorCommand(props.deviceId, {
-      kind: "switch",
-      name: props.name,
-      state: newValue,
-    });
-
-    // 2. Durable Postgres persistence (+ fallback wake nudge once committed)
+    // 1. Durable Postgres persistence (registers local write-lock + optimistic sync immediately)
     insertSwitchState(
       props.deviceId,
       props.name,
@@ -138,6 +128,13 @@ function Switch(props: SwitchProps) {
         void nudgePlcDbWake(props.deviceId);
       })
       .catch((error) => console.log(error));
+
+    // 2. Sub-60ms direct WebSocket broadcast to PLC
+    void sendLiveActuatorCommand(props.deviceId, {
+      kind: "switch",
+      name: props.name,
+      state: newValue,
+    });
   };
 
   const interlockLabel = formatInterlockLabel(interlock);
