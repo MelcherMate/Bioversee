@@ -228,6 +228,48 @@ class PlantControlTest(unittest.TestCase):
         self.assertTrue(out.values["K101_run"])
         self.assertTrue(out.values["TCU101_enable"])
 
+    def test_process_vessels_follow_switches_and_knobs(self):
+        devices = [
+            device("cl", "pipe_fitting", "CL-101", {"kind": "clarifier"}),
+            device("st", "pipe_fitting", "TK-101", {"kind": "storage_tank", "open": False}),
+        ]
+        plan = parse_plan(
+            {
+                "rows": [
+                    row("cl", "scraperRun", "do", "CL_RAKE"),
+                    row("cl", "sludgeValve", "do", "CL_SLUDGE"),
+                    row("cl", "flocMixer", "ao", "CL_FLOC"),
+                    row("cl", "open", "do", "CL_OUT"),
+                    row("st", "open", "do", "TK_OUT"),
+                    row("st", "rotor", "ao", "TK_MIX"),
+                    row("st", "cipSpray", "do", "TK_CIP"),
+                ]
+            }
+        )
+        state = {
+            "devices": devices,
+            "connections": [],
+            "switches": {"cl": {"sludgeValve": True}, "st": {"cipSpray": True}},
+            "sliders": {"cl": {"flocRpm": 30}, "st": {"rotor": 125, "water_level": 60}},
+        }
+        out = compute_outputs(plan, state, {}).values
+        # Rake runs unless switched off; the outlet follows the switch, else the config.
+        self.assertTrue(out["CL_RAKE"])
+        self.assertTrue(out["CL_SLUDGE"])
+        self.assertEqual(out["CL_FLOC"], 50.0)
+        self.assertTrue(out["CL_OUT"])
+        self.assertFalse(out["TK_OUT"])
+        self.assertEqual(out["TK_MIX"], 50.0)
+        self.assertTrue(out["TK_CIP"])
+        state["switches"]["cl"]["scraperRun"] = False
+        state["switches"]["st"]["open"] = True
+        state["sliders"]["st"]["water_level"] = 2
+        out = compute_outputs(plan, state, {})
+        self.assertFalse(out.values["CL_RAKE"])
+        self.assertTrue(out.values["TK_OUT"])
+        self.assertEqual(out.values["TK_MIX"], 0.0)
+        self.assertEqual(out.notes["TK_MIX"], "dry_tank")
+
     def test_safe_outputs(self):
         safe = safe_outputs(self.points)
         self.assertEqual(safe["BR101_rotor"], 0.0)

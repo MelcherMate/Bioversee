@@ -18,6 +18,8 @@ type Props = {
   activePort: number | null;
   onActivePort: (index: number | null) => void;
   disabled?: boolean;
+  /** Heading (default "Lid ports"; a clarifier says "Bridge nozzles"). */
+  title?: string;
 };
 
 const GROUPS: { key: string; mounts: PortMount[] }[] = [
@@ -28,14 +30,14 @@ const GROUPS: { key: string; mounts: PortMount[] }[] = [
 ];
 
 /** Lid ports of a bioreactor: how many there are and what sits in each. */
-export default function PortsEditor({ value, onChange, activePort, onActivePort, disabled = false }: Props) {
+export default function PortsEditor({ value, onChange, activePort, onActivePort, disabled = false, title }: Props) {
   const { t } = useTranslation();
   const used = value.slots.filter(Boolean).length;
   const setCount = (n: number) => onChange(withCount(value, n));
   return (
     <div className="ports-editor" onMouseLeave={() => onActivePort(null)}>
       <div className="ports-editor__head">
-        <p className="ports-editor__label">{t("ports.title")}</p>
+        <p className="ports-editor__label">{title ?? t("ports.title")}</p>
         <span className="ports-editor__used">{t("ports.used", { used, count: value.count })}</span>
         <div className="ports-editor__stepper" role="group" aria-label={t("ports.countLabel")}>
           <button

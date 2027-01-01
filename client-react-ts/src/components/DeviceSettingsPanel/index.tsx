@@ -29,15 +29,23 @@ import {
 import ProcessVesselCard from "../process-vessel/ProcessVesselCard";
 import { PV_CARD_HEIGHT, PV_CARD_WIDTH } from "../process-vessel/processVesselLayout";
 import {
+  applyClarifierVariant,
+  CLARIFIER_COAGULANT_OPTIONS,
+  CLARIFIER_EQUIPMENT_OPTIONS,
   CLARIFIER_VARIANTS,
   CLARIFIER_VARIANT_META,
+  CLARIFIER_WEIR_OPTIONS,
   defaultProcessVesselConfig,
   isProcessVesselDevice,
   parseProcessVesselConfig,
+  STORAGE_EQUIPMENT_OPTIONS,
   STORAGE_TANK_VARIANTS,
   STORAGE_VARIANT_META,
+  syncDosePortInVesselPorts,
   toProcessVesselConfigPatch,
+  type ClarifierEquipment,
   type ProcessVesselConfig,
+  type StorageTankEquipment,
 } from "../../lib/processVesselConfig";
 import {
   CATALYST_MODE_OPTIONS,
@@ -88,6 +96,8 @@ import "./DeviceSettingsPanel.css";
 import { useDialogFit } from "../../lib/useDialogFit";
 import PortsEditor from "../PortsEditor";
 
+/** Process vessel preview size in the settings dialog (card px → dialog px). */
+const PV_PREVIEW_SCALE = 0.56;
 type DeviceSettingsPanelProps = {
   device: AccessibleDevice | null;
   open: boolean;
@@ -427,6 +437,53 @@ function DeviceSettingsPanel({
     }
   };
 
+  // Process vessels: equipment, nozzles and the dose valve stay in step, like the
+  // bioreactor lid (a dosing module needs a nozzle with the dose valve, and back).
+  const setPvEquipment = (
+    equipment: StorageTankEquipment | ClarifierEquipment
+  ) => {
+    setPvConfig((prev) => {
+      if (prev.kind === "clarifier") {
+        const eq = equipment as ClarifierEquipment;
+        return {
+          ...prev,
+          clarifier_equipment: eq,
+          ports: syncDosePortInVesselPorts(prev.ports, eq.coagulant_dosing),
+          coagulant_mode:
+            eq.coagulant_dosing && prev.coagulant_mode === "none"
+              ? CLARIFIER_VARIANT_META[prev.clarifier_variant].defaultCoagulant === "none"
+                ? "ferric_alum"
+                : CLARIFIER_VARIANT_META[prev.clarifier_variant].defaultCoagulant
+              : eq.coagulant_dosing
+                ? prev.coagulant_mode
+                : "none",
+        };
+      }
+      const eq = equipment as StorageTankEquipment;
+      return {
+        ...prev,
+        storage_equipment: eq,
+        ports: syncDosePortInVesselPorts(prev.ports, eq.dosing),
+      };
+    });
+  };
+  const setPvPorts = (ports: ProcessVesselConfig["ports"]) => {
+    const hasDose = ports.slots.includes("dose");
+    setPvConfig((prev) =>
+      prev.kind === "clarifier"
+        ? {
+            ...prev,
+            ports,
+            clarifier_equipment: { ...prev.clarifier_equipment, coagulant_dosing: hasDose },
+            coagulant_mode: hasDose
+              ? prev.coagulant_mode === "none"
+                ? "ferric_alum"
+                : prev.coagulant_mode
+              : "none",
+          }
+        : { ...prev, ports, storage_equipment: { ...prev.storage_equipment, dosing: hasDose } }
+    );
+  };
   const togglePreviewEquipKey = (key: string) => {
     if (!canRename || busy) return;
     if (isMembraneReactor) {
@@ -882,9 +939,16 @@ function DeviceSettingsPanel({
               ) : null}
 
               {isProcessVessel ? (
-                <section className="device-settings__section">
+                <section
+                  className="device-settings__section"
+                  data-opi="unit-settings-shape"
+                >
                   <p className="device-settings__label">
-                    {t("vesselShape.title")}
+                    {t(
+                      pvConfig.kind === "clarifier"
+                        ? "processVessel.clarifierTypeTitle"
+                        : "processVessel.tankTypeTitle"
+                    )}
                   </p>
                   <div className="device-settings__chip-group">
                     {pvConfig.kind === "storage_tank"
@@ -892,6 +956,7 @@ function DeviceSettingsPanel({
                           <button
                             key={v}
                             type="button"
+                            title={t(STORAGE_VARIANT_META[v].hintKey)}
                             className={`device-settings__chip${pvConfig.storage_variant === v ? " is-active" : ""}`}
                             disabled={!canRename || busy}
                             onClick={() =>
@@ -908,14 +973,13 @@ function DeviceSettingsPanel({
                           <button
                             key={v}
                             type="button"
+                            title={t(CLARIFIER_VARIANT_META[v].hintKey)}
                             className={`device-settings__chip${pvConfig.clarifier_variant === v ? " is-active" : ""}`}
                             disabled={!canRename || busy}
-                            onClick={() =>
-                              setPvConfig((prev) => ({
-                                ...prev,
-                                clarifier_variant: v,
-                              }))
-                            }
+                            onClick={() => {
+                              setHighlightedEquipKey(null);
+                              setPvConfig((prev) => applyClarifierVariant(prev, v));
+                            }}
                           >
                             {t(CLARIFIER_VARIANT_META[v].labelKey)}
                           </button>
@@ -923,7 +987,64 @@ function DeviceSettingsPanel({
                   </div>
                 </section>
               ) : null}
-
+              {isProcessVessel && pvConfig.kind === "clarifier" ? (
+                <div className="device-settings__pmr-row">
+                  <section className="device-settings__section">
+                    <p className="device-settings__label">
+                      {t("processVessel.coagulantTitle")}
+                    </p>
+                    <div className="device-settings__chip-group">
+                      {CLARIFIER_COAGULANT_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          title={t(opt.hintKey)}
+                          className={`device-settings__chip${pvConfig.coagulant_mode === opt.id ? " is-active" : ""}`}
+                          disabled={!canRename || busy}
+                          onClick={() =>
+                            setPvConfig((prev) => {
+                              const dosing = opt.id !== "none";
+                              return {
+                                ...prev,
+                                coagulant_mode: opt.id,
+                                clarifier_equipment: {
+                                  ...prev.clarifier_equipment,
+                                  coagulant_dosing: dosing,
+                                },
+                                ports: syncDosePortInVesselPorts(prev.ports, dosing),
+                              };
+                            })
+                          }
+                        >
+                          {t(opt.labelKey)}
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                  {pvConfig.clarifier_equipment.effluent_launder ? (
+                    <section className="device-settings__section">
+                      <p className="device-settings__label">
+                        {t("processVessel.weirTitle")}
+                      </p>
+                      <div className="device-settings__chip-group">
+                        {CLARIFIER_WEIR_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            className={`device-settings__chip${pvConfig.weir_style === opt.id ? " is-active" : ""}`}
+                            disabled={!canRename || busy}
+                            onClick={() =>
+                              setPvConfig((prev) => ({ ...prev, weir_style: opt.id }))
+                            }
+                          >
+                            {t(opt.labelKey)}
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  ) : null}
+                </div>
+              ) : null}
               {isBioreactor ? (
                 <section
                   className="device-settings__section"
@@ -1042,109 +1163,75 @@ function DeviceSettingsPanel({
 
               {isProcessVessel ? (
                 <>
-                  <section className="device-settings__section">
+                  <section
+                    className="device-settings__section device-settings__equip-section"
+                    data-opi="unit-settings-equipment"
+                  >
                     <p className="device-settings__label">
                       {t("equipment.title")}
                     </p>
-                    <div className="device-settings__chip-group">
-                      {pvConfig.kind === "storage_tank"
-                        ? (
-                            [
-                              ["agitator", "processVessel.eqAgitator"],
-                              ["cip_spray", "processVessel.eqCipSpray"],
-                              ["sight_glass", "processVessel.eqSightGlass"],
-                              ["sensor_level", "processVessel.eqLevelProbe"],
-                              ["sensor_temperature", "processVessel.eqTempProbe"],
-                            ] as const
-                          ).map(([k, labelKey]) => (
-                            <button
-                              key={k}
-                              type="button"
-                              className={`device-settings__chip${pvConfig.storage_equipment[k] ? " is-active" : ""}`}
-                              disabled={!canRename || busy}
-                              onClick={() =>
-                                setPvConfig((prev) => ({
-                                  ...prev,
-                                  storage_equipment: {
-                                    ...prev.storage_equipment,
-                                    [k]: !prev.storage_equipment[k],
-                                  },
-                                }))
-                              }
-                            >
-                              {t(labelKey)}
-                            </button>
-                          ))
-                        : (
-                            [
-                              ["scraper_drive", "processVessel.scraperDrive"],
-                              ["surface_skimmer", "processVessel.eqSkimmer"],
-                              ["sludge_blowdown", "processVessel.sludgeBlowdown"],
-                              ["sensor_turbidity", "processVessel.eqTurbidityProbe"],
-                              ["sensor_sludge_blanket", "processVessel.sludgeBlanket"],
-                            ] as const
-                          ).map(([k, labelKey]) => (
-                            <button
-                              key={k}
-                              type="button"
-                              className={`device-settings__chip${pvConfig.clarifier_equipment[k] ? " is-active" : ""}`}
-                              disabled={!canRename || busy}
-                              onClick={() =>
-                                setPvConfig((prev) => ({
-                                  ...prev,
-                                  clarifier_equipment: {
-                                    ...prev.clarifier_equipment,
-                                    [k]: !prev.clarifier_equipment[k],
-                                  },
-                                }))
-                              }
-                            >
-                              {t(labelKey)}
-                            </button>
-                          ))}
-                    </div>
+                    {pvConfig.kind === "clarifier" ? (
+                      <EquipmentChecklist<ClarifierEquipment>
+                        value={pvConfig.clarifier_equipment}
+                        options={CLARIFIER_EQUIPMENT_OPTIONS}
+                        onChange={(eq) => setPvEquipment(eq)}
+                        highlightedKey={highlightedEquipKey}
+                        onHoverKey={handleHoverEquipKey}
+                        disabled={!canRename || busy}
+                      />
+                    ) : (
+                      <EquipmentChecklist<StorageTankEquipment>
+                        value={pvConfig.storage_equipment}
+                        options={STORAGE_EQUIPMENT_OPTIONS}
+                        onChange={(eq) => setPvEquipment(eq)}
+                        highlightedKey={highlightedEquipKey}
+                        onHoverKey={handleHoverEquipKey}
+                        disabled={!canRename || busy}
+                      />
+                    )}
                   </section>
-                  <section className="device-settings__section">
-                    <p className="device-settings__label">
-                      {t("processVessel.nozzleDirections")}
-                    </p>
-                    <div className="device-settings__chip-group">
-                      {(["left", "straight", "right"] as const).map((dir) => (
-                        <button
-                          key={`in-${dir}`}
-                          type="button"
-                          className={`device-settings__chip${pvConfig.piping.inlet === dir ? " is-active" : ""}`}
-                          disabled={!canRename || busy}
-                          onClick={() =>
-                            setPvConfig((prev) => ({
-                              ...prev,
-                              piping: { ...prev.piping, inlet: dir },
-                            }))
-                          }
-                        >
-                          {t("processVessel.inletNozzle")}: {dir}
-                        </button>
-                      ))}
-                      {(pvConfig.kind === "clarifier"
-                        ? (["left", "right"] as const)
-                        : (["left", "straight", "right"] as const)
-                      ).map((dir) => (
-                        <button
-                          key={`out-${dir}`}
-                          type="button"
-                          className={`device-settings__chip${pvConfig.piping.outlet === dir ? " is-active" : ""}`}
-                          disabled={!canRename || busy}
-                          onClick={() =>
-                            setPvConfig((prev) => ({
-                              ...prev,
-                              piping: { ...prev.piping, outlet: dir },
-                            }))
-                          }
-                        >
-                          {t("processVessel.outletNozzle")}: {dir}
-                        </button>
-                      ))}
-                    </div>
+                  <section
+                    className="device-settings__section"
+                    data-opi="unit-settings-ports"
+                  >
+                    <PortsEditor
+                      value={pvConfig.ports}
+                      title={
+                        pvConfig.kind === "clarifier"
+                          ? t("processVessel.bridgeNozzles")
+                          : undefined
+                      }
+                      onChange={setPvPorts}
+                      activePort={activePort}
+                      onActivePort={setActivePort}
+                      disabled={!canRename || busy}
+                    />
+                  </section>
+                  <section
+                    className="device-settings__section"
+                    data-opi="unit-settings-piping"
+                  >
+                    <ReactorPipingFields
+                      value={pvConfig.piping}
+                      onChange={(piping) =>
+                        setPvConfig((prev) => ({
+                          ...prev,
+                          piping: { ...prev.piping, ...piping },
+                        }))
+                      }
+                      showPermeate={pvConfig.kind === "clarifier"}
+                      labels={
+                        pvConfig.kind === "clarifier"
+                          ? {
+                              inlet: t("processVessel.feedInlet"),
+                              outlet: t("processVessel.sludgeOutlet"),
+                              permeate: t("processVessel.effluentOutlet"),
+                            }
+                          : undefined
+                      }
+                      disabled={!canRename || busy}
+                      compact
+                    />
                   </section>
                 </>
               ) : isReactor ? (
@@ -1213,15 +1300,27 @@ function DeviceSettingsPanel({
 
             {isProcessVessel ? (
               <div
-                className="device-settings__col device-settings__col--preview"
+                className="device-settings__col device-settings__col--preview device-settings__pv-preview"
                 style={{ display: "grid", placeItems: "center", minHeight: 360 }}
               >
-                <div style={{ position: "relative", width: 320, height: 308 }}>
+                {highlightedEquipKey ? (
+                  <style>{`.device-settings__pv-preview [data-equip-key="${highlightedEquipKey}"] { filter: drop-shadow(0 0 5px rgba(14, 165, 233, 0.95)) drop-shadow(0 0 2px rgba(14, 165, 233, 0.95)); }`}</style>
+                ) : null}
+                <div
+                  style={{
+                    position: "relative",
+                    width: PV_CARD_WIDTH * PV_PREVIEW_SCALE,
+                    height: PV_CARD_HEIGHT * PV_PREVIEW_SCALE,
+                  }}
+                >
                   <ProcessVesselCard
                     config={pvConfig}
-                    translateX={-(PV_CARD_WIDTH * (1 - 0.4)) / 2}
-                    translateY={-(PV_CARD_HEIGHT * (1 - 0.4)) / 2}
-                    scale={0.4}
+                    activePort={activePort}
+                    portNumbers
+                    onPortClick={canRename && !busy ? setActivePort : undefined}
+                    translateX={-(PV_CARD_WIDTH * (1 - PV_PREVIEW_SCALE)) / 2}
+                    translateY={-(PV_CARD_HEIGHT * (1 - PV_PREVIEW_SCALE)) / 2}
+                    scale={PV_PREVIEW_SCALE}
                   />
                 </div>
               </div>

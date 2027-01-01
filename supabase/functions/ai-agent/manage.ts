@@ -24,7 +24,14 @@ import {
 
 const VALID_ROTATIONS = new Set([0, 90, 180, 270]);
 const TAG = /^[A-Z0-9][A-Z0-9_/]*(-[A-Z0-9_/]+){0,3}$/;
-const ARCHITECTURES = ["submerged_hollow_fiber", "submerged_flat_sheet", "slurry_photoreactor"];
+const ARCHITECTURES = [
+  "submerged_hollow_fiber",
+  "submerged_flat_sheet",
+  "slurry_photoreactor",
+  "circular_clarifier",
+  "lamella_clarifier",
+  "flocculating_clarifier",
+];
 const MAX_MANAGE_UNITS = 40;
 const ADMIN_ROLES = new Set(["owner", "admin"]);
 
@@ -93,12 +100,12 @@ export const MANAGE_TOOLS: ToolDefinition[] = [
             },
             stirrer: { type: "boolean", description: "Bioreactors: stirrer on/off." },
             aerator: { type: "boolean", description: "Bioreactors: aeration on/off." },
-            thermal_jacket: { type: "boolean", description: "Bioreactors: heating/cooling jacket on/off." },
-            dosing: { type: "boolean", description: "Bioreactors: dosing port on/off." },
+            thermal_jacket: { type: "boolean", description: "Bioreactors, storage tanks and clarifiers: heating/cooling jacket on/off." },
+            dosing: { type: "boolean", description: "Bioreactors: dosing port on/off. Storage tanks: dosing nozzle. Clarifiers: coagulant dosing nozzle." },
             dose_side: { type: "string", enum: ["left", "right"], description: "Bioreactors: move dosing inlet to left or right side of the lid." },
             inlet_dir: { type: "string", enum: ["left", "straight", "right"], description: "Bioreactors: top inlet elbow direction." },
             outlet_dir: { type: "string", enum: ["left", "straight", "right"], description: "Bioreactors: bottom outlet elbow direction." },
-            architecture: { type: "string", enum: ARCHITECTURES, description: "Membrane bioreactors only." },
+            architecture: { type: "string", enum: ARCHITECTURES, description: "Membrane bioreactors: membrane type. Clarifiers: circular_clarifier, lamella_clarifier or flocculating_clarifier." },
             rotation: { type: "number", enum: [0, 90, 180, 270], description: "Pipe fittings: clockwise rotation in degrees." },
             flip: { type: "boolean", description: "Pipe fittings: mirror horizontally (vertical for forks)." },
             bore: { type: "string", enum: ["wide", "thin"], description: "Pipe fittings: pipe bore." },

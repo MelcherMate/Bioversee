@@ -45,6 +45,7 @@ import {
 } from "./plantTags";
 import {
   defaultProcessVesselConfig,
+  applyProcessVesselSpec,
   isProcessVesselKind,
   toProcessVesselConfigPatch,
 } from "./processVesselConfig";
@@ -273,13 +274,9 @@ export async function runPlantBuild(
       let patch: Record<string, unknown>;
       let orientDetail: string | undefined;
       if (processVessel) {
-        const pv = defaultProcessVesselConfig(
-          unit.kind as "storage_tank" | "clarifier",
-          unit.shape === "slender"
-            ? "harvest_silo"
-            : unit.architecture === "lamella_clarifier"
-              ? "lamella_clarifier"
-              : undefined
+        const pv = applyProcessVesselSpec(
+          defaultProcessVesselConfig(unit.kind as "storage_tank" | "clarifier"),
+          unit
         );
         if (unit.volume_l) pv.volume_m3 = m3FromLiters(unit.volume_l);
         if (at.inletDir) pv.piping.inlet = at.inletDir;

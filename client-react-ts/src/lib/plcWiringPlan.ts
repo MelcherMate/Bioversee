@@ -5,6 +5,7 @@
  * Pure functions only; the setup page owns persistence and display.
  */
 import type { AccessibleDevice } from "./devices";
+import { parseProcessVesselConfig } from "./processVesselConfig";
 import {
   isDoseUtilityKind,
   isJacketUtilityKind,
@@ -188,12 +189,6 @@ function signalDefsFor(device: AccessibleDevice): SignalDef[] {
     if (kind === "water_source" || kind === "membrane_cell") {
       return [def("open", "do", "open"), def("openFb", "di", "openFeedback", true)];
     }
-    if (kind === "storage_tank") {
-      return [
-        def("level", "ai", "level"),
-        def("open", "do", "open"),
-      ];
-    }
     if (kind === "uv_reactor") {
       return [
         def("run", "do", "uvLampRun"),
@@ -201,10 +196,38 @@ function signalDefsFor(device: AccessibleDevice): SignalDef[] {
         def("uvIntensity", "ai", "uvIntensity"),
       ];
     }
-    if (kind === "clarifier") {
+    if (kind === "storage_tank" || kind === "clarifier") {
+      // Like a bioreactor: every sensor in a lid / bridge nozzle is an input (the
+      // first of a kind keeps the plain stream name), plus the drives the vessel
+      // is built with. Jacket and dose outputs belong to the Heat exchanger and
+      // Dosing pump units piped to it.
+      const pv = parseProcessVesselConfig(device.config);
+      const sensors: SignalDef[] = portSensors(pv.ports).map((ps) => ({
+        key: ps.key,
+        agentName: ps.key,
+        cls: ps.meta.cls ?? "ai",
+        ...(ps.repeated
+          ? { labelKey: "wiring.sig.atPort", labelParams: { kind: ps.kind, port: ps.port } }
+          : { labelKey: `wiring.sig.${ps.kind}` }),
+      }));
+      if (kind === "storage_tank") {
+        const eq = pv.storage_equipment;
+        return [
+          ...(eq.outflow ? [def("open", "do", "open")] : []),
+          ...(eq.agitator ? [def("rotor", "ao", "rotor")] : []),
+          ...(eq.cip_spray ? [def("cipSpray", "do", "cipSpray")] : []),
+          ...sensors,
+        ];
+      }
+      const eq = pv.clarifier_equipment;
       return [
-        def("open", "do", "open"),
-        def("scraperRun", "do", "clarifierScraper"),
+        ...(eq.effluent_launder ? [def("open", "do", "open")] : []),
+        ...(eq.scraper_drive
+          ? [{ ...def("scraperRun", "do", "clarifierScraper"), labelKey: "wiring.sig.clarifierScraper" }]
+          : []),
+        ...(eq.floc_mixer ? [def("flocMixer", "ao", "flocMixer")] : []),
+        ...(eq.sludge_blowdown ? [def("sludgeValve", "do", "sludgeValve")] : []),
+        ...sensors,
       ];
     }
     if (isJacketUtilityKind(kind)) {

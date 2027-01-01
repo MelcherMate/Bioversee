@@ -34,6 +34,7 @@ import {
 import { deletePlantConnection, listPlantConnections } from "./plantGraph";
 import { parsePlantTag, tagFromString, toPlantTagPatch } from "./plantTags";
 import {
+  applyProcessVesselSpec,
   isProcessVesselDevice,
   parseProcessVesselConfig,
   toProcessVesselConfigPatch,
@@ -256,15 +257,20 @@ export async function runUpdateDeviceSettings(
           pv.volume_m3 = m3FromLiters(s.volume_l);
           notes.push(`${s.volume_l} L`);
         }
-        if (s.shape && pv.kind === "storage_tank") {
-          pv.storage_variant = s.shape === "slender" ? "harvest_silo" : "buffer_capsule";
-          notes.push(pv.storage_variant);
-        }
-        if (s.architecture && pv.kind === "clarifier") {
-          pv.clarifier_variant =
-            s.architecture === "lamella_clarifier" ? "lamella_clarifier" : "circular_clarifier";
-          notes.push(pv.clarifier_variant);
-        }
+        const next = applyProcessVesselSpec(pv, {
+          shape: s.shape,
+          architecture: s.architecture,
+          measure: s.measure,
+          dosing: s.dosing,
+          thermal_jacket: s.thermal_jacket,
+          stirrer: s.stirrer,
+        });
+        if (next.storage_variant !== pv.storage_variant && pv.kind === "storage_tank") notes.push(next.storage_variant);
+        if (next.clarifier_variant !== pv.clarifier_variant && pv.kind === "clarifier") notes.push(next.clarifier_variant);
+        if (s.measure) notes.push(s.measure.join(" "));
+        if (typeof s.dosing === "boolean") notes.push(`dosing:${s.dosing ? "on" : "off"}`);
+        if (typeof s.thermal_jacket === "boolean") notes.push(`jacket:${s.thermal_jacket ? "on" : "off"}`);
+        Object.assign(pv, next);
         if (s.inlet_dir) {
           pv.piping.inlet = s.inlet_dir;
           notes.push(`in:${s.inlet_dir}`);
@@ -276,7 +282,6 @@ export async function runUpdateDeviceSettings(
           notes.push(`out:${s.outlet_dir}`);
         }
         if (typeof s.stirrer === "boolean" && pv.kind === "storage_tank") {
-          pv.storage_equipment.agitator = s.stirrer;
           notes.push(`agitator:${s.stirrer ? "on" : "off"}`);
         }
         patch = { ...patch, ...toProcessVesselConfigPatch(pv) };

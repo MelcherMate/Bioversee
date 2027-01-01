@@ -33,6 +33,11 @@ DEFAULT_TEMP_SETPOINT_C = 37.0
 DEFAULT_PH_SETPOINT = 7.0
 
 JACKET_KINDS = ("jacket_utility", "hot_water_source", "cold_water_source")
+# Storage tanks and clarifiers (pipe fittings with their own drives and probes).
+PROCESS_VESSEL_KINDS = ("storage_tank", "clarifier")
+# Full scale of the website knobs: tank agitator and clarifier flocculator.
+TANK_ROTOR_MAX_RPM = 250.0
+FLOC_MAX_RPM = 60.0
 DOSE_KINDS = ("dose_utility", "acid_source", "base_source")
 # Fittings air / utility pipes run through on their way to a reactor.
 PASS_THROUGH_KINDS = ("cross", "fork2", "fork3", "reducer", "valve", "sensor")
@@ -345,6 +350,50 @@ def _reactor_output(
     return want, note
 
 
+def _process_vessel_output(
+    point: IoPoint,
+    config: dict[str, Any],
+    switches: dict[str, Any],
+    sliders: dict[str, Any],
+) -> tuple[bool | float, str | None]:
+    """Storage tank / clarifier drives follow the website's switches and knobs."""
+    sw = switches.get(point.device_id) or {}
+    sl = sliders.get(point.device_id) or {}
+    key = point.key
+
+    def switch(name: str, default: bool) -> bool:
+        value = sw.get(name)
+        return bool(value) if isinstance(value, bool) else default
+
+    want: bool | float
+    if key == "open":
+        # The outlet switch; older vessels only stored open / closed in the config.
+        want = switch("open", _flag(config, "open"))
+    elif key == "scraperRun":
+        want = switch("scraperRun", True)
+    elif key == "sludgeValve":
+        want = switch("sludgeValve", False)
+    elif key == "cipSpray":
+        want = switch("cipSpray", False)
+    elif key == "rotor":
+        rpm = _num(sl.get("rotor"), 0.0) or 0.0
+        want = max(0.0, min(100.0, rpm / TANK_ROTOR_MAX_RPM * 100.0))
+    elif key == "flocMixer":
+        rpm = _num(sl.get("flocRpm"), 0.0) or 0.0
+        want = max(0.0, min(100.0, rpm / FLOC_MAX_RPM * 100.0))
+    else:
+        return (False if point.cls == "do" else 0.0), "unknown_signal"
+    water_pct = _num(sl.get("water_level"))
+    if (
+        key in ("rotor", "flocMixer")
+        and water_pct is not None
+        and water_pct <= MIN_SAFE_WATER_PCT
+        and want > 0.0
+    ):
+        return 0.0, "dry_tank"
+    return want, None
+
+
 def compute_outputs(
     points: Iterable[IoPoint],
     state: dict[str, Any],
@@ -402,7 +451,9 @@ def compute_outputs(
             elif device.get("type") == "pipe_fitting":
                 cfg = _cfg(device)
                 kind = fitting_kind(device)
-                if kind == "valve" and point.key == "position":
+                if kind in PROCESS_VESSEL_KINDS:
+                    value, note = _process_vessel_output(point, cfg, switches, sliders)
+                elif kind == "valve" and point.key == "position":
                     value = valve_position(cfg)
                 elif kind in ("pump", "uv_reactor") and point.key == "run":
                     value = _flag(cfg, "running")
@@ -410,9 +461,7 @@ def compute_outputs(
                     value = _flag(cfg, "running") and demand(
                         point.device_id, ("air",), ("air",)
                     )
-                elif kind in ("water_source", "membrane_cell", "storage_tank", "clarifier") and point.key == "open":
-                    value = _flag(cfg, "open")
-                elif kind == "clarifier" and point.key == "scraperRun":
+                elif kind in ("water_source", "membrane_cell") and point.key == "open":
                     value = _flag(cfg, "open")
                 elif kind in JACKET_KINDS and point.key in JACKET_UNIT_DUTY:
                     # Heat exchanger: circulation runs while a reactor needs heat

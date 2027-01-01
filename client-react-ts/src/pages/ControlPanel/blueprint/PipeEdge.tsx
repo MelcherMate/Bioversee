@@ -214,7 +214,11 @@ function doseMediaForEdge(
   if (fromUtil) return mediaFromDoseMode(fromUtil);
   return base;
 }
-import { isProcessVesselDevice } from "../../../lib/processVesselConfig";
+import {
+  isProcessVesselDevice,
+  parseProcessVesselConfig,
+} from "../../../lib/processVesselConfig";
+import { layoutProcessVessel } from "../../../components/process-vessel/processVesselLayout";
 import PipeShape from "./PipeShape";
 import { routePipe, type PipeRoute } from "./pipeRoute";
 import { PORT_PIPE_OD, REACTOR_SCALE, isPipePort } from "./ReactorNode";
@@ -280,7 +284,10 @@ function portOd(
   device?: AccessibleDevice | null
 ): number {
   if (device && isProcessVesselDevice(device)) {
-    return handleId === "outlet" ? PORT_PIPE_OD.outlet : PORT_PIPE_OD.inlet;
+    // The drawn nozzle's own size (piping spec, or the dose / jacket line).
+    const ports = layoutProcessVessel(parseProcessVesselConfig(device.config)).ports;
+    const port = handleId ? ports[handleId as keyof typeof ports] : undefined;
+    return port?.pipeOd ?? PORT_PIPE_OD.inlet;
   }
   if (device && isInlineFittingDevice(device)) {
     return fittingHandleOd(

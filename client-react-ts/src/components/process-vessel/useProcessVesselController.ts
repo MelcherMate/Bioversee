@@ -28,6 +28,7 @@ const CIP_SWITCH_KEY = "cipSpray";
 const OUTLET_OPEN_KEY = "open";
 const RAKE_SWITCH_KEY = "scraperRun";
 const RAKE_RPM_KEY = "scraperRpm";
+const FLOC_RPM_KEY = "flocRpm";
 const SLUDGE_VALVE_KEY = "sludgeValve";
 const SLUDGE_BLANKET_KEY = "sludgeBlanket";
 const TURBIDITY_KEY = "turbidity";
@@ -53,6 +54,11 @@ export type ProcessVesselController = {
   rake: {
     on: boolean;
     setOn: (v: boolean) => void;
+    rpm: number;
+    setRpm: (v: number) => void;
+  };
+  /** Slow paddle mixer in the clarifier feedwell. */
+  floc: {
     rpm: number;
     setRpm: (v: number) => void;
   };
@@ -96,6 +102,7 @@ export function useProcessVesselController(
   const [outletOpen, setOutletOpen] = useState(config.open !== false);
   const [rakeOn, setRakeOn] = useState(true);
   const [rakeRpm, setRakeRpm] = useState(4);
+  const [flocRpm, setFlocRpm] = useState(20);
   const [sludgeValveOpen, setSludgeValveOpen] = useState(false);
   const [sludgeBlanketPct, setSludgeBlanketPct] = useState(24);
   const [temperature, setTemperature] = useState<number | null>(null);
@@ -129,6 +136,9 @@ export function useProcessVesselController(
       });
       void getLatestSliderState(device.id, RAKE_RPM_KEY).then((v) => {
         if (active && v != null) setRakeRpm(v);
+      });
+      void getLatestSliderState(device.id, FLOC_RPM_KEY).then((v) => {
+        if (active && v != null) setFlocRpm(v);
       });
       void getLatestSwitchState(device.id, SLUDGE_VALVE_KEY).then((v) => {
         if (active && v != null) setSludgeValveOpen(v);
@@ -211,6 +221,7 @@ export function useProcessVesselController(
       rpm: rakeRpm,
       setRpm: setRakeRpm,
     },
+    floc: { rpm: flocRpm, setRpm: setFlocRpm },
     sludge: {
       valveOpen: sludgeValveOpen,
       setValveOpen: setSludgeValveOpen,

@@ -13,6 +13,7 @@ import { EQUIPMENT_DRAW_SIZE } from "../components/process-equipment/geometry";
 import { layoutProcessVessel } from "../components/process-vessel/processVesselLayout";
 import {
   defaultProcessVesselConfig,
+  applyProcessVesselSpec,
   isProcessVesselKind,
 } from "./processVesselConfig";
 import {
@@ -148,14 +149,7 @@ function reactorGeometryMetrics(
   outletDir: PipeDirection
 ) {
   if (isProcessVesselKind(unit.kind)) {
-    const pv = defaultProcessVesselConfig(
-      unit.kind,
-      unit.shape === "slender"
-        ? "harvest_silo"
-        : unit.architecture === "lamella_clarifier"
-          ? "lamella_clarifier"
-          : undefined
-    );
+    const pv = applyProcessVesselSpec(defaultProcessVesselConfig(unit.kind), unit);
     pv.piping.inlet = inletDir;
     pv.piping.outlet =
       unit.kind === "clarifier" && outletDir === "straight" ? "right" : outletDir;
@@ -178,10 +172,10 @@ function reactorGeometryMetrics(
         inlet: inPt,
         outlet: outPt,
         sludge: sludgePt,
-        jacket_in: inPt,
-        jacket_out: outPt,
+        jacket_in: pt(l.ports.jacket_in),
+        jacket_out: pt(l.ports.jacket_out),
         air: inPt,
-        dose: inPt,
+        dose: pt(l.ports.dose),
       },
     };
   }

@@ -1,9 +1,10 @@
 import { useTranslation } from "react-i18next";
 import Chart from "../Chart/index";
 import {
-  hasProcessVesselCharts,
+  processVesselCharts,
   type ProcessVesselConfig,
 } from "../../lib/processVesselConfig";
+import { PORT_ITEM_BY_KIND, PORT_SENSOR_UNITS } from "../../lib/reactorPorts";
 import "../bioreactor/BioreactorControls.css";
 
 export default function ProcessVesselCharts({
@@ -14,51 +15,25 @@ export default function ProcessVesselCharts({
   config: ProcessVesselConfig;
 }) {
   const { t } = useTranslation();
-  if (!hasProcessVesselCharts(config)) return null;
-
-  if (config.kind === "storage_tank") {
-    const eq = config.storage_equipment;
-    return (
-      <div className="chartBox">
-        {eq.sensor_level ? (
-          <Chart
-            deviceId={deviceId}
-            name="water_level"
-            label={t("processVessel.chartLevel")}
-            unit="%"
-          />
-        ) : null}
-        {eq.sensor_temperature ? (
-          <Chart
-            deviceId={deviceId}
-            name="temperature"
-            label={t("process.temperature")}
-            unit="°C"
-          />
-        ) : null}
-      </div>
-    );
-  }
-
-  const ceq = config.clarifier_equipment;
+  const charts = processVesselCharts(config);
+  if (!charts.length) return null;
   return (
     <div className="chartBox">
-      {ceq.sensor_turbidity ? (
+      {charts.map(({ name, kind }) => (
         <Chart
+          key={name}
           deviceId={deviceId}
-          name="turbidity"
-          label={t("pmr.chartTurbidity")}
-          unit="NTU"
+          name={name}
+          label={
+            kind === "water_level"
+              ? t("processVessel.chartLevel")
+              : kind === "sludgeBlanket"
+                ? t("processVessel.sludgeBlanket")
+                : t(PORT_ITEM_BY_KIND[kind].labelKey)
+          }
+          unit={kind === "water_level" || kind === "sludgeBlanket" ? "%" : PORT_SENSOR_UNITS[kind].unit}
         />
-      ) : null}
-      {ceq.sensor_sludge_blanket ? (
-        <Chart
-          deviceId={deviceId}
-          name="sludgeBlanket"
-          label={t("processVessel.sludgeBlanket")}
-          unit="%"
-        />
-      ) : null}
+      ))}
     </div>
   );
 }

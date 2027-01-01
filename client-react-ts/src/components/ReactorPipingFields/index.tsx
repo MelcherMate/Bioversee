@@ -16,6 +16,8 @@ type ReactorPipingFieldsProps = {
   isMembraneReactor?: boolean;
   disabled?: boolean;
   compact?: boolean;
+  /** Own words for the three sizes (a clarifier: feed, sludge underflow, clarified effluent). */
+  labels?: { inlet?: string; outlet?: string; permeate?: string };
 };
 
 export function ReactorPipingFields({
@@ -25,6 +27,7 @@ export function ReactorPipingFields({
   isMembraneReactor = false,
   disabled = false,
   compact = false,
+  labels,
 }: ReactorPipingFieldsProps) {
   const { t } = useTranslation();
   const standard: PipeStandardId = value.standard ?? "DIN";
@@ -78,7 +81,7 @@ export function ReactorPipingFields({
         className={`reactor-piping__grid${showPermeate ? " reactor-piping__grid--3" : ""}`}
       >
         <label className="reactor-piping__field">
-          <span>{t("pipingSpec.inlet")}</span>
+          <span>{labels?.inlet ?? t("pipingSpec.inlet")}</span>
           <select
             className="reactor-piping__select"
             value={resolvedInlet}
@@ -95,7 +98,8 @@ export function ReactorPipingFields({
 
         <label className="reactor-piping__field">
           <span>
-            {isMembraneReactor ? t("pipingSpec.retentate") : t("pipingSpec.outlet")}
+            {labels?.outlet ??
+              (isMembraneReactor ? t("pipingSpec.retentate") : t("pipingSpec.outlet"))}
           </span>
           <select
             className="reactor-piping__select"
@@ -113,7 +117,7 @@ export function ReactorPipingFields({
 
         {showPermeate ? (
           <label className="reactor-piping__field">
-            <span>{t("pipingSpec.permeate")}</span>
+            <span>{labels?.permeate ?? t("pipingSpec.permeate")}</span>
             <select
               className="reactor-piping__select"
               value={resolvedPermeate}

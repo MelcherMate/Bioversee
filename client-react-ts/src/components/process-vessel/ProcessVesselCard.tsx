@@ -7,32 +7,56 @@ import {
   type CSSProperties,
 } from "react";
 import type { FluidMotionFactors } from "../../lib/bioreactorGeometry";
-import type { ProcessVesselConfig } from "../../lib/processVesselConfig";
+import {
+  CLARIFIER_COAGULANT_OPTIONS,
+  type ProcessVesselConfig,
+} from "../../lib/processVesselConfig";
+import { PORT_ITEM_BY_KIND, type PortItemKind } from "../../lib/reactorPorts";
 import {
   ROTOR_MAX_RPM,
   SpinningAgitator,
   VesselWaterPipe,
+  type DoseMode,
+  type JacketMode,
 } from "../Canvas/BioreactorCard";
 import "../Canvas/Bioreactor.css";
-import { waterWidthForOd } from "../Canvas/bioreactorLayout";
+import {
+  LID_PORT_FLANGE_H,
+  LID_PORT_FLANGE_W,
+  LID_PORT_SLEEVE_W,
+  waterWidthForOd,
+  type PipePort,
+} from "../Canvas/bioreactorLayout";
 import { APPLE_DEPTH_COLORS } from "../pressure-vessel/apple-depth-style";
 import { VESSEL_MAX_FILL_UNITS } from "../pressure-vessel/constants";
 import { PIPE_METAL } from "../pressure-vessel/pipe-style";
 import { useSpringFillUnits } from "../pressure-vessel/useSpringFillUnits";
 import { VesselWaterBody } from "../pressure-vessel/VesselWaterBody";
-import { layoutProcessVessel } from "./processVesselLayout";
+import {
+  layoutProcessVessel,
+  PV_DOSE_FERRULE_END,
+  PV_DOSE_FERRULE_START,
+  PV_DOSE_FERRULE_Y,
+  type ProcessVesselPort,
+} from "./processVesselLayout";
 import "./ProcessVessel.css";
 
 export type ProcessVesselCardProps = {
   config: ProcessVesselConfig;
   fillUnits?: number;
-  rotorVal?: number; // 0..250 rpm (storage agitator)
+  rotorVal?: number;
   cipOn?: boolean;
-  rakeRpm?: number; // 0..12 rpm (clarifier scraper)
+  rakeRpm?: number;
   rakeOn?: boolean;
+  flocRpm?: number;
   sludgeValveOpen?: boolean;
-  sludgeBlanketPct?: number; // 5..75 %
-  turbidityNtu?: number;
+  sludgeBlanketPct?: number;
+  jacketMode?: JacketMode;
+  doseMode?: DoseMode;
+  activePort?: number | null;
+  portNumbers?: boolean;
+  /** Settings preview: a click on a nozzle selects it in the ports editor. */
+  onPortClick?: (index: number) => void;
   fluidMotion?: FluidMotionFactors;
   translateX: number;
   translateY: number;
@@ -40,73 +64,318 @@ export type ProcessVesselCardProps = {
   onMouseDown?: (event: React.MouseEvent) => void;
 };
 
-const FLOC_SEEDS = Array.from({ length: 20 }, (_, i) => ({
-  dx: -124 + ((i * 29) % 248),
+const FLOC_SEEDS = Array.from({ length: 22 }, (_, i) => ({
+  dx: -132 + ((i * 29) % 264),
   y0: 84 + ((i * 19) % 44),
   r: 2.1 + (i % 3) * 0.85,
   delay: `${((i * 0.37) % 4.4).toFixed(2)}s`,
 }));
 
-function GoldTransmitterBadge({
-  x,
-  y,
-  code,
-  active = true,
-  alarm = false,
+function ModularPortRow({
+  ports,
+  activePort = null,
+  showNumbers = false,
+  doseEquipKey,
+  doseColor,
+  doseActive,
+  onPortClick,
 }: {
-  x: number;
-  y: number;
-  code: string;
-  active?: boolean;
-  alarm?: boolean;
+  onPortClick?: (index: number) => void;
+  ports: ProcessVesselPort[];
+  activePort?: number | null;
+  showNumbers?: boolean;
+  doseEquipKey: string;
+  doseColor: string;
+  doseActive: boolean;
 }) {
-  const lamp = alarm ? "#ef4444" : active ? "#22c55e" : "#64748b";
   return (
-    <g transform={`translate(${x} ${y})`}>
-      {/* Stem & flange */}
+    <g>
+      {ports.map((p) => {
+        const item: PortItemKind | null = p.item;
+        const meta = item ? PORT_ITEM_BY_KIND[item] : null;
+        const isActive = activePort === p.index;
+        const sleeveHalf = LID_PORT_SLEEVE_W / 2;
+        const flangeHalf = LID_PORT_FLANGE_W / 2;
+        const flangeTopY = p.flangeTopY;
+
+        return (
+          <g
+            key={p.index}
+            data-port={p.index}
+            data-equip-key={item === "dose" ? doseEquipKey : undefined}
+            style={{ cursor: onPortClick ? "pointer" : undefined, pointerEvents: onPortClick ? "auto" : undefined }}
+            onClick={onPortClick ? () => onPortClick(p.index) : undefined}
+          >
+            {/* Click hit target */}
+            <rect
+              x={p.x - 18}
+              y={flangeTopY - 28}
+              width={36}
+              height={46}
+              fill="transparent"
+            />
+            {isActive ? (
+              <circle
+                cx={p.x}
+                cy={flangeTopY - 11}
+                r={19}
+                fill="rgba(14, 165, 233, 0.2)"
+                stroke="#0ea5e9"
+                strokeWidth={2}
+              />
+            ) : null}
+
+            {/* Submerged probe stem below the bridge/lid */}
+            {meta && item !== "dose" && meta.mount !== "headspace" ? (
+              <g pointerEvents="none">
+                <rect
+                  x={p.x - 2.4}
+                  y={p.lidY + 2}
+                  width={4.8}
+                  height={
+                    meta.mount === "ultrasonic"
+                      ? 22
+                      : meta.mount === "hydrostatic"
+                        ? Math.round(p.stemLen * 1.18)
+                        : p.stemLen
+                  }
+                  rx={2}
+                  fill="#cbd5e1"
+                  stroke="#475569"
+                  strokeWidth={1.1}
+                />
+                <rect
+                  x={p.x - 4.2}
+                  y={
+                    p.lidY +
+                    (meta.mount === "ultrasonic"
+                      ? 16
+                      : meta.mount === "hydrostatic"
+                        ? Math.round(p.stemLen * 1.18) - 10
+                        : p.stemLen - 10)
+                  }
+                  width={8.4}
+                  height={12}
+                  rx={2.5}
+                  fill={meta.accent}
+                  stroke="#1e293b"
+                  strokeWidth={1}
+                />
+              </g>
+            ) : null}
+
+            {/* Coagulant / chemical dose valve + animated drip stream */}
+            {item === "dose" ? (
+              <g pointerEvents="none">
+                {/* Side dosing ferrule inlet on right of valve (the plant dose pipe joins its end) */}
+                <rect
+                  x={p.x + PV_DOSE_FERRULE_START}
+                  y={flangeTopY + PV_DOSE_FERRULE_Y - 4}
+                  width={PV_DOSE_FERRULE_END - PV_DOSE_FERRULE_START}
+                  height={8}
+                  rx={2}
+                  fill={PIPE_METAL.flange}
+                  stroke={PIPE_METAL.stroke}
+                  strokeWidth={1.4}
+                />
+                <rect
+                  x={p.x - 8}
+                  y={flangeTopY - 18}
+                  width={16}
+                  height={18}
+                  rx={3}
+                  fill="#cbd5e1"
+                  stroke={PIPE_METAL.stroke}
+                  strokeWidth={1.5}
+                />
+                <rect
+                  x={p.x - 7}
+                  y={flangeTopY - 25}
+                  width={14}
+                  height={5}
+                  rx={2}
+                  fill={doseColor}
+                  stroke="#1e293b"
+                  strokeWidth={1.2}
+                />
+                {doseActive ? (
+                  <line
+                    className="pv-cip-jet"
+                    x1={p.x}
+                    y1={p.lidY + 4}
+                    x2={p.x}
+                    y2={p.lidY + 95}
+                    stroke={doseColor}
+                    strokeWidth={3}
+                    strokeLinecap="round"
+                  />
+                ) : null}
+              </g>
+            ) : null}
+
+            {/* Sanitary weld-neck sleeve & port flange */}
+            <rect
+              x={p.x - sleeveHalf}
+              y={p.flangeBottomY - 0.5}
+              width={LID_PORT_SLEEVE_W}
+              height={Math.max(2, p.sleeveMaxOuterY - p.flangeBottomY + 3.5)}
+              fill="#cbd5e1"
+              stroke="#475569"
+              strokeWidth={1.2}
+            />
+            <rect
+              x={p.x - flangeHalf}
+              y={flangeTopY}
+              width={LID_PORT_FLANGE_W}
+              height={LID_PORT_FLANGE_H}
+              rx={1.4}
+              fill={PIPE_METAL.flange}
+              stroke="#475569"
+              strokeWidth={1.2}
+            />
+
+            {/* Gold industrial transmitter housing or blind sanitary cap */}
+            {meta && item !== "dose" ? (
+              <g transform={`translate(${p.x} ${flangeTopY})`}>
+                <rect
+                  x={-13}
+                  y={-21}
+                  width={26}
+                  height={20}
+                  rx={4}
+                  fill="#eab308"
+                  stroke="#a16207"
+                  strokeWidth={1.4}
+                />
+                <rect x={-9.5} y={-17.5} width={19} height={10.5} rx={2} fill="#1e293b" />
+                <text
+                  x={0}
+                  y={-10}
+                  textAnchor="middle"
+                  fontSize={meta.short.length > 2 ? 6.2 : 7.4}
+                  fontWeight={800}
+                  fill="#f8fafc"
+                  fontFamily="system-ui, sans-serif"
+                >
+                  {meta.short}
+                </text>
+                <circle cx={8.2} cy={-3.5} r={2.1} fill="#22c55e" />
+              </g>
+            ) : !meta ? (
+              <rect
+                x={p.x - flangeHalf + 1}
+                y={flangeTopY - 3.5}
+                width={LID_PORT_FLANGE_W - 2}
+                height={3.5}
+                rx={1.2}
+                fill="#94a3b8"
+                stroke="#475569"
+                strokeWidth={1.1}
+              />
+            ) : null}
+
+            {/* Setup preview nozzle badge N1..N8 */}
+            {showNumbers ? (
+              <g transform={`translate(${p.x} ${p.lidY + 15})`} pointerEvents="none">
+                <rect
+                  x={-10}
+                  y={-7}
+                  width={20}
+                  height={14}
+                  rx={4}
+                  fill={isActive ? "#0ea5e9" : "rgba(15, 23, 42, 0.78)"}
+                />
+                <text
+                  x={0}
+                  y={3}
+                  textAnchor="middle"
+                  fontSize={8.5}
+                  fontWeight={700}
+                  fill="#ffffff"
+                  fontFamily="system-ui, sans-serif"
+                >
+                  N{p.index + 1}
+                </text>
+              </g>
+            ) : null}
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
+function VesselJacketOverlay({
+  vessel,
+  nozzles,
+  mode,
+}: {
+  vessel: { left: number; top: number; right: number; bottom: number; radius: number };
+  /** Supply and return stubs, each from the jacket wall out to its pipe port. */
+  nozzles: PipePort[];
+  mode: JacketMode;
+}) {
+  const fill =
+    mode === "warm"
+      ? "rgba(225, 29, 72, 0.34)"
+      : mode === "cold"
+        ? "rgba(56, 189, 248, 0.38)"
+        : "rgba(148, 163, 184, 0.25)";
+  const jTop = vessel.top + 38;
+  const jH = Math.max(80, vessel.bottom - vessel.top - 76);
+  return (
+    <g data-equip-key="thermal_jacket">
+      {/* Left & right jacket annular chambers */}
       <rect
-        x={-4}
-        y={0}
-        width={8}
-        height={18}
-        fill="#d4dae3"
-        stroke={PIPE_METAL.stroke}
-        strokeWidth={1.3}
-      />
-      <rect
-        x={-9}
-        y={14}
+        x={vessel.left - 18}
+        y={jTop}
         width={18}
-        height={5}
-        rx={1.5}
-        fill={PIPE_METAL.flange}
+        height={jH}
+        rx={6}
+        fill={fill}
         stroke={PIPE_METAL.stroke}
-        strokeWidth={1.2}
+        strokeWidth={2}
       />
-      {/* Gold housing */}
       <rect
-        x={-14}
-        y={-22}
-        width={28}
-        height={22}
-        rx={4.5}
-        fill="#eab308"
-        stroke="#a16207"
-        strokeWidth={1.5}
+        x={vessel.right}
+        y={jTop}
+        width={18}
+        height={jH}
+        rx={6}
+        fill={fill}
+        stroke={PIPE_METAL.stroke}
+        strokeWidth={2}
       />
-      <rect x={-10} y={-18} width={20} height={11} rx={2} fill="#1e293b" />
-      <text
-        x={0}
-        y={-10}
-        textAnchor="middle"
-        fontSize={7.8}
-        fontWeight={800}
-        fill="#f8fafc"
-        fontFamily="system-ui, sans-serif"
-      >
-        {code}
-      </text>
-      <circle cx={9} cy={-3.5} r={2.3} fill={lamp} />
+      {/* Supply & return side nozzles */}
+      {nozzles.map((port) => {
+        const left = port.side === "left";
+        const wallX = left ? vessel.left - 18 : vessel.right + 18;
+        const x0 = Math.min(wallX, port.x);
+        const x1 = Math.max(wallX, port.x);
+        return (
+          <g key={`${port.side}-${port.y}`}>
+            <rect
+              x={x0}
+              y={port.y - 8}
+              width={x1 - x0}
+              height={16}
+              fill={PIPE_METAL.base}
+              stroke={PIPE_METAL.stroke}
+              strokeWidth={1.8}
+            />
+            <rect
+              x={left ? port.x : port.x - 7}
+              y={port.y - 12}
+              width={7}
+              height={24}
+              rx={2}
+              fill={PIPE_METAL.flange}
+              stroke={PIPE_METAL.stroke}
+              strokeWidth={1.5}
+            />
+          </g>
+        );
+      })}
     </g>
   );
 }
@@ -118,8 +387,14 @@ function ProcessVesselCardInner({
   cipOn = false,
   rakeRpm = 4,
   rakeOn = true,
+  flocRpm = 28,
   sludgeValveOpen = false,
   sludgeBlanketPct = 24,
+  jacketMode = "idle",
+  doseMode = "idle",
+  activePort = null,
+  portNumbers = false,
+  onPortClick,
   fluidMotion,
   translateX,
   translateY,
@@ -134,21 +409,25 @@ function ProcessVesselCardInner({
   });
   const fill01 = Math.min(1, Math.max(0, displayFillUnits / VESSEL_MAX_FILL_UNITS));
 
-  // Smooth rotating phase for clarifier rake truss & surface skimmer.
   const [rakePhase, setRakePhase] = useState(0.35);
   useEffect(() => {
-    if (config.kind !== "clarifier" || !rakeOn || rakeRpm <= 0) return;
+    if (
+      config.kind !== "clarifier" ||
+      ((!rakeOn || rakeRpm <= 0) && flocRpm <= 0)
+    ) {
+      return;
+    }
     let raf = 0;
     let last = performance.now();
     const step = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      setRakePhase((p) => (p + dt * (rakeRpm / 6) * 1.35) % (Math.PI * 2));
+      setRakePhase((p) => (p + dt * (Math.max(1, rakeRpm) / 5) * 1.35) % (Math.PI * 2));
       raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [config.kind, rakeOn, rakeRpm]);
+  }, [config.kind, rakeOn, rakeRpm, flocRpm]);
 
   const { chamber, inner } = layout;
   const cx = chamber.left + chamber.width / 2;
@@ -178,7 +457,7 @@ function ProcessVesselCardInner({
     const sightBottom = inner.top + inner.height - 38;
     const sightH = sightBottom - sightTop;
     const sightFillH = Math.round(sightH * fill01);
-    const sightX = chamber.left + chamber.width + 18;
+    const sightX = chamber.left + chamber.width + (eq.thermal_jacket ? 36 : 18);
 
     return (
       <div
@@ -191,7 +470,6 @@ function ProcessVesselCardInner({
         }}
         onMouseDown={onMouseDown}
       >
-        {/* Structural support legs & base pads */}
         <svg
           width={layout.cardWidth}
           height={layout.cardHeight}
@@ -204,7 +482,6 @@ function ProcessVesselCardInner({
               <stop offset="1" stopColor="#475569" />
             </linearGradient>
           </defs>
-          {/* Left & right heavy tubular legs */}
           <rect
             x={chamber.left + 34}
             y={chamber.top + chamber.height - 28}
@@ -245,9 +522,15 @@ function ProcessVesselCardInner({
             stroke={PIPE_METAL.stroke}
             strokeWidth={2}
           />
+          {eq.thermal_jacket ? (
+            <VesselJacketOverlay
+              vessel={layout.vessel}
+              nozzles={[layout.ports.jacket_in, layout.ports.jacket_out]}
+              mode={jacketMode}
+            />
+          ) : null}
         </svg>
 
-        {/* Outer brushed stainless steel shell */}
         <div
           className="pv-shell"
           style={{
@@ -261,7 +544,6 @@ function ProcessVesselCardInner({
           }}
         />
 
-        {/* Cutaway liquid chamber */}
         <div
           className="pv-inner"
           style={{
@@ -282,39 +564,16 @@ function ProcessVesselCardInner({
             bubbleCount={0}
           />
 
-          {/* Internal temperature probe stem, CIP spray ball & oval manway shadow */}
           <svg
             width={inner.width}
             height={inner.height}
-            style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 4 }}
+            style={{ position: "absolute", inset: 0, zIndex: 4 }}
           >
-            {eq.sensor_temperature ? (
-              <g>
-                <rect
-                  x={inner.width - 68}
-                  y={0}
-                  width={6}
-                  height={Math.round(inner.height * 0.72)}
-                  rx={2.5}
-                  fill="#cbd5e1"
-                  stroke="#475569"
-                  strokeWidth={1.3}
-                />
-                <rect
-                  x={inner.width - 69.5}
-                  y={Math.round(inner.height * 0.72) - 14}
-                  width={9}
-                  height={16}
-                  rx={3}
-                  fill="#ef4444"
-                  stroke="#7f1d1d"
-                  strokeWidth={1.1}
-                />
-              </g>
-            ) : null}
-
             {eq.cip_spray ? (
-              <g transform={`translate(${Math.round(inner.width / 2 + 54)} 0)`}>
+              <g
+                data-equip-key="cip_spray"
+                transform={`translate(${Math.round(inner.width / 2 + 52)} 0)`}
+              >
                 <rect x={-4} y={0} width={8} height={24} fill="#cbd5e1" stroke="#475569" strokeWidth={1.4} />
                 <circle cx={0} cy={30} r={11} fill="#e2e8f0" stroke="#475569" strokeWidth={1.6} />
                 {[-5, 0, 5].map((dx) => (
@@ -342,40 +601,26 @@ function ProcessVesselCardInner({
               </g>
             ) : null}
 
-            {/* Sanitary oval front inspection manway hatch outline */}
             <g
               transform={`translate(${Math.round(inner.width * 0.34)} ${Math.round(
                 inner.height * 0.76
               )})`}
               opacity={0.78}
+              pointerEvents="none"
             >
-              <ellipse
-                cx={0}
-                cy={0}
-                rx={44}
-                ry={30}
-                fill="rgba(226, 232, 240, 0.42)"
-                stroke="#64748b"
-                strokeWidth={2.4}
-              />
-              <ellipse
-                cx={0}
-                cy={0}
-                rx={35}
-                ry={22}
-                fill="none"
-                stroke="#475569"
-                strokeWidth={1.4}
-              />
+              <ellipse cx={0} cy={0} rx={44} ry={30} fill="rgba(226, 232, 240, 0.42)" stroke="#64748b" strokeWidth={2.4} />
+              <ellipse cx={0} cy={0} rx={35} ry={22} fill="none" stroke="#475569" strokeWidth={1.4} />
               <rect x={-26} y={-4} width={52} height={8} rx={3} fill="#94a3b8" stroke="#475569" strokeWidth={1.3} />
               <circle cx={0} cy={0} r={6} fill="#64748b" stroke="#334155" strokeWidth={1.3} />
             </g>
           </svg>
         </div>
 
-        {/* Overhead agitator shaft & spinning impeller */}
         {eq.agitator ? (
-          <div style={{ position: "absolute", inset: 0, zIndex: 5, pointerEvents: "none" }}>
+          <div
+            data-equip-key="agitator"
+            style={{ position: "absolute", inset: 0, zIndex: 5 }}
+          >
             <SpinningAgitator
               rotorNorm={rotorNorm}
               cavitationStrength={cavitation}
@@ -385,54 +630,45 @@ function ProcessVesselCardInner({
           </div>
         ) : null}
 
-        {/* Swept stainless top fill inlet & bottom drain outflow */}
         <VesselWaterPipe
           run={layout.fillInlet}
-          className="br-fill"
+          className="br-fill-inlet"
           waterColor={APPLE_DEPTH_COLORS.cyan}
           waterWidth={waterWidthForOd(layout.fillInlet.pipeOd)}
         />
-        <VesselWaterPipe
-          run={layout.outflow}
-          className="br-outflow"
-          waterColor={APPLE_DEPTH_COLORS.blue}
-          waterWidth={waterWidthForOd(layout.outflow.pipeOd)}
-        />
+        {eq.outflow ? (
+          <VesselWaterPipe
+            run={layout.outflow}
+            className="br-outflow"
+            equipKey="outflow"
+            waterColor={APPLE_DEPTH_COLORS.blue}
+            waterWidth={waterWidthForOd(layout.outflow.pipeOd)}
+          />
+        ) : null}
 
-        {/* External hardware: sterile breather vent filter, lid transmitters & tubular sight glass */}
         <svg
           width={layout.cardWidth}
           height={layout.cardHeight}
-          style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 7 }}
+          style={{ position: "absolute", inset: 0, zIndex: 7 }}
         >
-          {/* Sterile PTFE dome breather vent filter housing */}
-          <g transform={`translate(${cx + 18} ${chamber.top - 2})`}>
-            <rect x={-6} y={-12} width={12} height={14} fill="#cbd5e1" stroke={PIPE_METAL.stroke} strokeWidth={1.5} />
-            <rect x={-16} y={-52} width={32} height={40} rx={8} fill="#e2e8f0" stroke={PIPE_METAL.stroke} strokeWidth={1.8} />
-            <line x1={-15} y1={-38} x2={15} y2={-38} stroke="#64748b" strokeWidth={1.4} />
-            <rect x={-6} y={-60} width={12} height={8} rx={3} fill={PIPE_METAL.flange} stroke={PIPE_METAL.stroke} strokeWidth={1.4} />
-          </g>
-
-          {eq.sensor_level ? (
-            <GoldTransmitterBadge x={chamber.left + 92} y={chamber.top - 16} code="LT" active={true} />
-          ) : null}
-          {eq.sensor_temperature ? (
-            <GoldTransmitterBadge
-              x={inner.left + inner.width - 65}
-              y={chamber.top - 16}
-              code="TT"
-              active={true}
-            />
-          ) : null}
+          {/* Configurable N1..N8 modular lid instrument & dosing ports */}
+          <ModularPortRow
+            ports={layout.lidPorts}
+            activePort={activePort}
+            showNumbers={portNumbers}
+            onPortClick={onPortClick}
+            doseEquipKey="dosing"
+            doseColor={doseMode === "base" ? "#2563eb" : "#e11d48"}
+            doseActive={doseMode !== "idle"}
+          />
 
           {/* External Borosilicate Sight-Glass Level Column */}
           {eq.sight_glass ? (
-            <g>
-              {/* Top & bottom tap cocks into vessel shell */}
+            <g data-equip-key="sight_glass">
               <rect
                 x={chamber.left + chamber.width - 2}
                 y={sightTop + 4}
-                width={24}
+                width={sightX - (chamber.left + chamber.width) + 8}
                 height={8}
                 fill={PIPE_METAL.flange}
                 stroke={PIPE_METAL.stroke}
@@ -441,13 +677,12 @@ function ProcessVesselCardInner({
               <rect
                 x={chamber.left + chamber.width - 2}
                 y={sightBottom - 12}
-                width={24}
+                width={sightX - (chamber.left + chamber.width) + 8}
                 height={8}
                 fill={PIPE_METAL.flange}
                 stroke={PIPE_METAL.stroke}
                 strokeWidth={1.4}
               />
-              {/* Armored glass tube */}
               <rect
                 x={sightX}
                 y={sightTop}
@@ -468,7 +703,6 @@ function ProcessVesselCardInner({
                   fill="#279ED5"
                 />
               ) : null}
-              {/* Scale graduation ticks */}
               {[0.2, 0.4, 0.6, 0.8].map((frac) => {
                 const ty = Math.round(sightBottom - sightH * frac);
                 return (
@@ -491,7 +725,7 @@ function ProcessVesselCardInner({
   }
 
   // ---------------------------------------------------------------------------
-  // FULL-SCALE SEDIMENTATION CLARIFIER (Cylindrical basin + 60° conical hopper)
+  // MODULAR SEDIMENTATION CLARIFIER (3 architectures, 8 equipment modules, N1..N8 bridge nozzles)
   // ---------------------------------------------------------------------------
   const ceq = config.clarifier_equipment;
   const splitY = chamber.top + (chamber.coneSplitY ?? 238);
@@ -508,15 +742,24 @@ function ProcessVesselCardInner({
   const innerPoly = `M ${leftX + inPad} ${chamber.top + inPad} H ${rightX - inPad} V ${inSplitY} L ${cx + inApexHalf} ${inBotY} H ${cx - inApexHalf} L ${leftX + inPad} ${inSplitY} Z`;
 
   const innerTotalH = inBotY - (chamber.top + inPad);
-  const waterSurfaceY = inBotY - Math.round(innerTotalH * Math.max(0.08, fill01));
+  const waterSurfaceY =
+    fillUnits <= 0
+      ? inBotY
+      : inBotY - Math.round(innerTotalH * Math.max(0.08, fill01));
   const weirY = chamber.top + 56;
-  const isOverflowing = waterSurfaceY <= weirY + 12 && config.open !== false;
+  const isOverflowing =
+    fillUnits > 0 && waterSurfaceY <= weirY + 12 && config.open !== false && ceq.effluent_launder;
   const blanketFrac = Math.min(0.68, Math.max(0.05, sludgeBlanketPct / 100));
   const blanketTopY = inBotY - Math.round(innerTotalH * blanketFrac);
 
-  // Projected 3D rake arm sweep (-1 .. +1).
   const rakeSweep = Math.cos(rakePhase);
   const rakeSpan = Math.round((chamber.width / 2 - 42) * Math.max(0.28, Math.abs(rakeSweep)));
+  const flocPaddleSpan = Math.round(
+    (layout.feedwellWidth / 2 - 14) * Math.max(0.35, Math.abs(Math.sin(rakePhase * 2.2)))
+  );
+  const coagColor =
+    CLARIFIER_COAGULANT_OPTIONS.find((c) => c.id === config.coagulant_mode)?.color ??
+    "#d97706";
 
   return (
     <div
@@ -529,32 +772,35 @@ function ProcessVesselCardInner({
       }}
       onMouseDown={onMouseDown}
     >
-      {/* Swept stainless process nozzles: top feedwell inlet, side clarified launder outlet, bottom cone sludge underflow */}
       <VesselWaterPipe
         run={layout.fillInlet}
-        className="br-fill"
+        className="br-fill-inlet"
         waterColor={APPLE_DEPTH_COLORS.blue}
         waterWidth={waterWidthForOd(layout.fillInlet.pipeOd)}
       />
-      {layout.effluentLaunder ? (
+      {ceq.effluent_launder && layout.effluentLaunder ? (
         <VesselWaterPipe
           run={layout.effluentLaunder}
           className="br-outflow"
+          equipKey="effluent_launder"
           waterColor={APPLE_DEPTH_COLORS.cyan}
           waterWidth={waterWidthForOd(layout.effluentLaunder.pipeOd)}
         />
       ) : null}
-      <VesselWaterPipe
-        run={layout.outflow}
-        className="br-outflow"
-        waterColor="#78716c"
-        waterWidth={waterWidthForOd(layout.outflow.pipeOd)}
-      />
+      {ceq.sludge_blowdown ? (
+        <VesselWaterPipe
+          run={layout.outflow}
+          className="br-outflow"
+          equipKey="sludge_blowdown"
+          waterColor="#78716c"
+          waterWidth={waterWidthForOd(layout.outflow.pipeOd)}
+        />
+      ) : null}
 
       <svg
         width={layout.cardWidth}
         height={layout.cardHeight}
-        style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 4 }}
+        style={{ position: "absolute", inset: 0, zIndex: 4 }}
       >
         <defs>
           <linearGradient id={`cl-shell-${uid}`} x1="0" y1="0" x2="1" y2="0">
@@ -579,8 +825,16 @@ function ProcessVesselCardInner({
           </clipPath>
         </defs>
 
-        {/* Structural steel A-frame trestle legs & cross-bracing supporting the cone */}
-        <g stroke={PIPE_METAL.stroke} strokeWidth={2}>
+        {ceq.thermal_jacket ? (
+          <VesselJacketOverlay
+            vessel={layout.vessel}
+            nozzles={[layout.ports.jacket_in, layout.ports.jacket_out]}
+            mode={jacketMode}
+          />
+        ) : null}
+
+        {/* Structural steel A-frame trestle legs */}
+        <g stroke={PIPE_METAL.stroke} strokeWidth={2} pointerEvents="none">
           <path
             d={`M ${leftX + 26} ${splitY - 4} L ${leftX + 10} ${botY + 34} H ${leftX + 36} L ${leftX + 52} ${splitY + 18} Z`}
             fill="#94a3b8"
@@ -591,84 +845,68 @@ function ProcessVesselCardInner({
           />
           <rect x={leftX - 2} y={botY + 30} width={52} height={11} rx={3} fill={PIPE_METAL.flange} />
           <rect x={rightX - 50} y={botY + 30} width={52} height={11} rx={3} fill={PIPE_METAL.flange} />
-          {/* Horizontal tie beam */}
           <line x1={leftX + 32} y1={botY - 36} x2={cx - apexHalf - 6} y2={botY - 36} stroke="#64748b" strokeWidth={5} />
           <line x1={cx + apexHalf + 6} y1={botY - 36} x2={rightX - 32} y2={botY - 36} stroke="#64748b" strokeWidth={5} />
         </g>
 
-        {/* Outer brushed stainless cylindrical + 60° conical vessel shell */}
-        <path
-          d={outerPoly}
-          fill={`url(#cl-shell-${uid})`}
-          stroke="#7b8391"
-          strokeWidth={2.4}
-        />
+        {/* Outer shell & cutaway cavity */}
+        <path d={outerPoly} fill={`url(#cl-shell-${uid})`} stroke="#7b8391" strokeWidth={2.4} pointerEvents="none" />
+        <path d={innerPoly} fill="#dfe6f0" stroke="#8a93a2" strokeWidth={1.6} pointerEvents="none" />
 
-        {/* Inner cutaway cavity */}
-        <path d={innerPoly} fill="#dfe6f0" stroke="#8a93a2" strokeWidth={1.6} />
-
-        {/* Clipped living fluid, sludge blanket, lamella plates, flocs, feedwell & rotating scraper truss */}
         <g clipPath={`url(#cl-clip-${uid})`}>
-          {/* Clarified supernatant -> settling water column */}
-          <rect
-            x={leftX}
-            y={waterSurfaceY}
-            width={chamber.width}
-            height={Math.max(0, inBotY - waterSurfaceY)}
-            fill={`url(#cl-water-${uid})`}
-          />
-          {/* Water meniscus highlight */}
-          <line
-            x1={leftX}
-            y1={waterSurfaceY}
-            x2={rightX}
-            y2={waterSurfaceY}
-            stroke="#a5f3fc"
-            strokeWidth={3}
-          />
-
-          {/* Thickened Conical Sludge Blanket */}
-          {blanketTopY < inBotY ? (
-            <g>
+          {fillUnits > 0 ? (
+            <>
               <rect
                 x={leftX}
-                y={Math.max(waterSurfaceY + 18, blanketTopY)}
+                y={waterSurfaceY}
                 width={chamber.width}
-                height={Math.max(0, inBotY - Math.max(waterSurfaceY + 18, blanketTopY))}
-                fill={`url(#cl-sludge-${uid})`}
+                height={Math.max(0, inBotY - waterSurfaceY)}
+                fill={`url(#cl-water-${uid})`}
               />
-              <path
-                d={`M ${leftX} ${Math.max(waterSurfaceY + 18, blanketTopY)} Q ${cx} ${
-                  Math.max(waterSurfaceY + 18, blanketTopY) - 8
-                } ${rightX} ${Math.max(waterSurfaceY + 18, blanketTopY)}`}
-                fill="none"
-                stroke="rgba(214, 211, 209, 0.55)"
-                strokeWidth={2}
-              />
-            </g>
+              <line x1={leftX} y1={waterSurfaceY} x2={rightX} y2={waterSurfaceY} stroke="#a5f3fc" strokeWidth={3} />
+              {blanketTopY < inBotY ? (
+                <g>
+                  <rect
+                    x={leftX}
+                    y={Math.max(waterSurfaceY + 18, blanketTopY)}
+                    width={chamber.width}
+                    height={Math.max(0, inBotY - Math.max(waterSurfaceY + 18, blanketTopY))}
+                    fill={`url(#cl-sludge-${uid})`}
+                  />
+                  <path
+                    d={`M ${leftX} ${Math.max(waterSurfaceY + 18, blanketTopY)} Q ${cx} ${
+                      Math.max(waterSurfaceY + 18, blanketTopY) - 8
+                    } ${rightX} ${Math.max(waterSurfaceY + 18, blanketTopY)}`}
+                    fill="none"
+                    stroke="rgba(214, 211, 209, 0.55)"
+                    strokeWidth={2}
+                  />
+                </g>
+              ) : null}
+            </>
           ) : null}
 
-          {/* Optional 60° Inclined Lamella Settling Plate Packs */}
-          {layout.hasLamella ? (
-            <g stroke="rgba(226, 232, 240, 0.78)" strokeWidth={2.4}>
+          {/* Modular 60° Inclined Lamella Chevron Settling Plate Packs */}
+          {ceq.lamella_pack ? (
+            <g data-equip-key="lamella_pack" stroke="#64748b" strokeWidth={3}>
               {[-5, -4, -3, -2, -1].map((idx) => {
-                const x0 = cx - 64 + idx * 24;
+                const x0 = cx - Math.round(layout.feedwellWidth / 2) - 10 + idx * 23;
                 return (
                   <line
                     key={`lam-l-${idx}`}
                     x1={x0}
                     y1={chamber.top + 86}
-                    x2={x0 - 34}
+                    x2={x0 - 32}
                     y2={splitY - 12}
                   />
                 );
               })}
               {[1, 2, 3, 4, 5].map((idx) => {
-                const x0 = cx + 64 + (idx - 1) * 24;
+                const x0 = cx + Math.round(layout.feedwellWidth / 2) + 10 + (idx - 1) * 23;
                 return (
                   <line
                     key={`lam-r-${idx}`}
-                    x1={x0 - 34}
+                    x1={x0 - 32}
                     y1={chamber.top + 86}
                     x2={x0}
                     y2={splitY - 12}
@@ -678,7 +916,7 @@ function ProcessVesselCardInner({
             </g>
           ) : null}
 
-          {/* Animated descending floc particles emerging below the feedwell */}
+          {/* Settling floc particles (tinted by selected coagulant chemistry) */}
           {fill01 > 0.35
             ? FLOC_SEEDS.map((f, idx) => (
                 <circle
@@ -686,58 +924,105 @@ function ProcessVesselCardInner({
                   className="pv-floc"
                   cx={cx + f.dx}
                   cy={chamber.top + inPad + f.y0}
-                  r={f.r}
-                  fill="#d6d3d1"
+                  r={config.coagulant_mode === "none" ? f.r : f.r * 1.25}
+                  fill={config.coagulant_mode === "none" ? "#d6d3d1" : coagColor}
+                  opacity={0.78}
                   style={{ animationDelay: f.delay }}
                 />
               ))
             : null}
 
-          {/* Peripheral Effluent Collection Launder Troughs & V-Notch Sawtooth Overflow Weir */}
-          <g>
-            <rect
-              x={leftX + inPad}
-              y={weirY - 8}
-              width={chamber.width - inPad * 2}
-              height={26}
-              fill="rgba(15, 23, 42, 0.18)"
-            />
-            <path
-              d={Array.from({ length: 24 }, (_, i) => {
-                const stepW = (chamber.width - inPad * 2) / 24;
-                const x0 = leftX + inPad + i * stepW;
-                return `${i === 0 ? `M ${x0} ${weirY - 8}` : ""} L ${x0 + stepW / 2} ${
-                  weirY + 5
-                } L ${x0 + stepW} ${weirY - 8}`;
-              }).join(" ")}
-              fill="#cbd5e1"
-              stroke="#475569"
-              strokeWidth={1.4}
-            />
-            {isOverflowing
-              ? Array.from({ length: 12 }, (_, i) => {
-                  const x = leftX + inPad + 18 + i * 33;
-                  return (
-                    <line
+          {/* Modular Overflow Weir & Launder Styles */}
+          {ceq.effluent_launder ? (
+            <g data-equip-key="effluent_launder">
+              <rect
+                x={leftX + inPad}
+                y={weirY - 8}
+                width={chamber.width - inPad * 2}
+                height={26}
+                fill="rgba(15, 23, 42, 0.18)"
+              />
+              {config.weir_style === "peripheral_v_notch" ? (
+                <path
+                  d={Array.from({ length: 24 }, (_, i) => {
+                    const stepW = (chamber.width - inPad * 2) / 24;
+                    const x0 = leftX + inPad + i * stepW;
+                    return `${i === 0 ? `M ${x0} ${weirY - 8}` : ""} L ${x0 + stepW / 2} ${
+                      weirY + 5
+                    } L ${x0 + stepW} ${weirY - 8}`;
+                  }).join(" ")}
+                  fill="#cbd5e1"
+                  stroke="#475569"
+                  strokeWidth={1.4}
+                />
+              ) : config.weir_style === "dual_radial_launder" ? (
+                <g fill="#cbd5e1" stroke="#475569" strokeWidth={1.6}>
+                  <rect x={leftX + inPad + 14} y={weirY - 6} width={118} height={18} rx={3} />
+                  <rect x={rightX - inPad - 132} y={weirY - 6} width={118} height={18} rx={3} />
+                </g>
+              ) : (
+                <g stroke="#475569" strokeWidth={1.8} fill="#94a3b8">
+                  <rect x={leftX + inPad} y={weirY + 6} width={chamber.width - inPad * 2} height={9} />
+                  {Array.from({ length: 10 }, (_, i) => (
+                    <circle
                       key={i}
-                      className="pv-weir-drop"
-                      x1={x}
-                      y1={weirY + 4}
-                      x2={x}
-                      y2={weirY + 17}
-                      stroke="#67e8f9"
-                      strokeWidth={2}
-                      style={{ animationDelay: `${(i * 0.13).toFixed(2)}s` }}
+                      cx={leftX + inPad + 24 + i * 39}
+                      cy={weirY + 10.5}
+                      r={3}
+                      fill="#0ea5e9"
+                      stroke="none"
                     />
-                  );
-                })
-              : null}
-          </g>
+                  ))}
+                </g>
+              )}
+              {isOverflowing
+                ? Array.from({ length: 12 }, (_, i) => {
+                    const x = leftX + inPad + 18 + i * 33;
+                    return (
+                      <line
+                        key={i}
+                        className="pv-weir-drop"
+                        x1={x}
+                        y1={weirY + 4}
+                        x2={x}
+                        y2={weirY + 17}
+                        stroke="#67e8f9"
+                        strokeWidth={2}
+                        style={{ animationDelay: `${(i * 0.13).toFixed(2)}s` }}
+                      />
+                    );
+                  })
+                : null}
+            </g>
+          ) : null}
 
-          {/* Central Torque Drive Shaft, Surface Scum Skimmer & Conical Truss Scraper Rake */}
+          {/* Rotating Surface Scum Skimmer Arm */}
+          {ceq.surface_skimmer ? (
+            <g data-equip-key="surface_skimmer">
+              <line
+                x1={cx - rakeSpan}
+                y1={weirY + 13}
+                x2={cx + rakeSpan}
+                y2={weirY + 13}
+                stroke="#f8fafc"
+                strokeWidth={3.2}
+              />
+              <rect
+                x={cx + rakeSpan - 12}
+                y={weirY + 6}
+                width={15}
+                height={11}
+                rx={2}
+                fill="#f59e0b"
+                stroke="#78350f"
+                strokeWidth={1.3}
+              />
+            </g>
+          ) : null}
+
+          {/* Central Torque Shaft & Conical Truss Scraper Rake */}
           {ceq.scraper_drive ? (
-            <g>
-              {/* Main vertical torque tube */}
+            <g data-equip-key="scraper_drive">
               <rect
                 x={cx - 5}
                 y={chamber.top + inPad}
@@ -747,39 +1032,13 @@ function ProcessVesselCardInner({
                 stroke="#334155"
                 strokeWidth={1.6}
               />
-
-              {/* Surface scum skimmer blade */}
-              {ceq.surface_skimmer ? (
-                <g>
-                  <line
-                    x1={cx - rakeSpan}
-                    y1={weirY + 12}
-                    x2={cx + rakeSpan}
-                    y2={weirY + 12}
-                    stroke="#e2e8f0"
-                    strokeWidth={3}
-                  />
-                  <rect
-                    x={cx + rakeSpan - 10}
-                    y={weirY + 6}
-                    width={12}
-                    height={10}
-                    rx={2}
-                    fill="#f59e0b"
-                    stroke="#78350f"
-                    strokeWidth={1.2}
-                  />
-                </g>
-              ) : null}
-
-              {/* Conical bottom truss rake arms + angled squeegee blades */}
               <path
                 d={`M ${cx - rakeSpan} ${splitY + 10} L ${cx} ${inBotY - 14} L ${
                   cx + rakeSpan
                 } ${splitY + 10}`}
                 fill="none"
-                stroke="#e2e8f0"
-                strokeWidth={3.4}
+                stroke="#94a3b8"
+                strokeWidth={3.8}
               />
               <line
                 x1={cx - Math.round(rakeSpan * 0.62)}
@@ -787,7 +1046,7 @@ function ProcessVesselCardInner({
                 x2={cx + Math.round(rakeSpan * 0.62)}
                 y2={splitY + 68}
                 stroke="#cbd5e1"
-                strokeWidth={2.2}
+                strokeWidth={2.4}
               />
               {[-0.82, -0.52, -0.24, 0.24, 0.52, 0.82].map((frac) => {
                 const bx = cx + Math.round(rakeSpan * frac);
@@ -810,48 +1069,65 @@ function ProcessVesselCardInner({
             </g>
           ) : null}
 
-          {/* Central Cylindrical Influent Stilling Well / Feedwell */}
+          {/* Central Stilling Feedwell & Optional Slow-Paddle Flocculation Impeller */}
           <g>
             <rect
-              x={cx - 58}
+              x={cx - Math.round(layout.feedwellWidth / 2)}
               y={chamber.top + inPad}
-              width={116}
-              height={118}
-              rx={4}
-              fill="rgba(148, 163, 184, 0.86)"
+              width={layout.feedwellWidth}
+              height={ceq.floc_mixer ? 138 : 114}
+              rx={5}
+              fill="rgba(148, 163, 184, 0.82)"
               stroke="#475569"
               strokeWidth={2}
             />
-            <line
-              x1={cx - 58}
-              y1={chamber.top + inPad + 98}
-              x2={cx + 58}
-              y2={chamber.top + inPad + 98}
-              stroke="#334155"
-              strokeWidth={1.8}
-            />
+            {ceq.floc_mixer ? (
+              <g data-equip-key="floc_mixer">
+                <line
+                  x1={cx - flocPaddleSpan}
+                  y1={chamber.top + inPad + 56}
+                  x2={cx + flocPaddleSpan}
+                  y2={chamber.top + inPad + 56}
+                  stroke="#1e293b"
+                  strokeWidth={3}
+                />
+                <line
+                  x1={cx - flocPaddleSpan}
+                  y1={chamber.top + inPad + 96}
+                  x2={cx + flocPaddleSpan}
+                  y2={chamber.top + inPad + 96}
+                  stroke="#1e293b"
+                  strokeWidth={3}
+                />
+                <rect
+                  x={cx - flocPaddleSpan - 4}
+                  y={chamber.top + inPad + 42}
+                  width={8}
+                  height={66}
+                  rx={2}
+                  fill="#0ea5e9"
+                  stroke="#0f172a"
+                  strokeWidth={1.3}
+                />
+                <rect
+                  x={cx + flocPaddleSpan - 4}
+                  y={chamber.top + inPad + 42}
+                  width={8}
+                  height={66}
+                  rx={2}
+                  fill="#0ea5e9"
+                  stroke="#0f172a"
+                  strokeWidth={1.3}
+                />
+              </g>
+            ) : null}
           </g>
         </g>
 
-        {/* Top Structural Steel Walkway Bridge, Handrails & Planetary Rake Gearmotor */}
+        {/* Top Structural Steel Walkway Bridge, Gearmotor & Configurable N1..N8 Bridge Nozzles */}
         <g>
-          {/* Handrail stanchions & safety rails */}
-          <line
-            x1={leftX - 8}
-            y1={chamber.top - 32}
-            x2={rightX + 8}
-            y2={chamber.top - 32}
-            stroke="#64748b"
-            strokeWidth={2.2}
-          />
-          <line
-            x1={leftX - 8}
-            y1={chamber.top - 18}
-            x2={rightX + 8}
-            y2={chamber.top - 18}
-            stroke="#94a3b8"
-            strokeWidth={1.6}
-          />
+          <line x1={leftX - 8} y1={chamber.top - 32} x2={rightX + 8} y2={chamber.top - 32} stroke="#64748b" strokeWidth={2.2} pointerEvents="none" />
+          <line x1={leftX - 8} y1={chamber.top - 18} x2={rightX + 8} y2={chamber.top - 18} stroke="#94a3b8" strokeWidth={1.6} pointerEvents="none" />
           {Array.from({ length: 9 }, (_, i) => {
             const sx = leftX - 6 + i * ((chamber.width + 12) / 8);
             return (
@@ -863,10 +1139,10 @@ function ProcessVesselCardInner({
                 y2={chamber.top - 4}
                 stroke="#64748b"
                 strokeWidth={2}
+                pointerEvents="none"
               />
             );
           })}
-          {/* Bridge deck I-beam */}
           <rect
             x={leftX - 14}
             y={chamber.top - 10}
@@ -876,75 +1152,34 @@ function ProcessVesselCardInner({
             fill={PIPE_METAL.flange}
             stroke={PIPE_METAL.stroke}
             strokeWidth={2}
+            pointerEvents="none"
           />
 
-          {/* Central planetary gearmotor & drive beacon */}
           {ceq.scraper_drive ? (
-            <g transform={`translate(${cx} ${chamber.top - 10})`}>
-              <rect
-                x={-26}
-                y={-22}
-                width={52}
-                height={22}
-                rx={4}
-                fill="#94a3b8"
-                stroke={PIPE_METAL.stroke}
-                strokeWidth={1.8}
-              />
-              <rect
-                x={-16}
-                y={-48}
-                width={32}
-                height={26}
-                rx={5}
-                fill="#475569"
-                stroke={PIPE_METAL.stroke}
-                strokeWidth={1.8}
-              />
+            <g data-equip-key="scraper_drive" transform={`translate(${cx} ${chamber.top - 10})`}>
+              <rect x={-26} y={-22} width={52} height={22} rx={4} fill="#94a3b8" stroke={PIPE_METAL.stroke} strokeWidth={1.8} />
+              <rect x={-16} y={-48} width={32} height={26} rx={5} fill="#475569" stroke={PIPE_METAL.stroke} strokeWidth={1.8} />
               {[-10, -4, 2, 8].map((fx) => (
                 <line key={fx} x1={fx} y1={-44} x2={fx} y2={-26} stroke="#94a3b8" strokeWidth={1.4} />
               ))}
-              <circle
-                cx={0}
-                cy={-11}
-                r={4}
-                fill={rakeOn && rakeRpm > 0 ? "#22c55e" : "#64748b"}
-              />
+              <circle cx={0} cy={-11} r={4} fill={rakeOn && rakeRpm > 0 ? "#22c55e" : "#64748b"} />
             </g>
           ) : null}
 
-          {/* Bridge analytical transmitters: Sludge Blanket (SBL) & Effluent Turbidity (NTU) */}
-          {ceq.sensor_sludge_blanket ? (
-            <GoldTransmitterBadge x={cx + 108} y={chamber.top - 20} code="SBL" active={true} />
-          ) : null}
-          {ceq.sensor_turbidity ? (
-            <GoldTransmitterBadge
-              x={rightX - 44}
-              y={chamber.top - 20}
-              code="NTU"
-              active={true}
-            />
-          ) : null}
+          <ModularPortRow
+            ports={layout.lidPorts}
+            activePort={activePort}
+            showNumbers={portNumbers}
+            onPortClick={onPortClick}
+            doseEquipKey="coagulant_dosing"
+            doseColor={coagColor}
+            doseActive={doseMode !== "idle" || config.coagulant_mode !== "none"}
+          />
 
-          {/* Cone apex sludge blowdown indicator collar */}
           {ceq.sludge_blowdown ? (
-            <g transform={`translate(${cx} ${botY + 14})`}>
-              <rect
-                x={-15}
-                y={-8}
-                width={30}
-                height={16}
-                rx={3}
-                fill={PIPE_METAL.flange}
-                stroke={PIPE_METAL.stroke}
-                strokeWidth={1.6}
-              />
-              <circle
-                cx={0}
-                cy={0}
-                r={4}
-                fill={sludgeValveOpen ? "#22c55e" : "#ef4444"}
-              />
+            <g data-equip-key="sludge_blowdown" transform={`translate(${cx} ${botY + 14})`}>
+              <rect x={-15} y={-8} width={30} height={16} rx={3} fill={PIPE_METAL.flange} stroke={PIPE_METAL.stroke} strokeWidth={1.6} />
+              <circle cx={0} cy={0} r={4} fill={sludgeValveOpen ? "#22c55e" : "#ef4444"} />
             </g>
           ) : null}
         </g>

@@ -53,9 +53,9 @@ export const UNIT_PORTS: Readonly<Record<string, readonly string[]>> = {
   dose_utility: ["outlet"],
   water_sink: ["inlet"],
   membrane_cell: ["inlet", "outlet", "retentate"],
-  storage_tank: ["inlet", "outlet"],
+  storage_tank: ["inlet", "outlet", "dose", "jacket_in", "jacket_out"],
   uv_reactor: ["inlet", "outlet"],
-  clarifier: ["inlet", "outlet", "sludge"],
+  clarifier: ["inlet", "outlet", "sludge", "dose", "jacket_in", "jacket_out"],
   cross: ["n", "s", "e", "w"],
   fork2: ["stem", "left", "right"],
   fork3: ["stem", "left", "center", "right"],
@@ -67,9 +67,9 @@ const IN_ONLY: Readonly<Record<string, readonly string[]>> = {
   membrane_bioreactor: ["inlet", "jacket_in"],
   pump: ["inlet"],
   water_sink: ["inlet"],
-  storage_tank: ["inlet"],
+  storage_tank: ["inlet", "dose", "jacket_in"],
   uv_reactor: ["inlet"],
-  clarifier: ["inlet"],
+  clarifier: ["inlet", "dose", "jacket_in"],
 };
 const OUT_ONLY: Readonly<Record<string, readonly string[]>> = {
   bioreactor: ["outlet", "jacket_out"],
@@ -78,9 +78,9 @@ const OUT_ONLY: Readonly<Record<string, readonly string[]>> = {
   water_source: ["outlet"],
   air_compressor: ["outlet"],
   dose_utility: ["outlet"],
-  storage_tank: ["outlet"],
+  storage_tank: ["outlet", "jacket_out"],
   uv_reactor: ["outlet"],
-  clarifier: ["outlet", "sludge"],
+  clarifier: ["outlet", "sludge", "jacket_out"],
 };
 export const SENSOR_KINDS = [
   "temperature",
@@ -99,7 +99,7 @@ export const SENSOR_KINDS = [
   "levelHydrostatic",
   "floatLevel",
 ];
-const ARCHITECTURES = ["submerged_hollow_fiber", "submerged_flat_sheet", "slurry_photoreactor", "circular_clarifier", "lamella_clarifier"];
+const ARCHITECTURES = ["submerged_hollow_fiber", "submerged_flat_sheet", "slurry_photoreactor", "circular_clarifier", "lamella_clarifier", "flocculating_clarifier"];
 const TAG = /^[A-Z0-9][A-Z0-9_/]*(-[A-Z0-9_/]+){0,3}$/;
 
 export const BUILD_TOOLS: ToolDefinition[] = [
@@ -125,17 +125,21 @@ export const BUILD_TOOLS: ToolDefinition[] = [
                 volume_l: { type: "number", description: "Bioreactors: working volume in liters." },
                 shape: { type: "string", enum: ["capsule", "slender"], description: "Bioreactors: vessel shape." },
                 sensor_kind: { type: "string", enum: SENSOR_KINDS, description: "Inline sensors: what it measures." },
-                architecture: { type: "string", enum: ARCHITECTURES, description: "Membrane bioreactors only." },
+                architecture: {
+                  type: "string",
+                  enum: ARCHITECTURES,
+                  description: "Membrane bioreactors: membrane type. Clarifiers: circular_clarifier (default), lamella_clarifier (plate pack, ferric dosing), flocculating_clarifier (paddle flocculator, polymer dosing).",
+                },
                 measure: {
                   type: "array",
                   maxItems: 7,
                   items: { type: "string", enum: SENSOR_KINDS },
-                  description: "Bioreactors: what the probes in the lid measure (for example temperature, ph, dissolvedOxygen, pressure, level). Leave out for the default (pressure, temperature, pH).",
+                  description: "Bioreactors, storage tanks and clarifiers: the probes in the lid / bridge nozzles (for example temperature, ph, dissolvedOxygen, turbidity, level). Leave out for the default.",
                 },
                 stirrer: { type: "boolean", description: "Bioreactors: with a stirrer (default true)." },
                 aerator: { type: "boolean", description: "Bioreactors: with aeration (default true)." },
-                thermal_jacket: { type: "boolean", description: "Bioreactors: with a heating/cooling jacket (default true)." },
-                dosing: { type: "boolean", description: "Bioreactors: with an acid/base dosing port (default true)." },
+                thermal_jacket: { type: "boolean", description: "Bioreactors: with a heating/cooling jacket (default true). Storage tanks and clarifiers: default false." },
+                dosing: { type: "boolean", description: "Bioreactors: with an acid/base dosing port (default true). Storage tanks: dosing nozzle (default false). Clarifiers: coagulant dosing nozzle (default on for lamella and flocculating)." },
                 with_heat_exchanger: { type: "boolean", description: "Set true to automatically add and pipe a dedicated jacket_utility (heat exchanger) loop to this reactor." },
                 with_dosing_unit: { type: "boolean", description: "Bioreactors: set true to automatically add and pipe a dedicated dose_utility (dosing pump) to this reactor." },
                 with_air_compressor: { type: "boolean", description: "Bioreactors: set true to automatically add and pipe a dedicated air_compressor to this reactor." },
@@ -310,6 +314,19 @@ export async function checkBuild(args: Json, ctx: ToolContext): Promise<{ plan: 
       if (u.outlet_dir === "left" || u.outlet_dir === "straight" || u.outlet_dir === "right") unit.outlet_dir = u.outlet_dir;
     }
     if (kind === "clarifier" && ARCHITECTURES.includes(text(u.architecture))) unit.architecture = text(u.architecture);
+    if (kind === "storage_tank" || kind === "clarifier") {
+      // Modular like a bioreactor: probes in the lid / bridge nozzles, a dose valve, a jacket.
+      if (Array.isArray(u.measure)) {
+        const m = [...new Set(u.measure.map(String))];
+        const bad = m.find((x) => !SENSOR_KINDS.includes(x));
+        if (bad) return fail("build_bad_unit", `Unknown measurement "${bad}". Allowed: ${SENSOR_KINDS.join(", ")}.`);
+        if (m.length > 7) return fail("build_bad_unit", "A tank or clarifier holds at most 8 nozzles (7 probes plus dosing).");
+        unit.measure = m;
+      }
+      for (const k of ["thermal_jacket", "dosing", "stirrer"] as const) {
+        if (typeof u[k] === "boolean") unit[k] = u[k] as boolean;
+      }
+    }
     if (kind === "bioreactor") {
       if (Array.isArray(u.measure)) {
         const m = [...new Set(u.measure.map(String))];
@@ -358,6 +375,15 @@ export async function checkBuild(args: Json, ctx: ToolContext): Promise<{ plan: 
   const offPorts = (end: { end: BuildEnd }): string[] => {
     if (!("ref" in end.end)) return [];
     const u = byRef.get(end.end.ref.toLowerCase());
+    if (u && (u.kind === "storage_tank" || u.kind === "clarifier")) {
+      // These are built without a jacket or dose valve unless asked for (a lamella or
+      // flocculating clarifier comes with coagulant dosing).
+      const dosingByType = u.kind === "clarifier" && (u.architecture === "lamella_clarifier" || u.architecture === "flocculating_clarifier");
+      return [
+        ...(u.thermal_jacket === true ? [] : ["jacket_in", "jacket_out"]),
+        ...(u.dosing === true || (u.dosing !== false && dosingByType) ? [] : ["dose"]),
+      ];
+    }
     if (!u || u.kind !== "bioreactor") return [];
     return [
       ...(u.aerator === false ? ["air"] : []),

@@ -8,6 +8,7 @@ import { layoutProcessVessel } from "../../../components/process-vessel/processV
 import {
   isProcessVesselDevice,
   parseProcessVesselConfig,
+  processVesselPortIds,
 } from "../../../lib/processVesselConfig";
 import {
   defaultBioreactorGeometry,
@@ -82,21 +83,14 @@ export function getDevicePortGeometry(
     const layout = layoutProcessVessel(cfg);
     const width = layout.cardWidth * REACTOR_SCALE;
     const height = layout.cardHeight * REACTOR_SCALE;
-    ports.set("inlet", {
-      x: layout.ports.inlet.x * REACTOR_SCALE,
-      y: layout.ports.inlet.y * REACTOR_SCALE,
-      side: layout.ports.inlet.side,
-    });
-    ports.set("outlet", {
-      x: layout.ports.outlet.x * REACTOR_SCALE,
-      y: layout.ports.outlet.y * REACTOR_SCALE,
-      side: layout.ports.outlet.side,
-    });
-    if (layout.ports.sludge) {
-      ports.set("sludge", {
-        x: layout.ports.sludge.x * REACTOR_SCALE,
-        y: layout.ports.sludge.y * REACTOR_SCALE,
-        side: layout.ports.sludge.side,
+    // Same handles the node shows, from the same layout.
+    for (const id of processVesselPortIds(cfg)) {
+      const port = layout.ports[id];
+      if (!port) continue;
+      ports.set(id, {
+        x: port.x * REACTOR_SCALE,
+        y: port.y * REACTOR_SCALE,
+        side: port.side,
       });
     }
     return { width, height, ports };

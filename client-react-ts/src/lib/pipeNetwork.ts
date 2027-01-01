@@ -100,13 +100,17 @@ export function fixedPortRole(
       if (handleId === "inlet") return "in";
       if (handleId === "outlet" || handleId === "retentate") return "out";
     }
-    if (cfg.kind === "storage_tank" || cfg.kind === "uv_reactor") {
+    if (cfg.kind === "storage_tank") {
+      if (handleId === "inlet" || handleId === "jacket_in" || handleId === "dose") return "in";
+      if (handleId === "outlet" || handleId === "jacket_out") return "out";
+    }
+    if (cfg.kind === "uv_reactor") {
       if (handleId === "inlet") return "in";
       if (handleId === "outlet") return "out";
     }
     if (cfg.kind === "clarifier") {
-      if (handleId === "inlet") return "in";
-      if (handleId === "outlet" || handleId === "sludge") return "out";
+      if (handleId === "inlet" || handleId === "jacket_in" || handleId === "dose") return "in";
+      if (handleId === "outlet" || handleId === "sludge" || handleId === "jacket_out") return "out";
     }
   }
   return null;

@@ -26,6 +26,7 @@ export default function ProcessVesselControls({
     cip,
     outlet,
     rake,
+    floc,
     sludge,
     level,
   } = controller;
@@ -40,15 +41,17 @@ export default function ProcessVesselControls({
           <div className="br-pumps">
             <h4 className="br-pumps__title">{t("processVessel.tankOperations")}</h4>
             <div className="br-pumps__grid">
-              <Switch
-                deviceId={device.id}
-                name="open"
-                setVal={outlet.setOpen}
-                val={outlet.open}
-                label={t("processVessel.outletValve")}
-                user={user}
-                disabled={readOnly}
-              />
+              {eq.outflow ? (
+                <Switch
+                  deviceId={device.id}
+                  name="open"
+                  setVal={outlet.setOpen}
+                  val={outlet.open}
+                  label={t("processVessel.outletValve")}
+                  user={user}
+                  disabled={readOnly}
+                />
+              ) : null}
               {eq.cip_spray ? (
                 <Switch
                   deviceId={device.id}
@@ -116,6 +119,17 @@ export default function ProcessVesselControls({
         <div className="br-pumps">
           <h4 className="br-pumps__title">{t("processVessel.separationSection")}</h4>
           <div className="br-pumps__grid">
+            {ceq.effluent_launder ? (
+              <Switch
+                deviceId={device.id}
+                name="open"
+                setVal={outlet.setOpen}
+                val={outlet.open}
+                label={t("processVessel.outletValve")}
+                user={user}
+                disabled={readOnly}
+              />
+            ) : null}
             {ceq.scraper_drive ? (
               <Switch
                 deviceId={device.id}
@@ -159,6 +173,22 @@ export default function ProcessVesselControls({
                   max={12}
                   unit="rpm"
                   disabled={readOnly || !rake.on}
+                />
+              </div>
+            ) : null}
+            {ceq.floc_mixer ? (
+              <div className="br-mixing__card">
+                <Knob
+                  deviceId={device.id}
+                  name="flocRpm"
+                  setVal={floc.setRpm}
+                  val={floc.rpm}
+                  label={t("processVessel.flocSpeed")}
+                  user={user}
+                  min={0}
+                  max={60}
+                  unit="rpm"
+                  disabled={readOnly}
                 />
               </div>
             ) : null}

@@ -28,6 +28,7 @@ import { parsePlantTag } from "../../../lib/plantTags";
 import {
   hasProcessVesselCharts,
   parseProcessVesselConfig,
+  processVesselPortIds,
   toProcessVesselConfigPatch,
 } from "../../../lib/processVesselConfig";
 import { useBlueprint } from "./BlueprintContext";
@@ -52,7 +53,7 @@ function VesselPortHandle({
   connectable,
   title,
 }: {
-  id: "inlet" | "outlet" | "sludge";
+  id: "inlet" | "outlet" | "sludge" | "dose" | "jacket_in" | "jacket_out";
   port: PipePort;
   connectable: boolean;
   title: string;
@@ -141,6 +142,12 @@ export default function ProcessVesselNode({
   const showTools = editing && isPrimary && canAdmin;
   const charts = hasProcessVesselCharts(config);
 
+  const portIds = processVesselPortIds(config);
+  const hasOutlet = portIds.includes("outlet");
+  const hasSludge = portIds.includes("sludge");
+  const hasDose = portIds.includes("dose");
+  const hasJacket = portIds.includes("jacket_in");
+
   const links = useNodeConnections();
   const portLinked = (portId: string) =>
     links.some(
@@ -152,12 +159,21 @@ export default function ProcessVesselNode({
   const inletLinked = portLinked("inlet");
   const outletLinked = portLinked("outlet");
   const sludgeLinked = portLinked("sludge");
-  const hasAnyPipe = inletLinked || outletLinked || sludgeLinked;
+  const doseLinked = portLinked("dose");
+  const jacketInLinked = portLinked("jacket_in");
+  const jacketOutLinked = portLinked("jacket_out");
+  const hasAnyPipe =
+    inletLinked ||
+    outletLinked ||
+    sludgeLinked ||
+    doseLinked ||
+    jacketInLinked ||
+    jacketOutLinked;
 
   const updateNodeInternals = useUpdateNodeInternals();
   useEffect(() => {
     updateNodeInternals(id);
-  }, [id, layout, updateNodeInternals]);
+  }, [id, layout, hasOutlet, hasSludge, hasDose, hasJacket, updateNodeInternals]);
 
   const cycleNozzle = (nozzle: "inlet" | "outlet" | "sludge") => {
     const cur = config.piping[nozzle];
@@ -186,6 +202,7 @@ export default function ProcessVesselNode({
           cipOn={controller?.cip.on ?? false}
           rakeOn={controller?.rake.on ?? true}
           rakeRpm={controller?.rake.rpm ?? 4}
+          flocRpm={controller?.floc.rpm ?? 0}
           sludgeValveOpen={controller?.sludge.valveOpen ?? false}
           sludgeBlanketPct={controller?.sludge.blanketPct ?? 24}
           fluidMotion={controller?.fluidMotion}
@@ -201,19 +218,45 @@ export default function ProcessVesselNode({
             connectable={editing && !inletLinked}
             title={t("controlPanel.inletPortHint")}
           />
-          <VesselPortHandle
-            id="outlet"
-            port={layout.ports.outlet}
-            connectable={editing && !outletLinked}
-            title={t("controlPanel.outletPortHint")}
-          />
-          {config.kind === "clarifier" && layout.ports.sludge ? (
+          {hasOutlet ? (
+            <VesselPortHandle
+              id="outlet"
+              port={layout.ports.outlet}
+              connectable={editing && !outletLinked}
+              title={t("controlPanel.outletPortHint")}
+            />
+          ) : null}
+          {hasSludge && layout.ports.sludge ? (
             <VesselPortHandle
               id="sludge"
               port={layout.ports.sludge}
               connectable={editing && !sludgeLinked}
               title={t("processVessel.sludgePortHint")}
             />
+          ) : null}
+          {hasDose ? (
+            <VesselPortHandle
+              id="dose"
+              port={layout.ports.dose}
+              connectable={editing && !doseLinked}
+              title={t("controlPanel.dosePortHint")}
+            />
+          ) : null}
+          {hasJacket ? (
+            <>
+              <VesselPortHandle
+                id="jacket_in"
+                port={layout.ports.jacket_in}
+                connectable={editing && !jacketInLinked}
+                title={t("controlPanel.jacketInPortHint")}
+              />
+              <VesselPortHandle
+                id="jacket_out"
+                port={layout.ports.jacket_out}
+                connectable={editing && !jacketOutLinked}
+                title={t("controlPanel.jacketOutPortHint")}
+              />
+            </>
           ) : null}
         </div>
       </div>
@@ -267,14 +310,16 @@ export default function ProcessVesselNode({
           >
             {t("processVessel.inletNozzle")}: {config.piping.inlet}
           </button>
-          <button
-            type="button"
-            className="bp-reactor__tool-btn"
-            onClick={() => cycleNozzle("outlet")}
-          >
-            {t("processVessel.outletNozzle")}: {config.piping.outlet}
-          </button>
-          {config.kind === "clarifier" ? (
+          {hasOutlet ? (
+            <button
+              type="button"
+              className="bp-reactor__tool-btn"
+              onClick={() => cycleNozzle("outlet")}
+            >
+              {t("processVessel.outletNozzle")}: {config.piping.outlet}
+            </button>
+          ) : null}
+          {hasSludge ? (
             <button
               type="button"
               className="bp-reactor__tool-btn"

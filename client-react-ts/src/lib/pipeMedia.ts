@@ -329,7 +329,14 @@ export function mediaFromEndpoint(
       ? "permeate"
       : "water";
   }
+  if (kind === "storage_tank") {
+    if (handleId === "dose") return "dose_idle";
+    if (handleId === "jacket_in" || handleId === "jacket_out") return "thermal_idle";
+    return "water";
+  }
   if (kind === "clarifier") {
+    if (handleId === "dose") return "dose_idle";
+    if (handleId === "jacket_in" || handleId === "jacket_out") return "thermal_idle";
     return handleId === "outlet" ? "permeate" : "water";
   }
   if (kind === "sensor") {
