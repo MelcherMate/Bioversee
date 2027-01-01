@@ -50,6 +50,7 @@ export default function ProcessVesselLibraryPreview({
         cipOn={false}
         rakeOn={false}
         rakeRpm={0}
+        flocRpm={0}
         sludgeBlanketPct={26}
         translateX={-(layout.cardWidth * (1 - scale)) / 2}
         translateY={-(layout.cardHeight * (1 - scale)) / 2}

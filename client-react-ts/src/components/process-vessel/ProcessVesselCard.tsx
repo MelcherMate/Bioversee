@@ -3,7 +3,7 @@ import {
   useEffect,
   useId,
   useMemo,
-  useState,
+  useRef,
   type CSSProperties,
 } from "react";
 import type { FluidMotionFactors } from "../../lib/bioreactorGeometry";
@@ -30,8 +30,12 @@ import {
 import { APPLE_DEPTH_COLORS } from "../pressure-vessel/apple-depth-style";
 import { VESSEL_MAX_FILL_UNITS } from "../pressure-vessel/constants";
 import { PIPE_METAL } from "../pressure-vessel/pipe-style";
+import type { DrainVisualState } from "../pressure-vessel/useDrainAnimation";
+import type { InletFillVisualState } from "../pressure-vessel/useInletFillAnimation";
 import { useSpringFillUnits } from "../pressure-vessel/useSpringFillUnits";
 import { VesselWaterBody } from "../pressure-vessel/VesselWaterBody";
+import { WAVE_SURFACE_Y, WAVE_VIEW_HEIGHT } from "../pressure-vessel/wave-path";
+import { WaterSurfaceWave } from "../pressure-vessel/WaterSurfaceWave";
 import {
   layoutProcessVessel,
   PV_DOSE_FERRULE_END,
@@ -44,6 +48,10 @@ import "./ProcessVessel.css";
 export type ProcessVesselCardProps = {
   config: ProcessVesselConfig;
   fillUnits?: number;
+  /** Water running in through the inlet pipe (a reactor's Fill animation). */
+  inletFill?: InletFillVisualState;
+  /** Water leaving through the bottom pipe (a reactor's Drain animation). */
+  drainAnim?: DrainVisualState;
   rotorVal?: number;
   cipOn?: boolean;
   rakeRpm?: number;
@@ -380,9 +388,278 @@ function VesselJacketOverlay({
   );
 }
 
+/**
+ * The falling fill column between the inlet tip and the water surface, in card
+ * coordinates. Same rules as a reactor's: it only spans the air gap, and its tail
+ * leaves the tip once the inlet pipe has run empty.
+ */
+function fillStreamBox(
+  inletFill: InletFillVisualState | undefined,
+  pipeLen: number,
+  tipY: number,
+  surfaceY: number
+): { top: number; height: number } | null {
+  if (!inletFill || inletFill.head <= inletFill.tail) return null;
+  const fallTail = Math.max(pipeLen, inletFill.tail);
+  const top = tipY + (fallTail - pipeLen);
+  const leadingFall = inletFill.head - fallTail;
+  const airGap = surfaceY - top;
+  const height = inletFill.connectedToSurface
+    ? Math.max(0, airGap)
+    : Math.min(leadingFall, Math.max(0, airGap));
+  if (inletFill.head > pipeLen && height >= 2 && airGap > 1) return { top, height };
+  return null;
+}
+
+const TAU = Math.PI * 2;
+const RAKE_BLADE_FRACS = [-0.82, -0.52, -0.24, 0.24, 0.52, 0.82];
+
+/** Seen side-on, an arm turning about the shaft reaches its length times |cos| of its angle. */
+function rakeSpanAt(angle: number, reach: number) {
+  return reach * Math.max(0.28, Math.abs(Math.cos(angle)));
+}
+
+function flocSpanAt(angle: number, reach: number) {
+  return reach * Math.max(0.35, Math.abs(Math.sin(angle)));
+}
+
+function rakeTrussPath(cx: number, span: number, splitY: number, inBotY: number) {
+  return `M ${(cx - span).toFixed(1)} ${splitY + 10} L ${cx} ${inBotY - 14} L ${(
+    cx + span
+  ).toFixed(1)} ${splitY + 10}`;
+}
+
+/**
+ * Surface skimmer, centre shaft with the scraper rake, and the feedwell with its
+ * floc paddles. Their angles live in refs and a frame loop moves the parts
+ * directly, so the card does not re-render every frame while they turn.
+ */
+function ClarifierMechanism({
+  cx,
+  innerTop,
+  innerTotalH,
+  splitY,
+  inBotY,
+  weirY,
+  rakeReach,
+  feedwellWidth,
+  skimmer,
+  scraper,
+  flocMixer,
+  rakeSpeed,
+  flocSpeed,
+}: {
+  cx: number;
+  innerTop: number;
+  innerTotalH: number;
+  splitY: number;
+  inBotY: number;
+  weirY: number;
+  /** Half length of the rake and skimmer arms. */
+  rakeReach: number;
+  feedwellWidth: number;
+  skimmer: boolean;
+  scraper: boolean;
+  flocMixer: boolean;
+  /** Turning speeds in rad/s; 0 holds the part still. */
+  rakeSpeed: number;
+  flocSpeed: number;
+}) {
+  const rakeAngleRef = useRef(0.35);
+  const flocAngleRef = useRef(0.77);
+  const skimLineRef = useRef<SVGLineElement>(null);
+  const skimBoxRef = useRef<SVGRectElement>(null);
+  const trussRef = useRef<SVGPathElement>(null);
+  const tieRef = useRef<SVGLineElement>(null);
+  const bladeRefs = useRef<(SVGRectElement | null)[]>([]);
+  const flocBarRefs = useRef<(SVGLineElement | null)[]>([]);
+  const flocBladeRefs = useRef<(SVGRectElement | null)[]>([]);
+  const flocReach = feedwellWidth / 2 - 14;
+  const geomRef = useRef({ cx, splitY, inBotY, rakeReach, flocReach });
+  geomRef.current = { cx, splitY, inBotY, rakeReach, flocReach };
+
+  useEffect(() => {
+    if (rakeSpeed <= 0 && flocSpeed <= 0) return;
+    let raf = 0;
+    let last = performance.now();
+    const step = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      const g = geomRef.current;
+      if (rakeSpeed > 0) {
+        rakeAngleRef.current = (rakeAngleRef.current + dt * rakeSpeed) % TAU;
+        const span = rakeSpanAt(rakeAngleRef.current, g.rakeReach);
+        const skim = skimLineRef.current;
+        if (skim) {
+          skim.setAttribute("x1", (g.cx - span).toFixed(1));
+          skim.setAttribute("x2", (g.cx + span).toFixed(1));
+        }
+        skimBoxRef.current?.setAttribute("x", (g.cx + span - 12).toFixed(1));
+        trussRef.current?.setAttribute("d", rakeTrussPath(g.cx, span, g.splitY, g.inBotY));
+        const tie = tieRef.current;
+        if (tie) {
+          tie.setAttribute("x1", (g.cx - span * 0.62).toFixed(1));
+          tie.setAttribute("x2", (g.cx + span * 0.62).toFixed(1));
+        }
+        RAKE_BLADE_FRACS.forEach((frac, i) => {
+          bladeRefs.current[i]?.setAttribute("x", (g.cx + span * frac - 5).toFixed(1));
+        });
+      }
+      if (flocSpeed > 0) {
+        flocAngleRef.current = (flocAngleRef.current + dt * flocSpeed) % TAU;
+        const span = flocSpanAt(flocAngleRef.current, g.flocReach);
+        flocBarRefs.current.forEach((bar) => {
+          bar?.setAttribute("x1", (g.cx - span).toFixed(1));
+          bar?.setAttribute("x2", (g.cx + span).toFixed(1));
+        });
+        flocBladeRefs.current[0]?.setAttribute("x", (g.cx - span - 4).toFixed(1));
+        flocBladeRefs.current[1]?.setAttribute("x", (g.cx + span - 4).toFixed(1));
+      }
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [rakeSpeed, flocSpeed]);
+
+  // A re-render draws the parts where the loop has them now, so nothing jumps.
+  const rakeSpan = rakeSpanAt(rakeAngleRef.current, rakeReach);
+  const flocSpan = flocSpanAt(flocAngleRef.current, flocReach);
+
+  return (
+    <>
+      {/* Rotating Surface Scum Skimmer Arm */}
+      {skimmer ? (
+        <g data-equip-key="surface_skimmer">
+          <line
+            ref={skimLineRef}
+            x1={(cx - rakeSpan).toFixed(1)}
+            y1={weirY + 13}
+            x2={(cx + rakeSpan).toFixed(1)}
+            y2={weirY + 13}
+            stroke="#f8fafc"
+            strokeWidth={3.2}
+          />
+          <rect
+            ref={skimBoxRef}
+            x={(cx + rakeSpan - 12).toFixed(1)}
+            y={weirY + 6}
+            width={15}
+            height={11}
+            rx={2}
+            fill="#f59e0b"
+            stroke="#78350f"
+            strokeWidth={1.3}
+          />
+        </g>
+      ) : null}
+
+      {/* Central Torque Shaft & Conical Truss Scraper Rake */}
+      {scraper ? (
+        <g data-equip-key="scraper_drive">
+          <rect
+            x={cx - 5}
+            y={innerTop}
+            width={10}
+            height={innerTotalH - 14}
+            fill="#cbd5e1"
+            stroke="#334155"
+            strokeWidth={1.6}
+          />
+          <path
+            ref={trussRef}
+            d={rakeTrussPath(cx, rakeSpan, splitY, inBotY)}
+            fill="none"
+            stroke="#94a3b8"
+            strokeWidth={3.8}
+          />
+          <line
+            ref={tieRef}
+            x1={(cx - rakeSpan * 0.62).toFixed(1)}
+            y1={splitY + 68}
+            x2={(cx + rakeSpan * 0.62).toFixed(1)}
+            y2={splitY + 68}
+            stroke="#cbd5e1"
+            strokeWidth={2.4}
+          />
+          {RAKE_BLADE_FRACS.map((frac, i) => {
+            const by =
+              splitY + 10 + Math.round((1 - Math.abs(frac)) * (inBotY - splitY - 24));
+            return (
+              <rect
+                key={frac}
+                ref={(el) => {
+                  bladeRefs.current[i] = el;
+                }}
+                x={(cx + rakeSpan * frac - 5).toFixed(1)}
+                y={by - 2}
+                width={10}
+                height={9}
+                rx={1.5}
+                fill="#475569"
+                stroke="#1e293b"
+                strokeWidth={1.1}
+              />
+            );
+          })}
+        </g>
+      ) : null}
+
+      {/* Central Stilling Feedwell & Optional Slow-Paddle Flocculation Impeller */}
+      <g>
+        <rect
+          x={cx - Math.round(feedwellWidth / 2)}
+          y={innerTop}
+          width={feedwellWidth}
+          height={flocMixer ? 138 : 114}
+          rx={5}
+          fill="rgba(148, 163, 184, 0.82)"
+          stroke="#475569"
+          strokeWidth={2}
+        />
+        {flocMixer ? (
+          <g data-equip-key="floc_mixer">
+            {[56, 96].map((dy, i) => (
+              <line
+                key={dy}
+                ref={(el) => {
+                  flocBarRefs.current[i] = el;
+                }}
+                x1={(cx - flocSpan).toFixed(1)}
+                y1={innerTop + dy}
+                x2={(cx + flocSpan).toFixed(1)}
+                y2={innerTop + dy}
+                stroke="#1e293b"
+                strokeWidth={3}
+              />
+            ))}
+            {[-1, 1].map((side, i) => (
+              <rect
+                key={side}
+                ref={(el) => {
+                  flocBladeRefs.current[i] = el;
+                }}
+                x={(cx + side * flocSpan - 4).toFixed(1)}
+                y={innerTop + 42}
+                width={8}
+                height={66}
+                rx={2}
+                fill="#0ea5e9"
+                stroke="#0f172a"
+                strokeWidth={1.3}
+              />
+            ))}
+          </g>
+        ) : null}
+      </g>
+    </>
+  );
+}
+
 function ProcessVesselCardInner({
   config,
   fillUnits = Math.round(VESSEL_MAX_FILL_UNITS * 0.72),
+  inletFill,
+  drainAnim,
   rotorVal = 0,
   cipOn = false,
   rakeRpm = 4,
@@ -403,31 +680,42 @@ function ProcessVesselCardInner({
 }: ProcessVesselCardProps) {
   const uid = useId().replace(/:/g, "");
   const layout = useMemo(() => layoutProcessVessel(config), [config]);
-  const { displayFillUnits, fillVelocity } = useSpringFillUnits(fillUnits, {
+  // Level rules of a reactor: it holds while Drain's valve closes, and the drawing
+  // follows a running fill / drain exactly instead of springing after it.
+  const levelFillUnits =
+    drainAnim?.isLevelFrozen && drainAnim.frozenFillUnits != null
+      ? drainAnim.frozenFillUnits
+      : fillUnits;
+  const levelFollowExact = Boolean(
+    inletFill?.isAnimating || (drainAnim?.isAnimating && !drainAnim.isLevelFrozen)
+  );
+  const { displayFillUnits, fillVelocity } = useSpringFillUnits(levelFillUnits, {
     stiffness: 118,
     damping: 0.7,
+    followExact: levelFollowExact,
   });
   const fill01 = Math.min(1, Math.max(0, displayFillUnits / VESSEL_MAX_FILL_UNITS));
 
-  const [rakePhase, setRakePhase] = useState(0.35);
-  useEffect(() => {
-    if (
-      config.kind !== "clarifier" ||
-      ((!rakeOn || rakeRpm <= 0) && flocRpm <= 0)
-    ) {
-      return;
-    }
-    let raf = 0;
-    let last = performance.now();
-    const step = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
-      last = now;
-      setRakePhase((p) => (p + dt * (Math.max(1, rakeRpm) / 5) * 1.35) % (Math.PI * 2));
-      raf = requestAnimationFrame(step);
-    };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-  }, [config.kind, rakeOn, rakeRpm, flocRpm]);
+  // Water in the inlet pipe and the bottom pipe, as a reactor's FillInletPipe / BottomOutflow.
+  const inletPipeLen = layout.fillInlet.pipePathLength;
+  const inletWater =
+    inletFill && inletFill.head > inletFill.tail
+      ? {
+          tail: Math.min(inletFill.tail, inletPipeLen),
+          head: Math.min(inletFill.head, inletPipeLen),
+        }
+      : { tail: 0, head: 0 };
+  const drainRise =
+    Math.min(1, Math.max(0, levelFillUnits / VESSEL_MAX_FILL_UNITS)) *
+    layout.outflow.columnHeight;
+  const drainWater =
+    drainAnim && drainAnim.head > drainAnim.tail
+      ? {
+          tail: Math.max(drainRise, drainAnim.tail) - drainRise,
+          head: drainAnim.head - drainRise,
+        }
+      : { tail: 0, head: 0 };
+  const streamW = waterWidthForOd(layout.fillInlet.pipeOd);
 
   const { chamber, inner } = layout;
   const cx = chamber.left + chamber.width / 2;
@@ -458,6 +746,12 @@ function ProcessVesselCardInner({
     const sightH = sightBottom - sightTop;
     const sightFillH = Math.round(sightH * fill01);
     const sightX = chamber.left + chamber.width + (eq.thermal_jacket ? 36 : 18);
+    const tankStream = fillStreamBox(
+      inletFill,
+      inletPipeLen,
+      layout.fillInlet.tipY,
+      inner.top + inner.height * (1 - fill01)
+    );
 
     return (
       <div
@@ -475,53 +769,6 @@ function ProcessVesselCardInner({
           height={layout.cardHeight}
           style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 1 }}
         >
-          <defs>
-            <linearGradient id={`st-leg-${uid}`} x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0" stopColor="#64748b" />
-              <stop offset="0.45" stopColor="#cbd5e1" />
-              <stop offset="1" stopColor="#475569" />
-            </linearGradient>
-          </defs>
-          <rect
-            x={chamber.left + 34}
-            y={chamber.top + chamber.height - 28}
-            width={24}
-            height={88}
-            rx={4}
-            fill={`url(#st-leg-${uid})`}
-            stroke={PIPE_METAL.stroke}
-            strokeWidth={2}
-          />
-          <rect
-            x={chamber.left + 22}
-            y={chamber.top + chamber.height + 54}
-            width={48}
-            height={11}
-            rx={3}
-            fill={PIPE_METAL.flange}
-            stroke={PIPE_METAL.stroke}
-            strokeWidth={2}
-          />
-          <rect
-            x={chamber.left + chamber.width - 58}
-            y={chamber.top + chamber.height - 28}
-            width={24}
-            height={88}
-            rx={4}
-            fill={`url(#st-leg-${uid})`}
-            stroke={PIPE_METAL.stroke}
-            strokeWidth={2}
-          />
-          <rect
-            x={chamber.left + chamber.width - 70}
-            y={chamber.top + chamber.height + 54}
-            width={48}
-            height={11}
-            rx={3}
-            fill={PIPE_METAL.flange}
-            stroke={PIPE_METAL.stroke}
-            strokeWidth={2}
-          />
           {eq.thermal_jacket ? (
             <VesselJacketOverlay
               vessel={layout.vessel}
@@ -555,10 +802,22 @@ function ProcessVesselCardInner({
             zIndex: 3,
           }}
         >
+          {tankStream ? (
+            <div
+              className="br-fill-stream"
+              style={{
+                left: layout.fillInlet.centerX - inner.left - streamW / 2,
+                top: tankStream.top - inner.top,
+                width: streamW,
+                height: tankStream.height,
+              }}
+              aria-hidden
+            />
+          ) : null}
           <VesselWaterBody
             fillUnits={displayFillUnits}
-            fillVelocity={fillVelocity}
-            showSurface={displayFillUnits > 1}
+            fillVelocity={fillVelocity + rotorNorm * 20}
+            showSurface={displayFillUnits > 1 && fill01 < 0.98}
             waveDamping={fluidMotion?.waveDamping ?? 1}
             waveSpeed={fluidMotion?.waveSpeed ?? 1}
             bubbleCount={0}
@@ -634,7 +893,9 @@ function ProcessVesselCardInner({
           run={layout.fillInlet}
           className="br-fill-inlet"
           waterColor={APPLE_DEPTH_COLORS.cyan}
-          waterWidth={waterWidthForOd(layout.fillInlet.pipeOd)}
+          waterWidth={streamW}
+          waterTail={inletWater.tail}
+          waterHead={inletWater.head}
         />
         {eq.outflow ? (
           <VesselWaterPipe
@@ -643,6 +904,8 @@ function ProcessVesselCardInner({
             equipKey="outflow"
             waterColor={APPLE_DEPTH_COLORS.blue}
             waterWidth={waterWidthForOd(layout.outflow.pipeOd)}
+            waterTail={drainWater.tail}
+            waterHead={drainWater.head}
           />
         ) : null}
 
@@ -742,21 +1005,20 @@ function ProcessVesselCardInner({
   const innerPoly = `M ${leftX + inPad} ${chamber.top + inPad} H ${rightX - inPad} V ${inSplitY} L ${cx + inApexHalf} ${inBotY} H ${cx - inApexHalf} L ${leftX + inPad} ${inSplitY} Z`;
 
   const innerTotalH = inBotY - (chamber.top + inPad);
-  const waterSurfaceY =
-    fillUnits <= 0
-      ? inBotY
-      : inBotY - Math.round(innerTotalH * Math.max(0.08, fill01));
+  const hasWater = displayFillUnits > 0.5;
+  const waterSurfaceY = inBotY - innerTotalH * fill01;
   const weirY = chamber.top + 56;
   const isOverflowing =
-    fillUnits > 0 && waterSurfaceY <= weirY + 12 && config.open !== false && ceq.effluent_launder;
+    hasWater && waterSurfaceY <= weirY + 12 && config.open !== false && ceq.effluent_launder;
+  const clarifierStream = fillStreamBox(
+    inletFill,
+    inletPipeLen,
+    layout.fillInlet.tipY,
+    waterSurfaceY
+  );
   const blanketFrac = Math.min(0.68, Math.max(0.05, sludgeBlanketPct / 100));
   const blanketTopY = inBotY - Math.round(innerTotalH * blanketFrac);
 
-  const rakeSweep = Math.cos(rakePhase);
-  const rakeSpan = Math.round((chamber.width / 2 - 42) * Math.max(0.28, Math.abs(rakeSweep)));
-  const flocPaddleSpan = Math.round(
-    (layout.feedwellWidth / 2 - 14) * Math.max(0.35, Math.abs(Math.sin(rakePhase * 2.2)))
-  );
   const coagColor =
     CLARIFIER_COAGULANT_OPTIONS.find((c) => c.id === config.coagulant_mode)?.color ??
     "#d97706";
@@ -775,8 +1037,10 @@ function ProcessVesselCardInner({
       <VesselWaterPipe
         run={layout.fillInlet}
         className="br-fill-inlet"
-        waterColor={APPLE_DEPTH_COLORS.blue}
-        waterWidth={waterWidthForOd(layout.fillInlet.pipeOd)}
+        waterColor={APPLE_DEPTH_COLORS.cyan}
+        waterWidth={streamW}
+        waterTail={inletWater.tail}
+        waterHead={inletWater.head}
       />
       {ceq.effluent_launder && layout.effluentLaunder ? (
         <VesselWaterPipe
@@ -794,6 +1058,8 @@ function ProcessVesselCardInner({
           equipKey="sludge_blowdown"
           waterColor="#78716c"
           waterWidth={waterWidthForOd(layout.outflow.pipeOd)}
+          waterTail={drainWater.tail}
+          waterHead={drainWater.head}
         />
       ) : null}
 
@@ -823,6 +1089,15 @@ function ProcessVesselCardInner({
           <clipPath id={`cl-clip-${uid}`}>
             <path d={innerPoly} />
           </clipPath>
+          {/* Below the water surface: floc only settles in water. */}
+          <clipPath id={`cl-wet-${uid}`}>
+            <rect
+              x={leftX}
+              y={waterSurfaceY}
+              width={chamber.width}
+              height={Math.max(0, inBotY - waterSurfaceY)}
+            />
+          </clipPath>
         </defs>
 
         {ceq.thermal_jacket ? (
@@ -833,28 +1108,21 @@ function ProcessVesselCardInner({
           />
         ) : null}
 
-        {/* Structural steel A-frame trestle legs */}
-        <g stroke={PIPE_METAL.stroke} strokeWidth={2} pointerEvents="none">
-          <path
-            d={`M ${leftX + 26} ${splitY - 4} L ${leftX + 10} ${botY + 34} H ${leftX + 36} L ${leftX + 52} ${splitY + 18} Z`}
-            fill="#94a3b8"
-          />
-          <path
-            d={`M ${rightX - 26} ${splitY - 4} L ${rightX - 10} ${botY + 34} H ${rightX - 36} L ${rightX - 52} ${splitY + 18} Z`}
-            fill="#94a3b8"
-          />
-          <rect x={leftX - 2} y={botY + 30} width={52} height={11} rx={3} fill={PIPE_METAL.flange} />
-          <rect x={rightX - 50} y={botY + 30} width={52} height={11} rx={3} fill={PIPE_METAL.flange} />
-          <line x1={leftX + 32} y1={botY - 36} x2={cx - apexHalf - 6} y2={botY - 36} stroke="#64748b" strokeWidth={5} />
-          <line x1={cx + apexHalf + 6} y1={botY - 36} x2={rightX - 32} y2={botY - 36} stroke="#64748b" strokeWidth={5} />
-        </g>
-
         {/* Outer shell & cutaway cavity */}
         <path d={outerPoly} fill={`url(#cl-shell-${uid})`} stroke="#7b8391" strokeWidth={2.4} pointerEvents="none" />
         <path d={innerPoly} fill="#dfe6f0" stroke="#8a93a2" strokeWidth={1.6} pointerEvents="none" />
 
         <g clipPath={`url(#cl-clip-${uid})`}>
-          {fillUnits > 0 ? (
+          {clarifierStream ? (
+            <rect
+              x={layout.fillInlet.centerX - streamW / 2}
+              y={clarifierStream.top}
+              width={streamW}
+              height={clarifierStream.height}
+              fill={APPLE_DEPTH_COLORS.cyan}
+            />
+          ) : null}
+          {hasWater ? (
             <>
               <rect
                 x={leftX}
@@ -863,7 +1131,17 @@ function ProcessVesselCardInner({
                 height={Math.max(0, inBotY - waterSurfaceY)}
                 fill={`url(#cl-water-${uid})`}
               />
-              <line x1={leftX} y1={waterSurfaceY} x2={rightX} y2={waterSurfaceY} stroke="#a5f3fc" strokeWidth={3} />
+              {fill01 < 0.98 ? (
+                <WaterSurfaceWave
+                  x={leftX - 12}
+                  y={waterSurfaceY - WAVE_SURFACE_Y}
+                  width={chamber.width + 24}
+                  height={WAVE_VIEW_HEIGHT}
+                  fillVelocity={fillVelocity}
+                  waveDamping={fluidMotion?.waveDamping ?? 1}
+                  waveSpeed={fluidMotion?.waveSpeed ?? 1}
+                />
+              ) : null}
               {blanketTopY < inBotY ? (
                 <g>
                   <rect
@@ -917,8 +1195,9 @@ function ProcessVesselCardInner({
           ) : null}
 
           {/* Settling floc particles (tinted by selected coagulant chemistry) */}
-          {fill01 > 0.35
-            ? FLOC_SEEDS.map((f, idx) => (
+          {fill01 > 0.35 ? (
+            <g clipPath={`url(#cl-wet-${uid})`}>
+              {FLOC_SEEDS.map((f, idx) => (
                 <circle
                   key={idx}
                   className="pv-floc"
@@ -929,8 +1208,9 @@ function ProcessVesselCardInner({
                   opacity={0.78}
                   style={{ animationDelay: f.delay }}
                 />
-              ))
-            : null}
+              ))}
+            </g>
+          ) : null}
 
           {/* Modular Overflow Weir & Launder Styles */}
           {ceq.effluent_launder ? (
@@ -996,132 +1276,21 @@ function ProcessVesselCardInner({
             </g>
           ) : null}
 
-          {/* Rotating Surface Scum Skimmer Arm */}
-          {ceq.surface_skimmer ? (
-            <g data-equip-key="surface_skimmer">
-              <line
-                x1={cx - rakeSpan}
-                y1={weirY + 13}
-                x2={cx + rakeSpan}
-                y2={weirY + 13}
-                stroke="#f8fafc"
-                strokeWidth={3.2}
-              />
-              <rect
-                x={cx + rakeSpan - 12}
-                y={weirY + 6}
-                width={15}
-                height={11}
-                rx={2}
-                fill="#f59e0b"
-                stroke="#78350f"
-                strokeWidth={1.3}
-              />
-            </g>
-          ) : null}
-
-          {/* Central Torque Shaft & Conical Truss Scraper Rake */}
-          {ceq.scraper_drive ? (
-            <g data-equip-key="scraper_drive">
-              <rect
-                x={cx - 5}
-                y={chamber.top + inPad}
-                width={10}
-                height={innerTotalH - 14}
-                fill="#cbd5e1"
-                stroke="#334155"
-                strokeWidth={1.6}
-              />
-              <path
-                d={`M ${cx - rakeSpan} ${splitY + 10} L ${cx} ${inBotY - 14} L ${
-                  cx + rakeSpan
-                } ${splitY + 10}`}
-                fill="none"
-                stroke="#94a3b8"
-                strokeWidth={3.8}
-              />
-              <line
-                x1={cx - Math.round(rakeSpan * 0.62)}
-                y1={splitY + 68}
-                x2={cx + Math.round(rakeSpan * 0.62)}
-                y2={splitY + 68}
-                stroke="#cbd5e1"
-                strokeWidth={2.4}
-              />
-              {[-0.82, -0.52, -0.24, 0.24, 0.52, 0.82].map((frac) => {
-                const bx = cx + Math.round(rakeSpan * frac);
-                const by =
-                  splitY + 10 + Math.round((1 - Math.abs(frac)) * (inBotY - splitY - 24));
-                return (
-                  <rect
-                    key={frac}
-                    x={bx - 5}
-                    y={by - 2}
-                    width={10}
-                    height={9}
-                    rx={1.5}
-                    fill="#475569"
-                    stroke="#1e293b"
-                    strokeWidth={1.1}
-                  />
-                );
-              })}
-            </g>
-          ) : null}
-
-          {/* Central Stilling Feedwell & Optional Slow-Paddle Flocculation Impeller */}
-          <g>
-            <rect
-              x={cx - Math.round(layout.feedwellWidth / 2)}
-              y={chamber.top + inPad}
-              width={layout.feedwellWidth}
-              height={ceq.floc_mixer ? 138 : 114}
-              rx={5}
-              fill="rgba(148, 163, 184, 0.82)"
-              stroke="#475569"
-              strokeWidth={2}
-            />
-            {ceq.floc_mixer ? (
-              <g data-equip-key="floc_mixer">
-                <line
-                  x1={cx - flocPaddleSpan}
-                  y1={chamber.top + inPad + 56}
-                  x2={cx + flocPaddleSpan}
-                  y2={chamber.top + inPad + 56}
-                  stroke="#1e293b"
-                  strokeWidth={3}
-                />
-                <line
-                  x1={cx - flocPaddleSpan}
-                  y1={chamber.top + inPad + 96}
-                  x2={cx + flocPaddleSpan}
-                  y2={chamber.top + inPad + 96}
-                  stroke="#1e293b"
-                  strokeWidth={3}
-                />
-                <rect
-                  x={cx - flocPaddleSpan - 4}
-                  y={chamber.top + inPad + 42}
-                  width={8}
-                  height={66}
-                  rx={2}
-                  fill="#0ea5e9"
-                  stroke="#0f172a"
-                  strokeWidth={1.3}
-                />
-                <rect
-                  x={cx + flocPaddleSpan - 4}
-                  y={chamber.top + inPad + 42}
-                  width={8}
-                  height={66}
-                  rx={2}
-                  fill="#0ea5e9"
-                  stroke="#0f172a"
-                  strokeWidth={1.3}
-                />
-              </g>
-            ) : null}
-          </g>
+          <ClarifierMechanism
+            cx={cx}
+            innerTop={chamber.top + inPad}
+            innerTotalH={innerTotalH}
+            splitY={splitY}
+            inBotY={inBotY}
+            weirY={weirY}
+            rakeReach={chamber.width / 2 - 42}
+            feedwellWidth={layout.feedwellWidth}
+            skimmer={ceq.surface_skimmer}
+            scraper={ceq.scraper_drive}
+            flocMixer={ceq.floc_mixer}
+            rakeSpeed={rakeOn && rakeRpm > 0 ? (Math.max(1, rakeRpm) / 5) * 1.35 : 0}
+            flocSpeed={ceq.floc_mixer && flocRpm > 0 ? (flocRpm * TAU) / 60 : 0}
+          />
         </g>
 
         {/* Top Structural Steel Walkway Bridge, Gearmotor & Configurable N1..N8 Bridge Nozzles */}

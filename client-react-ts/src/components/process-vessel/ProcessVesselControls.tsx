@@ -97,11 +97,17 @@ export default function ProcessVesselControls({
         >
           <WaterLevelMeter
             fillUnits={level.fillUnits}
+            getLiveFillUnits={level.getLiveFillUnits}
             capacityLiters={level.capacityL}
+            busy={level.busy}
             transferAmountText={level.transferAmountText}
             onTransferAmountChange={level.setTransferAmountText}
             onFill={level.fill}
             onDrain={level.drain}
+            fillDisabled={level.fillDisabled}
+            drainDisabled={level.drainDisabled}
+            fillActive={level.fillActive}
+            drainActive={level.drainActive}
             readOnly={readOnly}
           />
         </section>
@@ -216,11 +222,17 @@ export default function ProcessVesselControls({
       >
         <WaterLevelMeter
           fillUnits={level.fillUnits}
+          getLiveFillUnits={level.getLiveFillUnits}
           capacityLiters={level.capacityL}
+          busy={level.busy}
           transferAmountText={level.transferAmountText}
           onTransferAmountChange={level.setTransferAmountText}
           onFill={level.fill}
           onDrain={level.drain}
+          fillDisabled={level.fillDisabled}
+          drainDisabled={level.drainDisabled}
+          fillActive={level.fillActive}
+          drainActive={level.drainActive}
           readOnly={readOnly}
         />
       </section>

@@ -782,6 +782,8 @@ function BlueprintInner({
   );
   const [tagDevice, setTagDevice] = useState<AccessibleDevice | null>(null);
   const [pendingTagId, setPendingTagId] = useState<string | null>(null);
+  /** A tank or clarifier just placed: its settings open (tag, type, modules, nozzles), like a reactor's setup. */
+  const [pendingSettingsId, setPendingSettingsId] = useState<string | null>(null);
   const [reactorJacketModes, setReactorJacketModes] = useState(
     () => new Map<string, JacketMode>(),
   );
@@ -1057,6 +1059,7 @@ function BlueprintInner({
       setSettingsDevice(null);
       setTagDevice(null);
       setPendingTagId(null);
+      setPendingSettingsId(null);
     }
   }, [editing]);
 
@@ -1067,6 +1070,13 @@ function BlueprintInner({
     setTagDevice(dev);
     setPendingTagId(null);
   }, [pendingTagId, nodes]);
+  useEffect(() => {
+    if (!pendingSettingsId) return;
+    const dev = nodes.find((n) => n.id === pendingSettingsId)?.data.device;
+    if (!dev) return;
+    setSettingsDevice(dev);
+    setPendingSettingsId(null);
+  }, [pendingSettingsId, nodes]);
 
   const computeSensorSnap = useCallback(
     (flowX: number, flowY: number, excludeNodeId?: string) =>
@@ -1402,7 +1412,7 @@ function BlueprintInner({
             await updateMyDeviceConfig(deviceId, configPatch);
             await upsertPlantLayout({ plantId, deviceId, x, y });
             notifyDevicesChanged();
-            setPendingTagId(deviceId);
+            setPendingSettingsId(deviceId);
             historyRecordRef.current({
               label: name,
               undo: async () => {

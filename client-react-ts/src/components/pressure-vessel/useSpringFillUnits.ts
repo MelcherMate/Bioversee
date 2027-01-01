@@ -82,8 +82,16 @@ export function useSpringFillUnits(
       const velocity = Math.abs(signedRate);
 
       setDisplayValue(next);
-      setFillVelocity((current) => current * 0.85 + velocity * 0.15);
-      setFlowRate((current) => current * 0.8 + signedRate * 0.2);
+      // Settle on an exact 0: the decay alone takes over a minute to reach it,
+      // and every step on the way re-renders the card that uses this hook.
+      setFillVelocity((current) => {
+        const v = current * 0.85 + velocity * 0.15;
+        return v < 0.001 ? 0 : v;
+      });
+      setFlowRate((current) => {
+        const r = current * 0.8 + signedRate * 0.2;
+        return Math.abs(r) < 0.001 ? 0 : r;
+      });
 
       frame = requestAnimationFrame(tick);
     };

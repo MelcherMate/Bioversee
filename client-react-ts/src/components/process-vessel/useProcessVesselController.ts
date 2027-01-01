@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   getLatestSensorReading,
   getLatestSliderState,
@@ -21,6 +21,15 @@ import {
   storedPercentToFillUnits,
   VESSEL_MAX_FILL_UNITS,
 } from "../pressure-vessel/constants";
+import {
+  useDrainAnimation,
+  type DrainVisualState,
+} from "../pressure-vessel/useDrainAnimation";
+import {
+  useInletFillAnimation,
+  type InletFillVisualState,
+} from "../pressure-vessel/useInletFillAnimation";
+import { layoutProcessVessel } from "./processVesselLayout";
 
 const WATER_LEVEL_KEY = "water_level";
 const ROTOR_KEY = "rotor";
@@ -71,6 +80,17 @@ export type ProcessVesselController = {
   };
   level: {
     fillUnits: number;
+    /** Water running in through the inlet pipe (same animation as a reactor's Fill). */
+    inletFill: InletFillVisualState;
+    /** Water running out through the bottom pipe (same as a reactor's Drain). */
+    drainAnim: DrainVisualState;
+    busy: boolean;
+    /** Level straight from the running fill / drain loop (for the meter). */
+    getLiveFillUnits: () => number;
+    fillDisabled: boolean;
+    drainDisabled: boolean;
+    fillActive: boolean;
+    drainActive: boolean;
     capacityL: number;
     transferAmountText: string;
     setTransferAmountText: (v: string) => void;
@@ -97,6 +117,14 @@ export function useProcessVesselController(
     Math.round(VESSEL_MAX_FILL_UNITS * (config.kind === "clarifier" ? 0.88 : 0.72))
   );
   const [transferAmountText, setTransferAmountText] = useState("100");
+  /** True while a fill or drain owns the level (a DB echo must not reset it). */
+  const busyRef = useRef(false);
+  /** Our own level writes echo back through realtime; ignore them until then. */
+  const suppressLevelUntilRef = useRef(0);
+  /** The first stored level after mount is taken as it is; later changes animate. */
+  const levelHydratedRef = useRef(false);
+  /** Set by the level logic below; the DB pull hands every stored level to it. */
+  const applyStoredLevelRef = useRef<(percent: number) => void>(() => {});
   const [rotorVal, setRotorVal] = useState(0);
   const [cipOn, setCipOn] = useState(false);
   const [outletOpen, setOutletOpen] = useState(config.open !== false);
@@ -118,9 +146,10 @@ export function useProcessVesselController(
   useEffect(() => {
     if (!device) return;
     let active = true;
+    levelHydratedRef.current = false;
     const pull = () => {
       void getLatestSliderState(device.id, WATER_LEVEL_KEY).then((v) => {
-        if (active && v != null) setFillUnits(storedPercentToFillUnits(v, capacityL));
+        if (active && v != null) applyStoredLevelRef.current(v);
       });
       void getLatestSliderState(device.id, ROTOR_KEY).then((v) => {
         if (active && v != null) setRotorVal(v);
@@ -168,34 +197,134 @@ export function useProcessVesselController(
 
   const readOnly = !device || !canOperateDevice(device.role);
 
+  // Fill and Drain work like a reactor's: the water runs through the inlet pipe,
+  // falls to the surface and the level rises (or leaves through the bottom pipe),
+  // until the amount asked for has moved. The level is saved when it is done.
+  const flowGeom = useMemo(() => {
+    const layout = layoutProcessVessel(config);
+    return {
+      inlet: {
+        pipePathLength: layout.fillInlet.pipePathLength,
+        columnHeight: layout.fillInlet.columnHeight,
+      },
+      drain: {
+        pipePathLength: layout.outflow.pipePathLength,
+        columnHeight: layout.outflow.columnHeight,
+      },
+    };
+  }, [config]);
+  const [isFillHeld, setIsFillHeld] = useState(false);
+  const [isDrainHeld, setIsDrainHeld] = useState(false);
+  const [fillTargetUnits, setFillTargetUnits] = useState<number | null>(null);
+  const [drainTargetUnits, setDrainTargetUnits] = useState<number | null>(null);
+  const fillUnitsRef = useRef(fillUnits);
+  fillUnitsRef.current = fillUnits;
+  // The animation loops report every step here, so a finished job saves the
+  // level it really ended on (React state may still be a frame behind).
+  const setLevelUnits = useCallback((v: number) => {
+    fillUnitsRef.current = v;
+    setFillUnits(v);
+  }, []);
+  const persistLevel = useCallback(
+    (units: number) => {
+      if (!device || readOnly) return;
+      const pct = fillUnitsToStoredPercent(units, capacityL);
+      suppressLevelUntilRef.current = Date.now() + 2500;
+      void insertSliderState(device.id, WATER_LEVEL_KEY, pct, user.id);
+      void insertSensorReading(device.id, WATER_LEVEL_KEY, pct, user.id);
+    },
+    [device, readOnly, capacityL, user.id]
+  );
+  /** The running job replays a level someone else stored (another tab, the phone, Opi). */
+  const remoteJobRef = useRef(false);
+  const finishFill = useCallback(() => {
+    setIsFillHeld(false);
+    setFillTargetUnits(null);
+    if (remoteJobRef.current) remoteJobRef.current = false;
+    else persistLevel(fillUnitsRef.current);
+  }, [persistLevel]);
+  const finishDrain = useCallback(() => {
+    setIsDrainHeld(false);
+    setDrainTargetUnits(null);
+    if (remoteJobRef.current) remoteJobRef.current = false;
+    else persistLevel(fillUnitsRef.current);
+  }, [persistLevel]);
+  const inletFill = useInletFillAnimation(fillUnits, setLevelUnits, isFillHeld, flowGeom.inlet, {
+    targetFillUnits: fillTargetUnits,
+    onTargetReached: finishFill,
+  });
+  const drainAnim = useDrainAnimation(fillUnits, setLevelUnits, isDrainHeld, flowGeom.drain, {
+    targetFillUnits: drainTargetUnits,
+    onTargetReached: finishDrain,
+  });
+  const busy =
+    isFillHeld || isDrainHeld || inletFill.isAnimating || drainAnim.isAnimating;
+  busyRef.current = busy;
+
+  const startLevelJob = useCallback((target: number, remote: boolean) => {
+    busyRef.current = true;
+    remoteJobRef.current = remote;
+    if (target > fillUnitsRef.current) {
+      setDrainTargetUnits(null);
+      setIsDrainHeld(false);
+      setFillTargetUnits(target);
+      setIsFillHeld(true);
+    } else {
+      setFillTargetUnits(null);
+      setIsFillHeld(false);
+      setDrainTargetUnits(target);
+      setIsDrainHeld(true);
+    }
+  }, []);
+
+  applyStoredLevelRef.current = (percent: number) => {
+    if (busyRef.current || Date.now() < suppressLevelUntilRef.current) return;
+    const next = storedPercentToFillUnits(percent, capacityL);
+    if (!levelHydratedRef.current) {
+      levelHydratedRef.current = true;
+      setLevelUnits(next);
+      return;
+    }
+    // About a quarter liter: small enough to show a 1 L step made elsewhere.
+    const minDelta = Math.max(
+      0.05,
+      (0.25 / Math.max(capacityL, 1)) * VESSEL_MAX_FILL_UNITS
+    );
+    if (Math.abs(next - fillUnitsRef.current) < minDelta) return;
+    // Someone else moved the level: the water runs through the pipes here too.
+    startLevelJob(next, true);
+  };
+
   const adjustLevel = useCallback(
     (deltaSign: 1 | -1) => {
-      if (!device || readOnly) return;
+      if (!device || readOnly || busyRef.current) return;
       const parsed = Number(transferAmountText.replace(",", "."));
       const deltaLiters =
         Number.isFinite(parsed) && parsed > 0 ? parsed : capacityL * 0.2;
-      const curLiters = (fillUnits / VESSEL_MAX_FILL_UNITS) * capacityL;
+      const curLiters = (fillUnitsRef.current / VESSEL_MAX_FILL_UNITS) * capacityL;
       const nextLiters = Math.min(
         capacityL,
         Math.max(0, curLiters + deltaSign * deltaLiters)
       );
-      const nextUnits =
+      if (Math.abs(nextLiters - curLiters) < 0.01) return;
+      const target =
         capacityL > 0
-          ? Math.min(
-              VESSEL_MAX_FILL_UNITS,
-              Math.max(0, (nextLiters / capacityL) * VESSEL_MAX_FILL_UNITS)
-            )
+          ? storedPercentToFillUnits((nextLiters / capacityL) * 100, capacityL)
           : 0;
-      setFillUnits(nextUnits);
-      const pct =
-        capacityL > 0
-          ? Math.round((nextLiters / capacityL) * 100 * 1000) / 1000
-          : fillUnitsToStoredPercent(nextUnits, capacityL);
-      void insertSliderState(device.id, WATER_LEVEL_KEY, pct, user.id);
-      void insertSensorReading(device.id, WATER_LEVEL_KEY, pct, user.id);
+      if (Math.abs(target - fillUnitsRef.current) < 0.05) return;
+      startLevelJob(target, false);
     },
-    [device, readOnly, transferAmountText, capacityL, fillUnits, user.id]
+    [device, readOnly, transferAmountText, capacityL, startLevelJob]
   );
+
+  const getLiveFillUnits = () => {
+    if (isFillHeld || inletFill.isAnimating) return inletFill.getLiveFillUnits();
+    if (isDrainHeld || drainAnim.isAnimating) return drainAnim.getLiveFillUnits();
+    return fillUnits;
+  };
+  const fillDisabled =
+    readOnly || busy || fillUnits >= VESSEL_MAX_FILL_UNITS - 0.05;
+  const drainDisabled = readOnly || busy || fillUnits <= 0.05;
 
   const desludge = useCallback(() => {
     if (!device || readOnly) return;
@@ -231,6 +360,14 @@ export function useProcessVesselController(
     },
     level: {
       fillUnits,
+      inletFill,
+      drainAnim,
+      busy,
+      getLiveFillUnits,
+      fillDisabled,
+      drainDisabled,
+      fillActive: isFillHeld,
+      drainActive: isDrainHeld,
       capacityL,
       transferAmountText,
       setTransferAmountText,
