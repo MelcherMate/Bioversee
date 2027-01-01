@@ -59,6 +59,30 @@ export function withPiping(type: string, config: Record<string, unknown>, piping
   return { ...config, ...toBioreactorConfigPatch({ ...parseBioreactorConfig(config), piping }) };
 }
 
+/**
+ * The part of a reactor node that is really drawn solid: the vessel plus the lid
+ * instruments above it (node-local canvas px). The node box around it is much wider
+ * (room for jacket and nozzle pipes), and other units may stand in that empty room.
+ */
+export function reactorBody(type: string, config: Record<string, unknown>): { dx: number; dy: number; w: number; h: number } {
+  if (type === "membrane_bioreactor") {
+    const cfg = parseMembraneReactorConfig(config);
+    const l = layoutMembraneReactor(cfg.architecture, cfg.piping);
+    return { dx: 0, dy: 0, w: l.cardWidth * SCALE, h: l.cardHeight * SCALE };
+  }
+  const cfg = parseBioreactorConfig(config);
+  const l = layoutFromGeometry(defaultBioreactorGeometry(), cfg.vessel_shape, cfg.piping, cfg.ports);
+  const LID_ITEMS = 90; // lid sensors and the dose valve stand about this high
+  const left = l.wrapperMarginLeft + l.vessel.left;
+  const top = l.wrapperMarginTop + l.vessel.top - LID_ITEMS;
+  return {
+    dx: left * SCALE,
+    dy: top * SCALE,
+    w: (l.vessel.right - l.vessel.left) * SCALE,
+    h: (l.vessel.bottom - l.vessel.top + LID_ITEMS) * SCALE,
+  };
+}
+
 /** Every pipe handle of a reactor, in its node's own canvas px, with the way the pipe leaves. */
 export function reactorPortPoints(
   type: string,

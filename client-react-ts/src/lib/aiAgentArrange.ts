@@ -9,7 +9,7 @@ import { parseBioreactorConfig, toBioreactorConfigPatch } from "./bioreactorGeom
 import { listAccessibleDevicesInPlant, updateMyDeviceConfig, type AccessibleDevice } from "./devices";
 import { notifyDevicesChanged } from "./onboarding";
 import { layoutMess, relieve, separate, type Box, type Handle, type Pipe } from "./aiAgentOverlap";
-import { autoReactorPiping, reactorPortPoints, withPiping, type PipePeer } from "./reactorAutoPiping";
+import { autoReactorPiping, reactorBody, reactorPortPoints, withPiping, type PipePeer } from "./reactorAutoPiping";
 import {
   fittingCanFlip,
   fittingHandleOutward,
@@ -95,11 +95,28 @@ export async function runArrangeCanvas(plan: ArrangePlan): Promise<ArrangeOutcom
   const byId = new Map(devices.map((d) => [d.id, d]));
   const label = (d: AccessibleDevice) => (typeof d.config?.tag === "object" && d.config?.tag && (d.config.tag as { full?: string }).full) || d.name;
   /** Where every unit ends up (starts from where it is now), with its real size on the canvas. */
-  const sizeOf = (d: AccessibleDevice) => nodeSize(d.type === "pipe_fitting" ? kindOf(d) : d.type, d.config);
+  // Every unit is worked with as its solid part: for reactors the vessel and lid, not the
+  // whole (mostly empty) node box, so a dosing unit may stand beside the lid. `off` is where
+  // that part sits inside the node; positions are converted back when saved.
+  const bodyCache = new Map<string, { dx: number; dy: number; w: number; h: number }>();
+  const off = (d: AccessibleDevice) => {
+    let b = bodyCache.get(d.id);
+    if (!b) {
+      b = isReactorType(d.type) ? reactorBody(d.type, d.config) : { dx: 0, dy: 0, ...nodeSize(kindOf(d), d.config) };
+      bodyCache.set(d.id, b);
+    }
+    return b;
+  };
+  /** The solid box of a unit whose node's top-left is (x, y). */
+  const solidAt = (d: AccessibleDevice, x: number, y: number): Box => {
+    const b = off(d);
+    return { x: x + b.dx, y: y + b.dy, w: b.w, h: b.h };
+  };
+  const sizeOf = (d: AccessibleDevice) => ({ w: off(d).w, h: off(d).h });
   const pos = new Map<string, Box>();
   for (const l of layouts) {
     const d = byId.get(l.device_id);
-    if (d) pos.set(l.device_id, { x: l.x, y: l.y, ...sizeOf(d) });
+    if (d) pos.set(l.device_id, solidAt(d, l.x, l.y));
   }
   /** A reactor's config with its nozzles turned towards its pipes, for the units' current boxes. */
   const autoCache = new Map<string, Record<string, unknown>>();
@@ -116,7 +133,7 @@ export async function runArrangeCanvas(plan: ArrangePlan): Promise<ArrangeOutcom
     const key = `${d.id}|${Math.round(me.x)},${Math.round(me.y)}|${peers.map((p) => `${p.handle}:${Math.round(p.box.x)},${Math.round(p.box.y)}`).join(";")}`;
     const hit = autoCache.get(key);
     if (hit) return hit;
-    const next = autoReactorPiping(d.type, d.config, me, peers);
+    const next = autoReactorPiping(d.type, d.config, { x: me.x - off(d).dx, y: me.y - off(d).dy }, peers);
     const cfg = next ? withPiping(d.type, d.config, next) : d.config;
     autoCache.set(key, cfg);
     return cfg;
@@ -124,7 +141,12 @@ export async function runArrangeCanvas(plan: ArrangePlan): Promise<ArrangeOutcom
   /** Where a handle sits on its unit and which way the pipe leaves it (unit-local canvas px). */
   const handleOf = (d: AccessibleDevice | undefined, id: string): Handle | ((boxes: Map<string, Box>) => Handle | undefined) | undefined => {
     if (!d) return undefined;
-    if (isReactorType(d.type)) return (boxes) => reactorPortPoints(d.type, autoConfig(d, boxes))[id];
+    if (isReactorType(d.type)) {
+      return (boxes) => {
+        const h = reactorPortPoints(d.type, autoConfig(d, boxes))[id];
+        return h ? { ...h, x: h.x - off(d).dx, y: h.y - off(d).dy } : undefined;
+      };
+    }
     const saved = parsePipeFittingConfig(d.config);
     // A fitting faces the way the layout turns it (or the way it is saved).
     return () => {
@@ -196,7 +218,7 @@ export async function runArrangeCanvas(plan: ArrangePlan): Promise<ArrangeOutcom
       const boxes = new Map<string, Box>();
       for (const [id, at] of trial.placements) {
         const d = byId.get(id);
-        if (d) boxes.set(id, { x: at.x, y: at.y, ...sizeOf(d) });
+        if (d) boxes.set(id, solidAt(d, at.x, at.y));
       }
       const small = (id: string) => !isReactorType(byId.get(id)?.type ?? "");
       separate(boxes, small);
@@ -237,7 +259,7 @@ export async function runArrangeCanvas(plan: ArrangePlan): Promise<ArrangeOutcom
       outcome.failed.push(m.label);
       continue;
     }
-    const here = pos.get(m.id) ?? { x: 80, y: 60, ...sizeOf(d) };
+    const here = pos.get(m.id) ?? solidAt(d, 80, 60);
     let { x, y } = here;
     if (m.next_to) {
       const n = byId.get(m.next_to.id);
@@ -246,8 +268,8 @@ export async function runArrangeCanvas(plan: ArrangePlan): Promise<ArrangeOutcom
         outcome.failed.push(m.label);
         continue;
       }
-      const me = nodeSize(d.type === "pipe_fitting" ? kindOf(d) : d.type, d.config);
-      const other = nodeSize(n.type === "pipe_fitting" ? kindOf(n) : n.type, n.config);
+      const me = here;
+      const other = at;
       const gap = m.gap ?? 100;
       const side = m.side ?? "right";
       if (side === "right" || side === "left") {
@@ -258,8 +280,9 @@ export async function runArrangeCanvas(plan: ArrangePlan): Promise<ArrangeOutcom
         x = at.x + (other.w - me.w) / 2;
       }
     }
-    if (m.x !== undefined) x = m.x;
-    if (m.y !== undefined) y = m.y;
+    // Coordinates the user gives are the node's top-left on the canvas.
+    if (m.x !== undefined) x = m.x + off(d).dx;
+    if (m.y !== undefined) y = m.y + off(d).dy;
     x += m.dx ?? 0;
     y += m.dy ?? 0;
     pos.set(m.id, { x: Math.round(x), y: Math.round(y), w: here.w, h: here.h });
@@ -285,7 +308,7 @@ export async function runArrangeCanvas(plan: ArrangePlan): Promise<ArrangeOutcom
     const at = pos.get(id);
     if (!d || !at) continue;
     try {
-      await upsertPlantLayout({ plantId, deviceId: id, x: Math.round(at.x), y: Math.round(at.y) });
+      await upsertPlantLayout({ plantId, deviceId: id, x: Math.round(at.x - off(d).dx), y: Math.round(at.y - off(d).dy) });
       outcome.moved++;
     } catch {
       outcome.failed.push(label(d));

@@ -4,7 +4,7 @@
  * Places series-connected reactors in a clean diagonal cascade so outlet->inlet
  * pipes run horizontally with zero overlap, tucks each reactor's dedicated utilities
  * into a tidy unit cell (jacket_utility centered underneath, air_compressor
- * lower-left outside the jacket elbow, dose_utility above the lid beside the dose valve),
+ * lower-left outside the jacket elbow, dose_utility level with the dose valve past the wall),
  * aligns inline feed/drain chains to exact nozzle heights, and auto-rotates/flips
  * fittings to face their connected ports.
  */
@@ -168,6 +168,9 @@ function reactorGeometryMetrics(
     w: l.cardWidth * SCALE,
     h: l.cardHeight * SCALE,
     centerX: (l.wrapperMarginLeft + l.cardWidth / 2) * SCALE,
+    /** Right and left outer wall of the vessel (node-local). */
+    vesselRight: (l.wrapperMarginLeft + l.vessel.right) * SCALE,
+    vesselLeft: (l.wrapperMarginLeft + l.vessel.left) * SCALE,
     ports: {
       inlet: pt("inlet"),
       outlet: pt("outlet"),
@@ -177,6 +180,24 @@ function reactorGeometryMetrics(
       dose: pt("dose"),
     },
   };
+}
+
+/**
+ * Where a dosing unit goes so its line to the lid dose valve is one straight run: level
+ * with the valve's sideways nipple, just past the vessel wall on the valve's side, its
+ * outlet facing the valve. Returns the unit's top-left in the reactor's node coords.
+ */
+function doseUnitSpot(m: { ports: { dose: { x: number; y: number } }; centerX: number; vesselRight: number; vesselLeft: number }) {
+  const onRight = m.ports.dose.x >= m.centerX;
+  const cfg = { ...defaultPipeFittingConfig("dose_utility", "wide"), flip: onRight };
+  const seat = fittingHandlePoint(cfg, "outlet");
+  const outY = seat ? seat.y * SCALE : FITTING_BOX / 2;
+  const outX = seat ? seat.x * SCALE : onRight ? 0 : FITTING_BOX;
+  const GAP = 40;
+  const x = onRight
+    ? Math.max(m.ports.dose.x + 60, m.vesselRight + GAP) - outX
+    : Math.min(m.ports.dose.x - 60, m.vesselLeft - GAP) - outX;
+  return { x, y: m.ports.dose.y - outY, flip: onRight };
 }
 
 /** Default fitting config used purely for handle coordinate lookups. */
@@ -448,6 +469,8 @@ function existingReactorMetrics(anchor: ExistingNodeAnchor, dose?: "right" | "le
     w: l.cardWidth * SCALE,
     h: l.cardHeight * SCALE,
     centerX: (l.wrapperMarginLeft + l.cardWidth / 2) * SCALE,
+    vesselRight: (l.wrapperMarginLeft + l.vessel.right) * SCALE,
+    vesselLeft: (l.wrapperMarginLeft + l.vessel.left) * SCALE,
     ports: {
       inlet: pt("inlet"),
       outlet: pt("outlet"),
@@ -590,10 +613,11 @@ export function solvePlantLayout(
           flip: u.flip ?? onRight,
         });
       } else {
-        const onRight = m.ports.dose.x >= m.centerX;
+        const spot = doseUnitSpot(m);
+        const onRight = spot.flip;
         placements.set(u.ref, {
-          x: Math.round(onRight ? rx + m.ports.dose.x + 26 : rx + m.ports.dose.x - FITTING_BOX - 26),
-          y: Math.round(ry - FITTING_BOX - 40),
+          x: Math.round(rx + spot.x),
+          y: Math.round(ry + spot.y),
           w: FITTING_BOX,
           h: FITTING_BOX,
           rotation: u.rotation ?? 0,
@@ -876,15 +900,12 @@ export function solvePlantLayout(
           });
           reactorFixed.add(uRef);
         } else if (info.role === "dose") {
-          // Above the lid, beside the dose valve on the side away from the stirrer motor:
-          // the valve's nipple turns up, and the short line stays clear of the feed pipe
-          // into the lid and of the riser to the next reactor in the gap.
-          const onRight = m.ports.dose.x >= m.centerX;
-          const dx = onRight ? rx + m.ports.dose.x + 26 : rx + m.ports.dose.x - FITTING_BOX - 26;
-          const dy = ry - FITTING_BOX - 40;
+          // Level with the dose valve, just past the vessel wall: one straight line.
+          const spot = doseUnitSpot(m);
+          const onRight = spot.flip;
           placements.set(uRef, {
-            x: dx,
-            y: dy,
+            x: rx + spot.x,
+            y: ry + spot.y,
             w: FITTING_BOX,
             h: FITTING_BOX,
             rotation: u.rotation ?? 0,
