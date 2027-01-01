@@ -214,7 +214,6 @@ function signalDefsFor(device: AccessibleDevice): SignalDef[] {
         const eq = pv.storage_equipment;
         return [
           ...(eq.outflow ? [def("open", "do", "open")] : []),
-          ...(eq.agitator ? [def("rotor", "ao", "rotor")] : []),
           ...(eq.cip_spray ? [def("cipSpray", "do", "cipSpray")] : []),
           ...sensors,
         ];

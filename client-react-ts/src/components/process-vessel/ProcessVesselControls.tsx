@@ -22,7 +22,6 @@ export default function ProcessVesselControls({
     user,
     readOnly,
     config,
-    rotor,
     cip,
     outlet,
     rake,
@@ -101,30 +100,6 @@ export default function ProcessVesselControls({
             </div>
           </div>
         </section>
-
-        {eq.agitator ? (
-          <section className="controlPanel__section controlPanel__section--mixing">
-            <div className="br-mixing">
-              <h4 className="br-mixing__title">{t("process.motion")}</h4>
-              <div className="br-mixing__grid">
-                <div className="br-mixing__card">
-                  <Knob
-                    deviceId={device.id}
-                    name="rotor"
-                    setVal={rotor.set}
-                    val={rotor.value}
-                    label={t("process.rotor")}
-                    user={user}
-                    min={0}
-                    max={250}
-                    unit="rpm"
-                    disabled={readOnly}
-                  />
-                </div>
-              </div>
-            </div>
-          </section>
-        ) : null}
 
         <section
           className="controlPanel__section controlPanel__section--level"

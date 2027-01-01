@@ -147,20 +147,35 @@ export function isPortSensorKind(value: unknown): value is PortSensorKind {
 export const PORT_MIN = 4;
 export const PORT_MAX = 8;
 
+export type PortBounds = {
+  min?: number;
+  max?: number;
+  allowDose?: boolean;
+};
+
 export type ReactorPorts = {
-  /** Number of nozzles on the lid (4–8). */
+  /** Number of nozzles on the lid (4–8 on reactors/clarifiers, 0–4 on storage tanks). */
   count: number;
   /** One entry per nozzle, left to right; null = empty. Always `count` long. */
   slots: (PortItemKind | null)[];
 };
 
-function clampCount(n: number): number {
-  return Math.max(PORT_MIN, Math.min(PORT_MAX, Math.round(n)));
+function clampCount(n: number, bounds?: PortBounds): number {
+  const min = bounds?.min ?? PORT_MIN;
+  const max = bounds?.max ?? PORT_MAX;
+  return Math.max(min, Math.min(max, Math.round(n)));
 }
 
-export function withCount(ports: ReactorPorts, count: number): ReactorPorts {
-  const n = clampCount(count);
-  const slots = ports.slots.slice(0, n);
+export function withCount(
+  ports: ReactorPorts,
+  count: number,
+  bounds?: PortBounds
+): ReactorPorts {
+  const n = clampCount(count, bounds);
+  const allowDose = bounds?.allowDose !== false;
+  const slots = ports.slots
+    .slice(0, n)
+    .map((s) => (!allowDose && s === "dose" ? null : s));
   while (slots.length < n) slots.push(null);
   return { count: n, slots };
 }
@@ -202,21 +217,33 @@ export function portsFromEquipment(eq: LegacySensorFlags): ReactorPorts {
   return withCount({ count, slots: items }, count);
 }
 
-export function parsePorts(raw: unknown, legacy: LegacySensorFlags): ReactorPorts {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return portsFromEquipment(legacy);
+export function parsePorts(
+  raw: unknown,
+  legacy: LegacySensorFlags,
+  bounds?: PortBounds
+): ReactorPorts {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return withCount(portsFromEquipment(legacy), portsFromEquipment(legacy).count, bounds);
+  }
   const o = raw as Record<string, unknown>;
-  const count = typeof o.count === "number" && Number.isFinite(o.count) ? clampCount(o.count) : null;
-  if (count === null || !Array.isArray(o.slots)) return portsFromEquipment(legacy);
+  const count =
+    typeof o.count === "number" && Number.isFinite(o.count)
+      ? clampCount(o.count, bounds)
+      : null;
+  if (count === null || !Array.isArray(o.slots)) {
+    return withCount(portsFromEquipment(legacy), portsFromEquipment(legacy).count, bounds);
+  }
+  const allowDose = bounds?.allowDose !== false;
   let doseSeen = false;
   const slots = o.slots.slice(0, count).map((v) => {
     if (!isPortItemKind(v)) return null;
     if (v === "dose") {
-      if (doseSeen) return null;
+      if (!allowDose || doseSeen) return null;
       doseSeen = true;
     }
     return v;
   });
-  return withCount({ count, slots }, count);
+  return withCount({ count, slots }, count, bounds);
 }
 
 /** The old equipment flags, as the ports now define them. */

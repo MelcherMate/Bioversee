@@ -894,9 +894,9 @@
   },
   "processVessel": {
     "bufferCapsule": "Buffer / Feed tank",
-    "bufferCapsuleHint": "Dish-end atmospheric buffer & media tank with agitator, CIP spray ball & sight glass",
+    "bufferCapsuleHint": "Dish-end atmospheric buffer & media tank with CIP spray ball, sight glass & 0–4 sensor slots",
     "harvestSilo": "Harvest / Silo tank",
-    "harvestSiloHint": "Vertical cylindrical storage silo with dual-stage impeller, sight glass & level/temp transmitters",
+    "harvestSiloHint": "Vertical cylindrical storage silo with sight glass, CIP spray ball & 0–4 sensor slots",
     "circularClarifier": "Circular clarifier",
     "circularClarifierHint": "Center-feed sedimentation basin with V-notch overflow weir, rotating truss rake & 60° sludge hopper",
     "lamellaClarifier": "Lamella plate clarifier",
@@ -956,7 +956,8 @@
     "effluentOutlet": "Clarified effluent",
     "sludgeOutlet": "Sludge underflow",
     "flocSpeed": "Flocculator speed",
-    "bridgeNozzles": "Bridge nozzles"
+    "bridgeNozzles": "Bridge nozzles",
+    "sensorSlots": "Sensor slots"
   },
   "tagging": {
     "eyebrow": "P&ID Annotation",

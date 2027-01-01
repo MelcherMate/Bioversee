@@ -263,7 +263,6 @@ export async function runUpdateDeviceSettings(
           measure: s.measure,
           dosing: s.dosing,
           thermal_jacket: s.thermal_jacket,
-          stirrer: s.stirrer,
         });
         if (next.storage_variant !== pv.storage_variant && pv.kind === "storage_tank") notes.push(next.storage_variant);
         if (next.clarifier_variant !== pv.clarifier_variant && pv.kind === "clarifier") notes.push(next.clarifier_variant);
@@ -280,9 +279,6 @@ export async function runUpdateDeviceSettings(
             pv.kind === "clarifier" && s.outlet_dir === "straight" ? "right" : s.outlet_dir;
           pv.piping.sludge = s.outlet_dir;
           notes.push(`out:${s.outlet_dir}`);
-        }
-        if (typeof s.stirrer === "boolean" && pv.kind === "storage_tank") {
-          notes.push(`agitator:${s.stirrer ? "on" : "off"}`);
         }
         patch = { ...patch, ...toProcessVesselConfigPatch(pv) };
       } else {

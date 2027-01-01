@@ -38,6 +38,8 @@ import {
   isProcessVesselDevice,
   parseProcessVesselConfig,
   STORAGE_EQUIPMENT_OPTIONS,
+  STORAGE_PORT_MAX,
+  STORAGE_PORT_MIN,
   STORAGE_TANK_VARIANTS,
   STORAGE_VARIANT_META,
   syncDosePortInVesselPorts,
@@ -472,7 +474,6 @@ function DeviceSettingsPanel({
       return {
         ...prev,
         storage_equipment: eq,
-        ports: syncDosePortInVesselPorts(prev.ports, eq.dosing),
       };
     });
   };
@@ -490,7 +491,7 @@ function DeviceSettingsPanel({
                 : prev.coagulant_mode
               : "none",
           }
-        : { ...prev, ports, storage_equipment: { ...prev.storage_equipment, dosing: hasDose } }
+        : { ...prev, ports }
     );
   };
   const togglePreviewEquipKey = (key: string) => {
@@ -1236,8 +1237,19 @@ function DeviceSettingsPanel({
                       title={
                         pvConfig.kind === "clarifier"
                           ? t("processVessel.bridgeNozzles")
+                          : t("processVessel.sensorSlots")
+                      }
+                      min={
+                        pvConfig.kind === "storage_tank"
+                          ? STORAGE_PORT_MIN
                           : undefined
                       }
+                      max={
+                        pvConfig.kind === "storage_tank"
+                          ? STORAGE_PORT_MAX
+                          : undefined
+                      }
+                      allowDose={pvConfig.kind === "clarifier"}
                       onChange={setPvPorts}
                       activePort={activePort}
                       onActivePort={setActivePort}

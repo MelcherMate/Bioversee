@@ -134,7 +134,7 @@ export const BUILD_TOOLS: ToolDefinition[] = [
                   type: "array",
                   maxItems: 7,
                   items: { type: "string", enum: SENSOR_KINDS },
-                  description: "Bioreactors, storage tanks and clarifiers: the probes in the lid / bridge nozzles (for example temperature, ph, dissolvedOxygen, turbidity, level). Leave out for the default.",
+                  description: "Bioreactors, storage tanks and clarifiers: the probes in the lid / bridge nozzles (for example temperature, ph, dissolvedOxygen, turbidity, level). Storage tanks hold 0 to 4 sensors and have no stirrer. Leave out for the default.",
                 },
                 stirrer: { type: "boolean", description: "Bioreactors: with a stirrer (default true)." },
                 aerator: { type: "boolean", description: "Bioreactors: with aeration (default true)." },
@@ -315,15 +315,23 @@ export async function checkBuild(args: Json, ctx: ToolContext): Promise<{ plan: 
     }
     if (kind === "clarifier" && ARCHITECTURES.includes(text(u.architecture))) unit.architecture = text(u.architecture);
     if (kind === "storage_tank" || kind === "clarifier") {
-      // Modular like a bioreactor: probes in the lid / bridge nozzles, a dose valve, a jacket.
+      // Storage tanks hold 0–4 sensor slots (no agitator); clarifiers hold up to 7 probes + dosing on the bridge.
       if (Array.isArray(u.measure)) {
         const m = [...new Set(u.measure.map(String))];
         const bad = m.find((x) => !SENSOR_KINDS.includes(x));
         if (bad) return fail("build_bad_unit", `Unknown measurement "${bad}". Allowed: ${SENSOR_KINDS.join(", ")}.`);
-        if (m.length > 7) return fail("build_bad_unit", "A tank or clarifier holds at most 8 nozzles (7 probes plus dosing).");
+        const maxSensors = kind === "storage_tank" ? 4 : 7;
+        if (m.length > maxSensors) {
+          return fail(
+            "build_bad_unit",
+            kind === "storage_tank"
+              ? "A storage tank holds at most 4 sensor slots."
+              : "A clarifier bridge holds at most 8 nozzles (7 probes plus dosing)."
+          );
+        }
         unit.measure = m;
       }
-      for (const k of ["thermal_jacket", "dosing", "stirrer"] as const) {
+      for (const k of ["thermal_jacket", "dosing"] as const) {
         if (typeof u[k] === "boolean") unit[k] = u[k] as boolean;
       }
     }

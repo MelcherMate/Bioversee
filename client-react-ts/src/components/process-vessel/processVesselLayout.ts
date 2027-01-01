@@ -1,5 +1,6 @@
 import {
   CLARIFIER_VARIANT_META,
+  STORAGE_PORT_MAX,
   STORAGE_VARIANT_META,
   type ClarifierFeedwellStyle,
   type ProcessVesselConfig,
@@ -17,7 +18,6 @@ import {
   OUTFLOW_PIPE_OD,
   roundedBoxBottomY,
   roundedBoxTopY,
-  STIRRER_SHAFT_ABOVE_LID,
   type BioreactorLayout,
   type LidPort,
   type PipePort,
@@ -31,7 +31,7 @@ export type ProcessVesselPort = LidPort & { stemLen: number };
 /**
  * The dose valve on a nozzle: body on the flange, side ferrule to the right. The plant
  * dose pipe joins the ferrule's open end, `PV_DOSE_FERRULE_END` px right of the nozzle
- * centre and `PV_DOSE_FERRULE_Y` px above the flange top. The card draws the same shape.
+ * centre and `PV_DOSE_FERRULE_Y` px above the flange top.
  */
 export const PV_DOSE_FERRULE_START = 6;
 export const PV_DOSE_FERRULE_END = 26;
@@ -60,24 +60,9 @@ export type ProcessVesselLayout = {
     height: number;
     radius: number;
   };
-  agitator: {
-    centerX: number;
-    left: number;
-    top: number;
-    width: number;
-    height: number;
-    shaftHeight: number;
-    lidOffsetPx: number;
-    stages: 1 | 2;
-    stageWidth: number;
-    stageHeight: number;
-    upperTop: number;
-    lowerTop: number;
-    cavitationWidth: number;
-    lowerFromBottom: number;
-    upperFromBottom: number;
-  };
   lidPorts: ProcessVesselPort[];
+  /** Dedicated lid dosing valve mount on a storage tank (independent of its 0–4 sensor slots). */
+  storageDosePort?: ProcessVesselPort;
   fillInlet: BioreactorLayout["fillInlet"];
   outflow: BioreactorLayout["outflow"];
   effluentLaunder?: VesselPipeRun;
@@ -105,6 +90,66 @@ export type ProcessVesselLayout = {
   };
 };
 
+const STORAGE_SENSOR_OFFSETS: Record<number, readonly number[]> = {
+  0: [],
+  1: [0],
+  2: [-24, 24],
+  3: [-44, 0, 44],
+  4: [-57, -19, 19, 57],
+};
+
+function makeLidMount(
+  x: number,
+  index: number,
+  item: PortItemKind | null,
+  outerBox: RoundedChamberBox,
+  innerBox: RoundedChamberBox,
+  flatBridge: boolean,
+  chamberTop: number,
+  border: number,
+  maxFloorY: number,
+  preferredStemLen: number
+): ProcessVesselPort {
+  const lidY = roundedBoxTopY(outerBox, x);
+  const { flangeBottomY, flangeTopY, yLow } = lidPortFlangeY(outerBox, x);
+  const innerLidY = flatBridge ? chamberTop + border : roundedBoxTopY(innerBox, x);
+  const floorY = flatBridge ? maxFloorY : roundedBoxBottomY(innerBox, x);
+  const maxSafeLen = Math.max(26, Math.floor(floorY - innerLidY - 26));
+  return {
+    index,
+    item,
+    x,
+    lidY,
+    innerLidY,
+    flangeBottomY,
+    flangeTopY,
+    sleeveMaxOuterY: yLow,
+    floorY,
+    stemLen: Math.min(maxSafeLen, preferredStemLen),
+  };
+}
+
+function clarifierInnerFloorYAtX({
+  x,
+  centerX,
+  inHalfCyl,
+  inApexHalf,
+  inSplitY,
+  inBotY,
+}: {
+  x: number;
+  centerX: number;
+  inHalfCyl: number;
+  inApexHalf: number;
+  inSplitY: number;
+  inBotY: number;
+}): number {
+  const dx = Math.abs(x - centerX);
+  if (dx <= inApexHalf) return inBotY;
+  const t = Math.min(1, Math.max(0, (dx - inApexHalf) / Math.max(1, inHalfCyl - inApexHalf)));
+  return inBotY - t * (inBotY - inSplitY);
+}
+
 function buildBridgeOrLidPorts({
   slots,
   count,
@@ -119,6 +164,8 @@ function buildBridgeOrLidPorts({
   centerX,
   inletCenterX,
   flatBridge,
+  coneSplitOffset,
+  coneApexHalfW,
 }: {
   slots: (PortItemKind | null)[];
   count: number;
@@ -133,14 +180,11 @@ function buildBridgeOrLidPorts({
   centerX: number;
   inletCenterX: number;
   flatBridge: boolean;
+  coneSplitOffset: number;
+  coneApexHalfW: number;
 }): ProcessVesselPort[] {
-  const n = Math.min(8, Math.max(4, count));
-  const margin = flatBridge ? 42 : 58;
-  const x0 = chamberLeft + margin;
-  const x1 = chamberLeft + chamberWidth - margin;
-  // The storage tank's domed lid, or the clarifier's flat walkway bridge deck.
   const outerBox: RoundedChamberBox = flatBridge
-    ? { left: chamberLeft - 14, top: chamberTop - 10, width: chamberWidth + 28, height: 14, radius: 0 }
+    ? { left: chamberLeft - 16, top: chamberTop - 11, width: chamberWidth + 32, height: 15, radius: 0 }
     : { left: chamberLeft, top: chamberTop, width: chamberWidth, height: chamberHeight, radius };
   const innerBox: RoundedChamberBox = {
     left: chamberLeft + border,
@@ -149,12 +193,41 @@ function buildBridgeOrLidPorts({
     height: chamberHeight - border * 2,
     radius: innerRadius,
   };
+
+  // Storage tank: 0–4 purely sensor slots symmetrically spaced across the central apex.
+  if (!flatBridge) {
+    const n = Math.min(STORAGE_PORT_MAX, Math.max(0, count));
+    if (n === 0) return [];
+    const offsets = STORAGE_SENSOR_OFFSETS[n] ?? STORAGE_SENSOR_OFFSETS[4]!;
+    const preferredLen = Math.round(innerHeight * 0.56);
+    return offsets.map((dx, index) => {
+      const x = centerX + dx;
+      const rawItem = slots[index] ?? null;
+      const item = rawItem === "dose" ? null : rawItem;
+      return makeLidMount(
+        x,
+        index,
+        item,
+        outerBox,
+        innerBox,
+        false,
+        chamberTop,
+        border,
+        chamberTop + chamberHeight - border,
+        preferredLen
+      );
+    });
+  }
+
+  // Clarifier: 4–8 bridge nozzles spanning the walkway deck, clear of the drive & feed riser.
+  const n = Math.min(8, Math.max(4, count));
+  const margin = 42;
+  const x0 = chamberLeft + margin;
+  const x1 = chamberLeft + chamberWidth - margin;
   const candidates: number[] = [];
   for (let i = 0; i < n + 4; i++) {
     const t = (i + 0.5) / (n + 4);
     const x = Math.round(x0 + t * (x1 - x0));
-    // Clear of the drive and the feed riser, with room for a dose valve's ferrule,
-    // which reaches PV_DOSE_FERRULE_END px to the right of its nozzle.
     if (x > centerX - 26 - PV_DOSE_FERRULE_END && x < centerX + 30) continue;
     if (x > inletCenterX - 26 - PV_DOSE_FERRULE_END && x < inletCenterX + 30) continue;
     candidates.push(x);
@@ -170,21 +243,33 @@ function buildBridgeOrLidPorts({
     return candidates[srcIdx]!;
   });
 
+  const inHalfCyl = (chamberWidth - border * 2) / 2;
+  const inApexHalf = Math.max(18, coneApexHalfW - 14);
+  const inSplitY = chamberTop + coneSplitOffset - 6;
+  const inBotY = chamberTop + chamberHeight - border;
+  const preferredClarifierStem = Math.round((coneSplitOffset - border) * 0.78);
+
   return picked.map((x, index) => {
-    const lidY = roundedBoxTopY(outerBox, x);
-    const { flangeBottomY, flangeTopY, yLow } = lidPortFlangeY(outerBox, x);
-    return {
-      index,
-      item: slots[index] ?? null,
+    const floorYAtX = clarifierInnerFloorYAtX({
       x,
-      lidY,
-      innerLidY: flatBridge ? chamberTop + border : roundedBoxTopY(innerBox, x),
-      flangeBottomY,
-      flangeTopY,
-      sleeveMaxOuterY: yLow,
-      floorY: roundedBoxBottomY(innerBox, x),
-      stemLen: Math.round(innerHeight * 0.56),
-    };
+      centerX,
+      inHalfCyl,
+      inApexHalf,
+      inSplitY,
+      inBotY,
+    });
+    return makeLidMount(
+      x,
+      index,
+      slots[index] ?? null,
+      outerBox,
+      innerBox,
+      true,
+      chamberTop,
+      border,
+      floorYAtX,
+      preferredClarifierStem
+    );
   });
 }
 
@@ -280,15 +365,7 @@ export function layoutProcessVessel(
     OUTFLOW_PIPE_OD
   );
 
-  const stages: 1 | 2 = config.storage_variant === "harvest_silo" ? 2 : 1;
-  const stageWidth = 112;
-  const stageHeight = 28;
-  const shaftHeight = Math.round(innerHeight * 0.76) + STIRRER_SHAFT_ABOVE_LID;
-  const agitatorTop = innerTop - STIRRER_SHAFT_ABOVE_LID;
-  const lowerTop = shaftHeight - stageHeight - 16;
-  const upperTop = Math.round(shaftHeight * 0.52);
-
-  const inletCenterX = isClarifier ? centerX - 32 : centerX - 66;
+  const inletCenterX = isClarifier ? centerX - 32 : centerX - 88;
   const fillBuilt = buildLidFillInlet({
     centerX: inletCenterX,
     lidY: chamberTop,
@@ -313,14 +390,49 @@ export function layoutProcessVessel(
     centerX,
     inletCenterX,
     flatBridge: isClarifier,
+    coneSplitOffset,
+    coneApexHalfW: clMeta.coneApexHalfW,
   });
 
-  // The dose valve sits on the nozzle that holds "dose"; its ferrule is the pipe join.
-  const doseSlotPort = lidPorts.find((p) => p.item === "dose");
-  const dosePort: PipePort = doseSlotPort
+  // Storage tank dedicated dosing valve sits on the right dome shoulder (clear of the 0–4 sensor slots).
+  const storageOuterBox: RoundedChamberBox = {
+    left: chamberLeft,
+    top: chamberTop,
+    width: chamberWidth,
+    height: chamberHeight,
+    radius,
+  };
+  const storageInnerBox: RoundedChamberBox = {
+    left: innerLeft,
+    top: innerTop,
+    width: innerWidth,
+    height: innerHeight,
+    radius: innerRadius,
+  };
+  const storageDosePort: ProcessVesselPort | undefined =
+    !isClarifier && config.storage_equipment.dosing
+      ? makeLidMount(
+          centerX + 96,
+          -1,
+          "dose",
+          storageOuterBox,
+          storageInnerBox,
+          false,
+          chamberTop,
+          border,
+          chamberBottom - border,
+          40
+        )
+      : undefined;
+
+  const activeDoseMount = isClarifier
+    ? lidPorts.find((p) => p.item === "dose")
+    : storageDosePort;
+
+  const dosePort: PipePort = activeDoseMount
     ? {
-        x: doseSlotPort.x + PV_DOSE_FERRULE_END,
-        y: doseSlotPort.flangeTopY + PV_DOSE_FERRULE_Y,
+        x: activeDoseMount.x + PV_DOSE_FERRULE_END,
+        y: activeDoseMount.flangeTopY + PV_DOSE_FERRULE_Y,
         side: "right",
         pipeOd: DOSE_PIPE_OD,
       }
@@ -350,8 +462,6 @@ export function layoutProcessVessel(
     width: jacketSvgRight - jacketSvgLeft,
     height: (isClarifier ? coneSplitOffset + 22 : chamberHeight) + 32,
   };
-  // Clarifier: supply left, return right. Storage tank: both on the left, supply low and
-  // return high, because the sight glass runs down the right side.
   const jacketInPort: PipePort = {
     x: jacketSvgLeft,
     y: isClarifier ? jacketPipeY : jacketBottom - 44,
@@ -389,24 +499,8 @@ export function layoutProcessVessel(
         height: innerHeight,
         radius: innerRadius,
       },
-      agitator: {
-        centerX,
-        left: centerX - Math.round(stageWidth / 2),
-        top: agitatorTop,
-        width: stageWidth,
-        height: shaftHeight,
-        shaftHeight,
-        lidOffsetPx: STIRRER_SHAFT_ABOVE_LID + border,
-        stages,
-        stageWidth,
-        stageHeight,
-        upperTop,
-        lowerTop,
-        cavitationWidth: stageWidth + 32,
-        lowerFromBottom: innerHeight - (lowerTop - STIRRER_SHAFT_ABOVE_LID),
-        upperFromBottom: innerHeight - (upperTop - STIRRER_SHAFT_ABOVE_LID),
-      },
       lidPorts,
+      storageDosePort,
       fillInlet: fillBuilt.fillInlet,
       outflow: outflowBuilt.outflow,
       vessel,
@@ -469,23 +563,6 @@ export function layoutProcessVessel(
       width: innerWidth,
       height: innerHeight,
       radius: innerRadius,
-    },
-    agitator: {
-      centerX,
-      left: centerX - Math.round(stageWidth / 2),
-      top: agitatorTop,
-      width: stageWidth,
-      height: shaftHeight,
-      shaftHeight,
-      lidOffsetPx: STIRRER_SHAFT_ABOVE_LID + border,
-      stages: 1,
-      stageWidth,
-      stageHeight,
-      upperTop,
-      lowerTop,
-      cavitationWidth: stageWidth + 32,
-      lowerFromBottom: 80,
-      upperFromBottom: 160,
     },
     lidPorts,
     fillInlet: fillBuilt.fillInlet,

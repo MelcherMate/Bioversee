@@ -130,18 +130,13 @@ export default function ProcessVesselSetupPreview({
     return {
       ...config,
       storage_equipment: nextEq,
-      ports: syncDosePortInVesselPorts(config.ports, nextEq.dosing),
     };
   }, [config, isClarifier, showGhost, safeHighlight]);
 
   const previewFillUnits = isClarifier
     ? Math.round(VESSEL_MAX_FILL_UNITS * 0.86)
-    : spotlightActive && safeHighlight === "sight_glass"
-      ? Math.round(VESSEL_MAX_FILL_UNITS * 0.68)
-      : 0;
+    : Math.round(VESSEL_MAX_FILL_UNITS * 0.62);
 
-  const demoRotorVal =
-    spotlightActive && safeHighlight === "agitator" ? 210 : 0;
   const demoCipOn = spotlightActive && safeHighlight === "cip_spray";
   const demoJacketMode =
     spotlightActive && safeHighlight === "thermal_jacket" ? "warm" : "idle";
@@ -163,8 +158,7 @@ export default function ProcessVesselSetupPreview({
   const demoSludgeOpen =
     spotlightActive && safeHighlight === "sludge_blowdown";
   const demoOverflow =
-    isClarifier &&
-    (spotlightActive ? safeHighlight === "effluent_launder" : true);
+    isClarifier && spotlightActive && safeHighlight === "effluent_launder";
 
   const demoDrainAnim = useMemo<DrainVisualState | undefined>(
     () =>
@@ -324,7 +318,6 @@ export default function ProcessVesselSetupPreview({
             config={effectiveConfig}
             fillUnits={previewFillUnits}
             drainAnim={demoDrainAnim}
-            rotorVal={demoRotorVal}
             cipOn={demoCipOn}
             rakeOn={demoRakeOn}
             rakeRpm={demoRakeRpm}
@@ -344,9 +337,6 @@ export default function ProcessVesselSetupPreview({
         </div>
       </div>
 
-      <p className="reactor-preview__hint">
-        {t("addDevice.previewInteractiveHint")}
-      </p>
     </div>
   );
 }

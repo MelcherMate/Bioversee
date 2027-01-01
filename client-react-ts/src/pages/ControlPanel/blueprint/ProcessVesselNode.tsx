@@ -212,7 +212,6 @@ export default function ProcessVesselNode({
           fillUnits={controller?.level.fillUnits}
           inletFill={controller?.level.inletFill}
           drainAnim={controller?.level.drainAnim}
-          rotorVal={controller?.rotor.value ?? 0}
           cipOn={controller?.cip.on ?? false}
           outletOpen={controller?.outlet.open ?? (config.open !== false)}
           rakeOn={controller?.rake.on ?? true}

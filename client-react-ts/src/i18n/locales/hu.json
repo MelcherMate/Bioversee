@@ -894,9 +894,9 @@
   },
   "processVessel": {
     "bufferCapsule": "Puffer- / betáptartály",
-    "bufferCapsuleHint": "Domború fenekű puffertartály keverővel, CIP szórófejjel és vízállásmutatóval",
+    "bufferCapsuleHint": "Domború fenekű puffertartály CIP szórófejjel, vízállásmutatóval és 0–4 szenzorhellyel",
     "harvestSilo": "Gyűjtő- / silótartály",
-    "harvestSiloHint": "Függőleges hengeres tárolósiló kétlépcsős keverővel, szint- és hőmérséklet-távadóval",
+    "harvestSiloHint": "Függőleges hengeres tárolósiló vízállásmutatóval, CIP szórófejjel és 0–4 szenzorhellyel",
     "circularClarifier": "Körmedencés ülepítő",
     "circularClarifierHint": "Középponti betáplálású ülepítő fogazott bukóéllel, forgó kotróhíddal és 60°-os iszaptölcsérrel",
     "lamellaClarifier": "Lamellás ülepítő",
@@ -956,7 +956,8 @@
     "effluentOutlet": "Tisztított elfolyó",
     "sludgeOutlet": "Iszapelvétel",
     "flocSpeed": "Pelyhesítő fordulatszáma",
-    "bridgeNozzles": "Híd-csonkok"
+    "bridgeNozzles": "Híd-csonkok",
+    "sensorSlots": "Szenzorhelyek"
   },
   "tagging": {
     "eyebrow": "P&ID jelölés",

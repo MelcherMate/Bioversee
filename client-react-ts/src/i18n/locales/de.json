@@ -894,9 +894,9 @@
   },
   "processVessel": {
     "bufferCapsule": "Puffer- / Vorlagetank",
-    "bufferCapsuleHint": "Klöpperboden-Vorlagetank mit Rührwerk, CIP-Sprühkugel und Schauglas",
+    "bufferCapsuleHint": "Klöpperboden-Vorlagetank mit CIP-Sprühkugel, Schauglas und 0–4 Sensorslots",
     "harvestSilo": "Ernte- / Silotank",
-    "harvestSiloHint": "Zylindrischer Lagertank mit Doppelrührer, Schauglas sowie Füllstands- und Temperaturmessung",
+    "harvestSiloHint": "Zylindrischer Lagertank mit Schauglas, CIP-Sprühkugel und 0–4 Sensorslots",
     "circularClarifier": "Rundklärbecken",
     "circularClarifierHint": "Zentral beschicktes Absetzbecken mit Zackenschwelle, Räumerbrücke und 60°-Schlammtrichter",
     "lamellaClarifier": "Lamellenklärer",
@@ -956,7 +956,8 @@
     "effluentOutlet": "Klarwasserablauf",
     "sludgeOutlet": "Schlammabzug",
     "flocSpeed": "Drehzahl Flockungsrührwerk",
-    "bridgeNozzles": "Brückenstutzen"
+    "bridgeNozzles": "Brückenstutzen",
+    "sensorSlots": "Sensorslots"
   },
   "tagging": {
     "eyebrow": "R&I-Beschriftung",

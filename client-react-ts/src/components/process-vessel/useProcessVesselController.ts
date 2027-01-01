@@ -42,7 +42,6 @@ import {
 import { layoutProcessVessel } from "./processVesselLayout";
 
 const WATER_LEVEL_KEY = "water_level";
-const ROTOR_KEY = "rotor";
 const CIP_SWITCH_KEY = "cipSpray";
 const OUTLET_OPEN_KEY = "open";
 const RAKE_SWITCH_KEY = "scraperRun";
@@ -61,10 +60,6 @@ export type ProcessVesselController = {
   user: AppUser;
   readOnly: boolean;
   config: ProcessVesselConfig;
-  rotor: {
-    value: number;
-    set: (v: number) => void;
-  };
   cip: {
     on: boolean;
     setOn: (v: boolean) => void;
@@ -150,7 +145,6 @@ export function useProcessVesselController(
   const levelHydratedRef = useRef(false);
   /** Set by the level logic below; the DB pull hands every stored level to it. */
   const applyStoredLevelRef = useRef<(percent: number) => void>(() => {});
-  const [rotorVal, setRotorVal] = useState(0);
   const [cipOn, setCipOn] = useState(false);
   const [outletOpen, setOutletOpen] = useState(config.open !== false);
   const [rakeOn, setRakeOn] = useState(true);
@@ -214,7 +208,6 @@ export function useProcessVesselController(
 
     const pullActuators = () => {
       pullSlider(WATER_LEVEL_KEY, (v) => applyStoredLevelRef.current(v));
-      pullSlider(ROTOR_KEY, (v) => setRotorVal((prev) => (prev === v ? prev : v)));
       pullSwitch(CIP_SWITCH_KEY, (v) => setCipOn((prev) => (prev === v ? prev : v)));
       pullSwitch(OUTLET_OPEN_KEY, (v) => setOutletOpen((prev) => (prev === v ? prev : v)));
       pullSwitch(RAKE_SWITCH_KEY, (v) => setRakeOn((prev) => (prev === v ? prev : v)));
@@ -256,9 +249,6 @@ export function useProcessVesselController(
         switch (change.name) {
           case WATER_LEVEL_KEY:
             applyStoredLevelRef.current(val);
-            break;
-          case ROTOR_KEY:
-            setRotorVal((prev) => (prev === val ? prev : val));
             break;
           case RAKE_RPM_KEY:
             setRakeRpm((prev) => (prev === val ? prev : val));
@@ -311,9 +301,6 @@ export function useProcessVesselController(
       }
       if (typeof snap.sensors.turbidity === "number") {
         setTurbidity(snap.sensors.turbidity);
-      }
-      if (snap.interlocks[ROTOR_KEY] && typeof snap.actualSliders[ROTOR_KEY] === "number") {
-        setRotorVal(snap.actualSliders[ROTOR_KEY]);
       }
       if (snap.interlocks[RAKE_SWITCH_KEY] && snap.actualSwitches[RAKE_SWITCH_KEY] === false) {
         setRakeOn(false);
@@ -480,7 +467,6 @@ export function useProcessVesselController(
     user,
     readOnly,
     config,
-    rotor: { value: rotorVal, set: setRotorVal },
     cip: { on: cipOn, setOn: setCipOn },
     outlet: { open: outletOpen, setOpen: setOutletOpen },
     rake: {

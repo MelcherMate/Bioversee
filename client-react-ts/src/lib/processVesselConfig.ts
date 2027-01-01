@@ -39,13 +39,20 @@ export type ClarifierWeirStyle =
   | "submerged_baffle";
 
 export type StorageTankEquipment = {
-  agitator: boolean;
   cip_spray: boolean;
   sight_glass: boolean;
   thermal_jacket: boolean;
   dosing: boolean;
   outflow: boolean;
 };
+
+export const STORAGE_PORT_MIN = 0;
+export const STORAGE_PORT_MAX = 4;
+export const STORAGE_PORT_BOUNDS = {
+  min: STORAGE_PORT_MIN,
+  max: STORAGE_PORT_MAX,
+  allowDose: false,
+} as const;
 
 export type ClarifierEquipment = {
   scraper_drive: boolean;
@@ -222,11 +229,6 @@ export const STORAGE_EQUIPMENT_OPTIONS: EquipmentChecklistOption<
   keyof StorageTankEquipment
 >[] = [
   {
-    key: "agitator",
-    labelKey: "processVessel.eqAgitator",
-    hintKey: "processVessel.eqAgitatorHint",
-  },
-  {
     key: "cip_spray",
     labelKey: "processVessel.eqCipSpray",
     hintKey: "processVessel.eqCipSprayHint",
@@ -379,12 +381,17 @@ function migratedPorts(
   cEq: Record<string, unknown> | undefined,
   fallback: ReactorPorts
 ): ReactorPorts {
-  if (kind === "storage_tank" && sEq && (typeof sEq.sensor_level === "boolean" || typeof sEq.sensor_temperature === "boolean")) {
+  if (
+    kind === "storage_tank" &&
+    sEq &&
+    (typeof sEq.sensor_level === "boolean" ||
+      typeof sEq.sensor_temperature === "boolean")
+  ) {
     const slots: PortItemKind[] = [
       ...(sEq.sensor_level === true ? (["level"] as const) : []),
       ...(sEq.sensor_temperature === true ? (["temperature"] as const) : []),
     ];
-    return withCount({ count: 6, slots }, 6);
+    return withCount({ count: slots.length, slots }, slots.length, STORAGE_PORT_BOUNDS);
   }
   if (kind === "clarifier" && cEq && typeof cEq.sensor_turbidity === "boolean") {
     return withCount({ count: 6, slots: cEq.sensor_turbidity ? ["turbidity"] : [] }, 6);
@@ -407,15 +414,8 @@ export function defaultProcessVesselPorts(
     ];
     return withCount({ count: 6, slots }, 6);
   }
-  const slots: (PortItemKind | null)[] = [
-    "level",
-    "temperature",
-    null,
-    null,
-    null,
-    wantDose ? "dose" : null,
-  ];
-  return withCount({ count: 6, slots }, 6);
+  const slots: (PortItemKind | null)[] = ["level", "temperature"];
+  return withCount({ count: 2, slots }, 2, STORAGE_PORT_BOUNDS);
 }
 
 export function syncDosePortInVesselPorts(
@@ -463,7 +463,6 @@ export function applyClarifierVariant(
   };
 }
 
-/** What Opi can say about a tank or clarifier (same words as for bioreactors). */
 export type ProcessVesselSpec = {
   /** Storage tank: capsule = buffer tank, slender = harvest silo. */
   shape?: "capsule" | "slender";
@@ -471,11 +470,9 @@ export type ProcessVesselSpec = {
   architecture?: string;
   /** Probes in the lid / bridge nozzles, in order. */
   measure?: string[];
-  /** A nozzle with a dose valve (coagulant on a clarifier). */
+  /** A nozzle with a dose valve (coagulant on a clarifier, dedicated lid mount on a storage tank). */
   dosing?: boolean;
   thermal_jacket?: boolean;
-  /** Storage tank agitator. */
-  stirrer?: boolean;
 };
 
 export function applyProcessVesselSpec(
@@ -484,18 +481,28 @@ export function applyProcessVesselSpec(
 ): ProcessVesselConfig {
   let next: ProcessVesselConfig = { ...config };
   if (next.kind === "storage_tank") {
-    if (spec.shape) next.storage_variant = spec.shape === "slender" ? "harvest_silo" : "buffer_capsule";
+    if (spec.shape) {
+      next.storage_variant =
+        spec.shape === "slender" ? "harvest_silo" : "buffer_capsule";
+    }
     next.storage_equipment = {
       ...next.storage_equipment,
-      ...(typeof spec.stirrer === "boolean" ? { agitator: spec.stirrer } : {}),
-      ...(typeof spec.thermal_jacket === "boolean" ? { thermal_jacket: spec.thermal_jacket } : {}),
+      ...(typeof spec.thermal_jacket === "boolean"
+        ? { thermal_jacket: spec.thermal_jacket }
+        : {}),
     };
   } else {
-    if (isClarifierVariant(spec.architecture) && spec.architecture !== next.clarifier_variant) {
+    if (
+      isClarifierVariant(spec.architecture) &&
+      spec.architecture !== next.clarifier_variant
+    ) {
       next = applyClarifierVariant(next, spec.architecture);
     }
     if (typeof spec.thermal_jacket === "boolean") {
-      next.clarifier_equipment = { ...next.clarifier_equipment, thermal_jacket: spec.thermal_jacket };
+      next.clarifier_equipment = {
+        ...next.clarifier_equipment,
+        thermal_jacket: spec.thermal_jacket,
+      };
     }
   }
   const wantDose =
@@ -505,18 +512,35 @@ export function applyProcessVesselSpec(
         ? next.clarifier_equipment.coagulant_dosing
         : next.storage_equipment.dosing;
   if (Array.isArray(spec.measure)) {
+    const maxSensors = next.kind === "storage_tank" ? STORAGE_PORT_MAX : 7;
     const probes = [
       ...new Set(
-        spec.measure.filter((m): m is PortSensorKind => Boolean(PORT_SENSOR_BY_KIND[m as PortSensorKind]))
+        spec.measure.filter((m): m is PortSensorKind =>
+          Boolean(PORT_SENSOR_BY_KIND[m as PortSensorKind])
+        )
       ),
-    ].slice(0, 7);
-    const slots: (PortItemKind | null)[] = [...probes, ...(wantDose ? (["dose"] as const) : [])];
-    const count = Math.max(6, slots.length);
-    next.ports = withCount({ count, slots }, count);
+    ].slice(0, maxSensors);
+    if (next.kind === "storage_tank") {
+      next.ports = withCount(
+        { count: probes.length, slots: probes },
+        probes.length,
+        STORAGE_PORT_BOUNDS
+      );
+    } else {
+      const slots: (PortItemKind | null)[] = [
+        ...probes,
+        ...(wantDose ? (["dose"] as const) : []),
+      ];
+      const count = Math.max(6, slots.length);
+      next.ports = withCount({ count, slots }, count);
+    }
   }
-  next.ports = syncDosePortInVesselPorts(next.ports, wantDose);
   if (next.kind === "clarifier") {
-    next.clarifier_equipment = { ...next.clarifier_equipment, coagulant_dosing: wantDose };
+    next.ports = syncDosePortInVesselPorts(next.ports, wantDose);
+    next.clarifier_equipment = {
+      ...next.clarifier_equipment,
+      coagulant_dosing: wantDose,
+    };
     next.coagulant_mode = wantDose
       ? next.coagulant_mode === "none"
         ? CLARIFIER_VARIANT_META[next.clarifier_variant].defaultCoagulant === "none"
@@ -557,7 +581,6 @@ export function defaultProcessVesselConfig(
       kind === "clarifier" ? wantClarifierDose : false
     ),
     storage_equipment: {
-      agitator: storageVariant === "buffer_capsule",
       cip_spray: true,
       sight_glass: true,
       thermal_jacket: false,
@@ -640,23 +663,48 @@ export function parseProcessVesselConfig(
   const bool = (v: unknown, d: boolean) => (typeof v === "boolean" ? v : d);
 
   const parsedBioPiping = parseBioreactorPiping(raw.piping);
+  const rawHadDoseSlot =
+    hasStoredPorts(raw.ports) &&
+    Array.isArray((raw.ports as Record<string, unknown>).slots) &&
+    ((raw.ports as Record<string, unknown>).slots as unknown[]).includes("dose");
+
   const ports = hasStoredPorts(raw.ports)
-    ? parsePorts(raw.ports, {})
-    : migratedPorts(kind, sEq, cEq, base.ports);
+    ? kind === "storage_tank"
+      ? (() => {
+          const rp = raw.ports as { count: number; slots: unknown[] };
+          const cleaned = rp.slots
+            .filter((s) => s !== "dose")
+            .slice(0, STORAGE_PORT_MAX);
+          const targetCount = Math.min(
+            STORAGE_PORT_MAX,
+            Math.max(
+              STORAGE_PORT_MIN,
+              rp.count > STORAGE_PORT_MAX
+                ? Math.max(2, cleaned.filter(Boolean).length)
+                : rp.count
+            )
+          );
+          return parsePorts(
+            { count: targetCount, slots: cleaned },
+            {},
+            STORAGE_PORT_BOUNDS
+          );
+        })()
+      : parsePorts(raw.ports, {})
+    : migratedPorts(kind, sEq ?? undefined, cEq ?? undefined, base.ports);
   const hasDoseInPorts = ports.slots.includes("dose");
 
   const storage_equipment: StorageTankEquipment = {
-    agitator: bool(sEq?.agitator, base.storage_equipment.agitator),
     cip_spray: bool(sEq?.cip_spray, base.storage_equipment.cip_spray),
     sight_glass: bool(sEq?.sight_glass, base.storage_equipment.sight_glass),
     thermal_jacket: bool(
       sEq?.thermal_jacket,
       base.storage_equipment.thermal_jacket
     ),
-    dosing:
-      kind === "storage_tank" && raw.ports !== undefined
-        ? hasDoseInPorts
-        : bool(sEq?.dosing, base.storage_equipment.dosing),
+    dosing: bool(
+      sEq?.dosing,
+      rawHadDoseSlot || base.storage_equipment.dosing
+    ),
     outflow: bool(sEq?.outflow, base.storage_equipment.outflow),
   };
 
@@ -695,12 +743,10 @@ export function parseProcessVesselConfig(
     ),
   };
 
-  const syncedPorts = syncDosePortInVesselPorts(
-    ports,
+  const syncedPorts =
     kind === "clarifier"
-      ? clarifier_equipment.coagulant_dosing
-      : storage_equipment.dosing
-  );
+      ? syncDosePortInVesselPorts(ports, clarifier_equipment.coagulant_dosing)
+      : withCount(ports, ports.count, STORAGE_PORT_BOUNDS);
 
   return {
     kind,
@@ -736,12 +782,17 @@ export type ProcessVesselPortId = "inlet" | "outlet" | "sludge" | "dose" | "jack
 export function processVesselPortIds(config: ProcessVesselConfig): ProcessVesselPortId[] {
   const clarifier = config.kind === "clarifier";
   const eq = clarifier ? config.clarifier_equipment : config.storage_equipment;
-  const hasOutlet = clarifier ? config.clarifier_equipment.effluent_launder : config.storage_equipment.outflow;
+  const hasOutlet = clarifier
+    ? config.clarifier_equipment.effluent_launder
+    : config.storage_equipment.outflow;
+  const hasDose = clarifier
+    ? config.ports.slots.includes("dose")
+    : config.storage_equipment.dosing;
   return [
     "inlet",
     ...(hasOutlet ? (["outlet"] as const) : []),
     ...(clarifier && config.clarifier_equipment.sludge_blowdown ? (["sludge"] as const) : []),
-    ...(config.ports.slots.includes("dose") ? (["dose"] as const) : []),
+    ...(hasDose ? (["dose"] as const) : []),
     ...(eq.thermal_jacket ? (["jacket_in", "jacket_out"] as const) : []),
   ];
 }
@@ -788,11 +839,13 @@ export function hasProcessVesselCharts(config: ProcessVesselConfig): boolean {
 export function toProcessVesselConfigPatch(
   config: ProcessVesselConfig
 ): Record<string, unknown> {
-  const wantDose =
+  const ports =
     config.kind === "clarifier"
-      ? config.clarifier_equipment.coagulant_dosing
-      : config.storage_equipment.dosing;
-  const ports = syncDosePortInVesselPorts(config.ports, wantDose);
+      ? syncDosePortInVesselPorts(
+          config.ports,
+          config.clarifier_equipment.coagulant_dosing
+        )
+      : withCount(config.ports, config.ports.count, STORAGE_PORT_BOUNDS);
   return {
     kind: config.kind,
     bore: "wide",
@@ -805,14 +858,13 @@ export function toProcessVesselConfigPatch(
     volume_unit: config.volume_unit,
     fluid: config.fluid,
     ports,
-    // The dose valve in the nozzles is the truth for the vessel's own dosing module.
-    storage_equipment:
-      config.kind === "storage_tank"
-        ? { ...config.storage_equipment, dosing: ports.slots.includes("dose") }
-        : config.storage_equipment,
+    storage_equipment: config.storage_equipment,
     clarifier_equipment:
       config.kind === "clarifier"
-        ? { ...config.clarifier_equipment, coagulant_dosing: ports.slots.includes("dose") }
+        ? {
+            ...config.clarifier_equipment,
+            coagulant_dosing: ports.slots.includes("dose"),
+          }
         : config.clarifier_equipment,
     piping: config.piping,
     open: config.open !== false,
