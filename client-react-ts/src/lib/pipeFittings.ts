@@ -91,6 +91,7 @@ export type PipeFittingRotation = 0 | 90 | 180 | 270;
 export type PipeSensorLineMedia =
   | "water"
   | "permeate"
+  | "sludge"
   | "air"
   | "dose"
   | "thermal";
@@ -101,6 +102,7 @@ export function isPipeSensorLineMedia(
   return (
     value === "water" ||
     value === "permeate" ||
+    value === "sludge" ||
     value === "air" ||
     value === "dose" ||
     value === "thermal"
@@ -272,6 +274,7 @@ export function isEquipmentKind(
     kind === "hot_water_source" ||
     kind === "cold_water_source" ||
     kind === "dose_utility" ||
+    kind === "coagulant_utility" ||
     kind === "acid_source" ||
     kind === "base_source" ||
     kind === "membrane_cell" ||

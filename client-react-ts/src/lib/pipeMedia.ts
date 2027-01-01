@@ -8,6 +8,7 @@ import type { PipeFittingKind } from "./pipeFittings";
 export type PipeMedia =
   | "water"
   | "permeate"
+  | "sludge"
   | "air"
   | "dose_acid"
   | "dose_base"
@@ -45,6 +46,16 @@ export const THERMAL_FLOW_DASH_WIDTH = 2.5;
 export const THERMAL_FLOW_DASH_COLOR = "rgba(255, 255, 255, 0.55)";
 /** How far vessel liquid / plant tips tuck past the jacket ports (drawing px). */
 export const THERMAL_TIP_OVERLAP = 20;
+
+/** Rich earthy brown thickened-sludge palette shared by clarifier underflow, pipes, and drain sinks. */
+export const SLUDGE_LIQUID_COLOR = "#7c5a3f";
+export const SLUDGE_LIQUID_DEEP = "#573e2b";
+export const SLUDGE_CREST_COLOR = "#a88263";
+export const SLUDGE_FLOC_DARK_COLOR = "rgba(56, 36, 22, 0.56)";
+export const SLUDGE_FLOW_DASH = 14;
+export const SLUDGE_FLOW_GAP = 34;
+export const SLUDGE_FLOW_CYCLE = SLUDGE_FLOW_DASH + SLUDGE_FLOW_GAP;
+export const SLUDGE_FLOW_CYCLE_SECONDS = 0.85;
 
 /**
  * Negative CSS animation-delay so every thermal dash overlay sits on the same
@@ -117,6 +128,13 @@ export const PIPE_MEDIA_PAINT = {
   permeate: {
     liquid: "#38bdf8",
     liquidDeep: "#0284c7",
+    barrel: null as string | null,
+    wall: null as string | null,
+  },
+  /** Thickened brown underflow sludge discharged from a clarifier cone. */
+  sludge: {
+    liquid: SLUDGE_LIQUID_COLOR,
+    liquidDeep: SLUDGE_LIQUID_DEEP,
     barrel: null as string | null,
     wall: null as string | null,
   },
@@ -257,12 +275,12 @@ export function mediaUsesDottedWall(media: PipeMedia): boolean {
  * coaxial specular band down the center; only process water pipes use it.
  */
 export function mediaUsesCoreHighlight(media: PipeMedia): boolean {
-  return media === "water" || media === "permeate";
+  return media === "water" || media === "permeate" || media === "sludge";
 }
 
 /** Vessel utility runs (jacket, air, dose) have no elbow weld collars. */
 export function mediaUsesWeldCollars(media: PipeMedia): boolean {
-  return media === "water" || media === "permeate";
+  return media === "water" || media === "permeate" || media === "sludge";
 }
 
 export function mediaBarrelFill(media: PipeMedia, fallback: string): string {
@@ -364,6 +382,7 @@ export function mediaFromEndpoint(
   if (kind === "clarifier") {
     if (handleId === "dose") return "dose_idle";
     if (handleId === "jacket_in" || handleId === "jacket_out") return "thermal_idle";
+    if (handleId === "sludge") return "sludge";
     return handleId === "outlet" ? "permeate" : "water";
   }
   if (kind === "sensor") {
@@ -371,6 +390,7 @@ export function mediaFromEndpoint(
     if (lineMedia === "air") return "air";
     if (lineMedia === "dose") return "dose_idle";
     if (lineMedia === "thermal") return "thermal_idle";
+    if (lineMedia === "sludge") return "sludge";
     if (lineMedia === "permeate") return "permeate";
     return null;
   }
@@ -392,10 +412,25 @@ export function resolvePipeMedia(
 
   if (a && b) {
     if (mediaFamily(a) !== mediaFamily(b)) return "water";
+    if (a === "sludge" || b === "sludge") return "sludge";
     if (a === "permeate" || b === "permeate") return "permeate";
     if (mediaFamily(a) === "dose") {
-      if (a === "dose_acid" || a === "dose_base") return a;
-      if (b === "dose_acid" || b === "dose_base") return b;
+      if (
+        a === "dose_acid" ||
+        a === "dose_base" ||
+        a === "dose_coagulant" ||
+        a === "dose_polymer"
+      ) {
+        return a;
+      }
+      if (
+        b === "dose_acid" ||
+        b === "dose_base" ||
+        b === "dose_coagulant" ||
+        b === "dose_polymer"
+      ) {
+        return b;
+      }
       return a === "dose_idle" ? b : a;
     }
     if (mediaFamily(a) === "thermal") {

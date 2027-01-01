@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   getLatestSensorReading,
+  getLatestSliderState,
   getLatestSliderStateIfPresent,
   getLatestSwitchStateIfPresent,
   insertSensorReading,
@@ -14,10 +15,33 @@ import {
   subscribeDeviceActuators,
   type ActuatorChange,
 } from "../../lib/actuatorsSync";
-import { fluidMotionFactors } from "../../lib/bioreactorGeometry";
+import {
+  fluidMotionFactors,
+  parseBioreactorConfig,
+} from "../../lib/bioreactorGeometry";
 import { canOperateDevice, type DeviceWithAccess } from "../../lib/devices";
+import {
+  liveDrainRateForFront,
+  planDownstreamDrain,
+  planUpstreamFill,
+  PLANT_DRAWING_SCALE,
+  type FlowGraph,
+} from "../../lib/plantFlow";
+import {
+  getPlantFlowGraph,
+  hasPlantLevelProbe,
+  patchPlantDrainSinkLevels,
+  registerPlantLevelProbe,
+  registerPlantPeerDrainTrigger,
+  releasePlantDrainSource,
+  startPlantDrainTransfer,
+  startPlantSourceDoseTransfer,
+  subscribePlantSinkLevel,
+  triggerPlantPeerDrain,
+} from "../../lib/plantTransferJobs";
 import { subscribePlcLive } from "../../lib/plcLive";
 import {
+  isProcessVesselDevice,
   parseProcessVesselConfig,
   type ProcessVesselConfig,
 } from "../../lib/processVesselConfig";
@@ -32,11 +56,13 @@ import {
   VESSEL_MAX_FILL_UNITS,
 } from "../pressure-vessel/constants";
 import {
+  drainPipeSpeed,
   useDrainAnimation,
   type DrainVisualState,
 } from "../pressure-vessel/useDrainAnimation";
 import {
   useInletFillAnimation,
+  type InletFeedMode,
   type InletFillVisualState,
 } from "../pressure-vessel/useInletFillAnimation";
 import { layoutProcessVessel } from "./processVesselLayout";
@@ -54,6 +80,38 @@ const WARM_PUMP_KEY = "warmWaterPump";
 const COLD_PUMP_KEY = "coldWaterPump";
 const TURBIDITY_KEY = "turbidity";
 const TEMPERATURE_KEY = "temperature";
+/** Realistic steady sludge-underflow blowdown rate (fill-units/s). */
+const SLUDGE_BLOWDOWN_MAX_RATE = 18;
+
+function buildGraphSinkLevels(
+  graph: FlowGraph,
+  excludeId: string
+): Record<string, { capacityL: number }> {
+  const out: Record<string, { capacityL: number }> = {};
+  for (const peer of graph.devices) {
+    if (peer.id === excludeId) continue;
+    if (isProcessVesselDevice(peer)) {
+      const pCfg = parseProcessVesselConfig(peer.config);
+      out[peer.id] = {
+        capacityL:
+          pCfg.volume_m3 != null && pCfg.volume_m3 > 0
+            ? pCfg.volume_m3 * 1000
+            : pCfg.kind === "clarifier"
+              ? 4500
+              : 1000,
+      };
+    } else if (peer.type === "bioreactor") {
+      const bCfg = parseBioreactorConfig(peer.config);
+      out[peer.id] = {
+        capacityL:
+          bCfg.volume_m3 != null && bCfg.volume_m3 > 0
+            ? bCfg.volume_m3 * 1000
+            : 1000,
+      };
+    }
+  }
+  return out;
+}
 
 export type ProcessVesselController = {
   device: DeviceWithAccess;
@@ -343,8 +401,30 @@ export function useProcessVesselController(
   const [isDrainHeld, setIsDrainHeld] = useState(false);
   const [fillTargetUnits, setFillTargetUnits] = useState<number | null>(null);
   const [drainTargetUnits, setDrainTargetUnits] = useState<number | null>(null);
+  const [plantDrainRate, setPlantDrainRate] = useState<number | null>(null);
+  const [plantFeed, setPlantFeed] = useState<{
+    mode: InletFeedMode;
+    rate: number;
+    pipeSpeed: number;
+  } | null>(null);
+  const [sludgeBlowdownActive, setSludgeBlowdownActive] = useState(false);
+  const [sludgeBlowdownBlocked, setSludgeBlowdownBlocked] = useState(false);
   const fillUnitsRef = useRef(fillUnits);
   fillUnitsRef.current = fillUnits;
+  const sludgeBlanketRef = useRef(sludgeBlanketPct);
+  sludgeBlanketRef.current = sludgeBlanketPct;
+  const isDrainHeldRef = useRef(isDrainHeld);
+  isDrainHeldRef.current = isDrainHeld;
+  const sludgeBlowdownActiveRef = useRef(sludgeBlowdownActive);
+  sludgeBlowdownActiveRef.current = sludgeBlowdownActive;
+  const drainTargetUnitsRef = useRef(drainTargetUnits);
+  drainTargetUnitsRef.current = drainTargetUnits;
+  const fillTargetUnitsRef = useRef(fillTargetUnits);
+  fillTargetUnitsRef.current = fillTargetUnits;
+  const plantFeedRef = useRef(plantFeed);
+  plantFeedRef.current = plantFeed;
+  const drainOutletPrimedRef = useRef(false);
+  const drainOutletClearedRef = useRef(true);
   // The animation loops report every step here, so a finished job saves the
   // level it really ended on (React state may still be a frame behind).
   const setLevelUnits = useCallback((v: number) => {
@@ -361,31 +441,345 @@ export function useProcessVesselController(
     },
     [device, readOnly, capacityL, user.id]
   );
+  const persistSludgeBlanket = useCallback(
+    (pct: number) => {
+      if (!device || readOnly || config.kind !== "clarifier") return;
+      const rounded = Math.round(pct * 10) / 10;
+      void insertSliderState(device.id, SLUDGE_BLANKET_KEY, rounded, user.id);
+      void insertSensorReading(device.id, SLUDGE_BLANKET_KEY, rounded, user.id);
+    },
+    [device, readOnly, config.kind, user.id]
+  );
   /** The running job replays a level someone else stored (another tab, the phone, Opi). */
   const remoteJobRef = useRef(false);
   const finishFill = useCallback(() => {
     setIsFillHeld(false);
     setFillTargetUnits(null);
+    setPlantFeed(null);
     if (remoteJobRef.current) remoteJobRef.current = false;
     else persistLevel(fillUnitsRef.current);
   }, [persistLevel]);
   const finishDrain = useCallback(() => {
     setIsDrainHeld(false);
     setDrainTargetUnits(null);
-    if (remoteJobRef.current) remoteJobRef.current = false;
-    else persistLevel(fillUnitsRef.current);
-  }, [persistLevel]);
+    if (sludgeBlowdownActiveRef.current && fillUnitsRef.current <= 0.1) {
+      setSludgeBlowdownActive(false);
+      setSludgeValveOpen(false);
+      if (device && !readOnly) {
+        void insertSwitchState(device.id, SLUDGE_VALVE_KEY, false, user.id).catch(
+          () => {}
+        );
+      }
+    }
+    if (remoteJobRef.current) {
+      remoteJobRef.current = false;
+    } else {
+      persistLevel(fillUnitsRef.current);
+      if (config.kind === "clarifier") {
+        persistSludgeBlanket(sludgeBlanketRef.current);
+      }
+    }
+  }, [persistLevel, persistSludgeBlanket, config.kind, device, readOnly, user.id]);
+
+  const effectiveDrainHeld = isDrainHeld || sludgeBlowdownActive;
+  const effectiveDrainTarget = isDrainHeld
+    ? drainTargetUnits
+    : sludgeBlowdownActive
+      ? 0
+      : null;
+  const effectiveDrainRate = sludgeBlowdownActive && !isDrainHeld
+    ? Math.min(plantDrainRate ?? SLUDGE_BLOWDOWN_MAX_RATE, SLUDGE_BLOWDOWN_MAX_RATE)
+    : (plantDrainRate ?? undefined);
+
   const inletFill = useInletFillAnimation(fillUnits, setLevelUnits, isFillHeld, flowGeom.inlet, {
     targetFillUnits: fillTargetUnits,
     onTargetReached: finishFill,
+    feed: plantFeed?.mode ?? null,
+    onFeedReleased: finishFill,
+    fillRate: plantFeed && plantFeed.rate > 0.01 ? plantFeed.rate : undefined,
+    pipeSpeed: plantFeed ? plantFeed.pipeSpeed : undefined,
   });
-  const drainAnim = useDrainAnimation(fillUnits, setLevelUnits, isDrainHeld, flowGeom.drain, {
-    targetFillUnits: drainTargetUnits,
+  const drainAnim = useDrainAnimation(fillUnits, setLevelUnits, effectiveDrainHeld, flowGeom.drain, {
+    targetFillUnits: effectiveDrainTarget,
     onTargetReached: finishDrain,
+    drainRate: effectiveDrainRate,
   });
+  drainOutletPrimedRef.current = drainAnim.outletPrimed;
+  drainOutletClearedRef.current = drainAnim.outletCleared;
+
   const busy =
-    isFillHeld || isDrainHeld || inletFill.isAnimating || drainAnim.isAnimating;
+    isFillHeld ||
+    isDrainHeld ||
+    sludgeBlowdownActive ||
+    inletFill.isAnimating ||
+    drainAnim.isAnimating;
   busyRef.current = busy;
+
+  const drainHandle: "outlet" | "sludge" =
+    config.kind === "clarifier" ? "sludge" : "outlet";
+
+  const launchPlantDrain = useCallback(
+    (startUnits: number, targetUnits: number, onBlocked?: () => void): boolean => {
+      if (!device) return false;
+      const graph = getPlantFlowGraph(device.plant_id);
+      if (!graph) return true;
+      const startFill01 = Math.min(1, Math.max(0, startUnits / VESSEL_MAX_FILL_UNITS));
+      const plan = planDownstreamDrain(
+        graph,
+        device.id,
+        startFill01,
+        drainHandle
+      );
+      if (plan.status === "needs_fix" || plan.status === "blocked") {
+        onBlocked?.();
+        return false;
+      }
+
+      const sinkLevels = buildGraphSinkLevels(graph, device.id);
+      if (plan.status === "ready") {
+        const preview = plan.flow;
+        if (preview.totalRate > 0.01 || preview.sinks.length > 0) {
+          setPlantDrainRate(liveDrainRateForFront(preview, 0));
+        }
+      }
+
+      const requestedUnits = Math.max(0, startUnits - targetUnits);
+      startPlantDrainTransfer({
+        sourceDeviceId: device.id,
+        sourceHandleId: drainHandle,
+        userId: user.id,
+        plantId: device.plant_id,
+        graph,
+        sourceCapacityL: capacityL,
+        sinkLevels,
+        getSourceUnits: () => fillUnitsRef.current,
+        getOutletPrimed: () => drainOutletPrimedRef.current,
+        getOutletCleared: () => drainOutletClearedRef.current,
+        pipeSpeed: drainPipeSpeed(flowGeom.drain) * PLANT_DRAWING_SCALE,
+        startUnits,
+        targetUnits,
+        requestedUnits,
+        onLiveRate: (rate) => setPlantDrainRate(rate),
+        onBlockedMidDrain: () => {
+          setPlantDrainRate(null);
+          if (sludgeBlowdownActiveRef.current) {
+            setSludgeBlowdownActive(false);
+            setSludgeBlowdownBlocked(true);
+          } else {
+            const halted = fillUnitsRef.current;
+            setDrainTargetUnits(halted);
+            setIsDrainHeld(false);
+          }
+          onBlocked?.();
+        },
+        onSourceReleased: () => setPlantDrainRate(null),
+      });
+
+      const offscreen = Object.keys(sinkLevels).filter(
+        (id) => !hasPlantLevelProbe(id)
+      );
+      if (offscreen.length > 0) {
+        void (async () => {
+          const next: Record<string, { capacityL: number; units: number }> = {};
+          await Promise.all(
+            offscreen.map(async (id) => {
+              const peerCap = sinkLevels[id]?.capacityL ?? 1000;
+              try {
+                const percent = await getLatestSliderState(id, WATER_LEVEL_KEY);
+                next[id] = {
+                  capacityL: peerCap,
+                  units: storedPercentToFillUnits(percent, peerCap),
+                };
+              } catch {
+                next[id] = { capacityL: peerCap, units: 0 };
+              }
+            })
+          );
+          patchPlantDrainSinkLevels(device.id, next);
+        })();
+      }
+      return true;
+    },
+    [device, drainHandle, user.id, capacityL, flowGeom.drain]
+  );
+
+  // Continuous Clarifier Sludge Blowdown (`sludgeValveOpen`) → primes bottom cone
+  // nozzle & sends brown sludge through plant pipes to the connected drain sink.
+  useEffect(() => {
+    if (
+      config.kind !== "clarifier" ||
+      !config.clarifier_equipment.sludge_blowdown ||
+      !device
+    ) {
+      if (sludgeBlowdownActiveRef.current) setSludgeBlowdownActive(false);
+      setSludgeBlowdownBlocked(false);
+      return;
+    }
+
+    if (!sludgeValveOpen) {
+      if (sludgeBlowdownActiveRef.current) {
+        setSludgeBlowdownActive(false);
+        persistLevel(fillUnitsRef.current);
+        persistSludgeBlanket(sludgeBlanketRef.current);
+      }
+      setSludgeBlowdownBlocked(false);
+      return;
+    }
+
+    if (isFillHeld || isDrainHeld) return;
+    if (fillUnitsRef.current <= 0.1) return;
+
+    const tryStartBlowdown = () => {
+      if (sludgeBlowdownActiveRef.current || isDrainHeldRef.current) return;
+      const start = fillUnitsRef.current;
+      if (start <= 0.1) return;
+      const ok = launchPlantDrain(start, 0, () => {
+        setSludgeBlowdownBlocked(true);
+      });
+      if (ok) {
+        setSludgeBlowdownBlocked(false);
+        setSludgeBlowdownActive(true);
+      }
+    };
+
+    tryStartBlowdown();
+
+    if (!sludgeBlowdownBlocked) return;
+    const timer = window.setInterval(tryStartBlowdown, 400);
+    return () => window.clearInterval(timer);
+  }, [
+    config.kind,
+    config.clarifier_equipment.sludge_blowdown,
+    device,
+    sludgeValveOpen,
+    sludgeBlowdownBlocked,
+    isFillHeld,
+    isDrainHeld,
+    launchPlantDrain,
+    persistLevel,
+    persistSludgeBlanket,
+  ]);
+
+  // Smoothly lower the clarifier sludge blanket while brown sludge is actively discharging.
+  useEffect(() => {
+    if (
+      config.kind !== "clarifier" ||
+      !drainAnim.outletPrimed ||
+      !(sludgeBlowdownActive || isDrainHeld)
+    ) {
+      return;
+    }
+    let raf = 0;
+    let last = 0;
+    const step = (now: number) => {
+      if (!last) last = now;
+      const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+      last = now;
+      const cur = sludgeBlanketRef.current;
+      if (cur > 5.05) {
+        const next = Math.max(5, cur - 1.35 * dt);
+        sludgeBlanketRef.current = next;
+        setSludgeBlanketPct(next);
+      }
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [config.kind, drainAnim.outletPrimed, sludgeBlowdownActive, isDrainHeld]);
+
+  // Receive plant pipe deliveries (water or sludge) arriving at this vessel's inlet.
+  useEffect(() => {
+    if (!device) return;
+    return subscribePlantSinkLevel(device.id, (event) => {
+      if (isDrainHeldRef.current || sludgeBlowdownActiveRef.current) return;
+      suppressLevelUntilRef.current = Date.now() + 3000;
+      const next = Math.min(VESSEL_MAX_FILL_UNITS, Math.max(0, event.units));
+      const current = Math.max(
+        fillUnitsRef.current,
+        fillTargetUnitsRef.current ?? 0
+      );
+      const target = Math.max(next, current);
+      const feed = plantFeedRef.current;
+
+      if (event.feeding) {
+        remoteJobRef.current = true;
+        setDrainTargetUnits(null);
+        setIsDrainHeld(false);
+        setFillTargetUnits(target);
+        setIsFillHeld(true);
+        setPlantFeed({
+          mode: "hold",
+          rate: event.rate > 0.01 ? event.rate : (feed?.rate ?? 0),
+          pipeSpeed: event.pipeSpeed / PLANT_DRAWING_SCALE,
+        });
+        return;
+      }
+
+      if (feed) {
+        setFillTargetUnits(Math.max(next, fillUnitsRef.current));
+        if (feed.mode !== "release") setPlantFeed({ ...feed, mode: "release" });
+        return;
+      }
+
+      if (next <= current + 0.05) return;
+      remoteJobRef.current = true;
+      setDrainTargetUnits(null);
+      setIsDrainHeld(false);
+      setFillTargetUnits(next);
+      setIsFillHeld(true);
+    });
+  }, [device]);
+
+  useEffect(() => {
+    if (!deviceId) return;
+    return registerPlantLevelProbe(deviceId, () =>
+      (isDrainHeldRef.current || sludgeBlowdownActiveRef.current) &&
+      drainTargetUnitsRef.current != null
+        ? drainTargetUnitsRef.current
+        : Math.max(fillUnitsRef.current, fillTargetUnitsRef.current ?? 0)
+    );
+  }, [deviceId]);
+
+  useEffect(() => {
+    if (!deviceId) return;
+    return () => releasePlantDrainSource(deviceId);
+  }, [deviceId]);
+
+  const runDrainLiters = useCallback(
+    (deltaLiters: number): boolean => {
+      if (!device || readOnly || busyRef.current) return false;
+      const startUnits = fillUnitsRef.current;
+      if (startUnits <= 0.05) return false;
+      const curLiters = (startUnits / VESSEL_MAX_FILL_UNITS) * capacityL;
+      const nextLiters = Math.max(0, curLiters - deltaLiters);
+      if (curLiters - nextLiters < 0.01) return false;
+      const target =
+        capacityL > 0
+          ? storedPercentToFillUnits((nextLiters / capacityL) * 100, capacityL)
+          : 0;
+      if (startUnits - target < 0.05) return false;
+      const ok = launchPlantDrain(startUnits, target);
+      if (!ok) return false;
+      busyRef.current = true;
+      remoteJobRef.current = false;
+      setFillTargetUnits(null);
+      setIsFillHeld(false);
+      setDrainTargetUnits(target);
+      setIsDrainHeld(true);
+      return true;
+    },
+    [device, readOnly, capacityL, launchPlantDrain]
+  );
+
+  const runDrainLitersRef = useRef(runDrainLiters);
+  runDrainLitersRef.current = runDrainLiters;
+
+  useEffect(() => {
+    if (!deviceId) return;
+    return registerPlantPeerDrainTrigger(deviceId, (liters) =>
+      runDrainLitersRef.current(liters)
+    );
+  }, [deviceId]);
 
   const startLevelJob = useCallback((target: number, remote: boolean) => {
     busyRef.current = true;
@@ -427,20 +821,55 @@ export function useProcessVesselController(
       const parsed = Number(transferAmountText.replace(",", "."));
       const deltaLiters =
         Number.isFinite(parsed) && parsed > 0 ? parsed : capacityL * 0.2;
-      const curLiters = (fillUnitsRef.current / VESSEL_MAX_FILL_UNITS) * capacityL;
-      const nextLiters = Math.min(
-        capacityL,
-        Math.max(0, curLiters + deltaSign * deltaLiters)
-      );
-      if (Math.abs(nextLiters - curLiters) < 0.01) return;
+      if (deltaSign === -1) {
+        runDrainLiters(deltaLiters);
+        return;
+      }
+      const startUnits = fillUnitsRef.current;
+      const curLiters = (startUnits / VESSEL_MAX_FILL_UNITS) * capacityL;
+      const nextLiters = Math.min(capacityL, curLiters + deltaLiters);
+      const actualDoseLiters = nextLiters - curLiters;
+      if (actualDoseLiters < 0.01) return;
       const target =
         capacityL > 0
           ? storedPercentToFillUnits((nextLiters / capacityL) * 100, capacityL)
           : 0;
-      if (Math.abs(target - fillUnitsRef.current) < 0.05) return;
-      startLevelJob(target, false);
+      if (target - startUnits < 0.05) return;
+
+      const graph = getPlantFlowGraph(device.plant_id);
+      const plan = planUpstreamFill(graph, device.id);
+      if (plan.status === "unpiped") {
+        startLevelJob(target, false);
+        return;
+      }
+      if (plan.status !== "ready" || !graph) return;
+
+      if (plan.sourceKind === "water_source") {
+        const sinkLevels: Record<string, { capacityL: number; units?: number }> =
+          buildGraphSinkLevels(graph, "");
+        sinkLevels[device.id] = { capacityL, units: startUnits };
+        startPlantSourceDoseTransfer({
+          sourceDeviceId: plan.sourceDeviceId,
+          targetReactorId: device.id,
+          requestedLiters: actualDoseLiters,
+          userId: user.id,
+          plantId: device.plant_id,
+          graph,
+          sinkLevels,
+        });
+        return;
+      }
+      triggerPlantPeerDrain(plan.sourceDeviceId, actualDoseLiters);
     },
-    [device, readOnly, transferAmountText, capacityL, startLevelJob]
+    [
+      device,
+      readOnly,
+      transferAmountText,
+      capacityL,
+      runDrainLiters,
+      startLevelJob,
+      user.id,
+    ]
   );
 
   const getLiveFillUnits = () => {
@@ -530,7 +959,7 @@ export function useProcessVesselController(
       fillDisabled,
       drainDisabled,
       fillActive: isFillHeld,
-      drainActive: isDrainHeld,
+      drainActive: isDrainHeld || sludgeBlowdownActive,
       capacityL,
       transferAmountText,
       setTransferAmountText,

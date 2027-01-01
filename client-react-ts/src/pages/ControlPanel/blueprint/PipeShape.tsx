@@ -6,6 +6,12 @@ import { PIPE_FILL, PIPE_METAL } from "../../../components/pressure-vessel/pipe-
 import {
   AIR_FLOW_WIDTH,
   DOSE_FLOW_WIDTH,
+  SLUDGE_CREST_COLOR,
+  SLUDGE_FLOC_DARK_COLOR,
+  SLUDGE_FLOW_CYCLE,
+  SLUDGE_FLOW_CYCLE_SECONDS,
+  SLUDGE_FLOW_DASH,
+  SLUDGE_FLOW_GAP,
   THERMAL_FLOW_CYCLE,
   THERMAL_FLOW_CYCLE_SECONDS,
   THERMAL_FLOW_DASH,
@@ -54,6 +60,10 @@ export type PipeFlowVisual = {
   alongSource?: boolean;
   /** Last edge into a reactor inlet — blend outlet blue → inlet cyan. */
   blendToInlet?: boolean;
+  /** Optional fluid color override (e.g. brown clarifier sludge across multi-edge paths). */
+  fluidColor?: string;
+  /** Render moving thickened-sludge floc streaks along the flowing liquid core. */
+  sludgeStream?: boolean;
   /**
    * Jacket temperature front traveling with flow: `toColor` covers from the
    * upstream end through `front01`, then `fromColor` for the remainder.
@@ -435,7 +445,7 @@ export default function PipeShape({
         ? AIR_FLOW_WIDTH * scale
         : family === "thermal"
           ? THERMAL_FLOW_WIDTH * scale
-          : media === "water"
+          : media === "water" || media === "sludge" || Boolean(flow?.fluidColor)
             ? // Same water/OD ratio as the vessel's own nozzles, whatever the rate.
               nominalWater
             : nominalWater + (maxWater - nominalWater) * Math.max(0, rateFill - 1);
@@ -478,11 +488,13 @@ export default function PipeShape({
       : `M ${tipStubEnd.x} ${tipStubEnd.y} L ${reducer.narrow.x} ${reducer.narrow.y}`
     : "";
 
-  const blendToInlet = Boolean(flow?.blendToInlet) && media === "water";
+  const isSludgeFlow = Boolean(flow?.sludgeStream) || media === "sludge";
+  const blendToInlet =
+    Boolean(flow?.blendToInlet) && media === "water" && !isSludgeFlow;
   const gradId = `${filterId}-inlet`;
   const dosePlasticId = `${filterId}-plastic`;
   const flowClipId = `${filterId}-wclip`;
-  const mediaPaint = PIPE_MEDIA_PAINT[media].liquid;
+  const mediaPaint = flow?.fluidColor ?? PIPE_MEDIA_PAINT[media].liquid;
   const colorStops = flow?.colorStops;
   const colorSweep = flow?.colorSweep;
   const sweepFront = Math.min(1, Math.max(0, colorSweep?.front01 ?? 1));
@@ -566,14 +578,23 @@ export default function PipeShape({
 
   // White velocity dashes only on the thermal jacket loop (same constants as vessel U).
   const showThermalPulse = family === "thermal" && Boolean(flow?.flowing);
+  const showSludgePulse = isSludgeFlow && Boolean(flow?.flowing);
   const pulseDash = THERMAL_FLOW_DASH * scale;
   const pulseGap = THERMAL_FLOW_GAP * scale;
   const pulseWidth = THERMAL_FLOW_DASH_WIDTH * scale;
+  const sludgeDash = SLUDGE_FLOW_DASH * scale;
+  const sludgeGap = SLUDGE_FLOW_GAP * scale;
+  const sludgeWidth = Math.max(2 * scale, uniformWater * 0.44);
   // Lock phase once on mount so re-renders don't restart the CSS animation.
   const dashPhaseDelayMs = useMemo(() => thermalFlowDashDelayMs(), []);
   const pulseStyle = {
     "--bp-pulse-cycle": `${-(THERMAL_FLOW_CYCLE * scale)}px`,
     "--bp-thermal-dash-seconds": `${THERMAL_FLOW_CYCLE_SECONDS}s`,
+    animationDelay: `${dashPhaseDelayMs}ms`,
+  } as CSSProperties;
+  const sludgePulseStyle = {
+    "--bp-pulse-cycle": `${-(SLUDGE_FLOW_CYCLE * scale)}px`,
+    "--bp-thermal-dash-seconds": `${SLUDGE_FLOW_CYCLE_SECONDS}s`,
     animationDelay: `${dashPhaseDelayMs}ms`,
   } as CSSProperties;
 
@@ -632,7 +653,7 @@ export default function PipeShape({
             <stop offset="100%" stopColor={PIPE_WATER_INLET} />
           </linearGradient>
         ) : null}
-        {showThermalPulse ? (
+        {showThermalPulse || showSludgePulse ? (
           <clipPath id={flowClipId}>
             <path
               d={waterSwept.d}
@@ -881,6 +902,34 @@ export default function PipeShape({
               strokeLinecap="round"
               strokeDasharray={`${pulseDash} ${pulseGap}`}
             />
+          ) : null}
+          {showSludgePulse ? (
+            <>
+              <path
+                className="bp-thermal-flow-dash"
+                style={sludgePulseStyle}
+                d={waterSwept.d}
+                clipPath={`url(#${flowClipId})`}
+                fill="none"
+                stroke={SLUDGE_FLOC_DARK_COLOR}
+                strokeWidth={sludgeWidth}
+                strokeLinecap="round"
+                strokeDasharray={`${sludgeDash} ${sludgeGap}`}
+              />
+              <path
+                className="bp-thermal-flow-dash"
+                style={sludgePulseStyle}
+                d={waterSwept.d}
+                clipPath={`url(#${flowClipId})`}
+                fill="none"
+                stroke={SLUDGE_CREST_COLOR}
+                strokeWidth={Math.max(1.2 * scale, sludgeWidth * 0.5)}
+                strokeLinecap="round"
+                strokeDasharray={`${sludgeDash * 0.45} ${sludgeDash * 0.55 + sludgeGap}`}
+                strokeDashoffset={-sludgeDash * 1.3}
+                opacity={0.72}
+              />
+            </>
           ) : null}
         </g>
       ) : null}

@@ -809,9 +809,11 @@ export function WaterSourceGlyph({
 export function WaterSinkForegroundCover({
   pipeOd = OUTFLOW_PIPE_OD,
   flowing = false,
+  rippleColor,
 }: {
   pipeOd?: number;
   flowing?: boolean;
+  rippleColor?: string;
 }) {
   const fh = Math.max(24, pipeOd / 2 + 11);
   const nw = pipeOd + 6;
@@ -863,7 +865,7 @@ export function WaterSinkForegroundCover({
             cy={0}
             rx={11}
             ry={2}
-            fill={C.waterCrest}
+            fill={rippleColor ?? C.waterCrest}
           />
         </g>
       ) : null}
@@ -912,11 +914,13 @@ export function WaterSinkGlyph({
   pipeOd = OUTFLOW_PIPE_OD,
   flowing = false,
   previewFlow = false,
+  rippleColor,
 }: {
   pipeOd?: number;
   flowing?: boolean;
   /** Static jet shown in compact Device Library preview tiles. */
   previewFlow?: boolean;
+  rippleColor?: string;
 }) {
   const active = flowing || previewFlow;
   const previewJetW = Math.max(8, pipeOd * 0.44);
@@ -966,7 +970,11 @@ export function WaterSinkGlyph({
       ) : null}
 
       {/* Foremost elbow, inlet flange, spout cuff, ripple & front funnel cone */}
-      <WaterSinkForegroundCover pipeOd={pipeOd} flowing={active} />
+      <WaterSinkForegroundCover
+        pipeOd={pipeOd}
+        flowing={active}
+        rippleColor={rippleColor}
+      />
     </g>
   );
 }

@@ -75,6 +75,14 @@ export type PlantTransferSnapshot = {
   fittingProgress: Record<string, number>;
   /** Per fitting passage: trailing clear 0..1 through the body. */
   fittingTail: Record<string, number>;
+  /** Optional per-edge liquid color override (e.g. brown clarifier sludge). */
+  edgeColor?: Record<string, string>;
+  /** Optional per-fitting / passage liquid color override (e.g. brown sludge in valve/pump/sink). */
+  fittingColor?: Record<string, string>;
+  /** True on edges actively carrying thickened brown sludge flocs. */
+  sludgeEdges?: Record<string, boolean>;
+  /** True on fittings actively carrying thickened brown sludge flocs. */
+  sludgeFittings?: Record<string, boolean>;
   /**
    * Per source vessel still draining: metal outlet primed (water at tip) /
    * cleared (empty). Gates atmosphere spray on a direct open outlet.
@@ -115,6 +123,7 @@ type InternalJob = {
   id: number;
   userId: string;
   sourceDeviceId: string;
+  sourceHandleId: "outlet" | "sludge";
   plantId: string | null;
   graph: FlowGraph;
   /** Tank size of every reactor this drain may reach. */
@@ -178,6 +187,10 @@ type InternalJob = {
   edgeTail: Record<string, number>;
   fittingProgress: Record<string, number>;
   fittingTail: Record<string, number>;
+  edgeColor: Record<string, string>;
+  fittingColor: Record<string, string>;
+  sludgeEdges: Record<string, boolean>;
+  sludgeFittings: Record<string, boolean>;
   done: boolean;
   listeners: Set<Listener>;
   raf: number;
@@ -331,6 +344,10 @@ function mergeVisualSnapshot(): PlantTransferSnapshot | null {
   const edgeTail: Record<string, number> = {};
   const fittingProgress: Record<string, number> = {};
   const fittingTail: Record<string, number> = {};
+  const edgeColor: Record<string, string> = {};
+  const fittingColor: Record<string, string> = {};
+  const sludgeEdges: Record<string, boolean> = {};
+  const sludgeFittings: Record<string, boolean> = {};
   const edgeRates: Record<string, number> = {};
   const edgeLitersPerSec: Record<string, number> = {};
   const edgeOd: Record<string, number> = {};
@@ -390,6 +407,10 @@ function mergeVisualSnapshot(): PlantTransferSnapshot | null {
       job.fittingProgress,
       job.fittingTail
     );
+    Object.assign(edgeColor, job.edgeColor);
+    Object.assign(fittingColor, job.fittingColor);
+    Object.assign(sludgeEdges, job.sludgeEdges);
+    Object.assign(sludgeFittings, job.sludgeFittings);
   }
 
   const frontLike = Math.max(
@@ -422,6 +443,10 @@ function mergeVisualSnapshot(): PlantTransferSnapshot | null {
     edgeTail,
     fittingProgress,
     fittingTail,
+    edgeColor,
+    fittingColor,
+    sludgeEdges,
+    sludgeFittings,
     sourceOutlet,
     done: false,
   };
@@ -447,6 +472,13 @@ function updateSpans(job: InternalJob) {
   const edgeTail: Record<string, number> = {};
   const fittingProgress: Record<string, number> = {};
   const fittingTail: Record<string, number> = {};
+  const edgeColor: Record<string, string> = {};
+  const fittingColor: Record<string, string> = {};
+  const sludgeEdges: Record<string, boolean> = {};
+  const sludgeFittings: Record<string, boolean> = {};
+  const fluidColor = job.flow.fluidColor;
+  const isSludge = Boolean(job.flow.isSludge);
+
   for (const { sink } of job.profiles) {
     const tail = job.tails.get(sinkKey(sink)) ?? 0;
     let start = 0;
@@ -462,6 +494,24 @@ function updateSpans(job: InternalJob) {
       const tails = isEdge ? edgeTail : fittingTail;
       heads[key] = Math.max(heads[key] ?? 0, head01);
       tails[key] = Math.min(tails[key] ?? 1, tail01);
+      if (head01 - tail01 >= 0.01) {
+        if (fluidColor) {
+          if (isEdge) {
+            edgeColor[key] = fluidColor;
+          } else {
+            fittingColor[key] = fluidColor;
+            fittingColor[step.deviceId] = fluidColor;
+          }
+        }
+        if (isSludge) {
+          if (isEdge) {
+            sludgeEdges[key] = true;
+          } else {
+            sludgeFittings[key] = true;
+            sludgeFittings[step.deviceId] = true;
+          }
+        }
+      }
       start += span;
     }
   }
@@ -469,6 +519,10 @@ function updateSpans(job: InternalJob) {
   job.edgeTail = edgeTail;
   job.fittingProgress = fittingProgress;
   job.fittingTail = fittingTail;
+  job.edgeColor = edgeColor;
+  job.fittingColor = fittingColor;
+  job.sludgeEdges = sludgeEdges;
+  job.sludgeFittings = sludgeFittings;
 }
 
 function toSnapshot(job: InternalJob): PlantTransferSnapshot {
@@ -488,6 +542,10 @@ function toSnapshot(job: InternalJob): PlantTransferSnapshot {
     edgeTail: job.edgeTail,
     fittingProgress: job.fittingProgress,
     fittingTail: job.fittingTail,
+    edgeColor: job.edgeColor,
+    fittingColor: job.fittingColor,
+    sludgeEdges: job.sludgeEdges,
+    sludgeFittings: job.sludgeFittings,
     sourceOutlet: job.released
       ? {}
       : { [job.sourceDeviceId]: outletOf(job) },
@@ -764,6 +822,10 @@ function finish(job: InternalJob) {
   job.edgeTail = {};
   job.fittingProgress = {};
   job.fittingTail = {};
+  job.edgeColor = {};
+  job.fittingColor = {};
+  job.sludgeEdges = {};
+  job.sludgeFittings = {};
   releaseSource(job);
   const snap = toSnapshot(job);
   for (const listener of job.listeners) listener(snap);
@@ -788,7 +850,12 @@ function refreshFlow(job: InternalJob) {
         job.targetReactorId,
         fill01
       )
-    : resolveDrainFlow(job.graph, job.sourceDeviceId, fill01);
+    : resolveDrainFlow(
+        job.graph,
+        job.sourceDeviceId,
+        fill01,
+        job.sourceHandleId
+      );
   const blocked = new Set<string>();
   for (const sink of base.sinks) {
     if (sink.kind !== "reactor") continue;
@@ -1031,6 +1098,8 @@ function tick(job: InternalJob, now: number) {
 
 export type StartPlantDrainInput = {
   sourceDeviceId: string;
+  /** Source vessel port ("outlet" by default, or "sludge" for clarifier underflow). */
+  sourceHandleId?: "outlet" | "sludge";
   userId: string;
   plantId?: string | null;
   graph: FlowGraph;
@@ -1057,11 +1126,13 @@ export function startPlantDrainTransfer(
   const previous = attachedJobs.get(input.sourceDeviceId);
   if (previous) finish(previous);
 
+  const sourceHandleId = input.sourceHandleId ?? "outlet";
   const initialFill01 = clamp01(input.startUnits / VESSEL_MAX_FILL_UNITS);
   const flow = resolveDrainFlow(
     input.graph,
     input.sourceDeviceId,
-    initialFill01
+    initialFill01,
+    sourceHandleId
   );
   if (flow.totalRate <= 0.01 && flow.sinks.length === 0) {
     return flow;
@@ -1082,6 +1153,7 @@ export function startPlantDrainTransfer(
     id: nextJobId++,
     userId: input.userId,
     sourceDeviceId: input.sourceDeviceId,
+    sourceHandleId,
     plantId: input.plantId ?? null,
     graph: input.graph,
     capacities,
@@ -1115,6 +1187,10 @@ export function startPlantDrainTransfer(
     edgeTail: {},
     fittingProgress: {},
     fittingTail: {},
+    edgeColor: {},
+    fittingColor: {},
+    sludgeEdges: {},
+    sludgeFittings: {},
     done: false,
     listeners: new Set(),
     raf: 0,
@@ -1169,6 +1245,7 @@ export function startWaterSourceSupply(input: {
     id: nextJobId++,
     userId: input.userId,
     sourceDeviceId: input.sourceDeviceId,
+    sourceHandleId: "outlet",
     plantId: input.plantId,
     graph: input.graph,
     capacities,
@@ -1202,6 +1279,10 @@ export function startWaterSourceSupply(input: {
     edgeTail: {},
     fittingProgress: {},
     fittingTail: {},
+    edgeColor: {},
+    fittingColor: {},
+    sludgeEdges: {},
+    sludgeFittings: {},
     done: false,
     listeners: new Set(),
     raf: 0,
@@ -1281,6 +1362,7 @@ export function startPlantSourceDoseTransfer(input: {
     id: nextJobId++,
     userId: input.userId,
     sourceDeviceId: input.sourceDeviceId,
+    sourceHandleId: "outlet",
     plantId: input.plantId,
     graph: input.graph,
     capacities,
@@ -1314,6 +1396,10 @@ export function startPlantSourceDoseTransfer(input: {
     edgeTail: {},
     fittingProgress: {},
     fittingTail: {},
+    edgeColor: {},
+    fittingColor: {},
+    sludgeEdges: {},
+    sludgeFittings: {},
     done: false,
     listeners: new Set(),
     raf: 0,

@@ -5,6 +5,10 @@ import {
   type ReactFlowState,
 } from "@xyflow/react";
 import { parseBioreactorConfig } from "../../../lib/bioreactorGeometry";
+import {
+  isProcessVesselDevice,
+  parseProcessVesselConfig,
+} from "../../../lib/processVesselConfig";
 import type { AccessibleDevice } from "../../../lib/devices";
 import {
   fittingHandleOutward,
@@ -26,6 +30,7 @@ type Particle = {
   life: number;
   maxLife: number;
   size: number;
+  color?: string;
 };
 
 type SprinklePoint = {
@@ -35,6 +40,7 @@ type SprinklePoint = {
   dx: number;
   dy: number;
   rate: number;
+  color?: string;
 };
 
 /** Fallback when we only know the handle id (no fitting/reactor geometry). */
@@ -67,6 +73,17 @@ function bioreactorOutletDir(device: AccessibleDevice): { dx: number; dy: number
   return { dx: 0, dy: 1 };
 }
 
+function processVesselNozzleDir(
+  device: AccessibleDevice,
+  handleId: "outlet" | "sludge"
+): { dx: number; dy: number } {
+  const { piping } = parseProcessVesselConfig(device.config);
+  const dir = piping[handleId];
+  if (dir === "left") return { dx: -1, dy: 0 };
+  if (dir === "right") return { dx: 1, dy: 0 };
+  return { dx: 0, dy: 1 };
+}
+
 /** Painted tip of a React Flow handle in flow coordinates. */
 function handleTip(
   node: InternalNode,
@@ -89,14 +106,23 @@ function sprinklePointForSink(
   node: InternalNode,
   handleId: string,
   rate: number,
-  key: string
+  key: string,
+  color?: string
 ): SprinklePoint {
   const abs = node.internals.positionAbsolute;
   const device = (node.data as { device?: AccessibleDevice } | undefined)?.device;
 
   let dx = 0;
   let dy = 1;
-  if (device && isInlineFittingDevice(device)) {
+  if (
+    device &&
+    isProcessVesselDevice(device) &&
+    (handleId === "outlet" || handleId === "sludge")
+  ) {
+    const dir = processVesselNozzleDir(device, handleId);
+    dx = dir.dx;
+    dy = dir.dy;
+  } else if (device && isInlineFittingDevice(device)) {
     const config = parsePipeFittingConfig(device.config, device);
     const dir = fittingHandleOutward(config, handleId);
     dx = dir.dx;
@@ -122,6 +148,7 @@ function sprinklePointForSink(
       dx,
       dy,
       rate,
+      color,
     };
   }
 
@@ -136,6 +163,7 @@ function sprinklePointForSink(
         dx,
         dy,
         rate,
+        color,
       };
     }
   }
@@ -150,7 +178,7 @@ function sprinklePointForSink(
   if (dy < 0) y = abs.y;
   if (dy > 0) y = abs.y + h;
 
-  return { key, x: x + dx * 6, y: y + dy * 6, dx, dy, rate };
+  return { key, x: x + dx * 6, y: y + dy * 6, dx, dy, rate, color };
 }
 
 /**
@@ -164,7 +192,7 @@ function tipWet01(snap: PlantTransferSnapshot, sink: FlowSink): number {
   const last = sink.steps[sink.steps.length - 1];
 
   if (!last) {
-    if (sink.handleId !== "outlet") return 0;
+    if (sink.handleId !== "outlet" && sink.handleId !== "sludge") return 0;
     const outlet = snap.sourceOutlet[sink.deviceId];
     if (!outlet?.primed || outlet.cleared) return 0;
     return 1;
@@ -210,12 +238,18 @@ export default function PipeSprinkle({ snap }: PipeSprinkleProps) {
 
       const node = nodeLookup.get(sink.deviceId);
       if (!node) continue;
+      const lastEdgeId = sink.edgeIds[sink.edgeIds.length - 1];
+      const dropColor =
+        (lastEdgeId ? snap.edgeColor?.[lastEdgeId] : undefined) ??
+        snap.fittingColor?.[sink.deviceId] ??
+        snap.flow.fluidColor;
       result.push(
         sprinklePointForSink(
           node,
           sink.handleId,
           sink.rate * Math.min(1, tipWet / 0.25),
-          `${sink.deviceId}:${sink.handleId}`
+          `${sink.deviceId}:${sink.handleId}`,
+          dropColor
         )
       );
     }
@@ -268,6 +302,7 @@ export default function PipeSprinkle({ snap }: PipeSprinkleProps) {
               life: 0.35 + Math.random() * 0.35,
               maxLife: 0.7,
               size: 2 + Math.random() * 2.5,
+              color: point.color,
             });
           }
         }
@@ -295,6 +330,7 @@ export default function PipeSprinkle({ snap }: PipeSprinkleProps) {
             width: p.size * 2,
             height: p.size * 2,
             opacity: Math.max(0, p.life / p.maxLife),
+            ...(p.color ? { background: p.color } : {}),
           }}
         />
       ))}

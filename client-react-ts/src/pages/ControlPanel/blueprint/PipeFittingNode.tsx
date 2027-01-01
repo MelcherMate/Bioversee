@@ -112,6 +112,12 @@ import {
 } from "../../../lib/pipeFittings";
 import {
   DOSE_PIPE_OD,
+  SLUDGE_CREST_COLOR,
+  SLUDGE_FLOC_DARK_COLOR,
+  SLUDGE_FLOW_CYCLE,
+  SLUDGE_FLOW_CYCLE_SECONDS,
+  SLUDGE_FLOW_DASH,
+  SLUDGE_FLOW_GAP,
   THERMAL_FLOW_CYCLE,
   THERMAL_FLOW_CYCLE_SECONDS,
   THERMAL_FLOW_DASH,
@@ -163,6 +169,8 @@ type FittingWaterSeg = {
   tail01: number;
   waterOd: number;
   linecap: "butt" | "round";
+  color?: string;
+  sludgeStream?: boolean;
 };
 
 function clamp01(n: number): number {
@@ -385,6 +393,8 @@ function fittingWaterSegments(
     existing.head01 = Math.max(existing.head01, seg.head01);
     existing.tail01 = Math.min(existing.tail01, seg.tail01);
     existing.waterOd = Math.max(existing.waterOd, seg.waterOd);
+    if (seg.color) existing.color = seg.color;
+    if (seg.sludgeStream) existing.sludgeStream = true;
   };
 
   for (const sink of plantFlow.flow.sinks) {
@@ -396,6 +406,12 @@ function fittingWaterSegments(
       const head = plantFlow.fittingProgress[passage] ?? 0;
       const tail = plantFlow.fittingTail[passage] ?? 0;
       if (head - tail < 0.01) continue;
+      const segColor =
+        plantFlow.fittingColor?.[passage] ?? plantFlow.fittingColor?.[nodeId];
+      const segSludge = Boolean(
+        plantFlow.sludgeFittings?.[passage] ||
+          plantFlow.sludgeFittings?.[nodeId]
+      );
 
       const runs =
         forkPassageRuns(config, step.from, step.to) ??
@@ -414,6 +430,8 @@ function fittingWaterSegments(
             tail01: clamp01((tail - lo) / span),
             waterOd: run.waterOd,
             linecap: "butt",
+            color: segColor,
+            sludgeStream: segSludge,
           });
         }
         continue;
@@ -431,6 +449,8 @@ function fittingWaterSegments(
           fittingHandleOd(config, step.to)
         ),
         linecap: "butt",
+        color: segColor,
+        sludgeStream: segSludge,
       });
     }
   }
@@ -447,6 +467,7 @@ function FittingWaterStroke({
   color = APPLE_DEPTH_COLORS.blue,
   colorStops,
   flowDashes = false,
+  sludgeDashes = false,
 }: {
   d: string;
   head01: number;
@@ -458,6 +479,8 @@ function FittingWaterStroke({
   colorStops?: Array<{ at01: number; color: string }>;
   /** White velocity dashes (thermal jacket stubs). */
   flowDashes?: boolean;
+  /** Suspended brown sludge floc dashes inside valves, pumps, forks, and sink jets. */
+  sludgeDashes?: boolean;
 }) {
   const clipId = useId().replace(/:/g, "");
   const ref = useRef<SVGPathElement>(null);
@@ -530,7 +553,7 @@ function FittingWaterStroke({
           aria-hidden
         />
       ) : null}
-      {flowDashes && length > 0 ? (
+      {(flowDashes || sludgeDashes) && length > 0 ? (
         <>
           <defs>
             <clipPath id={clipId}>
@@ -546,23 +569,44 @@ function FittingWaterStroke({
               />
             </clipPath>
           </defs>
-          <path
-            className="bp-thermal-flow-dash"
-            style={
-              {
-                "--bp-pulse-cycle": `-${THERMAL_FLOW_CYCLE}px`,
-                "--bp-thermal-dash-seconds": `${THERMAL_FLOW_CYCLE_SECONDS}s`,
-                animationDelay: `${dashPhaseDelayMs}ms`,
-              } as CSSProperties
-            }
-            d={d}
-            clipPath={`url(#${clipId})`}
-            fill="none"
-            stroke={THERMAL_FLOW_DASH_COLOR}
-            strokeWidth={THERMAL_FLOW_DASH_WIDTH}
-            strokeLinecap="round"
-            strokeDasharray={`${dashLen} ${gapLen}`}
-          />
+          {flowDashes ? (
+            <path
+              className="bp-thermal-flow-dash"
+              style={
+                {
+                  "--bp-pulse-cycle": `-${THERMAL_FLOW_CYCLE}px`,
+                  "--bp-thermal-dash-seconds": `${THERMAL_FLOW_CYCLE_SECONDS}s`,
+                  animationDelay: `${dashPhaseDelayMs}ms`,
+                } as CSSProperties
+              }
+              d={d}
+              clipPath={`url(#${clipId})`}
+              fill="none"
+              stroke={THERMAL_FLOW_DASH_COLOR}
+              strokeWidth={THERMAL_FLOW_DASH_WIDTH}
+              strokeLinecap="round"
+              strokeDasharray={`${dashLen} ${gapLen}`}
+            />
+          ) : null}
+          {sludgeDashes ? (
+            <path
+              className="bp-thermal-flow-dash"
+              style={
+                {
+                  "--bp-pulse-cycle": `-${SLUDGE_FLOW_CYCLE}px`,
+                  "--bp-thermal-dash-seconds": `${SLUDGE_FLOW_CYCLE_SECONDS}s`,
+                  animationDelay: `${dashPhaseDelayMs}ms`,
+                } as CSSProperties
+              }
+              d={d}
+              clipPath={`url(#${clipId})`}
+              fill="none"
+              stroke={SLUDGE_FLOC_DARK_COLOR}
+              strokeWidth={Math.max(2, waterW * 0.42)}
+              strokeLinecap="round"
+              strokeDasharray={`${SLUDGE_FLOW_DASH} ${SLUDGE_FLOW_GAP}`}
+            />
+          ) : null}
         </>
       ) : null}
     </>
@@ -769,6 +813,9 @@ function FittingDrawing({
   const sinkFlowing = Boolean(
     sinkJetSeg && sinkJetSeg.head01 >= 0.72 && sinkJetSeg.tail01 < 0.84
   );
+  const sinkRippleColor = sinkJetSeg?.sludgeStream
+    ? SLUDGE_CREST_COLOR
+    : undefined;
 
   const waterElements = waterSegs.map((seg) => (
     <FittingWaterStroke
@@ -778,6 +825,8 @@ function FittingDrawing({
       tail01={seg.tail01}
       waterW={waterWidthForOd(seg.waterOd)}
       linecap={seg.linecap}
+      color={seg.color}
+      sludgeDashes={seg.sludgeStream}
     />
   ));
 
@@ -899,7 +948,11 @@ function FittingDrawing({
                   />
                 ) : null}
                 {config.kind === "water_sink" ? (
-                  <WaterSinkGlyph pipeOd={equipOd} flowing={sinkFlowing} />
+                  <WaterSinkGlyph
+                    pipeOd={equipOd}
+                    flowing={sinkFlowing}
+                    rippleColor={sinkRippleColor}
+                  />
                 ) : null}
                 {config.kind === "membrane_cell" ? (
                   <MembraneCellGlyph
@@ -1003,6 +1056,7 @@ function FittingDrawing({
                   <WaterSinkForegroundCover
                     pipeOd={equipOd}
                     flowing={sinkFlowing}
+                    rippleColor={sinkRippleColor}
                   />
                 </g>
               ) : null}

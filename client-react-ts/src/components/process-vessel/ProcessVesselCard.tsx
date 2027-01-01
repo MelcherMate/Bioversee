@@ -7,6 +7,7 @@ import {
   type CSSProperties,
 } from "react";
 import type { FluidMotionFactors } from "../../lib/bioreactorGeometry";
+import { SLUDGE_LIQUID_COLOR } from "../../lib/pipeMedia";
 import {
   CLARIFIER_COAGULANT_OPTIONS,
   type ClarifierFeedwellStyle,
@@ -2255,10 +2256,12 @@ function ProcessVesselCardInner({
 
   const effluentPipeLen = layout.effluentLaunder?.pipePathLength ?? 0;
   const underflowTail =
-    drainWater.head > drainWater.tail ? drainWater.tail : 0;
+    drainAnim !== undefined
+      ? Math.max(0, Math.min(layout.outflow.pipePathLength, drainWater.tail))
+      : 0;
   const underflowHead =
-    drainWater.head > drainWater.tail
-      ? drainWater.head
+    drainAnim !== undefined
+      ? Math.max(0, Math.min(layout.outflow.pipePathLength, drainWater.head))
       : sludgeValveOpen && hasWater
         ? layout.outflow.pipePathLength
         : 0;
@@ -2317,7 +2320,7 @@ function ProcessVesselCardInner({
           run={layout.outflow}
           className="br-outflow"
           equipKey="sludge_blowdown"
-          waterColor="#78716c"
+          waterColor={SLUDGE_LIQUID_COLOR}
           waterWidth={waterWidthForOd(layout.outflow.pipeOd)}
           waterTail={underflowTail}
           waterHead={underflowHead}

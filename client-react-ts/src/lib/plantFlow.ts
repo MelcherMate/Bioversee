@@ -10,7 +10,12 @@ import {
   VESSEL_FILL_DRAIN_RATE,
   VESSEL_MAX_FILL_UNITS,
 } from "../components/pressure-vessel/constants";
-import { isProcessVesselDevice } from "./processVesselConfig";
+import {
+  isProcessVesselDevice,
+  parseProcessVesselConfig,
+} from "./processVesselConfig";
+import { layoutProcessVessel } from "../components/process-vessel/processVesselLayout";
+import { SLUDGE_LIQUID_COLOR } from "./pipeMedia";
 import {
   FITTING_CANVAS_SCALE,
   fittingHandleOd,
@@ -178,6 +183,12 @@ export type FlowSink =
 
 export type ResolvedFlow = {
   sourceDeviceId: string;
+  /** Source port handle ("outlet" or clarifier bottom "sludge"). */
+  sourceHandleId?: "outlet" | "sludge";
+  /** Optional liquid color override (e.g. brown sludge underflow). */
+  fluidColor?: string;
+  /** True when the stream carries thickened brown sludge flocs. */
+  isSludge?: boolean;
   totalRate: number;
   sinks: FlowSink[];
   edgeRates: Record<string, number>;
@@ -227,6 +238,11 @@ export function longestPathSpan(flow: ResolvedFlow): number {
 
 function handleOd(device: FlowGraphDevice | undefined, handleId: string): number {
   if (!device) return FILL_PIPE_OD;
+  if (isProcessVesselDevice(device)) {
+    const ports = layoutProcessVessel(parseProcessVesselConfig(device.config)).ports;
+    const port = ports[handleId as keyof typeof ports];
+    return port?.pipeOd ?? (handleId === "inlet" ? FILL_PIPE_OD : OUTFLOW_PIPE_OD);
+  }
   if (device.type === "bioreactor") {
     if (handleId === "outlet") return OUTFLOW_PIPE_OD;
     if (handleId === "inlet") return FILL_PIPE_OD;
@@ -488,15 +504,15 @@ function capacityFromPort(
 
   if (openLinks.length === 0) {
     // Open fitting/reactor-outlet port → atmosphere.
-    if (isVessel && port.handleId === "outlet") {
-      const cap = odVolumetricRate(OUTFLOW_PIPE_OD);
+    if (isVessel && (port.handleId === "outlet" || port.handleId === "sludge")) {
+      const cap = odVolumetricRate(handleOd(device, port.handleId));
       return {
         capacity: cap,
         sinks: [
           {
             kind: "sprinkle",
             deviceId: port.deviceId,
-            handleId: "outlet",
+            handleId: port.handleId,
             edgeIds: [...edgePath],
             steps: [...stepPath],
             capacity: cap,
@@ -559,7 +575,7 @@ function capacityFromPort(
     if (!nextDevice) {
       branch = emptyBranch();
     } else if (nextDevice.type === "bioreactor" || isProcessVesselDevice(nextDevice)) {
-      if (next.handleId === "outlet") {
+      if (next.handleId === "outlet" || next.handleId === "sludge") {
         // Connected onto another reactor's outlet — no forward sink.
         branch = emptyBranch();
       } else {
@@ -795,15 +811,21 @@ function detectShutEquipmentAlongGraph(
 export function resolveDrainFlow(
   graph: FlowGraph,
   sourceDeviceId: string,
-  overrideSourceFill01?: number
+  overrideSourceFill01?: number,
+  sourceHandleId: "outlet" | "sludge" = "outlet"
 ): ResolvedFlow {
   const { byId, linksByPort, handlesByDevice } = buildLinks(graph);
   const source = byId.get(sourceDeviceId);
   const isSourceUnit = isWaterSourceDevice(source);
+  const isSludge = sourceHandleId === "sludge";
+  const fluidColor = isSludge ? SLUDGE_LIQUID_COLOR : undefined;
 
   if (!source || (source.type !== "bioreactor" && !isProcessVesselDevice(source) && !isSourceUnit)) {
     return {
       sourceDeviceId,
+      sourceHandleId,
+      fluidColor,
+      isSludge,
       totalRate: 0,
       sinks: [],
       edgeRates: {},
@@ -818,6 +840,7 @@ export function resolveDrainFlow(
     if (srcCfg.open === false) {
       return {
         sourceDeviceId,
+        sourceHandleId: "outlet",
         totalRate: 0,
         sinks: [],
         edgeRates: {},
@@ -829,7 +852,8 @@ export function resolveDrainFlow(
     }
   }
 
-  const outlet: PortRef = { deviceId: sourceDeviceId, handleId: "outlet" };
+  const activeHandle = isSourceUnit ? "outlet" : sourceHandleId;
+  const outlet: PortRef = { deviceId: sourceDeviceId, handleId: activeHandle };
   const outletLinks = linksByPort.get(portKey(outlet)) ?? [];
   const outletPiped = outletLinks.length > 0;
 
@@ -898,6 +922,9 @@ export function resolveDrainFlow(
 
     return {
       sourceDeviceId,
+      sourceHandleId: activeHandle,
+      fluidColor,
+      isSludge,
       totalRate,
       sinks,
       edgeRates,
@@ -926,7 +953,8 @@ export function resolveDrainFlow(
   const fluid = vState
     ? { densityKgM3: vState.densityKgM3, viscosityCp: vState.viscosityCp }
     : DEFAULT_WATER_PROPS;
-  const sourceOutletPos = graph.portPositions?.[`${sourceDeviceId}::outlet`];
+  const sourceOutletPos =
+    graph.portPositions?.[`${sourceDeviceId}::${activeHandle}`];
 
   let sawUphillNoHead = false;
   const solvedRoutes = branch.sinks.map((rawSink) => {
@@ -1056,6 +1084,9 @@ export function resolveDrainFlow(
 
   return {
     sourceDeviceId,
+    sourceHandleId: activeHandle,
+    fluidColor,
+    isSludge,
     totalRate,
     sinks,
     edgeRates,
@@ -1290,13 +1321,43 @@ export function resolveSourceFillFlow(
   targetReactorId: string,
   overrideSourceFill01?: number
 ): ResolvedFlow {
-  const base = resolveDrainFlow(graph, sourceDeviceId, overrideSourceFill01);
-  const matching = base.sinks.filter(
+  const srcDev = graph.devices.find((d) => d.id === sourceDeviceId);
+  const srcIsClarifier =
+    Boolean(srcDev && isProcessVesselDevice(srcDev)) &&
+    parseProcessVesselConfig(srcDev!.config).kind === "clarifier";
+  const primaryHandle: "outlet" | "sludge" = srcIsClarifier
+    ? "sludge"
+    : "outlet";
+  let base = resolveDrainFlow(
+    graph,
+    sourceDeviceId,
+    overrideSourceFill01,
+    primaryHandle
+  );
+  let matching = base.sinks.filter(
     (s) => s.kind === "reactor" && s.deviceId === targetReactorId
   );
+  if (matching.length === 0 && srcIsClarifier) {
+    const alt = resolveDrainFlow(
+      graph,
+      sourceDeviceId,
+      overrideSourceFill01,
+      "outlet"
+    );
+    const altMatching = alt.sinks.filter(
+      (s) => s.kind === "reactor" && s.deviceId === targetReactorId
+    );
+    if (altMatching.length > 0) {
+      base = alt;
+      matching = altMatching;
+    }
+  }
   if (matching.length === 0) {
     return {
       sourceDeviceId,
+      sourceHandleId: base.sourceHandleId,
+      fluidColor: base.fluidColor,
+      isSludge: base.isSludge,
       totalRate: 0,
       sinks: [],
       edgeRates: {},
@@ -1330,6 +1391,9 @@ export function resolveSourceFillFlow(
 
   return {
     sourceDeviceId,
+    sourceHandleId: base.sourceHandleId,
+    fluidColor: base.fluidColor,
+    isSludge: base.isSludge,
     totalRate: matchSum,
     sinks: matching,
     edgeRates,
@@ -1444,17 +1508,23 @@ export type DrainPlan =
 export function planDownstreamDrain(
   graph: FlowGraph | null | undefined,
   sourceDeviceId: string,
-  sourceFill01: number
+  sourceFill01: number,
+  sourceHandleId: "outlet" | "sludge" = "outlet"
 ): DrainPlan {
   if (!graph || graph.edges.length === 0) return { status: "unpiped" };
   const outletPiped = graph.edges.some(
     (e) =>
-      (e.sourceDeviceId === sourceDeviceId && e.sourceHandle === "outlet") ||
-      (e.targetDeviceId === sourceDeviceId && e.targetHandle === "outlet")
+      (e.sourceDeviceId === sourceDeviceId && e.sourceHandle === sourceHandleId) ||
+      (e.targetDeviceId === sourceDeviceId && e.targetHandle === sourceHandleId)
   );
   if (!outletPiped) return { status: "unpiped" };
 
-  const ready = resolveDrainFlow(graph, sourceDeviceId, sourceFill01);
+  const ready = resolveDrainFlow(
+    graph,
+    sourceDeviceId,
+    sourceFill01,
+    sourceHandleId
+  );
   if (ready.totalRate > 0.01 || ready.sinks.length > 0) {
     return { status: "ready", flow: ready };
   }
@@ -1462,7 +1532,8 @@ export function planDownstreamDrain(
   const unlocked = resolveDrainFlow(
     buildUnlockedGraph(graph),
     sourceDeviceId,
-    sourceFill01
+    sourceFill01,
+    sourceHandleId
   );
   if (unlocked.totalRate > 0.01 && unlocked.sinks.length > 0) {
     const fixes = collectFixesAlongSinks(

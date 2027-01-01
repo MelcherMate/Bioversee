@@ -86,7 +86,8 @@ function utilityAlongSource(
   }
   if (
     targetDevice?.type === "bioreactor" ||
-    targetDevice?.type === "membrane_bioreactor"
+    targetDevice?.type === "membrane_bioreactor" ||
+    Boolean(targetDevice && isProcessVesselDevice(targetDevice))
   ) {
     if (
       targetHandle === "jacket_in" ||
@@ -99,7 +100,8 @@ function utilityAlongSource(
   }
   if (
     sourceDevice?.type === "bioreactor" ||
-    sourceDevice?.type === "membrane_bioreactor"
+    sourceDevice?.type === "membrane_bioreactor" ||
+    Boolean(sourceDevice && isProcessVesselDevice(sourceDevice))
   ) {
     if (
       sourceHandle === "jacket_in" ||
@@ -152,10 +154,18 @@ function thermalMediaForEdge(
   jacketUtilityModes: Map<string, JacketMode>
 ): PipeMedia {
   if (mediaFamily(base) !== "thermal") return base;
-  if (sourceDevice?.type === "bioreactor") {
+  if (
+    sourceDevice?.type === "bioreactor" ||
+    sourceDevice?.type === "membrane_bioreactor" ||
+    Boolean(sourceDevice && isProcessVesselDevice(sourceDevice))
+  ) {
     return mediaFromJacketMode(reactorJacketModes.get(sourceId));
   }
-  if (targetDevice?.type === "bioreactor") {
+  if (
+    targetDevice?.type === "bioreactor" ||
+    targetDevice?.type === "membrane_bioreactor" ||
+    Boolean(targetDevice && isProcessVesselDevice(targetDevice))
+  ) {
     return mediaFromJacketMode(reactorJacketModes.get(targetId));
   }
   const sourceKind =
@@ -189,10 +199,18 @@ function doseMediaForEdge(
   doseUtilityModes: Map<string, DoseMode>
 ): PipeMedia {
   if (mediaFamily(base) !== "dose") return base;
-  if (sourceDevice?.type === "bioreactor") {
+  if (
+    sourceDevice?.type === "bioreactor" ||
+    sourceDevice?.type === "membrane_bioreactor" ||
+    Boolean(sourceDevice && isProcessVesselDevice(sourceDevice))
+  ) {
     return mediaFromDoseMode(reactorDoseModes.get(sourceId));
   }
-  if (targetDevice?.type === "bioreactor") {
+  if (
+    targetDevice?.type === "bioreactor" ||
+    targetDevice?.type === "membrane_bioreactor" ||
+    Boolean(targetDevice && isProcessVesselDevice(targetDevice))
+  ) {
     return mediaFromDoseMode(reactorDoseModes.get(targetId));
   }
   const sourceKind =
@@ -526,6 +544,9 @@ export default function PipeEdge({
   const boreOd = plantFlow?.flow.edgeOd[id] ?? fallbackOd;
   const pipeCap = odVolumetricRate(boreOd);
   const rateFill = pipeCap > 0.01 ? Math.min(2, edgeRate / pipeCap) : 1;
+  const edgeColor = plantFlow?.edgeColor?.[id];
+  const edgeIsSludge =
+    Boolean(plantFlow?.sludgeEdges?.[id]) || media === "sludge";
   const waterFlow =
     plantFlow && edgeProgress - edgeTail > 0.01
       ? {
@@ -533,9 +554,11 @@ export default function PipeEdge({
           tail01: edgeTail,
           od: boreOd,
           rateFill01: edgeRate > 0.01 ? rateFill : 1,
-          flowing: edgeRate > 0.01,
+          flowing: edgeRate > 0.01 || edgeTail > 0.005,
           alongSource: plantFlow.flow.edgeAlongSource[id] !== false,
-          blendToInlet,
+          blendToInlet: blendToInlet && !edgeIsSludge,
+          fluidColor: edgeColor,
+          sludgeStream: edgeIsSludge,
         }
       : null;
 
