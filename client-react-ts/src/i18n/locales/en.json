@@ -796,7 +796,8 @@
       "arrange_row": "Layout: reactors in a row",
       "arrange_column": "Layout: stacked column",
       "arrange_grid": "Layout: grid",
-      "move_unit": "Move"
+      "move_unit": "Move",
+      "arrange_auto": "Layout: tidiest (auto)"
     },
     "doneTool": {
       "set_alarm_limit": "Done. The {{kind}} limit of {{unit}} is saved.",
@@ -873,9 +874,10 @@
     "statusBuild": "Planning the build…",
     "arrange": {
       "running": "Moving things around…",
-      "done": "Done. I moved {{count}} unit(s). Here's the Plant view.",
+      "done": "Done. I moved {{count}} unit(s), with nothing on top of anything else. Here's the Plant view.",
       "partly": "Mostly done: {{count}} unit(s) moved, but these didn't: {{missing}}.",
-      "failed": "I couldn't rearrange the canvas. Please try again."
+      "failed": "I couldn't rearrange the canvas. Please try again.",
+      "overlapsLeft": "Done. I moved {{count}} unit(s), but {{overlaps}} spot(s) still overlap; drag those apart by hand or ask me to try another layout."
     }
   },
   "tagging": {

@@ -134,7 +134,7 @@ SHORT, VAGUE, OR NO-CONTEXT PROMPTS (critical!)
 - If the tool refuses the plan, fix it and call it again in the same answer.
 MOVING THINGS ON THE CANVAS (arrange_canvas)
 - You CAN move and rearrange units on the Plant view: "tidy up the canvas", "put the reactors in a row", "move P-101 next to BR-101", "move the compressor further left". Never say you cannot move units.
-- Whole plant: pick a style (row for a few reactors side by side, grid for many, column for a tall stack, cascade for reactors in series). If the user did not say how, offer_options with "Reactors in a row", "Grid", "Stacked in a column", "Cascade (each stage lower)".
+- Whole plant: for "tidy up", "clean up", "fix the overlaps" or "make it look nice" use style auto: it tries every layout and keeps the one with no overlapping units and the fewest crossing pipes. Use row, grid, column or cascade only when the user asks for that shape. Units never end up on top of each other: the app pushes them apart after every move.
 - Single units: use next_to + side for "next to / under / left of", dx/dy for "a bit further left/down" (about 150-300 px), x/y only when the user gives coordinates. Call list_devices first if you need the tags.
 - One arrange_canvas call per request, then one short sentence and stop; the user presses Allow.
 CHOICES (offer_options)

@@ -8,6 +8,7 @@ import { nodeSize, solvePlantLayout, type LayoutPlan, type LayoutStyle, type Lay
 import { parseBioreactorConfig } from "./bioreactorGeometry";
 import { listAccessibleDevicesInPlant, updateMyDeviceConfig, type AccessibleDevice } from "./devices";
 import { notifyDevicesChanged } from "./onboarding";
+import { layoutMess, separate, type Box } from "./aiAgentOverlap";
 import { fittingCanFlip, parsePipeFittingConfig, pipeFittingConfigPatch } from "./pipeFittings";
 import { listPlantConnections, listPlantLayouts, upsertPlantLayout } from "./plantGraph";
 
@@ -24,12 +25,21 @@ export type ArrangeMove = {
 };
 export type ArrangePlan = {
   plant_id: string;
-  style: LayoutStyle | null;
+  /** "auto" tries every style and keeps the one with the fewest overlaps and crossings. */
+  style: LayoutStyle | "auto" | null;
   columns?: number;
   reorient: boolean;
   moves: ArrangeMove[];
 };
-export type ArrangeOutcome = { moved: number; turned: number; failed: string[] };
+export type ArrangeOutcome = {
+  moved: number;
+  turned: number;
+  failed: string[];
+  /** The style used (for "auto": the one that won). */
+  style: LayoutStyle | null;
+  /** Units still overlapping another unit afterwards (0 is the goal). */
+  overlaps: number;
+};
 
 const isReactorType = (type: string) => type === "bioreactor" || type === "membrane_bioreactor";
 
@@ -62,7 +72,7 @@ function toLayoutUnit(d: AccessibleDevice): LayoutUnit {
 }
 
 export async function runArrangeCanvas(plan: ArrangePlan): Promise<ArrangeOutcome> {
-  const outcome: ArrangeOutcome = { moved: 0, turned: 0, failed: [] };
+  const outcome: ArrangeOutcome = { moved: 0, turned: 0, failed: [], style: null, overlaps: 0 };
   const plantId = plan.plant_id;
   const [devices, connections, layouts] = await Promise.all([
     listAccessibleDevicesInPlant(plantId),
@@ -71,8 +81,15 @@ export async function runArrangeCanvas(plan: ArrangePlan): Promise<ArrangeOutcom
   ]);
   const byId = new Map(devices.map((d) => [d.id, d]));
   const label = (d: AccessibleDevice) => (typeof d.config?.tag === "object" && d.config?.tag && (d.config.tag as { full?: string }).full) || d.name;
-  /** Where every unit ends up (starts from where it is now). */
-  const pos = new Map<string, { x: number; y: number }>(layouts.map((l) => [l.device_id, { x: l.x, y: l.y }]));
+  /** Where every unit ends up (starts from where it is now), with its real size on the canvas. */
+  const sizeOf = (d: AccessibleDevice) => nodeSize(d.type === "pipe_fitting" ? kindOf(d) : d.type, d.config);
+  const pos = new Map<string, Box>();
+  for (const l of layouts) {
+    const d = byId.get(l.device_id);
+    if (d) pos.set(l.device_id, { x: l.x, y: l.y, ...sizeOf(d) });
+  }
+  const pipeLinks = connections.map((c) => ({ a: c.source_device_id, b: c.target_device_id }));
+  let usedStyle: LayoutStyle | null = null;
   const changed = new Set<string>();
   const turns = new Map<string, { rotation: number; flip: boolean }>();
 
@@ -88,7 +105,38 @@ export async function runArrangeCanvas(plan: ArrangePlan): Promise<ArrangeOutcom
           to_port: c.target_handle,
         })),
     };
-    const solved = solvePlantLayout(layoutPlan, [], { style: plan.style, columns: plan.columns });
+    // "auto": try each style (and a few grid widths) and keep the tidiest result.
+    const reactorCount = devices.filter((d) => isReactorType(d.type)).length;
+    const candidates: { style: LayoutStyle; columns?: number }[] =
+      plan.style === "auto"
+        ? [
+            { style: "cascade" },
+            { style: "row" },
+            { style: "column" },
+            ...[2, 3, 4].filter((c) => c < reactorCount).map((columns) => ({ style: "grid" as const, columns })),
+          ]
+        : [{ style: plan.style, columns: plan.columns }];
+    let best: { solved: ReturnType<typeof solvePlantLayout>; style: LayoutStyle; score: number } | null = null;
+    for (const c of candidates) {
+      const trial = solvePlantLayout(layoutPlan, [], c);
+      const boxes = new Map<string, Box>();
+      for (const [id, at] of trial.placements) {
+        const d = byId.get(id);
+        if (d) boxes.set(id, { x: at.x, y: at.y, ...sizeOf(d) });
+      }
+      separate(boxes, (id) => !isReactorType(byId.get(id)?.type ?? ""));
+      const { score } = layoutMess(boxes, pipeLinks);
+      if (!best || score < best.score) {
+        for (const [id, b] of boxes) {
+          const at = trial.placements.get(id)!;
+          at.x = b.x;
+          at.y = b.y;
+        }
+        best = { solved: trial, style: c.style, score };
+      }
+    }
+    const solved = best!.solved;
+    usedStyle = best!.style;
     // Keep the plant where it was on the canvas: the new layout starts at its old top-left corner.
     const xs = [...pos.values()].map((p) => p.x);
     const ys = [...pos.values()].map((p) => p.y);
@@ -96,7 +144,9 @@ export async function runArrangeCanvas(plan: ArrangePlan): Promise<ArrangeOutcom
     const shiftX = (xs.length ? Math.min(...xs) : 80) - Math.min(...solvedList.map((p) => p.x), 0);
     const shiftY = (ys.length ? Math.min(...ys) : 60) - Math.min(...solvedList.map((p) => p.y), 0);
     for (const [id, at] of solved.placements) {
-      pos.set(id, { x: Math.round(at.x + shiftX), y: Math.round(at.y + shiftY) });
+      const d0 = byId.get(id);
+      if (!d0) continue;
+      pos.set(id, { x: Math.round(at.x + shiftX), y: Math.round(at.y + shiftY), ...sizeOf(d0) });
       changed.add(id);
       const d = byId.get(id);
       if (plan.reorient && d && d.type === "pipe_fitting") turns.set(id, { rotation: at.rotation, flip: at.flip });
@@ -109,7 +159,7 @@ export async function runArrangeCanvas(plan: ArrangePlan): Promise<ArrangeOutcom
       outcome.failed.push(m.label);
       continue;
     }
-    const here = pos.get(m.id) ?? { x: 80, y: 60 };
+    const here = pos.get(m.id) ?? { x: 80, y: 60, ...sizeOf(d) };
     let { x, y } = here;
     if (m.next_to) {
       const n = byId.get(m.next_to.id);
@@ -134,16 +184,27 @@ export async function runArrangeCanvas(plan: ArrangePlan): Promise<ArrangeOutcom
     if (m.y !== undefined) y = m.y;
     x += m.dx ?? 0;
     y += m.dy ?? 0;
-    pos.set(m.id, { x: Math.round(x), y: Math.round(y) });
+    pos.set(m.id, { x: Math.round(x), y: Math.round(y), w: here.w, h: here.h });
     changed.add(m.id);
   }
+
+  // No unit may end up on top of another: push apart. Only units this request moved are
+  // pushed; everything else stays where the user put it (unless all of them were re-laid out).
+  if (changed.size) {
+    const movedByMe = new Set(plan.moves.map((m) => m.id));
+    const before = new Map([...pos].map(([id, b]) => [id, `${b.x},${b.y}`]));
+    separate(pos, (id) => (plan.style ? !isReactorType(byId.get(id)?.type ?? "") || movedByMe.has(id) : movedByMe.has(id)));
+    for (const [id, b] of pos) if (before.get(id) !== `${b.x},${b.y}`) changed.add(id);
+  }
+  outcome.style = usedStyle;
+  outcome.overlaps = layoutMess(pos, pipeLinks).overlaps;
 
   for (const id of changed) {
     const d = byId.get(id);
     const at = pos.get(id);
     if (!d || !at) continue;
     try {
-      await upsertPlantLayout({ plantId, deviceId: id, x: at.x, y: at.y });
+      await upsertPlantLayout({ plantId, deviceId: id, x: Math.round(at.x), y: Math.round(at.y) });
       outcome.moved++;
     } catch {
       outcome.failed.push(label(d));

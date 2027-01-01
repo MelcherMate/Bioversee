@@ -796,7 +796,8 @@
       "arrange_row": "Elrendezés: reaktorok egy sorban",
       "arrange_column": "Elrendezés: egymás alatt",
       "arrange_grid": "Elrendezés: rács",
-      "move_unit": "Áthelyezés"
+      "move_unit": "Áthelyezés",
+      "arrange_auto": "Elrendezés: legrendezettebb (auto)"
     },
     "doneTool": {
       "set_alarm_limit": "Kész. A(z) {{unit}} {{kind}} határa elmentve.",
@@ -873,9 +874,10 @@
     "statusBuild": "Tervezem az építést…",
     "arrange": {
       "running": "Átrendezem…",
-      "done": "Kész. {{count}} egységet helyeztem át. Itt az üzemnézet.",
+      "done": "Kész. {{count}} egységet helyeztem át, semmi sincs egymáson. Itt az üzemnézet.",
       "partly": "Majdnem kész: {{count}} egység áthelyezve, de ezek nem: {{missing}}.",
-      "failed": "Nem sikerült átrendezni a vásznat. Próbáld újra."
+      "failed": "Nem sikerült átrendezni a vásznat. Próbáld újra.",
+      "overlapsLeft": "Kész. {{count}} egységet helyeztem át, de {{overlaps}} helyen még van átfedés; húzd szét kézzel, vagy kérj tőlem másik elrendezést."
     }
   },
   "tagging": {

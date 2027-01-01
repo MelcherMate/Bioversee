@@ -387,7 +387,9 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
             done.failed.length ? "error" : "agent",
             done.failed.length
               ? t("aiAgent.arrange.partly", { count: done.moved, missing: done.failed.slice(0, 6).join(", ") })
-              : t("aiAgent.arrange.done", { count: done.moved }),
+              : done.overlaps
+                ? t("aiAgent.arrange.overlapsLeft", { count: done.moved, overlaps: done.overlaps })
+                : t("aiAgent.arrange.done", { count: done.moved }),
             true
           );
           window.setTimeout(() => dispatchOpiNavigation({ destination: "plant_view", plant_id: plan.plant_id }), 300);

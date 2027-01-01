@@ -117,7 +117,11 @@ export const MANAGE_TOOLS: ToolDefinition[] = [
         "Propose moving units on the Plant view canvas (the user presses Allow). Either re-arrange the whole plant with a style (cascade = each stage lower than the last; row = all reactors side by side; column = all reactors stacked; grid = rows of `columns` reactors), where every reactor keeps its own heat exchanger, compressor and dosing unit next to it and fittings are turned to face their pipes; and/or move single units: to exact canvas coordinates, or next to another unit (left, right, above, below). Pipes follow the units automatically. Plant owners and admins only.",
       parameters: object({
         plant_id: { type: "string", description: "Plant (optional; the plant on screen is the default)." },
-        style: { type: "string", enum: ["cascade", "row", "column", "grid"], description: "Re-arrange the whole plant in this style." },
+        style: {
+          type: "string",
+          enum: ["auto", "cascade", "row", "column", "grid"],
+          description: "Re-arrange the whole plant. auto (the usual choice) tries every style and keeps the one with no overlapping units and the fewest crossing pipes.",
+        },
         columns: { type: "number", description: "grid only: reactors per row (1-8)." },
         reorient: { type: "boolean", description: "With a style: also turn/flip valves, pumps and fittings to face their pipes (default true)." },
         moves: {
@@ -156,7 +160,7 @@ export type ArrangeMove = {
 };
 export type ArrangePlan = {
   plant_id: string;
-  style: "cascade" | "row" | "column" | "grid" | null;
+  style: "auto" | "cascade" | "row" | "column" | "grid" | null;
   columns?: number;
   reorient: boolean;
   moves: ArrangeMove[];
@@ -560,7 +564,7 @@ export async function runManageTool(name: string, args: Json, ctx: ToolContext):
   }
 }
 
-const ARRANGE_STYLES = new Set(["cascade", "row", "column", "grid"]);
+const ARRANGE_STYLES = new Set(["auto", "cascade", "row", "column", "grid"]);
 const SIDES = new Set(["left", "right", "above", "below"]);
 const coord = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= 100_000 ? Math.round(v) : undefined);
 
@@ -568,7 +572,7 @@ async function checkArrange(args: Json, ctx: ToolContext): Promise<{ plan: Arran
   const loaded = await loadPlantAndDevices(args, ctx, false);
   if ("error" in loaded) return fail(loaded.code === "need_admin" ? "need_admin" : loaded.code, loaded.code === "need_admin" ? "Only plant owners and admins can rearrange the canvas." : loaded.error, loaded.params);
   const style = typeof args.style === "string" && ARRANGE_STYLES.has(args.style) ? (args.style as ArrangePlan["style"]) : null;
-  if (args.style !== undefined && !style) return fail("arrange_bad", `Unknown style "${text(args.style)}". Use cascade, row, column or grid.`);
+  if (args.style !== undefined && !style) return fail("arrange_bad", `Unknown style "${text(args.style)}". Use auto, cascade, row, column or grid.`);
   const rawMoves = Array.isArray(args.moves) ? args.moves.slice(0, MAX_MANAGE_UNITS) : [];
   if (!style && !rawMoves.length) return fail("arrange_bad", "Give a style for the whole plant, or the units to move.");
   if (!loaded.devices.length) return fail("arrange_empty", "This plant has no units on the canvas yet.");

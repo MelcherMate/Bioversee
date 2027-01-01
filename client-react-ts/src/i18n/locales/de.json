@@ -796,7 +796,8 @@
       "arrange_row": "Anordnung: Reaktoren in einer Reihe",
       "arrange_column": "Anordnung: übereinander",
       "arrange_grid": "Anordnung: Raster",
-      "move_unit": "Verschieben"
+      "move_unit": "Verschieben",
+      "arrange_auto": "Anordnung: am aufgeräumtesten (auto)"
     },
     "doneTool": {
       "set_alarm_limit": "Erledigt. Die Grenze {{kind}} von {{unit}} ist gespeichert.",
@@ -873,9 +874,10 @@
     "statusBuild": "Plane den Aufbau…",
     "arrange": {
       "running": "Ich ordne alles neu an…",
-      "done": "Fertig. Ich habe {{count}} Einheit(en) verschoben. Hier ist die Anlagenansicht.",
+      "done": "Fertig. Ich habe {{count}} Einheit(en) verschoben, nichts liegt mehr übereinander. Hier ist die Anlagenansicht.",
       "partly": "Fast fertig: {{count}} Einheit(en) verschoben, diese aber nicht: {{missing}}.",
-      "failed": "Ich konnte die Arbeitsfläche nicht neu anordnen. Bitte versuche es noch einmal."
+      "failed": "Ich konnte die Arbeitsfläche nicht neu anordnen. Bitte versuche es noch einmal.",
+      "overlapsLeft": "Fertig. Ich habe {{count}} Einheit(en) verschoben, aber {{overlaps}} Stelle(n) überlappen noch; zieh sie von Hand auseinander oder lass mich eine andere Anordnung versuchen."
     }
   },
   "tagging": {
