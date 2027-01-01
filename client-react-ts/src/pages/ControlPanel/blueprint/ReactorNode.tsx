@@ -36,7 +36,6 @@ import {
 } from "../../../lib/pipeMedia";
 import { parsePlantTag } from "../../../lib/plantTags";
 import { useBlueprint } from "./BlueprintContext";
-import PipeDirectionPicker from "./PipeDirectionPicker";
 import { useDoseSpeciesBridge } from "./useDoseSpeciesBridge";
 
 /** Reactor drawing is authored at 800 px wide; 0.6 renders vessels + instruments at 2× scale. */
@@ -182,7 +181,6 @@ export default function ReactorNode({
     controlsDock,
     chartsDock,
     displayOptions,
-    setPiping,
     alignNode,
     openAssignTag,
     reactorUtilities,
@@ -409,17 +407,12 @@ export default function ReactorNode({
       ) : null}
 
       <NodeToolbar
-        isVisible={showPiping}
+        isVisible={showPiping && hasAnyPipe}
         position={Position.Top}
         offset={12}
         className="nodrag nopan"
       >
         <div className="bp-reactor__top-tools">
-          <PipeDirectionPicker
-            end="inlet"
-            value={piping.inlet}
-            onChange={(inlet) => setPiping(id, { ...piping, inlet })}
-          />
           {hasAnyPipe ? (
             <button
               type="button"
@@ -432,20 +425,6 @@ export default function ReactorNode({
           ) : null}
         </div>
       </NodeToolbar>
-      {hasOutlet ? (
-        <NodeToolbar
-          isVisible={showPiping}
-          position={Position.Bottom}
-          offset={12}
-          className="nodrag nopan"
-        >
-          <PipeDirectionPicker
-            end="outlet"
-            value={piping.outlet}
-            onChange={(outlet) => setPiping(id, { ...piping, outlet })}
-          />
-        </NodeToolbar>
-      ) : null}
 
       {docked && controller && controlsDock ? (
         <DockPortal target={controlsDock}>

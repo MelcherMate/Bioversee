@@ -1082,6 +1082,7 @@ export function DoseInjectionValve({
     svgHeight,
     viewBox,
     nipplePath: layoutNipple,
+    headTransform,
     flowPath: layoutFlow,
     flowLength,
   } = layout.dose;
@@ -1166,20 +1167,6 @@ export function DoseInjectionValve({
           </linearGradient>
         </defs>
 
-        {/* Inlet nipple — open end (right) is the plant dose port */}
-        <g fill="none" strokeLinecap="butt">
-          <path
-            d={nipplePath}
-            stroke={PIPE_METAL.stroke}
-            strokeWidth={DOSE_TUBE_OD + 2}
-          />
-          <path
-            d={nipplePath}
-            stroke={PIPE_FILL}
-            strokeWidth={DOSE_TUBE_OD}
-          />
-        </g>
-
         {/* Interior PTFE drip tip emerging below the inner boiler ceiling */}
         <g fill="none" strokeLinecap="butt">
           <path
@@ -1248,6 +1235,21 @@ export function DoseInjectionValve({
           strokeWidth={1}
         />
 
+        <g transform={headTransform || undefined}>
+        {/* Inlet nipple — its open end is the plant dose port */}
+        <g fill="none" strokeLinecap="butt">
+          <path
+            d={nipplePath}
+            stroke={PIPE_METAL.stroke}
+            strokeWidth={DOSE_TUBE_OD + 2}
+          />
+          <path
+            d={nipplePath}
+            stroke={PIPE_FILL}
+            strokeWidth={DOSE_TUBE_OD}
+          />
+        </g>
+
         {/* Mini forged valve body + rising stem + spinning handwheel */}
         <rect
           x={centerX - 9}
@@ -1304,6 +1306,7 @@ export function DoseInjectionValve({
               fill="none"
             />
           </g>
+        </g>
         </g>
 
         {showDrips ? (

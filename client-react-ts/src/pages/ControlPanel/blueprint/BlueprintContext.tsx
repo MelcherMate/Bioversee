@@ -40,7 +40,7 @@ export type BlueprintContextValue = {
   /** Visibility toggles for P&ID tags, device names, and On/Off/Open/Closed signs. */
   displayOptions: CanvasDisplayOptions;
   /** Applies immediately, then saves to the device config (reverts on failure). */
-  setPiping: (deviceId: string, piping: BioreactorPiping) => void;
+  setPiping: (deviceId: string, piping: BioreactorPiping, opts?: { history?: boolean }) => void;
   /** Connection pipe picked in edit mode; shows its remove button. */
   selectedPipeId: string | null;
   removePipe: (edgeId: string) => void;

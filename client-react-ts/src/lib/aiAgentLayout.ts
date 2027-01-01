@@ -432,12 +432,12 @@ function resolveOverlaps(
 }
 
 /** Computes node-local metrics for an existing reactor using its actual saved config. */
-function existingReactorMetrics(anchor: ExistingNodeAnchor) {
+function existingReactorMetrics(anchor: ExistingNodeAnchor, dose?: "right" | "left" | "up") {
   const cfg = parseBioreactorConfig(anchor.config ?? {});
   const l = layoutFromGeometry(
     defaultBioreactorGeometry(),
     cfg.vessel_shape,
-    cfg.piping,
+    dose ? { ...cfg.piping, dose } : cfg.piping,
     cfg.ports
   );
   const pt = (id: keyof typeof l.ports) => ({
@@ -471,28 +471,51 @@ function existingReactorMetrics(anchor: ExistingNodeAnchor) {
 export type LayoutStyle = "cascade" | "row" | "column" | "grid";
 export type LayoutOptions = { style?: LayoutStyle; columns?: number };
 
+type DoseDir = "right" | "left" | "up";
+const DOSE_DIRS: { dir: DoseDir; d: [number, number] }[] = [
+  { dir: "up", d: [0, -1] },
+  { dir: "right", d: [1, 0] },
+  { dir: "left", d: [-1, 0] },
+];
+
 /**
- * Which way a reactor's lid dose inlet should point so the pipe to its dosing unit is
- * short and does not cross the vessel: up when the unit sits clearly above the lid,
- * left when it is on the left, otherwise right (the default).
+ * Which way a reactor's lid dose inlet should point (right, left, or turned 90° up) so the
+ * pipe to its dosing unit has the fewest corners. Pipes on the canvas run orthogonally out
+ * of a port, so: 0 corners when the unit lies straight ahead of the nipple, 1 when it is
+ * ahead and off to one side, 2 when it is behind. On a tie "up" wins (a sideways pipe
+ * runs past the other lid instruments), then the way that does not cross under the
+ * stirrer motor, then the shorter pipe.
  * `reactor` is the reactor's top-left on the canvas; `unit` the dosing unit's box.
  */
 export function pickDoseDirection(
   reactor: { x: number; y: number; config?: Record<string, unknown> },
   unit: { x: number; y: number; w: number; h: number }
-): "right" | "left" | "up" {
-  const m = existingReactorMetrics({ id: "", kind: "bioreactor", x: 0, y: 0, config: reactor.config });
-  const px = reactor.x + m.ports.dose.x;
-  const py = reactor.y + m.ports.dose.y;
-  const ux = unit.x + unit.w / 2;
-  const uy = unit.y + unit.h / 2;
-  const dx = ux - px;
-  const dy = uy - py;
-  // Well above the lid and roughly over the valve: rise straight up.
-  if (dy < -70 && Math.abs(dx) < Math.max(160, -dy * 1.2)) return "up";
-  // On the left of the valve: turn the nipple round so the pipe does not cross the lid.
-  if (dx < -20) return "left";
-  return "right";
+): DoseDir {
+  let best: { dir: DoseDir; score: number } | null = null;
+  for (const { dir, d } of DOSE_DIRS) {
+    const m = existingReactorMetrics({ id: "", kind: "bioreactor", x: 0, y: 0, config: reactor.config }, dir);
+    const px = reactor.x + m.ports.dose.x;
+    const py = reactor.y + m.ports.dose.y;
+    // Where the dosing unit's pipe would join: the side of its box facing the port.
+    const tx = Math.min(Math.max(px, unit.x), unit.x + unit.w);
+    const ty = unit.y + unit.h / 2;
+    const vx = tx - px;
+    const vy = ty - py;
+    const along = vx * d[0] + vy * d[1];
+    const across = Math.abs(vx * d[1] - vy * d[0]);
+    const corners = along > 12 ? (across < 8 ? 0 : 1) : 2;
+    // A sideways nipple that points at the reactor centre runs under the stirrer motor.
+    const valveX = reactor.x + m.ports.dose.x - (dir === "right" ? 34 : dir === "left" ? -34 : 0);
+    const centre = reactor.x + m.centerX;
+    const crossesMotor =
+      (dir === "right" && valveX < centre && tx > centre) || (dir === "left" && valveX > centre && tx < centre);
+    // Fewest corners first. On a tie, rising up wins: a pipe leaving sideways at valve
+    // height runs past the other lid instruments.
+    const sideways = dir === "up" ? 0 : 10;
+    const score = corners * 100 + sideways + (crossesMotor ? 30 : 0) + (Math.abs(vx) + Math.abs(vy)) / 100;
+    if (!best || score < best.score) best = { dir, score };
+  }
+  return best!.dir;
 }
 
 /** Canvas size of a saved unit (reactors from their real config, fittings a fixed box). */

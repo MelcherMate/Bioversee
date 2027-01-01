@@ -340,7 +340,9 @@ export type BioreactorLayout = {
     /** Inlet nipple center Y in dose SVG local coords. */
     /** Way the inlet nipple points (right, left, or up over the handwheel). */
     direction?: "right" | "left" | "up";
-    /** SVG path of the inlet nipple (from the valve body to the open end), local coords. */
+    /** Turns the valve head (body, nipple, handwheel) for the chosen direction. */
+    headTransform?: string;
+    /** SVG path of the inlet nipple in the head's own (nipple-right) coords. */
     nipplePath?: string;
     /** Path the dose liquid takes: open end -> valve -> drip tip, local coords. */
     flowPath?: string;
@@ -659,37 +661,46 @@ export function buildLidDoseValve({
   const valveAbsY = effFlangeTopAbsY - 10.5;
   const doseSvgPad = 18;
   const doseInletLen = 24;
-  // "up": a short side stub, then a 90° elbow that rises clear of the stem and handwheel.
-  const UP_STUB = 16;
-  const UP_RISE = 52;
-  const extraTop = direction === "up" ? UP_RISE - 36 + 14 : 0;
-  const extraLeft = direction === "left" ? doseInletLen + 10 : 0;
-  const doseSvgTop = valveAbsY - 36 - doseSvgPad - Math.max(0, extraTop);
+  // The valve head (body, inlet nipple, handwheel) is one part drawn with the nipple
+  // pointing right and the handwheel up. "up" turns it 90° (nipple up) with the handwheel
+  // on the right, where the lid has more room; "left" mirrors it (nipple left, handwheel
+  // up) with a shorter nipple that stays clear of the lid instrument on that side. The pipe
+  // then leaves straight in that direction, so the line to the dosing unit needs as few
+  // corners as possible.
+  const reach = 10 + (direction === "left" ? 14 : doseInletLen);
+  const WHEEL_REACH = 36;
+  const upAbove = direction === "up" ? reach : WHEEL_REACH;
+  const extraLeft = direction === "left" ? reach + 2 : 0;
+  const extraRight = direction === "left" ? -(doseInletLen - 8) : 0;
+  const doseSvgTop = valveAbsY - Math.max(WHEEL_REACH, upAbove) - doseSvgPad;
   const doseSvgBottom = Math.max(tipAbsY + 24, effInnerLidAbsY + 32, lidY + 40);
   const doseSvgHeight = doseSvgBottom - doseSvgTop;
-  const doseSvgWidth = doseInletLen + doseSvgPad * 2 + 24 + extraLeft;
+  const doseSvgWidth = Math.max(40, doseInletLen + doseSvgPad * 2 + 24 + extraLeft + extraRight);
   const doseSvgLeft = tipX - doseSvgPad - 8 - extraLeft;
   const doseLocalCx = tipX - doseSvgLeft;
   const doseValveY = valveAbsY - doseSvgTop;
+  let doseInletX = doseLocalCx + reach;
   let doseInletY = doseValveY;
-  let doseInletX = doseLocalCx + 10 + doseInletLen;
-  let nipplePath = `M${doseLocalCx + 8} ${doseValveY}H${doseInletX}`;
   let side: PipePortSide = "right";
+  let headTransform = "";
   if (direction === "left") {
-    doseInletX = doseLocalCx - 10 - doseInletLen;
-    nipplePath = `M${doseLocalCx - 8} ${doseValveY}H${doseInletX}`;
+    doseInletX = doseLocalCx - reach;
     side = "left";
+    headTransform = `translate(${2 * doseLocalCx} 0) scale(-1 1)`;
   } else if (direction === "up") {
-    const elbowX = doseLocalCx + 8 + UP_STUB;
-    doseInletX = elbowX;
-    doseInletY = doseValveY - UP_RISE;
-    nipplePath = `M${doseLocalCx + 8} ${doseValveY}H${elbowX}V${doseInletY}`;
+    doseInletX = doseLocalCx;
+    doseInletY = doseValveY - reach;
     side = "top";
+    headTransform = `translate(${2 * doseLocalCx} 0) scale(-1 1) rotate(-90 ${doseLocalCx} ${doseValveY})`;
   }
+  // Drawn inside the turned head group, so always nipple-right.
+  const nipplePath = `M${doseLocalCx + 8} ${doseValveY}H${doseLocalCx + reach}`;
   const tipLocalY = tipAbsY - doseSvgTop;
-  const flowPath = `M${doseInletX} ${doseInletY}V${doseValveY}H${doseLocalCx}V${tipLocalY}`;
-  const flowLength =
-    Math.abs(doseInletY - doseValveY) + Math.abs(doseInletX - doseLocalCx) + Math.abs(tipLocalY - doseValveY);
+  const flowPath =
+    direction === "up"
+      ? `M${doseInletX} ${doseInletY}V${tipLocalY}`
+      : `M${doseInletX} ${doseInletY}H${doseLocalCx}V${tipLocalY}`;
+  const flowLength = Math.abs(doseInletX - doseLocalCx) + Math.abs(tipLocalY - doseInletY);
   return {
     dose: {
       tipX,
@@ -705,6 +716,7 @@ export function buildLidDoseValve({
       inletY: doseInletY,
       direction,
       nipplePath,
+      headTransform,
       flowPath,
       flowLength,
       svgLeft: doseSvgLeft,

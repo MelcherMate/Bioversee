@@ -79,6 +79,7 @@ import {
   notifyDevicesChanged,
 } from "../../../lib/onboarding";
 import { subscribeOpiNavigation } from "../../../lib/opiNavigation";
+import { autoReactorPiping, type PipePeer } from "../../../lib/reactorAutoPiping";
 import {
   defaultPipeFittingConfig,
   defaultPipeSensorConfig,
@@ -1837,7 +1838,7 @@ function BlueprintInner({
   }, [plantId]);
 
   const setPiping = useCallback(
-    (deviceId: string, piping: BioreactorPiping) => {
+    (deviceId: string, piping: BioreactorPiping, opts?: { history?: boolean }) => {
       const device = nodesRef.current.find((n) => n.id === deviceId)?.data
         .device;
       if (!device) return;
@@ -1873,7 +1874,7 @@ function BlueprintInner({
       const save = (pipingSaves.current.get(deviceId) ?? 0) + 1;
       pipingSaves.current.set(deviceId, save);
       replaceConfig(afterFull);
-      if (editingRef.current) {
+      if (editingRef.current && opts?.history !== false) {
         historyRecordRef.current({
           label: device.name,
           undo: () => applyConfigDirect(origId, beforeFull, beforePatch),
@@ -1895,6 +1896,37 @@ function BlueprintInner({
     [applyConfigDirect, push, setNodes, t],
   );
 
+  // Reactor nozzles (feed inlet, bottom outlet, lid dose inlet) point wherever their pipe
+  // runs with the fewest corners. Re-checked whenever units settle or pipes change.
+  useEffect(() => {
+    if (nodes.some((n) => n.dragging)) return;
+    const timer = window.setTimeout(() => {
+      const list = nodesRef.current;
+      const byId = new Map(list.map((n) => [n.id, n]));
+      const boxOf = (n: Node<BlueprintNodeData>) => ({
+        x: n.position.x,
+        y: n.position.y,
+        w: n.measured?.width ?? n.width ?? 144,
+        h: n.measured?.height ?? n.height ?? 144,
+      });
+      for (const n of list) {
+        const device = n.data.device;
+        if (device.type !== "bioreactor" && device.type !== "membrane_bioreactor") continue;
+        if (!canAdminDevice(device.role)) continue;
+        const peers: PipePeer[] = [];
+        for (const e of edgesRef.current) {
+          const mine = e.source === n.id ? e.sourceHandle : e.target === n.id ? e.targetHandle : null;
+          if (mine !== "inlet" && mine !== "outlet" && mine !== "dose") continue;
+          const other = byId.get(e.source === n.id ? e.target : e.source);
+          if (other) peers.push({ handle: mine, box: boxOf(other) });
+        }
+        if (!peers.length) continue;
+        const next = autoReactorPiping(device.type, device.config, n.position, peers);
+        if (next) setPiping(n.id, next, { history: false });
+      }
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [nodes, edges, setPiping]);
   const onNodeContextMenu = useCallback(
     (event: ReactMouseEvent, node: Node<BlueprintNodeData>) => {
       if (!editing) return;

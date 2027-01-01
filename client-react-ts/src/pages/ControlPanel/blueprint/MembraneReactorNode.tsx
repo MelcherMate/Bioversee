@@ -33,7 +33,6 @@ import {
 } from "../../../lib/membraneReactorConfig";
 import { parsePlantTag } from "../../../lib/plantTags";
 import { useBlueprint } from "./BlueprintContext";
-import PipeDirectionPicker from "./PipeDirectionPicker";
 import { REACTOR_SCALE, type PipePortId, type ReactorNodeData } from "./ReactorNode";
 
 const SIDE_POSITION: Record<PipePortSide, Position> = {
@@ -115,7 +114,6 @@ export default function MembraneReactorNode({
     controlsDock,
     chartsDock,
     displayOptions,
-    setPiping,
     alignNode,
     openAssignTag,
     reactorUtilities,
@@ -306,17 +304,12 @@ export default function MembraneReactorNode({
       ) : null}
 
       <NodeToolbar
-        isVisible={showPiping}
+        isVisible={showPiping && hasAnyPipe}
         position={Position.Top}
         offset={12}
         className="nodrag nopan"
       >
         <div className="bp-reactor__top-tools">
-          <PipeDirectionPicker
-            end="inlet"
-            value={piping.inlet}
-            onChange={(inlet) => setPiping(id, { ...piping, inlet })}
-          />
           {hasAnyPipe ? (
             <button
               type="button"
@@ -329,20 +322,6 @@ export default function MembraneReactorNode({
           ) : null}
         </div>
       </NodeToolbar>
-      {config.equipment.outflow ? (
-        <NodeToolbar
-          isVisible={showPiping}
-          position={Position.Bottom}
-          offset={12}
-          className="nodrag nopan"
-        >
-          <PipeDirectionPicker
-            end="outlet"
-            value={piping.outlet}
-            onChange={(outlet) => setPiping(id, { ...piping, outlet })}
-          />
-        </NodeToolbar>
-      ) : null}
 
       {docked && controller && controlsDock ? (
         <DockPortal target={controlsDock}>
