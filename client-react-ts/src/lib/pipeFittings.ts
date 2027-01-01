@@ -58,6 +58,9 @@ export type PipeFittingKind =
   /** @deprecated Prefer `dose_utility` (dual tank + metering head). */
   | "base_source"
   | "membrane_cell"
+  | "storage_tank"
+  | "uv_reactor"
+  | "clarifier"
   | "sensor";
 
 export type ProcessEquipmentKind =
@@ -72,7 +75,10 @@ export type ProcessEquipmentKind =
   | "dose_utility"
   | "acid_source"
   | "base_source"
-  | "membrane_cell";
+  | "membrane_cell"
+  | "storage_tank"
+  | "uv_reactor"
+  | "clarifier";
 
 export type PipeJunctionKind = "cross" | "fork2" | "fork3" | "reducer";
 
@@ -231,6 +237,27 @@ export const PROCESS_EQUIPMENT_TILES: PipeFittingCatalogItem[] = [
     hintKey: "piping.membraneCellHint",
     nameKey: "piping.nameMembraneCell",
   },
+  {
+    kind: "storage_tank",
+    usesBore: true,
+    labelKey: "piping.storageTank",
+    hintKey: "piping.storageTankHint",
+    nameKey: "piping.nameStorageTank",
+  },
+  {
+    kind: "uv_reactor",
+    usesBore: true,
+    labelKey: "piping.uvReactor",
+    hintKey: "piping.uvReactorHint",
+    nameKey: "piping.nameUvReactor",
+  },
+  {
+    kind: "clarifier",
+    usesBore: true,
+    labelKey: "piping.clarifier",
+    hintKey: "piping.clarifierHint",
+    nameKey: "piping.nameClarifier",
+  },
 ];
 
 export function isForkKind(kind: PipeFittingKind): kind is "fork2" | "fork3" {
@@ -252,7 +279,10 @@ export function isEquipmentKind(
     kind === "dose_utility" ||
     kind === "acid_source" ||
     kind === "base_source" ||
-    kind === "membrane_cell"
+    kind === "membrane_cell" ||
+    kind === "storage_tank" ||
+    kind === "uv_reactor" ||
+    kind === "clarifier"
   );
 }
 
@@ -263,7 +293,10 @@ export function equipmentUsesSelectableBore(kind: PipeFittingKind): boolean {
     kind === "pump" ||
     kind === "water_source" ||
     kind === "water_sink" ||
-    kind === "membrane_cell"
+    kind === "membrane_cell" ||
+    kind === "storage_tank" ||
+    kind === "uv_reactor" ||
+    kind === "clarifier"
   );
 }
 
@@ -278,6 +311,9 @@ export function fittingCanFlip(kind: PipeFittingKind): boolean {
     isJacketUtilityKind(kind) ||
     isDoseUtilityKind(kind) ||
     kind === "membrane_cell" ||
+    kind === "storage_tank" ||
+    kind === "uv_reactor" ||
+    kind === "clarifier" ||
     kind === "sensor"
   );
 }
@@ -341,6 +377,9 @@ export function isPipeFittingKind(value: unknown): value is PipeFittingKind {
     value === "acid_source" ||
     value === "base_source" ||
     value === "membrane_cell" ||
+    value === "storage_tank" ||
+    value === "uv_reactor" ||
+    value === "clarifier" ||
     value === "sensor"
   );
 }

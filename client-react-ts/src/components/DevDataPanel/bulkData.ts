@@ -88,6 +88,15 @@ const PORT_SENSOR_SPECS: Record<PortSensorKind, SensorSpec> = {
     step: 1,
     decimals: 1,
   },
+  flow: {
+    defaultLabel: "Flow rate",
+    unit: "L/min",
+    sample: 18.5,
+    min: 0,
+    max: 250,
+    step: 0.5,
+    decimals: 1,
+  },
   conductivity: {
     defaultLabel: "Conductivity",
     unit: "µS/cm",

@@ -22,6 +22,7 @@ export type PortSensorKind =
   | "chlorine"
   | "cod"
   | "pressure"
+  | "flow"
   | "level"
   | "levelHydrostatic"
   | "floatLevel";
@@ -69,6 +70,7 @@ export const PORT_ITEMS: PortItemMeta[] = [
   { kind: "chlorine", labelKey: "ports.item.chlorine", short: "Cl", mount: "probe", cls: "ai", stream: "chlorine", accent: "#84cc16" },
   { kind: "cod", labelKey: "ports.item.cod", short: "COD", mount: "probe", cls: "ai", stream: "cod", accent: "#ec4899" },
   { kind: "pressure", labelKey: "ports.item.pressure", short: "PT", mount: "headspace", cls: "ai", stream: "pressure", accent: "#eab308" },
+  { kind: "flow", labelKey: "ports.item.flow", short: "FT", mount: "probe", cls: "ai", stream: "flow", accent: "#2563eb" },
   { kind: "level", labelKey: "ports.item.level", short: "LT", mount: "ultrasonic", cls: "ai", stream: "level", accent: "#0891b2" },
   { kind: "levelHydrostatic", labelKey: "ports.item.levelHydrostatic", short: "LT", mount: "hydrostatic", cls: "ai", stream: "levelHydrostatic", accent: "#0e7490" },
   { kind: "floatLevel", labelKey: "ports.item.floatLevel", short: "LS", mount: "float", cls: "di", stream: "floatLevel", accent: "#f97316" },
@@ -112,6 +114,7 @@ export const PORT_SENSOR_UNITS: Record<PortSensorKind, PortSensorEngineeringSpec
   chlorine: { unit: "mg/L", decimals: 2 },
   cod: { unit: "mg/L", decimals: 1 },
   pressure: { unit: "psi", decimals: 1 },
+  flow: { unit: "L/min", decimals: 1 },
   level: { unit: "%", decimals: 1 },
   levelHydrostatic: { unit: "%", decimals: 1 },
   floatLevel: { unit: "", decimals: 0 },
