@@ -11,6 +11,8 @@ export type PipeMedia =
   | "air"
   | "dose_acid"
   | "dose_base"
+  | "dose_coagulant"
+  | "dose_polymer"
   | "dose_idle"
   | "thermal_hot"
   | "thermal_cold"
@@ -138,6 +140,18 @@ export const PIPE_MEDIA_PAINT = {
     barrel: "#e2e8f0",
     wall: "#94a3b8",
   },
+  dose_coagulant: {
+    liquid: "#d97706",
+    liquidDeep: "#b45309",
+    barrel: "#e2e8f0",
+    wall: "#94a3b8",
+  },
+  dose_polymer: {
+    liquid: "#0ea5e9",
+    liquidDeep: "#0284c7",
+    barrel: "#e2e8f0",
+    wall: "#94a3b8",
+  },
   dose_idle: {
     liquid: "#94a3b8",
     liquidDeep: "#64748b",
@@ -166,9 +180,19 @@ export const PIPE_MEDIA_PAINT = {
   },
 } as const;
 
+function isDoseMedia(media: PipeMedia): boolean {
+  return (
+    media === "dose_acid" ||
+    media === "dose_base" ||
+    media === "dose_coagulant" ||
+    media === "dose_polymer" ||
+    media === "dose_idle"
+  );
+}
+
 export function mediaFamily(media: PipeMedia): PipeMediaFamily {
   if (media === "air") return "air";
-  if (media === "dose_acid" || media === "dose_base" || media === "dose_idle") {
+  if (isDoseMedia(media)) {
     return "dose";
   }
   if (
@@ -183,7 +207,7 @@ export function mediaFamily(media: PipeMedia): PipeMediaFamily {
 
 export function mediaOd(media: PipeMedia, fallbackOd: number): number {
   if (media === "air") return AIR_PIPE_OD;
-  if (media === "dose_acid" || media === "dose_base" || media === "dose_idle") {
+  if (isDoseMedia(media)) {
     return DOSE_PIPE_OD;
   }
   if (
@@ -205,12 +229,14 @@ export function mediaFromJacketMode(
   return "thermal_idle";
 }
 
-/** Paint dose lines from the linked reactor's acid/base duty. */
+/** Paint dose lines from the linked vessel's acid/base/coagulant/polymer duty. */
 export function mediaFromDoseMode(
-  mode: "idle" | "acid" | "base" | null | undefined
+  mode: "idle" | "acid" | "base" | "coagulant" | "polymer" | null | undefined
 ): PipeMedia {
   if (mode === "acid") return "dose_acid";
   if (mode === "base") return "dose_base";
+  if (mode === "coagulant") return "dose_coagulant";
+  if (mode === "polymer") return "dose_polymer";
   return "dose_idle";
 }
 
@@ -250,7 +276,7 @@ export function mediaWallStroke(media: PipeMedia, fallback: string): string {
 /** Fixed bore for utility lines so they join the vessel ports seamlessly. */
 export function fixedMediaOd(media: PipeMedia): number | null {
   if (media === "air") return AIR_PIPE_OD;
-  if (media === "dose_acid" || media === "dose_base" || media === "dose_idle") {
+  if (isDoseMedia(media)) {
     return DOSE_PIPE_OD;
   }
   if (
@@ -268,6 +294,7 @@ export function mediaFromFittingKind(kind: PipeFittingKind): PipeMedia | null {
     case "air_compressor":
       return "air";
     case "dose_utility":
+    case "coagulant_utility":
     case "acid_source":
     case "base_source":
       return "dose_idle";

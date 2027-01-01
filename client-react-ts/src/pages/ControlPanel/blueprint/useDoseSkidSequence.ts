@@ -8,8 +8,10 @@ import {
 
 export type DoseSkidSlug = { head: number; tail: number };
 
+export type DosePaintSpecies = "acid" | "base" | "coagulant" | "polymer";
+
 export type DoseSkidSequence = {
-  paint: "acid" | "base" | null;
+  paint: DosePaintSpecies | null;
   tube: DoseSkidSlug;
   rotor: DoseSkidSlug;
   spinning: boolean;
@@ -76,7 +78,13 @@ function flushForward(
  * forward into the plant pipe at the ferrule instead of vanishing in place.
  */
 export function useDoseSkidSequence(mode: DoseUtilityMode): DoseSkidSequence {
-  const target = mode === "acid" || mode === "base" ? mode : null;
+  const target: DosePaintSpecies | null =
+    mode === "acid" ||
+    mode === "base" ||
+    mode === "coagulant" ||
+    mode === "polymer"
+      ? mode
+      : null;
   const initialFull = Boolean(target);
   const [tube, setTube] = useState<DoseSkidSlug>(() =>
     initialFull ? { head: 1, tail: 0 } : emptySlug()
@@ -84,12 +92,12 @@ export function useDoseSkidSequence(mode: DoseUtilityMode): DoseSkidSequence {
   const [rotor, setRotor] = useState<DoseSkidSlug>(() =>
     initialFull ? { head: 1, tail: 0 } : emptySlug()
   );
-  const [paint, setPaint] = useState<"acid" | "base" | null>(target);
+  const [paint, setPaint] = useState<DosePaintSpecies | null>(target);
   const [spinning, setSpinning] = useState(initialFull);
 
   const loRef = useRef(0);
   const hiRef = useRef(initialFull ? SKID_TOTAL : 0);
-  const paintRef = useRef<"acid" | "base" | null>(target);
+  const paintRef = useRef<DosePaintSpecies | null>(target);
   const targetRef = useRef(target);
   targetRef.current = target;
 

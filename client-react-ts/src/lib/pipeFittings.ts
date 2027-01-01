@@ -53,6 +53,7 @@ export type PipeFittingKind =
   /** @deprecated Prefer `jacket_utility` (tank + HX). */
   | "cold_water_source"
   | "dose_utility"
+  | "coagulant_utility"
   /** @deprecated Prefer `dose_utility` (dual tank + metering head). */
   | "acid_source"
   /** @deprecated Prefer `dose_utility` (dual tank + metering head). */
@@ -73,6 +74,7 @@ export type ProcessEquipmentKind =
   | "hot_water_source"
   | "cold_water_source"
   | "dose_utility"
+  | "coagulant_utility"
   | "acid_source"
   | "base_source"
   | "membrane_cell"
@@ -231,6 +233,13 @@ export const PROCESS_EQUIPMENT_TILES: PipeFittingCatalogItem[] = [
     nameKey: "piping.nameDoseUtility",
   },
   {
+    kind: "coagulant_utility",
+    usesBore: false,
+    labelKey: "piping.coagulantUtility",
+    hintKey: "piping.coagulantUtilityHint",
+    nameKey: "piping.nameCoagulantUtility",
+  },
+  {
     kind: "membrane_cell",
     usesBore: true,
     labelKey: "piping.membraneCell",
@@ -312,9 +321,14 @@ export function isJacketUtilityKind(kind: PipeFittingKind): boolean {
   );
 }
 
+export function isCoagulantUtilityKind(kind: PipeFittingKind): boolean {
+  return kind === "coagulant_utility";
+}
+
 export function isDoseUtilityKind(kind: PipeFittingKind): boolean {
   return (
     kind === "dose_utility" ||
+    kind === "coagulant_utility" ||
     kind === "acid_source" ||
     kind === "base_source"
   );
@@ -328,6 +342,7 @@ export function isUtilitySourceKind(
   | "hot_water_source"
   | "cold_water_source"
   | "dose_utility"
+  | "coagulant_utility"
   | "acid_source"
   | "base_source" {
   return (
@@ -360,6 +375,7 @@ export function isPipeFittingKind(value: unknown): value is PipeFittingKind {
     value === "hot_water_source" ||
     value === "cold_water_source" ||
     value === "dose_utility" ||
+    value === "coagulant_utility" ||
     value === "acid_source" ||
     value === "base_source" ||
     value === "membrane_cell" ||
@@ -397,6 +413,13 @@ function normalizeKindAlias(raw: unknown): PipeFittingKind | null {
   if (raw === "source") return "water_source";
   if (raw === "sink" || raw === "drain") return "water_sink";
   if (raw === "thermal_utility" || raw === "jacket_hx") return "jacket_utility";
+  if (
+    raw === "coagulant_dosing" ||
+    raw === "coagulant_skid" ||
+    raw === "polymer_dosing"
+  ) {
+    return "coagulant_utility";
+  }
   if (
     raw === "dosing_skid" ||
     raw === "dose_skid" ||
@@ -748,6 +771,7 @@ export function fittingPortIds(config: PipeFittingConfig): string[] {
     case "water_source":
     case "air_compressor":
     case "dose_utility":
+    case "coagulant_utility":
     case "acid_source":
     case "base_source":
       return ["outlet"];
@@ -959,6 +983,7 @@ export function fittingPortSeats(config: PipeFittingConfig): FittingPortPoint[] 
       return [{ id: "outlet", x: flipX(cx + AIR_COMPRESSOR_OUTLET_DX), y: cy }];
     }
     case "dose_utility":
+    case "coagulant_utility":
     case "acid_source":
     case "base_source": {
       // Seat at the cabinet ferrule tip — plant pipe joins there (no stick-out stub).
@@ -1090,6 +1115,8 @@ export function fittingDisplayNameKey(config: PipeFittingConfig): string {
     case "acid_source":
     case "base_source":
       return "piping.nameDoseUtility";
+    case "coagulant_utility":
+      return "piping.nameCoagulantUtility";
     case "membrane_cell":
       return "piping.nameMembraneCell";
     case "storage_tank":

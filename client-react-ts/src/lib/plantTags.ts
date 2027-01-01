@@ -287,6 +287,18 @@ export function defaultTagTypeForDevice(device: InlineDeviceLike): string {
         return "UV";
       case "clarifier":
         return "CL";
+      case "coagulant_utility":
+        return "CD";
+      case "dose_utility":
+      case "acid_source":
+      case "base_source":
+        return "DP";
+      case "jacket_utility":
+      case "hot_water_source":
+      case "cold_water_source":
+        return "HX";
+      case "air_compressor":
+        return "AC";
       case "sensor":
         return defaultSensorTagType(cfg.sensorKind);
     }
@@ -331,6 +343,18 @@ export function tagTypePresetsForDevice(device: InlineDeviceLike): string[] {
         return ["UV", "UVR", "ST"];
       case "clarifier":
         return ["CL", "SED", "SEP"];
+      case "coagulant_utility":
+        return ["CD", "DP", "P", "EQ"];
+      case "dose_utility":
+      case "acid_source":
+      case "base_source":
+        return ["DP", "P", "EQ"];
+      case "jacket_utility":
+      case "hot_water_source":
+      case "cold_water_source":
+        return ["HX", "E", "EQ"];
+      case "air_compressor":
+        return ["AC", "C", "EQ"];
       case "sensor":
         return sensorTagPresets(cfg.sensorKind);
     }

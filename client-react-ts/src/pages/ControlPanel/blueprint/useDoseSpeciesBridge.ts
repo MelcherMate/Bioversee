@@ -2,8 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import type { DoseMode } from "../../../components/Canvas/BioreactorCard";
 import { DOSE_FULL_SHUTOFF_MS } from "../../../lib/pipeMedia";
 
-function isDuty(mode: DoseMode): mode is "acid" | "base" {
-  return mode === "acid" || mode === "base";
+function isDuty(
+  mode: DoseMode
+): mode is "acid" | "base" | "coagulant" | "polymer" {
+  return (
+    mode === "acid" ||
+    mode === "base" ||
+    mode === "coagulant" ||
+    mode === "polymer"
+  );
 }
 
 /**

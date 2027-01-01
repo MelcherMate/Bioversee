@@ -25,9 +25,10 @@ export default function ProcessVesselLibraryPreview({
     [kind, variant]
   );
   const layout = useMemo(() => layoutProcessVessel(config), [config]);
+  const maxWFactor = kind === "clarifier" ? 1.55 : 1.18;
   const scale = Math.min(
-    (height * 1.18) / (layout.cardWidth * 0.82),
-    height / (layout.cardHeight * 0.84)
+    (height * maxWFactor) / (layout.cardWidth * 0.86),
+    height / (layout.cardHeight * 0.88)
   );
   const boxW = Math.round(layout.cardWidth * scale);
   const boxH = Math.round(layout.cardHeight * scale);

@@ -71,7 +71,7 @@ import LidPorts, { LidPortsSubmerged } from "./LidPorts";
 import { StirredBubbleField } from "./StirredBubbleField";
 
 export type JacketMode = "idle" | "warm" | "cold";
-export type DoseMode = "idle" | "acid" | "base";
+export type DoseMode = "idle" | "acid" | "base" | "coagulant" | "polymer";
 
 /** Bioreactor impeller speed range (matches web + iOS controls). */
 export const ROTOR_MAX_RPM = 300;

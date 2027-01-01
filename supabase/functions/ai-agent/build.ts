@@ -33,6 +33,7 @@ const FLIPPABLE_KINDS = new Set([
   "air_compressor",
   "jacket_utility",
   "dose_utility",
+  "coagulant_utility",
   "membrane_cell",
   "storage_tank",
   "uv_reactor",
@@ -51,6 +52,7 @@ export const UNIT_PORTS: Readonly<Record<string, readonly string[]>> = {
   water_source: ["outlet"],
   air_compressor: ["outlet"],
   dose_utility: ["outlet"],
+  coagulant_utility: ["outlet"],
   water_sink: ["inlet"],
   membrane_cell: ["inlet", "outlet", "retentate"],
   storage_tank: ["inlet", "outlet", "dose", "jacket_in", "jacket_out"],
@@ -78,6 +80,7 @@ const OUT_ONLY: Readonly<Record<string, readonly string[]>> = {
   water_source: ["outlet"],
   air_compressor: ["outlet"],
   dose_utility: ["outlet"],
+  coagulant_utility: ["outlet"],
   storage_tank: ["outlet", "jacket_out"],
   uv_reactor: ["outlet"],
   clarifier: ["outlet", "sludge", "jacket_out"],
@@ -448,8 +451,20 @@ export async function checkBuild(args: Json, ctx: ToolContext): Promise<{ plan: 
     }
     return candidate;
   };
-  const addAutoUtil = (kind: "jacket_utility" | "dose_utility" | "air_compressor", target: End, labelHint: string) => {
-    const ref = makeAutoRef(kind === "jacket_utility" ? "hx" : kind === "dose_utility" ? "dose" : "air");
+  const addAutoUtil = (
+    kind: "jacket_utility" | "dose_utility" | "coagulant_utility" | "air_compressor",
+    target: End,
+    labelHint: string
+  ) => {
+    const ref = makeAutoRef(
+      kind === "jacket_utility"
+        ? "hx"
+        : kind === "coagulant_utility"
+          ? "coag"
+          : kind === "dose_utility"
+            ? "dose"
+            : "air"
+    );
     const utilUnit: BuildUnit = { ref, kind, tag: null };
     units.push(utilUnit);
     byRef.set(ref.toLowerCase(), utilUnit);
@@ -464,7 +479,7 @@ export async function checkBuild(args: Json, ctx: ToolContext): Promise<{ plan: 
         units.pop();
         byRef.delete(ref.toLowerCase());
       }
-    } else if (kind === "dose_utility") {
+    } else if (kind === "dose_utility" || kind === "coagulant_utility") {
       if (!usedPortKeys.has(`${target.key}::dose`)) {
         drafts.push({ a: utilEnd, pa: "outlet", b: target, pb: "dose" });
         usedPortKeys.add(`${target.key}::dose`);
@@ -487,6 +502,7 @@ export async function checkBuild(args: Json, ctx: ToolContext): Promise<{ plan: 
     const target: End = { end: { ref: u.ref }, kind: u.kind, key: `ref:${u.ref}`, label: u.tag ?? u.ref };
     if (u.with_heat_exchanger && u.thermal_jacket !== false) addAutoUtil("jacket_utility", target, u.ref);
     if (u.kind === "bioreactor" && u.with_dosing_unit && u.dosing !== false) addAutoUtil("dose_utility", target, u.ref);
+    if (u.kind === "clarifier" && u.with_dosing_unit && u.dosing !== false) addAutoUtil("coagulant_utility", target, u.ref);
     if (u.kind === "bioreactor" && u.with_air_compressor && u.aerator !== false) addAutoUtil("air_compressor", target, u.ref);
     delete u.with_heat_exchanger;
     delete u.with_dosing_unit;

@@ -42,7 +42,6 @@ import {
   STORAGE_PORT_MIN,
   STORAGE_TANK_VARIANTS,
   STORAGE_VARIANT_META,
-  syncDosePortInVesselPorts,
   toProcessVesselConfigPatch,
   type ClarifierEquipment,
   type ProcessVesselConfig,
@@ -459,7 +458,6 @@ function DeviceSettingsPanel({
         return {
           ...prev,
           clarifier_equipment: eq,
-          ports: syncDosePortInVesselPorts(prev.ports, eq.coagulant_dosing),
           coagulant_mode:
             eq.coagulant_dosing && prev.coagulant_mode === "none"
               ? CLARIFIER_VARIANT_META[prev.clarifier_variant].defaultCoagulant === "none"
@@ -478,21 +476,7 @@ function DeviceSettingsPanel({
     });
   };
   const setPvPorts = (ports: ProcessVesselConfig["ports"]) => {
-    const hasDose = ports.slots.includes("dose");
-    setPvConfig((prev) =>
-      prev.kind === "clarifier"
-        ? {
-            ...prev,
-            ports,
-            clarifier_equipment: { ...prev.clarifier_equipment, coagulant_dosing: hasDose },
-            coagulant_mode: hasDose
-              ? prev.coagulant_mode === "none"
-                ? "ferric_alum"
-                : prev.coagulant_mode
-              : "none",
-          }
-        : { ...prev, ports }
-    );
+    setPvConfig((prev) => ({ ...prev, ports }));
   };
   const togglePreviewEquipKey = (key: string) => {
     if (!canRename || busy) return;
@@ -1049,7 +1033,6 @@ function DeviceSettingsPanel({
                                   ...prev.clarifier_equipment,
                                   coagulant_dosing: dosing,
                                 },
-                                ports: syncDosePortInVesselPorts(prev.ports, dosing),
                               };
                             })
                           }
@@ -1249,7 +1232,7 @@ function DeviceSettingsPanel({
                           ? STORAGE_PORT_MAX
                           : undefined
                       }
-                      allowDose={pvConfig.kind === "clarifier"}
+                      allowDose={false}
                       onChange={setPvPorts}
                       activePort={activePort}
                       onActivePort={setActivePort}

@@ -393,6 +393,7 @@ const PORT_MAP: Readonly<Record<string, readonly string[]>> = {
   water_source: ["outlet"],
   air_compressor: ["outlet"],
   dose_utility: ["outlet"],
+  coagulant_utility: ["outlet"],
   water_sink: ["inlet"],
   membrane_cell: ["inlet", "outlet", "retentate"],
   storage_tank: ["inlet", "outlet"],

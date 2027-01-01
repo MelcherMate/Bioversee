@@ -377,7 +377,8 @@ function pickFittingOrientation(
   if (
     unit.kind === "water_source" ||
     unit.kind === "air_compressor" ||
-    unit.kind === "dose_utility"
+    unit.kind === "dose_utility" ||
+    unit.kind === "coagulant_utility"
   ) {
     const out = peers[0];
     const pt = out ? peerCenter(out) : null;
@@ -612,7 +613,13 @@ export function solvePlantLayout(
   if (existingById.size > 0) {
     for (const u of plan.units) {
       if (isReactor(u.kind)) continue;
-      if (u.kind !== "jacket_utility" && u.kind !== "dose_utility" && u.kind !== "air_compressor") continue;
+      if (
+        u.kind !== "jacket_utility" &&
+        u.kind !== "dose_utility" &&
+        u.kind !== "coagulant_utility" &&
+        u.kind !== "air_compressor"
+      )
+        continue;
       for (const p of plan.pipes) {
         const fromExisting = "device_id" in p.from ? existingById.get(p.from.device_id) : undefined;
         const toExisting = "device_id" in p.to ? existingById.get(p.to.device_id) : undefined;
@@ -624,7 +631,12 @@ export function solvePlantLayout(
             ? fromExisting
             : undefined;
         if (target) {
-          const role = u.kind === "jacket_utility" ? "jacket" : u.kind === "dose_utility" ? "dose" : "air";
+          const role =
+            u.kind === "jacket_utility"
+              ? "jacket"
+              : u.kind === "dose_utility" || u.kind === "coagulant_utility"
+                ? "dose"
+                : "air";
           existingAttached.set(u.ref, { anchor: target, role });
           break;
         }
@@ -856,9 +868,17 @@ export function solvePlantLayout(
 
   // 5. Place reactors — diagonal cascade across stages so outlet->inlet pipes never overlap!
   const reactorFixed = new Set<string>();
-  const CELL_STEP_X = 720; // Clear reactor + dose_utility on right + air_compressor on left
-  const CASCADE_STEP_Y = 460; // Enough drop so reactor[i].outlet sits cleanly above reactor[i+1].inlet
-  const PARALLEL_STEP_Y = 980; // Room for reactor + jacket_utility underneath + next train's top inlet
+  const maxVesselW = reactors.reduce((acc, r) => {
+    const d = dirs.get(r.ref) ?? { inlet: "left" as const, outlet: "right" as const };
+    return Math.max(acc, reactorGeometryMetrics(r, d.inlet, d.outlet).w);
+  }, 480);
+  const maxVesselH = reactors.reduce((acc, r) => {
+    const d = dirs.get(r.ref) ?? { inlet: "left" as const, outlet: "right" as const };
+    return Math.max(acc, reactorGeometryMetrics(r, d.inlet, d.outlet).h);
+  }, 560);
+  const CELL_STEP_X = Math.max(720, Math.round(maxVesselW + 240));
+  const CASCADE_STEP_Y = Math.max(460, Math.round(maxVesselH * 0.78));
+  const PARALLEL_STEP_Y = Math.max(980, Math.round(maxVesselH + 420));
 
   const hasAnyJacket = [...localParent.values()].some((v) => v.role === "jacket");
   const hasAnyDoseRight = reactors.some((r) => (r.dose_side ?? "right") === "right");

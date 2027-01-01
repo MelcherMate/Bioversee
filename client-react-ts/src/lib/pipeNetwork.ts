@@ -89,6 +89,7 @@ export function fixedPortRole(
       (cfg.kind === "water_source" ||
         cfg.kind === "air_compressor" ||
         cfg.kind === "dose_utility" ||
+        cfg.kind === "coagulant_utility" ||
         cfg.kind === "acid_source" ||
         cfg.kind === "base_source") &&
       handleId === "outlet"

@@ -236,6 +236,9 @@ function signalDefsFor(device: AccessibleDevice): SignalDef[] {
         def("cooling", "do", "jacketCooling"),
       ];
     }
+    if (kind === "coagulant_utility") {
+      return [def("enable", "do", "enable")];
+    }
     if (isDoseUtilityKind(kind)) {
       return [def("doseAcid", "do", "doseAcid"), def("doseBase", "do", "doseBase")];
     }

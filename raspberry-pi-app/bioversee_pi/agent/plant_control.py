@@ -38,7 +38,7 @@ PROCESS_VESSEL_KINDS = ("storage_tank", "clarifier")
 # Full scale of the website knobs: tank agitator and clarifier flocculator.
 TANK_ROTOR_MAX_RPM = 250.0
 FLOC_MAX_RPM = 60.0
-DOSE_KINDS = ("dose_utility", "acid_source", "base_source")
+DOSE_KINDS = ("dose_utility", "coagulant_utility", "acid_source", "base_source")
 # Fittings air / utility pipes run through on their way to a reactor.
 PASS_THROUGH_KINDS = ("cross", "fork2", "fork3", "reducer", "valve", "sensor")
 
@@ -64,9 +64,9 @@ JACKET_UNIT_DUTY: dict[str, tuple[str, ...]] = {
     "enable": ("warm", "cold"),
 }
 DOSE_UNIT_DUTY: dict[str, tuple[str, ...]] = {
-    "doseAcid": ("acid",),
-    "doseBase": ("base",),
-    "enable": ("acid", "base"),
+    "doseAcid": ("acid", "coagulant"),
+    "doseBase": ("base", "polymer"),
+    "enable": ("acid", "base", "coagulant", "polymer"),
 }
 
 # Jacket handles on a reactor, and the dose port.

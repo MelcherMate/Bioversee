@@ -31,6 +31,7 @@ import {
   CentrifugalPumpGlyph,
   ClarifierCover,
   ClarifierGlyph,
+  CoagulantDosingGlyph,
   ControlValveBodyCover,
   ControlValveGlyph,
   DoseUtilityGlyph,
@@ -49,6 +50,7 @@ import {
   WaterSourceGlyph,
 } from "../../../components/process-equipment/ProcessEquipment";
 import {
+  isCoagulantUtilityKind,
   isDoseUtilityKind,
   isJacketUtilityKind,
 } from "../../../lib/pipeFittings";
@@ -941,7 +943,20 @@ function FittingDrawing({
                     }
                   />
                 ) : null}
-                {isDoseUtilityKind(config.kind) ? (
+                {isCoagulantUtilityKind(config.kind) ? (
+                  <CoagulantDosingGlyph
+                    mode={doseMode}
+                    pipeOd={DOSE_PIPE_OD}
+                    flow={{
+                      paint: doseSeq.paint,
+                      tubeHead: doseSeq.tube.head,
+                      tubeTail: doseSeq.tube.tail,
+                      rotorHead: doseSeq.rotor.head,
+                      rotorTail: doseSeq.rotor.tail,
+                      spinning: doseSeq.spinning,
+                    }}
+                  />
+                ) : isDoseUtilityKind(config.kind) ? (
                   <DoseUtilityGlyph
                     mode={doseMode}
                     pipeOd={DOSE_PIPE_OD}

@@ -486,7 +486,13 @@ export function useProcessVesselController(
     dosing: {
       on: coagDoseOn,
       setOn: setCoagDoseOn,
-      mode: coagDoseOn ? "acid" : "idle",
+      mode: coagDoseOn
+        ? config.kind === "clarifier"
+          ? config.coagulant_mode === "polyelectrolyte"
+            ? "polymer"
+            : "coagulant"
+          : "acid"
+        : "idle",
     },
     jacket: {
       warm: warmPumpOn,

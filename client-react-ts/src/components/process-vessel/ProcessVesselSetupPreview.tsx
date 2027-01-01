@@ -2,7 +2,6 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   CLARIFIER_VARIANT_META,
-  syncDosePortInVesselPorts,
   type ProcessVesselConfig,
 } from "../../lib/processVesselConfig";
 import type { EquipmentChecklistOption } from "../EquipmentChecklist";
@@ -10,7 +9,7 @@ import { VESSEL_MAX_FILL_UNITS } from "../pressure-vessel/constants";
 import type { DrainVisualState } from "../pressure-vessel/useDrainAnimation";
 import "../ReactorSetupPreview/ReactorSetupPreview.css";
 import ProcessVesselCard from "./ProcessVesselCard";
-import { PV_CARD_HEIGHT, PV_CARD_WIDTH } from "./processVesselLayout";
+import { layoutProcessVessel } from "./processVesselLayout";
 
 type ProcessVesselSetupPreviewProps = {
   config: ProcessVesselConfig;
@@ -110,11 +109,9 @@ export default function ProcessVesselSetupPreview({
         ...config.clarifier_equipment,
         [safeHighlight]: true,
       };
-      const wantDose = nextEq.coagulant_dosing;
       return {
         ...config,
         clarifier_equipment: nextEq,
-        ports: syncDosePortInVesselPorts(config.ports, wantDose),
         coagulant_mode:
           safeHighlight === "coagulant_dosing" && config.coagulant_mode === "none"
             ? CLARIFIER_VARIANT_META[config.clarifier_variant].defaultCoagulant === "none"
@@ -133,9 +130,16 @@ export default function ProcessVesselSetupPreview({
     };
   }, [config, isClarifier, showGhost, safeHighlight]);
 
+  const layout = useMemo(
+    () => layoutProcessVessel(effectiveConfig),
+    [effectiveConfig]
+  );
+
   const previewFillUnits = isClarifier
     ? Math.round(VESSEL_MAX_FILL_UNITS * 0.86)
-    : Math.round(VESSEL_MAX_FILL_UNITS * 0.62);
+    : spotlightActive && safeHighlight === "sight_glass"
+      ? Math.round(VESSEL_MAX_FILL_UNITS * 0.68)
+      : 0;
 
   const demoCipOn = spotlightActive && safeHighlight === "cip_spray";
   const demoJacketMode =
@@ -158,7 +162,8 @@ export default function ProcessVesselSetupPreview({
   const demoSludgeOpen =
     spotlightActive && safeHighlight === "sludge_blowdown";
   const demoOverflow =
-    isClarifier && spotlightActive && safeHighlight === "effluent_launder";
+    isClarifier &&
+    (spotlightActive ? safeHighlight === "effluent_launder" : true);
 
   const demoDrainAnim = useMemo<DrainVisualState | undefined>(
     () =>
@@ -180,26 +185,24 @@ export default function ProcessVesselSetupPreview({
     [spotlightActive, safeHighlight, previewFillUnits]
   );
 
-  const cropW = 720;
-  const cropH = 716;
-  const cropCx = PV_CARD_WIDTH / 2;
-  const cropCy = 376;
+  const cardW = layout.cardWidth;
+  const cardH = layout.cardHeight;
+  const cropW = isClarifier ? cardW * 0.94 : 720;
+  const cropH = isClarifier ? cardH * 0.93 : 716;
+  const cropCx = cardW / 2;
+  const cropCy = isClarifier ? cardH * 0.5 : 376;
   const scale = Math.max(
-    0.22,
+    0.16,
     Math.min(
-      (viewportSize.width - 12) / cropW,
-      (viewportSize.height - 12) / cropH,
+      (viewportSize.width - 14) / cropW,
+      (viewportSize.height - 14) / cropH,
       0.56
     )
   );
   const translateX =
-    viewportSize.width / 2 -
-    PV_CARD_WIDTH / 2 -
-    (cropCx - PV_CARD_WIDTH / 2) * scale;
+    viewportSize.width / 2 - cardW / 2 - (cropCx - cardW / 2) * scale;
   const translateY =
-    viewportSize.height / 2 -
-    PV_CARD_HEIGHT / 2 -
-    (cropCy - PV_CARD_HEIGHT / 2) * scale;
+    viewportSize.height / 2 - cardH / 2 - (cropCy - cardH / 2) * scale;
 
   const resolveKeyFromTarget = (target: EventTarget | null): string | null => {
     if (!(target instanceof Element)) return null;
@@ -312,7 +315,7 @@ export default function ProcessVesselSetupPreview({
 
         <div
           className="reactor-preview__stage"
-          style={{ width: PV_CARD_WIDTH, height: PV_CARD_HEIGHT }}
+          style={{ width: cardW, height: cardH }}
         >
           <ProcessVesselCard
             config={effectiveConfig}
@@ -337,6 +340,9 @@ export default function ProcessVesselSetupPreview({
         </div>
       </div>
 
+      <p className="reactor-preview__hint">
+        {t("addDevice.previewInteractiveHint")}
+      </p>
     </div>
   );
 }

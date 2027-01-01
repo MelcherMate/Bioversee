@@ -40,7 +40,9 @@ export function isDutyUtilityMedia(media: PipeMedia): boolean {
     media === "thermal_hot" ||
     media === "thermal_cold" ||
     media === "dose_acid" ||
-    media === "dose_base"
+    media === "dose_base" ||
+    media === "dose_coagulant" ||
+    media === "dose_polymer"
   );
 }
 
