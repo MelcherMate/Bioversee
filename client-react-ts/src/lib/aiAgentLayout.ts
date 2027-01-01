@@ -459,9 +459,29 @@ function existingReactorMetrics(anchor: ExistingNodeAnchor) {
   };
 }
 
+/**
+ * How reactors are arranged:
+ * - cascade: one stage per column, each stage lower than the last (the default; series
+ *   lines run cleanly from one outlet to the next inlet);
+ * - row: every reactor side by side in one row;
+ * - column: every reactor in one column;
+ * - grid: rows of `columns` reactors (default: about square).
+ * Each reactor keeps its own utilities (jacket, air, dosing) around it in every style.
+ */
+export type LayoutStyle = "cascade" | "row" | "column" | "grid";
+export type LayoutOptions = { style?: LayoutStyle; columns?: number };
+
+/** Canvas size of a saved unit (reactors from their real config, fittings a fixed box). */
+export function nodeSize(kind: string, config?: Record<string, unknown>): { w: number; h: number } {
+  if (!isReactor(kind)) return { w: FITTING_BOX, h: FITTING_BOX };
+  const m = existingReactorMetrics({ id: "", kind, x: 0, y: 0, config });
+  return { w: m.w, h: m.h };
+}
+
 export function solvePlantLayout(
   plan: LayoutPlan,
-  existingAnchors: ExistingNodeAnchor[] = []
+  existingAnchors: ExistingNodeAnchor[] = [],
+  options: LayoutOptions = {}
 ): SolvedLayout {
   const unitByRef = new Map(plan.units.map((u) => [u.ref, u]));
   const adj = buildAdjacency(plan);
@@ -731,6 +751,19 @@ export function solvePlantLayout(
 
   const startX = 280; // Leave clean space on the left for upstream feed source / air compressor
   const startY = 80;
+  // Row / column / grid: reactors in flow order, placed on a regular grid instead of the cascade.
+  const style = options.style ?? "cascade";
+  const gridSlot = new Map<string, { col: number; row: number }>();
+  if (style !== "cascade") {
+    const ordered = sortedStages.flatMap((st) => byStage.get(st)!);
+    const cols =
+      style === "row"
+        ? ordered.length
+        : style === "column"
+          ? 1
+          : Math.max(1, Math.min(ordered.length, options.columns ?? Math.ceil(Math.sqrt(ordered.length))));
+    ordered.forEach((r, i) => gridSlot.set(r.ref, { col: i % cols, row: Math.floor(i / cols) }));
+  }
 
   for (const s of sortedStages) {
     const list = byStage.get(s)!;
@@ -749,8 +782,9 @@ export function solvePlantLayout(
     list.forEach((r, rowIdx) => {
       const d = dirs.get(r.ref)!;
       const m = reactorGeometryMetrics(r, d.inlet, d.outlet);
-      const rx = startX + s * stageStepX;
-      const ry = baseY + rowIdx * stepY;
+      const slot = gridSlot.get(r.ref);
+      const rx = slot ? startX + slot.col * stageStepX : startX + s * stageStepX;
+      const ry = slot ? startY + slot.row * stepY : baseY + rowIdx * stepY;
       placements.set(r.ref, {
         x: rx,
         y: ry,

@@ -19,6 +19,7 @@ import {
 import { PLANT_ALARM_RULES_CHANGED_EVENT, sendQueuedAlarms } from "../../../lib/alarms";
 import { readTransferLevel, runShellCommand, runTransfer } from "../../../lib/aiAgentActions";
 import { runPlantBuild, type BuildProgress } from "../../../lib/aiAgentBuild";
+import { runArrangeCanvas } from "../../../lib/aiAgentArrange";
 import { runDeleteDevices, runUpdateDeviceSettings } from "../../../lib/aiAgentManage";
 import {
   dispatchOpiNavigation,
@@ -374,6 +375,24 @@ export default function AiAgentPanel({ open, onClose, plantId, view, onShowPlant
           const plantId = built.plantId;
           // Give the plant list a moment to pick up a new plant, then show it.
           window.setTimeout(() => dispatchOpiNavigation({ destination: "plant_view", plant_id: plantId }), 700);
+        }
+      } else if (result.tool === "arrange_canvas" && result.arrange_plan) {
+        // The server checked who may move what; the browser writes the new positions.
+        setState("allowed");
+        const plan = result.arrange_plan;
+        say("agent", t("aiAgent.arrange.running"), true);
+        try {
+          const done = await runArrangeCanvas(plan);
+          say(
+            done.failed.length ? "error" : "agent",
+            done.failed.length
+              ? t("aiAgent.arrange.partly", { count: done.moved, missing: done.failed.slice(0, 6).join(", ") })
+              : t("aiAgent.arrange.done", { count: done.moved }),
+            true
+          );
+          window.setTimeout(() => dispatchOpiNavigation({ destination: "plant_view", plant_id: plan.plant_id }), 300);
+        } catch {
+          say("error", t("aiAgent.arrange.failed"), true);
         }
       } else if (result.tool === "delete_devices" && result.delete_plan) {
         setState("allowed");

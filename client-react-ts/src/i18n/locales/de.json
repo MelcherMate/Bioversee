@@ -715,7 +715,9 @@
       "build_bad_volume": "Das Volumen muss zwischen 0,1 L und 1.000.000 L liegen.",
       "build_bad_pipe": "Eines der Rohre passt nicht zusammen. Frag mich noch einmal, dann plane ich die Verrohrung neu.",
       "build_bad_port": "{{unit}} hat keinen Anschluss {{port}}.",
-      "build_port_busy": "Der Anschluss {{port}} von {{unit}} hat schon ein Rohr."
+      "build_port_busy": "Der Anschluss {{port}} von {{unit}} hat schon ein Rohr.",
+      "arrange_bad": "Ich muss wissen, wohin alles soll. Nenne mir die Anordnung oder wohin eine Einheit soll.",
+      "arrange_empty": "Auf dieser Anlage steht noch nichts auf der Arbeitsfläche."
     },
     "action": {
       "set_alarm_limit": "Alarmgrenze",
@@ -728,7 +730,8 @@
       "run_shell_command": "Befehl ausführen",
       "build_plant": "Anlage bauen",
       "delete_devices": "Geräte entfernen",
-      "update_device_settings": "Geräteeinstellungen ändern"
+      "update_device_settings": "Geräteeinstellungen ändern",
+      "arrange_canvas": "Arbeitsfläche anordnen"
     },
     "rules": {
       "tmp_high": "TMP hoch",
@@ -788,7 +791,12 @@
       "setting_stirrer": "Rührer",
       "setting_aerator": "Belüfter",
       "setting_thermal_jacket": "Temperiermantel",
-      "setting_dosing": "Dosieranschluss"
+      "setting_dosing": "Dosieranschluss",
+      "arrange_cascade": "Anordnung: Kaskade",
+      "arrange_row": "Anordnung: Reaktoren in einer Reihe",
+      "arrange_column": "Anordnung: übereinander",
+      "arrange_grid": "Anordnung: Raster",
+      "move_unit": "Verschieben"
     },
     "doneTool": {
       "set_alarm_limit": "Erledigt. Die Grenze {{kind}} von {{unit}} ist gespeichert.",
@@ -862,7 +870,13 @@
       "updateDone": "{{count}} Gerät(e) aktualisiert.",
       "updatePartly": "{{count}} Gerät(e) aktualisiert, nicht möglich bei: {{missing}}."
     },
-    "statusBuild": "Plane den Aufbau…"
+    "statusBuild": "Plane den Aufbau…",
+    "arrange": {
+      "running": "Ich ordne alles neu an…",
+      "done": "Fertig. Ich habe {{count}} Einheit(en) verschoben. Hier ist die Anlagenansicht.",
+      "partly": "Fast fertig: {{count}} Einheit(en) verschoben, diese aber nicht: {{missing}}.",
+      "failed": "Ich konnte die Arbeitsfläche nicht neu anordnen. Bitte versuche es noch einmal."
+    }
   },
   "tagging": {
     "eyebrow": "R&I-Beschriftung",

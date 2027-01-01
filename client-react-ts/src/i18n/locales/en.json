@@ -715,7 +715,9 @@
       "build_bad_volume": "The volume has to be between 0.1 L and 1,000,000 L.",
       "build_bad_pipe": "One of the pipes doesn't fit together. Ask me again and I'll redo the piping.",
       "build_bad_port": "{{unit}} has no {{port}} port.",
-      "build_port_busy": "The {{port}} port of {{unit}} already has a pipe."
+      "build_port_busy": "The {{port}} port of {{unit}} already has a pipe.",
+      "arrange_bad": "I need to know where things should go. Tell me the layout or where to move a unit.",
+      "arrange_empty": "This plant has nothing on the canvas yet."
     },
     "action": {
       "set_alarm_limit": "Alarm limit",
@@ -728,7 +730,8 @@
       "run_shell_command": "Run command",
       "build_plant": "Build plant",
       "delete_devices": "Remove devices",
-      "update_device_settings": "Update device settings"
+      "update_device_settings": "Update device settings",
+      "arrange_canvas": "Arrange canvas"
     },
     "rules": {
       "tmp_high": "TMP high",
@@ -788,7 +791,12 @@
       "setting_stirrer": "Stirrer",
       "setting_aerator": "Aerator",
       "setting_thermal_jacket": "Thermal jacket",
-      "setting_dosing": "Dosing port"
+      "setting_dosing": "Dosing port",
+      "arrange_cascade": "Layout: cascade",
+      "arrange_row": "Layout: reactors in a row",
+      "arrange_column": "Layout: stacked column",
+      "arrange_grid": "Layout: grid",
+      "move_unit": "Move"
     },
     "doneTool": {
       "set_alarm_limit": "Done. The {{kind}} limit of {{unit}} is saved.",
@@ -862,7 +870,13 @@
       "updateDone": "Updated {{count}} device(s).",
       "updatePartly": "Updated {{count}} device(s), couldn't update: {{missing}}."
     },
-    "statusBuild": "Planning the build…"
+    "statusBuild": "Planning the build…",
+    "arrange": {
+      "running": "Moving things around…",
+      "done": "Done. I moved {{count}} unit(s). Here's the Plant view.",
+      "partly": "Mostly done: {{count}} unit(s) moved, but these didn't: {{missing}}.",
+      "failed": "I couldn't rearrange the canvas. Please try again."
+    }
   },
   "tagging": {
     "eyebrow": "P&ID Annotation",

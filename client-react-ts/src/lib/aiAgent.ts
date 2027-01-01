@@ -40,7 +40,8 @@ export type AgentProposalTool =
   | "run_shell_command"
   | "build_plant"
   | "delete_devices"
-  | "update_device_settings";
+  | "update_device_settings"
+  | "arrange_canvas";
 export type AgentProposal = {
   tool: AgentProposalTool;
   device_id: string;
@@ -189,7 +190,7 @@ export async function streamAgentReply(
           ? "navigate"
           : toolName === "build_plant"
             ? "build"
-            : /^(set_|fill_|drain_|ack_|save_|test_|delete_|reset_|run_)/.test(toolName)
+            : /^(set_|fill_|drain_|ack_|save_|test_|delete_|reset_|run_|arrange_|update_)/.test(toolName)
               ? "write"
               : "read"
       );
@@ -241,6 +242,8 @@ export type ApproveResult =
       delete_plan?: import("./aiAgentManage").DeletePlan;
       /** A checked device settings update plan the browser now runs (update_device_settings). */
       update_plan?: import("./aiAgentManage").UpdateSettingsPlan;
+      /** A checked canvas rearrangement the browser now applies (arrange_canvas). */
+      arrange_plan?: import("./aiAgentArrange").ArrangePlan;
     }
   | {
       ok: false;

@@ -715,7 +715,9 @@
       "build_bad_volume": "A térfogatnak 0,1 L és 1 000 000 L között kell lennie.",
       "build_bad_pipe": "Az egyik cső nem illeszkedik. Kérd újra, és újratervezem a csövezést.",
       "build_bad_port": "A(z) {{unit}} egységnek nincs {{port}} csatlakozója.",
-      "build_port_busy": "A(z) {{unit}} {{port}} csatlakozóján már van cső."
+      "build_port_busy": "A(z) {{unit}} {{port}} csatlakozóján már van cső.",
+      "arrange_bad": "Tudnom kell, hová kerüljenek a dolgok. Mondd meg az elrendezést, vagy hová tegyem az egységet.",
+      "arrange_empty": "Ezen az üzemen még nincs semmi a vásznon."
     },
     "action": {
       "set_alarm_limit": "Riasztási határ",
@@ -728,7 +730,8 @@
       "run_shell_command": "Parancs futtatása",
       "build_plant": "Üzem építése",
       "delete_devices": "Eszközök törlése",
-      "update_device_settings": "Eszközbeállítások módosítása"
+      "update_device_settings": "Eszközbeállítások módosítása",
+      "arrange_canvas": "Vászon rendezése"
     },
     "rules": {
       "tmp_high": "TMP magas",
@@ -788,7 +791,12 @@
       "setting_stirrer": "Keverő",
       "setting_aerator": "Levegőztető",
       "setting_thermal_jacket": "Hűtő/fűtő köpeny",
-      "setting_dosing": "Adagoló port"
+      "setting_dosing": "Adagoló port",
+      "arrange_cascade": "Elrendezés: lépcsőzetes",
+      "arrange_row": "Elrendezés: reaktorok egy sorban",
+      "arrange_column": "Elrendezés: egymás alatt",
+      "arrange_grid": "Elrendezés: rács",
+      "move_unit": "Áthelyezés"
     },
     "doneTool": {
       "set_alarm_limit": "Kész. A(z) {{unit}} {{kind}} határa elmentve.",
@@ -862,7 +870,13 @@
       "updateDone": "{{count}} eszköz frissítve.",
       "updatePartly": "{{count}} eszköz frissítve, sikertelen: {{missing}}."
     },
-    "statusBuild": "Tervezem az építést…"
+    "statusBuild": "Tervezem az építést…",
+    "arrange": {
+      "running": "Átrendezem…",
+      "done": "Kész. {{count}} egységet helyeztem át. Itt az üzemnézet.",
+      "partly": "Majdnem kész: {{count}} egység áthelyezve, de ezek nem: {{missing}}.",
+      "failed": "Nem sikerült átrendezni a vásznat. Próbáld újra."
+    }
   },
   "tagging": {
     "eyebrow": "P&ID jelölés",

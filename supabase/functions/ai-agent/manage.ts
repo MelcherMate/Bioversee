@@ -28,7 +28,7 @@ const ARCHITECTURES = ["submerged_hollow_fiber", "submerged_flat_sheet", "slurry
 const MAX_MANAGE_UNITS = 40;
 const ADMIN_ROLES = new Set(["owner", "admin"]);
 
-export const MANAGE_TOOL_NAMES = new Set(["inspect_plant_pipes", "delete_devices", "update_device_settings"]);
+export const MANAGE_TOOL_NAMES = new Set(["inspect_plant_pipes", "delete_devices", "update_device_settings", "arrange_canvas"]);
 
 export const MANAGE_TOOLS: ToolDefinition[] = [
   {
@@ -109,7 +109,58 @@ export const MANAGE_TOOLS: ToolDefinition[] = [
       ),
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "arrange_canvas",
+      description:
+        "Propose moving units on the Plant view canvas (the user presses Allow). Either re-arrange the whole plant with a style (cascade = each stage lower than the last; row = all reactors side by side; column = all reactors stacked; grid = rows of `columns` reactors), where every reactor keeps its own heat exchanger, compressor and dosing unit next to it and fittings are turned to face their pipes; and/or move single units: to exact canvas coordinates, or next to another unit (left, right, above, below). Pipes follow the units automatically. Plant owners and admins only.",
+      parameters: object({
+        plant_id: { type: "string", description: "Plant (optional; the plant on screen is the default)." },
+        style: { type: "string", enum: ["cascade", "row", "column", "grid"], description: "Re-arrange the whole plant in this style." },
+        columns: { type: "number", description: "grid only: reactors per row (1-8)." },
+        reorient: { type: "boolean", description: "With a style: also turn/flip valves, pumps and fittings to face their pipes (default true)." },
+        moves: {
+          type: "array",
+          maxItems: MAX_MANAGE_UNITS,
+          description: "Single units to move (after the style, if both are given).",
+          items: object(
+            {
+              unit: { type: "string", description: "Tag of the unit to move." },
+              next_to: { type: "string", description: "Tag of the unit to place it beside." },
+              side: { type: "string", enum: ["left", "right", "above", "below"], description: "Which side of next_to (default right)." },
+              gap: { type: "number", description: "Space to next_to in canvas px (default 100)." },
+              dx: { type: "number", description: "Shift by this many canvas px to the right (negative = left), from where it is now." },
+              dy: { type: "number", description: "Shift down (negative = up), from where it is now." },
+              x: { type: "number", description: "Absolute canvas x (left edge)." },
+              y: { type: "number", description: "Absolute canvas y (top edge)." },
+            },
+            ["unit"],
+          ),
+        },
+      }),
+    },
+  },
 ];
+
+export type ArrangeMove = {
+  id: string;
+  label: string;
+  next_to?: { id: string; label: string };
+  side?: "left" | "right" | "above" | "below";
+  gap?: number;
+  dx?: number;
+  dy?: number;
+  x?: number;
+  y?: number;
+};
+export type ArrangePlan = {
+  plant_id: string;
+  style: "cascade" | "row" | "column" | "grid" | null;
+  columns?: number;
+  reorient: boolean;
+  moves: ArrangeMove[];
+};
 
 export type DeletePlan = {
   plant_id: string;
@@ -426,6 +477,28 @@ export async function runManageTool(name: string, args: Json, ctx: ToolContext):
   }
   if (ctx.proposed) return { error: "One change at a time. The user has to answer the first one before you propose another." };
   try {
+    if (name === "arrange_canvas") {
+      const checked = await checkArrange(args, ctx);
+      if ("error" in checked) return checked;
+      const { plan, plantName } = checked;
+      const proposal: Proposal = {
+        tool: "arrange_canvas",
+        device_id: "",
+        unit: plantName,
+        name: "arrange",
+        plant_id: plan.plant_id,
+        lines: arrangeLines(plan, plantName),
+        params: { plan },
+      };
+      ctx.proposed = true;
+      ctx.emit?.({ type: "confirm", proposal });
+      return {
+        status: "waiting_for_the_user",
+        note: "The user now sees the rearrangement with Allow and Deny. Nothing has moved yet. Say in one short sentence how you will arrange it and stop.",
+        style: plan.style,
+        moves: plan.moves.map((m) => m.label),
+      };
+    }
     if (name === "delete_devices") {
       const checked = await checkDelete(args, ctx);
       if ("error" in checked) return checked;
@@ -487,6 +560,71 @@ export async function runManageTool(name: string, args: Json, ctx: ToolContext):
   }
 }
 
+const ARRANGE_STYLES = new Set(["cascade", "row", "column", "grid"]);
+const SIDES = new Set(["left", "right", "above", "below"]);
+const coord = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= 100_000 ? Math.round(v) : undefined);
+
+async function checkArrange(args: Json, ctx: ToolContext): Promise<{ plan: ArrangePlan; plantName: string } | Failure> {
+  const loaded = await loadPlantAndDevices(args, ctx, false);
+  if ("error" in loaded) return fail(loaded.code === "need_admin" ? "need_admin" : loaded.code, loaded.code === "need_admin" ? "Only plant owners and admins can rearrange the canvas." : loaded.error, loaded.params);
+  const style = typeof args.style === "string" && ARRANGE_STYLES.has(args.style) ? (args.style as ArrangePlan["style"]) : null;
+  if (args.style !== undefined && !style) return fail("arrange_bad", `Unknown style "${text(args.style)}". Use cascade, row, column or grid.`);
+  const rawMoves = Array.isArray(args.moves) ? args.moves.slice(0, MAX_MANAGE_UNITS) : [];
+  if (!style && !rawMoves.length) return fail("arrange_bad", "Give a style for the whole plant, or the units to move.");
+  if (!loaded.devices.length) return fail("arrange_empty", "This plant has no units on the canvas yet.");
+  const find = (key: unknown) => matchDevices([key], loaded.devices, false).matched[0];
+  const moves: ArrangeMove[] = [];
+  for (const raw of rawMoves) {
+    const m = asObject(raw);
+    const d = find(m.unit);
+    if (!d) return fail("no_unit", `There is no unit "${text(m.unit)}" on this plant. Call list_devices for the tags.`);
+    const move: ArrangeMove = { id: text(d.id), label: labelOf(d) };
+    if (m.next_to !== undefined) {
+      const n = find(m.next_to);
+      if (!n) return fail("no_unit", `There is no unit "${text(m.next_to)}" on this plant.`);
+      if (text(n.id) === move.id) return fail("arrange_bad", "A unit cannot be placed next to itself.");
+      move.next_to = { id: text(n.id), label: labelOf(n) };
+      move.side = SIDES.has(text(m.side)) ? (text(m.side) as ArrangeMove["side"]) : "right";
+      const gap = coord(m.gap);
+      if (gap !== undefined) move.gap = Math.max(0, Math.min(2000, gap));
+    }
+    for (const k of ["dx", "dy", "x", "y"] as const) {
+      const v = coord(m[k]);
+      if (v !== undefined) move[k] = v;
+    }
+    if (!move.next_to && move.x === undefined && move.y === undefined && move.dx === undefined && move.dy === undefined) {
+      return fail("arrange_bad", `Say where ${move.label} should go: next_to with a side, dx/dy, or x/y.`);
+    }
+    moves.push(move);
+  }
+  const columns = coord(args.columns);
+  return {
+    plantName: loaded.plantName,
+    plan: {
+      plant_id: loaded.plantId,
+      style,
+      ...(style === "grid" && columns ? { columns: Math.max(1, Math.min(8, columns)) } : {}),
+      reorient: args.reorient !== false,
+      moves,
+    },
+  };
+}
+
+function arrangeLines(plan: ArrangePlan, plantName: string): ProposalLine[] {
+  const lines: ProposalLine[] = [{ key: "plant", text: plantName }];
+  if (plan.style) lines.push({ key: `arrange_${plan.style}`, text: plan.columns ? String(plan.columns) : "" });
+  for (const m of plan.moves.slice(0, 8)) {
+    const where = m.next_to
+      ? `${m.side} · ${m.next_to.label}`
+      : m.x !== undefined || m.y !== undefined
+        ? `${m.x ?? "·"}, ${m.y ?? "·"}`
+        : `${m.dx ? `${m.dx > 0 ? "+" : ""}${m.dx}` : "0"} / ${m.dy ? `${m.dy > 0 ? "+" : ""}${m.dy}` : "0"}`;
+    lines.push({ key: "move_unit", text: `${m.label} → ${where}` });
+  }
+  if (plan.moves.length > 8) lines.push({ key: "more_units", text: String(plan.moves.length - 8) });
+  return lines;
+}
+
 export async function applyManageProposal(raw: unknown, ctx: ToolContext): Promise<Json> {
   const p = asObject(raw);
   const tool = text(p.tool);
@@ -507,6 +645,21 @@ export async function applyManageProposal(raw: unknown, ctx: ToolContext): Promi
       name: "delete",
       delete_plan: checked.plan as unknown as Json,
     };
+  }
+  if (tool === "arrange_canvas") {
+    const moves = Array.isArray(plan.moves)
+      ? plan.moves.map((raw) => {
+          const m = asObject(raw);
+          return { ...m, unit: text(m.id), next_to: m.next_to ? text(asObject(m.next_to).id) : undefined };
+        })
+      : [];
+    const checked = await checkArrange(
+      { plant_id: plan.plant_id, style: plan.style ?? undefined, columns: plan.columns, reorient: plan.reorient, moves },
+      { ...ctx, plantId: undefined },
+    );
+    if ("error" in checked) return { ok: false, ...checked };
+    await logAction(ctx, { tool: "arrange_canvas", plant_id: checked.plan.plant_id, style: checked.plan.style, moves: checked.plan.moves.length });
+    return { ok: true, tool: "arrange_canvas", unit: checked.plantName, name: "arrange", arrange_plan: checked.plan as unknown as Json };
   }
   if (tool === "update_device_settings") {
     const devs = Array.isArray(plan.devices) ? plan.devices.map((d) => text(asObject(d).id)).filter(Boolean) : [];

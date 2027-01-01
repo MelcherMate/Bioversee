@@ -46,7 +46,10 @@ export type ProposalTool =
   | "delete_webhook"
   | "set_plc_active"
   | "run_shell_command"
-  | "build_plant";
+  | "build_plant"
+  | "delete_devices"
+  | "update_device_settings"
+  | "arrange_canvas";
 
 /** One row on a proposal card, for actions that are more than one value: the website words the label. */
 export interface ProposalLine {
