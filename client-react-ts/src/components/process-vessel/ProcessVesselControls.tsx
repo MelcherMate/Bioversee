@@ -28,6 +28,8 @@ export default function ProcessVesselControls({
     rake,
     floc,
     sludge,
+    dosing,
+    jacket,
     level,
   } = controller;
 
@@ -62,6 +64,39 @@ export default function ProcessVesselControls({
                   user={user}
                   disabled={readOnly}
                 />
+              ) : null}
+              {eq.dosing ? (
+                <Switch
+                  deviceId={device.id}
+                  name="coagDose"
+                  setVal={dosing.setOn}
+                  val={dosing.on}
+                  label={t("equipment.dosing")}
+                  user={user}
+                  disabled={readOnly}
+                />
+              ) : null}
+              {eq.thermal_jacket ? (
+                <>
+                  <Switch
+                    deviceId={device.id}
+                    name="warmWaterPump"
+                    setVal={jacket.setWarm}
+                    val={jacket.warm}
+                    label={t("process.warmWater")}
+                    user={user}
+                    disabled={readOnly}
+                  />
+                  <Switch
+                    deviceId={device.id}
+                    name="coldWaterPump"
+                    setVal={jacket.setCold}
+                    val={jacket.cold}
+                    label={t("process.coldWater")}
+                    user={user}
+                    disabled={readOnly}
+                  />
+                </>
               ) : null}
             </div>
           </div>
@@ -157,6 +192,39 @@ export default function ProcessVesselControls({
                 user={user}
                 disabled={readOnly}
               />
+            ) : null}
+            {ceq.coagulant_dosing ? (
+              <Switch
+                deviceId={device.id}
+                name="coagDose"
+                setVal={dosing.setOn}
+                val={dosing.on}
+                label={t("processVessel.eqCoagulantDosing")}
+                user={user}
+                disabled={readOnly}
+              />
+            ) : null}
+            {ceq.thermal_jacket ? (
+              <>
+                <Switch
+                  deviceId={device.id}
+                  name="warmWaterPump"
+                  setVal={jacket.setWarm}
+                  val={jacket.warm}
+                  label={t("process.warmWater")}
+                  user={user}
+                  disabled={readOnly}
+                />
+                <Switch
+                  deviceId={device.id}
+                  name="coldWaterPump"
+                  setVal={jacket.setCold}
+                  val={jacket.cold}
+                  label={t("process.coldWater")}
+                  user={user}
+                  disabled={readOnly}
+                />
+              </>
             ) : null}
           </div>
         </div>

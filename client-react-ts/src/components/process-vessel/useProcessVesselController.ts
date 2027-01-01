@@ -16,6 +16,10 @@ import {
   type ProcessVesselConfig,
 } from "../../lib/processVesselConfig";
 import type { AppUser } from "../../lib/user";
+import type {
+  DoseMode,
+  JacketMode,
+} from "../Canvas/BioreactorCard";
 import {
   fillUnitsToStoredPercent,
   storedPercentToFillUnits,
@@ -40,6 +44,9 @@ const RAKE_RPM_KEY = "scraperRpm";
 const FLOC_RPM_KEY = "flocRpm";
 const SLUDGE_VALVE_KEY = "sludgeValve";
 const SLUDGE_BLANKET_KEY = "sludgeBlanket";
+const COAG_DOSE_KEY = "coagDose";
+const WARM_PUMP_KEY = "warmWaterPump";
+const COLD_PUMP_KEY = "coldWaterPump";
 const TURBIDITY_KEY = "turbidity";
 const TEMPERATURE_KEY = "temperature";
 
@@ -77,6 +84,18 @@ export type ProcessVesselController = {
     blanketPct: number;
     setBlanketPct: (v: number) => void;
     desludge: () => void;
+  };
+  dosing: {
+    on: boolean;
+    setOn: (v: boolean) => void;
+    mode: DoseMode;
+  };
+  jacket: {
+    warm: boolean;
+    setWarm: (v: boolean) => void;
+    cold: boolean;
+    setCold: (v: boolean) => void;
+    mode: JacketMode;
   };
   level: {
     fillUnits: number;
@@ -133,6 +152,9 @@ export function useProcessVesselController(
   const [flocRpm, setFlocRpm] = useState(20);
   const [sludgeValveOpen, setSludgeValveOpen] = useState(false);
   const [sludgeBlanketPct, setSludgeBlanketPct] = useState(24);
+  const [coagDoseOn, setCoagDoseOn] = useState(false);
+  const [warmPumpOn, setWarmPumpOn] = useState(false);
+  const [coldPumpOn, setColdPumpOn] = useState(false);
   const [temperature, setTemperature] = useState<number | null>(null);
   const [turbidity, setTurbidity] = useState<number | null>(null);
 
@@ -174,6 +196,15 @@ export function useProcessVesselController(
       });
       void getLatestSliderState(device.id, SLUDGE_BLANKET_KEY).then((v) => {
         if (active && v != null) setSludgeBlanketPct(v);
+      });
+      void getLatestSwitchState(device.id, COAG_DOSE_KEY).then((v) => {
+        if (active && v != null) setCoagDoseOn(v);
+      });
+      void getLatestSwitchState(device.id, WARM_PUMP_KEY).then((v) => {
+        if (active && v != null) setWarmPumpOn(v);
+      });
+      void getLatestSwitchState(device.id, COLD_PUMP_KEY).then((v) => {
+        if (active && v != null) setColdPumpOn(v);
       });
       void getLatestSensorReading(device.id, TEMPERATURE_KEY).then((r) => {
         if (active && r != null) setTemperature(r);
@@ -357,6 +388,24 @@ export function useProcessVesselController(
       blanketPct: sludgeBlanketPct,
       setBlanketPct: setSludgeBlanketPct,
       desludge,
+    },
+    dosing: {
+      on: coagDoseOn,
+      setOn: setCoagDoseOn,
+      mode: coagDoseOn ? "acid" : "idle",
+    },
+    jacket: {
+      warm: warmPumpOn,
+      setWarm: (v: boolean) => {
+        setWarmPumpOn(v);
+        if (v) setColdPumpOn(false);
+      },
+      cold: coldPumpOn,
+      setCold: (v: boolean) => {
+        setColdPumpOn(v);
+        if (v) setWarmPumpOn(false);
+      },
+      mode: warmPumpOn ? "warm" : coldPumpOn ? "cold" : "idle",
     },
     level: {
       fillUnits,

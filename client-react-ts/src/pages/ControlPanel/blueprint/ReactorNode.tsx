@@ -47,6 +47,8 @@ export const REACTOR_SCALE = 0.6;
  */
 export const REACTOR_DRAG_HANDLE = [
   ".reaction_chamber",
+  ".pv-shell",
+  ".pv-drag-surface",
   ".sensor",
   ".agitator__motor-svg :is(path, circle, rect, ellipse)",
   ".thermal-jacket__svg :is(path, circle, rect, ellipse)",

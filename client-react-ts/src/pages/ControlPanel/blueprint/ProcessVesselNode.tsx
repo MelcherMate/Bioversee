@@ -120,9 +120,21 @@ export default function ProcessVesselNode({
     displayOptions,
     alignNode,
     openAssignTag,
+    reportJacketMode,
+    reportDoseMode,
   } = useBlueprint();
 
   const controller = useProcessVesselController(data.device, user);
+  const jacketMode = controller?.jacket.mode ?? "idle";
+  const doseMode = controller?.dosing.mode ?? "idle";
+
+  useEffect(() => {
+    reportJacketMode(id, jacketMode);
+  }, [id, jacketMode, reportJacketMode]);
+
+  useEffect(() => {
+    reportDoseMode(id, doseMode);
+  }, [id, doseMode, reportDoseMode]);
   const config = useMemo(
     () => parseProcessVesselConfig(data.device.config),
     [data.device.config]
@@ -202,11 +214,15 @@ export default function ProcessVesselNode({
           drainAnim={controller?.level.drainAnim}
           rotorVal={controller?.rotor.value ?? 0}
           cipOn={controller?.cip.on ?? false}
+          outletOpen={controller?.outlet.open ?? (config.open !== false)}
           rakeOn={controller?.rake.on ?? true}
           rakeRpm={controller?.rake.rpm ?? 4}
-          flocRpm={controller?.floc.rpm ?? 0}
+          flocRpm={controller?.floc.rpm ?? 22}
           sludgeValveOpen={controller?.sludge.valveOpen ?? false}
           sludgeBlanketPct={controller?.sludge.blanketPct ?? 24}
+          jacketMode={jacketMode}
+          doseMode={doseMode}
+          coagDoseOn={controller?.dosing.on ?? false}
           fluidMotion={controller?.fluidMotion}
           translateX={-(layout.cardWidth * (1 - REACTOR_SCALE)) / 2}
           translateY={-(layout.cardHeight * (1 - REACTOR_SCALE)) / 2}

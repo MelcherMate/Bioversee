@@ -8,28 +8,24 @@
   position: absolute;
   box-sizing: border-box;
   border-style: solid;
-  border-color: #9ba2ae;
-  background: linear-gradient(
-    90deg,
-    #cfd5df 0%,
-    #eef1f6 30%,
-    #e2e7ef 62%,
-    #bdc4d0 100%
-  );
+  border-color: #a1a1aa;
+  background: transparent;
   box-shadow:
-    inset 0 2px 6px rgba(255, 255, 255, 0.65),
-    inset 0 -6px 16px rgba(15, 23, 42, 0.14),
-    0 12px 28px rgba(15, 23, 42, 0.14);
+    inset 0 0 0 1px #71717a,
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 0 0 1px #52525b,
+    0 12px 26px rgba(15, 23, 42, 0.14);
 }
 
 .pv-inner {
   position: absolute;
   overflow: hidden;
   background: linear-gradient(
-    180deg,
-    #dfe5ee 0%,
-    #edf1f7 45%,
-    #d5dce7 100%
+    90deg,
+    #bfc5d0 0%,
+    #dce2ec 34%,
+    #e8edf5 55%,
+    #c4cbd6 100%
   );
   box-shadow: inset 0 6px 18px rgba(15, 23, 42, 0.18);
 }
@@ -40,54 +36,133 @@
   z-index: 2;
 }
 
-@keyframes pv-cip-pulse {
-  0%,
-  100% {
+.pv-drag-surface {
+  pointer-events: visiblePainted;
+  cursor: grab;
+}
+
+.pv-drag-surface:active {
+  cursor: grabbing;
+}
+
+/* Continuous downward spray / chemical dosing stream */
+@keyframes pv-jet-stream {
+  from {
     stroke-dashoffset: 0;
-    opacity: 0.88;
   }
-  50% {
-    stroke-dashoffset: -16;
-    opacity: 0.62;
+  to {
+    stroke-dashoffset: -24;
   }
 }
 
 .pv-cip-jet {
   stroke-dasharray: 7 5;
-  animation: pv-cip-pulse 0.65s linear infinite;
+  animation: pv-jet-stream 0.55s linear infinite;
 }
 
-@keyframes pv-floc-fall {
+.pv-dose-stream {
+  stroke-dasharray: 6 6;
+  animation: pv-jet-stream 0.48s linear infinite;
+}
+
+/* Physics-grounded floc settling & inclined-plate sliding */
+@keyframes pv-floc-drift {
   0% {
-    transform: translateY(-6px);
+    transform: translate(0px, 0px) scale(0.75);
     opacity: 0;
   }
-  18% {
-    opacity: 0.78;
+  14% {
+    opacity: var(--floc-alpha, 0.84);
   }
-  85% {
-    opacity: 0.72;
+  82% {
+    opacity: var(--floc-alpha, 0.78);
   }
   100% {
-    transform: translateY(155px);
+    transform: translate(var(--floc-dx, 0px), var(--floc-dy, 120px)) scale(1.06);
     opacity: 0;
   }
 }
 
 .pv-floc {
-  animation: pv-floc-fall 4.6s linear infinite;
+  animation: pv-floc-drift var(--floc-dur, 3.8s) linear infinite;
+  will-change: transform, opacity;
 }
 
-@keyframes pv-weir-shimmer {
+/* Continuous cascading water filaments over overflow weir notches */
+@keyframes pv-weir-flow {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -14;
+  }
+}
+
+.pv-weir-cascade {
+  stroke-dasharray: 4.5 2.5;
+  animation: pv-weir-flow 0.42s linear infinite;
+}
+
+/* Active liquid flow dashes inside effluent / underflow / thermal runs */
+@keyframes pv-pipe-flow {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+
+.pv-pipe-flow-dash {
+  stroke-dasharray: 8 6;
+  animation: pv-pipe-flow 0.65s linear infinite;
+}
+
+/* Subtle coagulant dispersion pulse inside the mixing feedwell / reaction bell */
+@keyframes pv-plume-breathe {
   0%,
   100% {
-    opacity: 0.45;
+    opacity: 0.34;
   }
   50% {
-    opacity: 0.9;
+    opacity: 0.58;
   }
 }
 
-.pv-weir-drop {
-  animation: pv-weir-shimmer 1.1s ease-in-out infinite;
+.pv-coag-plume {
+  animation: pv-plume-breathe 2.2s ease-in-out infinite;
+}
+
+/* Thickened sludge granules creeping down the 60-deg cone floor toward apex */
+@keyframes pv-sludge-slide {
+  0% {
+    transform: translate(0px, 0px);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.62;
+  }
+  80% {
+    opacity: 0.58;
+  }
+  100% {
+    transform: translate(var(--sludge-dx, 0px), var(--sludge-dy, 74px));
+    opacity: 0;
+  }
+}
+
+.pv-sludge-creep {
+  animation: pv-sludge-slide 4.4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pv-cip-jet,
+  .pv-dose-stream,
+  .pv-floc,
+  .pv-weir-cascade,
+  .pv-pipe-flow-dash,
+  .pv-coag-plume,
+  .pv-sludge-creep {
+    animation: none !important;
+  }
 }

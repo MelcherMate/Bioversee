@@ -1,6 +1,7 @@
 import {
   CLARIFIER_VARIANT_META,
   STORAGE_VARIANT_META,
+  type ClarifierFeedwellStyle,
   type ProcessVesselConfig,
 } from "../../lib/processVesselConfig";
 import { DOSE_PIPE_OD, THERMAL_PIPE_OD } from "../../lib/pipeMedia";
@@ -87,6 +88,13 @@ export type ProcessVesselLayout = {
   /** Box the jacket and its two side stubs take. */
   jacketSvg: { left: number; top: number; width: number; height: number };
   feedwellWidth: number;
+  feedwell: {
+    topWidth: number;
+    bottomWidth: number;
+    height: number;
+    style: ClarifierFeedwellStyle;
+  };
+  launderSide: "left" | "right";
   ports: {
     inlet: PipePort;
     outlet: PipePort;
@@ -236,16 +244,18 @@ export function layoutProcessVessel(
 ): ProcessVesselLayout {
   const border = 20;
   const isClarifier = config.kind === "clarifier";
-  const chamberWidth = isClarifier ? 448 : 402;
-  const chamberHeight = isClarifier ? 472 : 504;
+  const stPreset = STORAGE_VARIANT_META[config.storage_variant];
+  const clMeta = CLARIFIER_VARIANT_META[config.clarifier_variant];
+  const coneSplitOffset = clMeta.coneSplitY;
+
+  const chamberWidth = isClarifier ? clMeta.chamberWidth : 402;
+  const chamberHeight = isClarifier ? clMeta.chamberHeight : 504;
   const chamberLeft = Math.round((PV_CARD_WIDTH - chamberWidth) / 2);
   const chamberTop = isClarifier ? 158 : 140;
   const chamberRight = chamberLeft + chamberWidth;
   const chamberBottom = chamberTop + chamberHeight;
   const centerX = chamberLeft + Math.round(chamberWidth / 2);
 
-  const stPreset = STORAGE_VARIANT_META[config.storage_variant];
-  const clMeta = CLARIFIER_VARIANT_META[config.clarifier_variant];
   const radius = isClarifier ? 18 : stPreset.radius;
   const innerRadius = isClarifier ? 10 : stPreset.innerRadius;
 
@@ -278,11 +288,11 @@ export function layoutProcessVessel(
   const lowerTop = shaftHeight - stageHeight - 16;
   const upperTop = Math.round(shaftHeight * 0.52);
 
-  const inletCenterX = isClarifier ? centerX - 42 : centerX - 66;
+  const inletCenterX = isClarifier ? centerX - 32 : centerX - 66;
   const fillBuilt = buildLidFillInlet({
     centerX: inletCenterX,
     lidY: chamberTop,
-    tipY: innerTop + (isClarifier ? 106 : 6),
+    tipY: innerTop + (isClarifier ? 86 : 6),
     elbowY: chamberTop - FILL_RISER_ABOVE_LID,
     direction: config.piping.inlet,
     pipeOd: inletOd,
@@ -317,9 +327,9 @@ export function layoutProcessVessel(
     : { x: chamberRight - 40, y: chamberTop - 30, side: "right", pipeOd: DOSE_PIPE_OD };
 
   // Thermal jacket shell & side stubs (available on both storage tanks and heated clarifiers).
-  const jacketMarginTop = isClarifier ? 54 : Math.max(46, Math.round(radius * 0.62));
+  const jacketMarginTop = isClarifier ? 60 : Math.max(46, Math.round(radius * 0.62));
   const jacketBottom = isClarifier
-    ? chamberTop + (238 - 10)
+    ? chamberTop + (coneSplitOffset - 12)
     : chamberBottom - Math.max(46, Math.round(radius * 0.62));
   const jacketTop = chamberTop + jacketMarginTop;
   const jacketPipeY = Math.round((jacketTop + jacketBottom) / 2);
@@ -331,14 +341,14 @@ export function layoutProcessVessel(
     left: chamberLeft,
     top: chamberTop,
     right: chamberRight,
-    bottom: isClarifier ? chamberTop + 238 : chamberBottom,
+    bottom: isClarifier ? chamberTop + coneSplitOffset : chamberBottom,
     radius: isClarifier ? 18 : radius,
   };
   const jacketSvg: ProcessVesselLayout["jacketSvg"] = {
     left: jacketSvgLeft,
     top: chamberTop - 16,
     width: jacketSvgRight - jacketSvgLeft,
-    height: (isClarifier ? 260 : chamberHeight) + 32,
+    height: (isClarifier ? coneSplitOffset + 22 : chamberHeight) + 32,
   };
   // Clarifier: supply left, return right. Storage tank: both on the left, supply low and
   // return high, because the sight glass runs down the right side.
@@ -404,6 +414,13 @@ export function layoutProcessVessel(
       jacketPipeY,
       jacketSvg,
       feedwellWidth: 0,
+      feedwell: {
+        topWidth: 0,
+        bottomWidth: 0,
+        height: 0,
+        style: "cylindrical_edi",
+      },
+      launderSide: "right",
       ports: {
         inlet: fillBuilt.port,
         outlet: outflowBuilt.port,
@@ -443,8 +460,8 @@ export function layoutProcessVessel(
       height: chamberHeight,
       border,
       radius,
-      coneSplitY: 238,
-      coneApexHalfW: 44,
+      coneSplitY: coneSplitOffset,
+      coneApexHalfW: clMeta.coneApexHalfW,
     },
     inner: {
       left: innerLeft,
@@ -479,6 +496,13 @@ export function layoutProcessVessel(
     jacketPipeY,
     jacketSvg,
     feedwellWidth: clMeta.feedwellWidth,
+    feedwell: {
+      topWidth: clMeta.feedwellWidth,
+      bottomWidth: clMeta.feedwellBottomWidth,
+      height: clMeta.feedwellHeight,
+      style: clMeta.feedwellStyle,
+    },
+    launderSide,
     ports: {
       inlet: fillBuilt.port,
       outlet: effluentBuilt.port,

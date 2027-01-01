@@ -26,8 +26,7 @@ import {
   type VesselShapeId,
   type VolumeUnit,
 } from "../../lib/bioreactorGeometry";
-import ProcessVesselCard from "../process-vessel/ProcessVesselCard";
-import { PV_CARD_HEIGHT, PV_CARD_WIDTH } from "../process-vessel/processVesselLayout";
+import ProcessVesselSetupPreview from "../process-vessel/ProcessVesselSetupPreview";
 import {
   applyClarifierVariant,
   CLARIFIER_COAGULANT_OPTIONS,
@@ -96,8 +95,6 @@ import "./DeviceSettingsPanel.css";
 import { useDialogFit } from "../../lib/useDialogFit";
 import PortsEditor from "../PortsEditor";
 
-/** Process vessel preview size in the settings dialog (card px → dialog px). */
-const PV_PREVIEW_SCALE = 0.56;
 type DeviceSettingsPanelProps = {
   device: AccessibleDevice | null;
   open: boolean;
@@ -442,6 +439,18 @@ function DeviceSettingsPanel({
   const setPvEquipment = (
     equipment: StorageTankEquipment | ClarifierEquipment
   ) => {
+    const prevEq: Record<string, boolean> =
+      pvConfig.kind === "clarifier"
+        ? pvConfig.clarifier_equipment
+        : pvConfig.storage_equipment;
+    const nextEq = equipment as Record<string, boolean>;
+    if (
+      highlightedEquipKey &&
+      prevEq[highlightedEquipKey] &&
+      !nextEq[highlightedEquipKey]
+    ) {
+      setSuppressedGhostKey(highlightedEquipKey);
+    }
     setPvConfig((prev) => {
       if (prev.kind === "clarifier") {
         const eq = equipment as ClarifierEquipment;
@@ -486,6 +495,34 @@ function DeviceSettingsPanel({
   };
   const togglePreviewEquipKey = (key: string) => {
     if (!canRename || busy) return;
+    if (isProcessVessel) {
+      if (pvConfig.kind === "clarifier") {
+        const k = key as keyof ClarifierEquipment;
+        if (!(k in pvConfig.clarifier_equipment)) return;
+        const nextVal = !pvConfig.clarifier_equipment[k];
+        if (!nextVal) {
+          setSuppressedGhostKey(key);
+          setHighlightedEquipKey(null);
+        }
+        setPvEquipment({
+          ...pvConfig.clarifier_equipment,
+          [k]: nextVal,
+        });
+        return;
+      }
+      const k = key as keyof StorageTankEquipment;
+      if (!(k in pvConfig.storage_equipment)) return;
+      const nextVal = !pvConfig.storage_equipment[k];
+      if (!nextVal) {
+        setSuppressedGhostKey(key);
+        setHighlightedEquipKey(null);
+      }
+      setPvEquipment({
+        ...pvConfig.storage_equipment,
+        [k]: nextVal,
+      });
+      return;
+    }
     if (isMembraneReactor) {
       const k = key as keyof MembraneReactorEquipment;
       if (!(k in pmrConfig.equipment)) return;
@@ -1299,30 +1336,22 @@ function DeviceSettingsPanel({
             </div>
 
             {isProcessVessel ? (
-              <div
-                className="device-settings__col device-settings__col--preview device-settings__pv-preview"
-                style={{ display: "grid", placeItems: "center", minHeight: 360 }}
-              >
-                {highlightedEquipKey ? (
-                  <style>{`.device-settings__pv-preview [data-equip-key="${highlightedEquipKey}"] { filter: drop-shadow(0 0 5px rgba(14, 165, 233, 0.95)) drop-shadow(0 0 2px rgba(14, 165, 233, 0.95)); }`}</style>
-                ) : null}
-                <div
-                  style={{
-                    position: "relative",
-                    width: PV_CARD_WIDTH * PV_PREVIEW_SCALE,
-                    height: PV_CARD_HEIGHT * PV_PREVIEW_SCALE,
-                  }}
-                >
-                  <ProcessVesselCard
-                    config={pvConfig}
-                    activePort={activePort}
-                    portNumbers
-                    onPortClick={canRename && !busy ? setActivePort : undefined}
-                    translateX={-(PV_CARD_WIDTH * (1 - PV_PREVIEW_SCALE)) / 2}
-                    translateY={-(PV_CARD_HEIGHT * (1 - PV_PREVIEW_SCALE)) / 2}
-                    scale={PV_PREVIEW_SCALE}
-                  />
-                </div>
+              <div className="device-settings__col device-settings__col--preview">
+                <ProcessVesselSetupPreview
+                  config={pvConfig}
+                  options={
+                    pvConfig.kind === "clarifier"
+                      ? CLARIFIER_EQUIPMENT_OPTIONS
+                      : STORAGE_EQUIPMENT_OPTIONS
+                  }
+                  highlightedKey={highlightedEquipKey}
+                  suppressedGhostKey={suppressedGhostKey}
+                  onHoverKey={handleHoverEquipKey}
+                  onToggleKey={togglePreviewEquipKey}
+                  activePort={activePort}
+                  onPortClick={canRename && !busy ? setActivePort : undefined}
+                  disabled={!canRename || busy}
+                />
               </div>
             ) : isReactor ? (
               <div className="device-settings__col device-settings__col--preview">

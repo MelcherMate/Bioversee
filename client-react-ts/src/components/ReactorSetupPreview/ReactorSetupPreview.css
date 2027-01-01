@@ -137,7 +137,9 @@
 }
 
 /* Enable direct hover & click-to-toggle on mounted equipment shapes only */
-.reactor-preview__stage .reaction_chamber {
+.reactor-preview__stage .reaction_chamber,
+.reactor-preview__stage .pv-shell,
+.reactor-preview__stage .pv-drag-surface {
   pointer-events: none;
 }
 
@@ -155,6 +157,10 @@
 .reactor-preview__viewport:not(.is-disabled)
   .reactor-preview__stage
   .agitator[data-equip-key]
+  :is(.agitator__shaft, .agitator__stage),
+.reactor-preview__viewport:not(.is-disabled)
+  .reactor-preview__stage
+  [data-equip-key="agitator"]
   :is(.agitator__shaft, .agitator__stage) {
   pointer-events: auto;
   cursor: pointer;
@@ -164,12 +170,12 @@
   .reactor-preview__stage
   [data-equip-key]
   svg
-  :is(path, rect, circle, ellipse, line),
+  :is(path, rect, circle, ellipse, line, polygon),
 .reactor-preview__viewport:not(.is-disabled)
   .reactor-preview__stage
   svg
   [data-equip-key]
-  :is(path, rect, circle, ellipse, line) {
+  :is(path, rect, circle, ellipse, line, polygon) {
   pointer-events: all;
   cursor: pointer;
 }

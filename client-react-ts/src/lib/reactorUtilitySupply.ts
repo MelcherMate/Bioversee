@@ -13,6 +13,7 @@ import {
   type PipeFittingKind,
 } from "./pipeFittings";
 import type { NetworkDevice, NetworkEdge } from "./pipeNetwork";
+import { isVolumetricVesselDevice } from "./processVesselConfig";
 
 export type ReactorUtilityAvailability = {
   /** Tank + HX (or legacy hot/cold utilities) on the jacket loop. */
@@ -21,10 +22,6 @@ export type ReactorUtilityAvailability = {
   acid: boolean;
   base: boolean;
 };
-
-function isReactorType(type: string): boolean {
-  return type === "bioreactor" || type === "membrane_bioreactor";
-}
 
 export function emptyReactorUtilityAvailability(): ReactorUtilityAvailability {
   return {
@@ -90,7 +87,7 @@ function sourceKindsReachableFrom(
       const other = devicesById.get(link.otherDeviceId);
       if (!other) continue;
 
-      if (isReactorType(other.type)) continue;
+      if (isVolumetricVesselDevice(other)) continue;
 
       if (!isInlineFittingDevice(other)) continue;
 
@@ -181,7 +178,7 @@ export function buildReactorUtilityMap(
 ): Map<string, ReactorUtilityAvailability> {
   const map = new Map<string, ReactorUtilityAvailability>();
   for (const device of devices) {
-    if (!isReactorType(device.type)) continue;
+    if (!isVolumetricVesselDevice(device)) continue;
     map.set(device.id, reactorUtilityAvailability(device.id, devices, edges));
   }
   return map;
@@ -213,7 +210,7 @@ export function jacketUtilitiesLinkedToReactor(
       for (const link of adj.get(cur.deviceId) ?? []) {
         if (link.selfHandle !== cur.handleId) continue;
         const other = devicesById.get(link.otherDeviceId);
-        if (!other || isReactorType(other.type)) continue;
+        if (!other || isVolumetricVesselDevice(other)) continue;
         if (!isInlineFittingDevice(other)) continue;
         const cfg = parsePipeFittingConfig(other.config, other);
         if (cfg.kind === "valve" && cfg.open === false) continue;
@@ -260,7 +257,7 @@ export function doseUtilitiesLinkedToReactor(
     for (const link of adj.get(cur.deviceId) ?? []) {
       if (link.selfHandle !== cur.handleId) continue;
       const other = devicesById.get(link.otherDeviceId);
-      if (!other || isReactorType(other.type)) continue;
+      if (!other || isVolumetricVesselDevice(other)) continue;
       if (!isInlineFittingDevice(other)) continue;
       const cfg = parsePipeFittingConfig(other.config, other);
       if (cfg.kind === "valve" && cfg.open === false) continue;
@@ -304,7 +301,7 @@ export function airCompressorsLinkedToReactor(
     for (const link of adj.get(cur.deviceId) ?? []) {
       if (link.selfHandle !== cur.handleId) continue;
       const other = devicesById.get(link.otherDeviceId);
-      if (!other || isReactorType(other.type)) continue;
+      if (!other || isVolumetricVesselDevice(other)) continue;
       if (!isInlineFittingDevice(other)) continue;
       const cfg = parsePipeFittingConfig(other.config, other);
       if (cfg.kind === "valve" && cfg.open === false) continue;
@@ -352,7 +349,7 @@ export function fittingsLinkedToReactorHandles(
       for (const link of adj.get(cur.deviceId) ?? []) {
         if (link.selfHandle !== cur.handleId) continue;
         const other = devicesById.get(link.otherDeviceId);
-        if (!other || isReactorType(other.type)) continue;
+        if (!other || isVolumetricVesselDevice(other)) continue;
         if (!isInlineFittingDevice(other)) continue;
         const cfg = parsePipeFittingConfig(other.config, other);
         if (cfg.kind === "valve" && cfg.open === false) continue;

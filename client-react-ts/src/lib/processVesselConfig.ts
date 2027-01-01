@@ -144,6 +144,11 @@ export const STORAGE_VARIANT_META: Record<
   },
 };
 
+export type ClarifierFeedwellStyle =
+  | "cylindrical_edi"
+  | "underflow_plenum"
+  | "reaction_bell";
+
 export const CLARIFIER_VARIANT_META: Record<
   ClarifierVariant,
   {
@@ -152,7 +157,15 @@ export const CLARIFIER_VARIANT_META: Record<
     defaultLamella: boolean;
     defaultFlocMixer: boolean;
     defaultCoagulant: ClarifierCoagulantMode;
+    defaultWeir: ClarifierWeirStyle;
+    chamberWidth: number;
+    chamberHeight: number;
+    coneSplitY: number;
+    coneApexHalfW: number;
     feedwellWidth: number;
+    feedwellBottomWidth: number;
+    feedwellHeight: number;
+    feedwellStyle: ClarifierFeedwellStyle;
   }
 > = {
   circular_clarifier: {
@@ -161,7 +174,15 @@ export const CLARIFIER_VARIANT_META: Record<
     defaultLamella: false,
     defaultFlocMixer: false,
     defaultCoagulant: "none",
-    feedwellWidth: 112,
+    defaultWeir: "peripheral_v_notch",
+    chamberWidth: 456,
+    chamberHeight: 472,
+    coneSplitY: 224,
+    coneApexHalfW: 42,
+    feedwellWidth: 114,
+    feedwellBottomWidth: 114,
+    feedwellHeight: 118,
+    feedwellStyle: "cylindrical_edi",
   },
   lamella_clarifier: {
     labelKey: "processVessel.lamellaClarifier",
@@ -169,7 +190,15 @@ export const CLARIFIER_VARIANT_META: Record<
     defaultLamella: true,
     defaultFlocMixer: false,
     defaultCoagulant: "ferric_alum",
-    feedwellWidth: 96,
+    defaultWeir: "submerged_baffle",
+    chamberWidth: 444,
+    chamberHeight: 478,
+    coneSplitY: 266,
+    coneApexHalfW: 40,
+    feedwellWidth: 92,
+    feedwellBottomWidth: 92,
+    feedwellHeight: 174,
+    feedwellStyle: "underflow_plenum",
   },
   flocculating_clarifier: {
     labelKey: "processVessel.flocculatingClarifier",
@@ -177,7 +206,15 @@ export const CLARIFIER_VARIANT_META: Record<
     defaultLamella: false,
     defaultFlocMixer: true,
     defaultCoagulant: "polyelectrolyte",
-    feedwellWidth: 162,
+    defaultWeir: "dual_radial_launder",
+    chamberWidth: 464,
+    chamberHeight: 472,
+    coneSplitY: 238,
+    coneApexHalfW: 44,
+    feedwellWidth: 122,
+    feedwellBottomWidth: 226,
+    feedwellHeight: 172,
+    feedwellStyle: "reaction_bell",
   },
 };
 
@@ -415,6 +452,7 @@ export function applyClarifierVariant(
     ...config,
     clarifier_variant: variant,
     coagulant_mode: meta.defaultCoagulant,
+    weir_style: meta.defaultWeir,
     clarifier_equipment: {
       ...config.clarifier_equipment,
       lamella_pack: meta.defaultLamella,
@@ -510,7 +548,7 @@ export function defaultProcessVesselConfig(
     storage_variant: storageVariant,
     clarifier_variant: clarifierVariant,
     coagulant_mode: clMeta.defaultCoagulant,
-    weir_style: "peripheral_v_notch",
+    weir_style: clMeta.defaultWeir,
     volume_m3: kind === "clarifier" ? 1.5 : 1.0,
     volume_unit: "L",
     fluid: defaultFluid(),
