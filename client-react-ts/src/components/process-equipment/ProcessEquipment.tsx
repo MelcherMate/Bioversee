@@ -1819,6 +1819,264 @@ export function MembraneCellGlyph({
 }
 
 /* ------------------------------------------------------------------ */
+/* 8. Storage / Buffer Tank (vertical atmospheric stainless vessel)    */
+/* ------------------------------------------------------------------ */
+
+export function StorageTankCover({
+  open = true,
+}: {
+  open?: boolean;
+  pipeOd?: number;
+}) {
+  const uid = useId();
+  const statusColor = open ? C.on : C.off;
+  return (
+    <g stroke={C.line} strokeWidth={2} strokeLinejoin="round">
+      <defs>
+        <linearGradient id={`st-shell-${uid}`} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor={C.dark} />
+          <stop offset="0.35" stopColor={C.steel} />
+          <stop offset="0.65" stopColor={C.core} />
+          <stop offset="1" stopColor={C.dark} />
+        </linearGradient>
+      </defs>
+      {/* Skid legs & base ring */}
+      <rect x={-52} y={76} width={12} height={20} rx={2} fill={C.dark} />
+      <rect x={40} y={76} width={12} height={20} rx={2} fill={C.dark} />
+      <rect x={-60} y={94} width={120} height={8} rx={2} fill={C.dark} />
+
+      {/* Cylindrical shell + dish top/bottom */}
+      <path
+        d="M -56 -58 Q -56 -82 0 -82 Q 56 -82 56 -58 V 58 Q 56 80 0 80 Q -56 80 -56 58 Z"
+        fill={`url(#st-shell-${uid})`}
+      />
+      {/* Weld seams */}
+      <line x1={-55} y1={-54} x2={55} y2={-54} stroke={C.dark} strokeWidth={1.5} />
+      <line x1={-55} y1={54} x2={55} y2={54} stroke={C.dark} strokeWidth={1.5} />
+
+      {/* Top sterile breather filter + gold LT transmitter */}
+      <rect x={-8} y={-98} width={16} height={16} rx={3} fill={C.steel} />
+      <rect x={-11} y={-102} width={22} height={5} rx={2} fill={C.dark} />
+      <rect x={20} y={-95} width={20} height={13} rx={3} fill="#e8b923" stroke="#c99212" strokeWidth={1.4} />
+      <circle cx={30} cy={-88.5} r={2.5} fill={statusColor} stroke="none" />
+
+      {/* Vertical sight-glass level gauge */}
+      <rect x={-14} y={-44} width={28} height={90} rx={6} fill="#1e293b" />
+      <rect x={-10} y={-14} width={20} height={56} rx={3} fill={open ? C.water : C.waterDeep} stroke="none" />
+      <rect x={-10} y={-16} width={20} height={4} rx={1.5} fill={C.waterCrest} stroke="none" />
+      {[-30, -15, 0, 15, 30].map((ty) => (
+        <line key={ty} x1={15} y1={ty} x2={22} y2={ty} stroke={C.deep} strokeWidth={1.4} />
+      ))}
+      <Bolts
+        pts={[
+          [-44, -44],
+          [44, -44],
+          [-44, 44],
+          [44, 44],
+        ]}
+        r={2}
+      />
+    </g>
+  );
+}
+
+export function StorageTankGlyph({
+  open = true,
+  pipeOd = OUTFLOW_PIPE_OD,
+}: {
+  open?: boolean;
+  pipeOd?: number;
+}) {
+  return (
+    <g stroke={C.line} strokeWidth={2} strokeLinejoin="round">
+      <CoaxialStubH x={-EQUIPMENT_HALF} y={0} w={66} od={pipeOd} />
+      <CoaxialStubH x={54} y={0} w={66} od={pipeOd} />
+      <StorageTankCover open={open} pipeOd={pipeOd} />
+    </g>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* 9. Inline UV Disinfection / Sterilization Reactor                   */
+/* ------------------------------------------------------------------ */
+
+export function UvReactorCover({
+  running = true,
+}: {
+  running?: boolean;
+  pipeOd?: number;
+}) {
+  const uid = useId();
+  const statusColor = running ? "#38bdf8" : C.idle;
+  return (
+    <g stroke={C.line} strokeWidth={2} strokeLinejoin="round">
+      <defs>
+        <linearGradient id={`uv-body-${uid}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={C.dark} />
+          <stop offset="0.38" stopColor={C.steel} />
+          <stop offset="0.7" stopColor={C.core} />
+          <stop offset="1" stopColor={C.dark} />
+        </linearGradient>
+        <linearGradient id={`uv-lamp-${uid}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#a855f7" />
+          <stop offset="0.5" stopColor="#e0f2fe" />
+          <stop offset="1" stopColor="#0284c7" />
+        </linearGradient>
+      </defs>
+
+      {/* Mounting saddles */}
+      <rect x={-56} y={32} width={16} height={22} rx={2} fill={C.dark} />
+      <rect x={40} y={32} width={16} height={22} rx={2} fill={C.dark} />
+      <rect x={-68} y={52} width={136} height={8} rx={2} fill={C.dark} />
+
+      {/* Tubular stainless UV reaction chamber + bolted end-flanges */}
+      <rect x={-72} y={-34} width={144} height={68} rx={12} fill={`url(#uv-body-${uid})`} />
+      <rect x={-78} y={-39} width={10} height={78} rx={3} fill={C.dark} />
+      <rect x={68} y={-39} width={10} height={78} rx={3} fill={C.dark} />
+
+      {/* Top UV ballast / controller box */}
+      <rect x={-30} y={-62} width={60} height={24} rx={4} fill={C.metal} />
+      <rect x={-22} y={-56} width={32} height={12} rx={2} fill="#0f172a" stroke="none" />
+      <text
+        x={-6}
+        y={-47.5}
+        textAnchor="middle"
+        fontSize={8.5}
+        fontWeight={800}
+        fill={running ? "#38bdf8" : "#64748b"}
+        stroke="none"
+        fontFamily="system-ui, sans-serif"
+      >
+        UV-C
+      </text>
+      <circle cx={20} cy={-50} r={3.4} fill={statusColor} stroke="none" />
+
+      {/* Quartz sleeve viewport window */}
+      <rect x={-54} y={-15} width={108} height={30} rx={8} fill="#0f172a" />
+      {running ? (
+        <>
+          <rect
+            x={-50}
+            y={-11}
+            width={100}
+            height={22}
+            rx={6}
+            fill="#38bdf8"
+            opacity={0.32}
+            stroke="none"
+          />
+          <rect
+            x={-48}
+            y={-5.5}
+            width={96}
+            height={11}
+            rx={5.5}
+            fill={`url(#uv-lamp-${uid})`}
+            stroke="none"
+          />
+        </>
+      ) : (
+        <rect x={-48} y={-4.5} width={96} height={9} rx={4.5} fill="#475569" stroke="none" />
+      )}
+    </g>
+  );
+}
+
+export function UvReactorGlyph({
+  running = true,
+  pipeOd = OUTFLOW_PIPE_OD,
+}: {
+  running?: boolean;
+  pipeOd?: number;
+}) {
+  return (
+    <g stroke={C.line} strokeWidth={2} strokeLinejoin="round">
+      <CoaxialStubH x={-EQUIPMENT_HALF} y={0} w={46} od={pipeOd} />
+      <CoaxialStubH x={74} y={0} w={46} od={pipeOd} />
+      <UvReactorCover running={running} pipeOd={pipeOd} />
+    </g>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* 10. Sedimentation Clarifier / Settling Separator (3-port)           */
+/* ------------------------------------------------------------------ */
+
+export function ClarifierCover({
+  open = true,
+}: {
+  open?: boolean;
+  pipeOd?: number;
+}) {
+  const uid = useId();
+  const statusColor = open ? C.on : C.off;
+  return (
+    <g stroke={C.line} strokeWidth={2} strokeLinejoin="round">
+      <defs>
+        <linearGradient id={`cl-wall-${uid}`} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor={C.dark} />
+          <stop offset="0.38" stopColor={C.steel} />
+          <stop offset="0.68" stopColor={C.core} />
+          <stop offset="1" stopColor={C.dark} />
+        </linearGradient>
+        <linearGradient id={`cl-zone-${uid}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={C.waterCrest} />
+          <stop offset="0.52" stopColor={C.water} />
+          <stop offset="0.78" stopColor="#64748b" />
+          <stop offset="1" stopColor="#57534e" />
+        </linearGradient>
+      </defs>
+
+      {/* Upper cylindrical settling basin + conical sludge hopper */}
+      <path
+        d="M -64 -44 H 64 V 14 L 18 72 H -18 L -64 14 Z"
+        fill={`url(#cl-wall-${uid})`}
+      />
+      {/* Top bridge walkway & central scraper drive motor */}
+      <rect x={-70} y={-54} width={140} height={10} rx={3} fill={C.dark} />
+      <rect x={-14} y={-76} width={28} height={22} rx={4} fill={C.metal} />
+      <circle cx={0} cy={-65} r={3.5} fill={statusColor} stroke="none" />
+
+      {/* Settling cutout window showing clarified top -> sludge cone */}
+      <path
+        d="M -48 -30 H 48 V 10 L 12 58 H -12 L -48 10 Z"
+        fill={`url(#cl-zone-${uid})`}
+      />
+      {/* Central feedwell baffle & rake shaft */}
+      <rect x={-12} y={-30} width={24} height={22} fill={C.dark} opacity={0.82} />
+      <line x1={0} y1={-8} x2={0} y2={54} stroke="#1e293b" strokeWidth={2.2} />
+      <path d="M -30 16 L 0 48 L 30 16" fill="none" stroke="#1e293b" strokeWidth={2} />
+
+      {/* V-notch overflow weir teeth along the top */}
+      <path
+        d="M -46 -24 L -38 -18 L -30 -24 L -22 -18 L 22 -18 L 30 -24 L 38 -18 L 46 -24"
+        fill="none"
+        stroke="#e2e8f0"
+        strokeWidth={1.5}
+      />
+    </g>
+  );
+}
+
+export function ClarifierGlyph({
+  open = true,
+  pipeOd = OUTFLOW_PIPE_OD,
+}: {
+  open?: boolean;
+  pipeOd?: number;
+}) {
+  return (
+    <g stroke={C.line} strokeWidth={2} strokeLinejoin="round">
+      {/* Influent (left), Clarified effluent (right), Thickened sludge underflow (bottom) */}
+      <CoaxialStubH x={-EQUIPMENT_HALF} y={0} w={58} od={pipeOd} />
+      <CoaxialStubH x={62} y={0} w={58} od={pipeOd} />
+      <CoaxialStubV x={0} y={70} h={50} od={pipeOd} />
+      <ClarifierCover open={open} pipeOd={pipeOd} />
+    </g>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* Compact 72×72 previews for the Device Library                       */
 /* ------------------------------------------------------------------ */
 
@@ -1890,6 +2148,27 @@ export function EquipmentLibraryPreview({
     return (
       <svg width={height} height={height} viewBox="-126 -126 252 252" aria-hidden="true">
         <MembraneCellGlyph open={true} pipeOd={28} />
+      </svg>
+    );
+  }
+  if (kind === "storage_tank") {
+    return (
+      <svg width={height} height={height} viewBox="-126 -112 252 224" aria-hidden="true">
+        <StorageTankGlyph open={true} pipeOd={28} />
+      </svg>
+    );
+  }
+  if (kind === "uv_reactor") {
+    return (
+      <svg width={height} height={height} viewBox="-126 -88 252 176" aria-hidden="true">
+        <UvReactorGlyph running={true} pipeOd={28} />
+      </svg>
+    );
+  }
+  if (kind === "clarifier") {
+    return (
+      <svg width={height} height={height} viewBox="-126 -96 252 224" aria-hidden="true">
+        <ClarifierGlyph open={true} pipeOd={28} />
       </svg>
     );
   }

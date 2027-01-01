@@ -188,6 +188,25 @@ function signalDefsFor(device: AccessibleDevice): SignalDef[] {
     if (kind === "water_source" || kind === "membrane_cell") {
       return [def("open", "do", "open"), def("openFb", "di", "openFeedback", true)];
     }
+    if (kind === "storage_tank") {
+      return [
+        def("level", "ai", "level"),
+        def("open", "do", "open"),
+      ];
+    }
+    if (kind === "uv_reactor") {
+      return [
+        def("run", "do", "uvLampRun"),
+        def("runFb", "di", "uvLampRunning", true),
+        def("uvIntensity", "ai", "uvIntensity"),
+      ];
+    }
+    if (kind === "clarifier") {
+      return [
+        def("open", "do", "open"),
+        def("scraperRun", "do", "clarifierScraper"),
+      ];
+    }
     if (isJacketUtilityKind(kind)) {
       return [
         def("circPump", "do", "jacketCirculation"),

@@ -120,7 +120,7 @@ export const MANAGE_TOOLS: ToolDefinition[] = [
         style: {
           type: "string",
           enum: ["auto", "cascade", "row", "column", "grid"],
-          description: "Re-arrange the whole plant. auto (the usual choice) tries every style and keeps the one with no overlapping units and the fewest crossing pipes.",
+          description: "Re-arrange the whole plant. auto (the usual choice) tries the horizontal styles (row, cascade, wide grids) and keeps the tidiest; column only when the user asks for a vertical stack.",
         },
         columns: { type: "number", description: "grid only: reactors per row (1-8)." },
         reorient: { type: "boolean", description: "With a style: also turn/flip valves, pumps and fittings to face their pipes (default true)." },
@@ -388,6 +388,9 @@ const PORT_MAP: Readonly<Record<string, readonly string[]>> = {
   dose_utility: ["outlet"],
   water_sink: ["inlet"],
   membrane_cell: ["inlet", "outlet", "retentate"],
+  storage_tank: ["inlet", "outlet"],
+  uv_reactor: ["inlet", "outlet"],
+  clarifier: ["inlet", "outlet", "sludge"],
   cross: ["n", "s", "e", "w"],
   fork2: ["stem", "left", "right"],
   fork3: ["stem", "left", "center", "right"],

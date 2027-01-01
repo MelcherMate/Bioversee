@@ -404,13 +404,15 @@ def compute_outputs(
                 kind = fitting_kind(device)
                 if kind == "valve" and point.key == "position":
                     value = valve_position(cfg)
-                elif kind == "pump" and point.key == "run":
+                elif kind in ("pump", "uv_reactor") and point.key == "run":
                     value = _flag(cfg, "running")
                 elif kind == "air_compressor" and point.key == "run":
                     value = _flag(cfg, "running") and demand(
                         point.device_id, ("air",), ("air",)
                     )
-                elif kind in ("water_source", "membrane_cell") and point.key == "open":
+                elif kind in ("water_source", "membrane_cell", "storage_tank", "clarifier") and point.key == "open":
+                    value = _flag(cfg, "open")
+                elif kind == "clarifier" and point.key == "scraperRun":
                     value = _flag(cfg, "open")
                 elif kind in JACKET_KINDS and point.key in JACKET_UNIT_DUTY:
                     # Heat exchanger: circulation runs while a reactor needs heat

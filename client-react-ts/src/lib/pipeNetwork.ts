@@ -100,6 +100,14 @@ export function fixedPortRole(
       if (handleId === "inlet") return "in";
       if (handleId === "outlet" || handleId === "retentate") return "out";
     }
+    if (cfg.kind === "storage_tank" || cfg.kind === "uv_reactor") {
+      if (handleId === "inlet") return "in";
+      if (handleId === "outlet") return "out";
+    }
+    if (cfg.kind === "clarifier") {
+      if (handleId === "inlet") return "in";
+      if (handleId === "outlet" || handleId === "sludge") return "out";
+    }
   }
   return null;
 }
@@ -170,7 +178,7 @@ export function inferPipeNetwork(
       if (!config) continue;
       if (config.kind === "reducer") {
         assign(portKey(deviceId, handleId === "wide" ? "thin" : "wide"), opposite(role));
-      } else if (config.kind === "valve" || config.kind === "sensor") {
+      } else if (config.kind === "valve" || config.kind === "sensor" || config.kind === "storage_tank" || config.kind === "uv_reactor") {
         if (handleId === "inlet" || handleId === "outlet") {
           assign(
             portKey(deviceId, handleId === "inlet" ? "outlet" : "inlet"),
@@ -189,6 +197,16 @@ export function inferPipeNetwork(
           assign(portKey(deviceId, "retentate"), "out");
         } else if (
           (handleId === "outlet" || handleId === "retentate") &&
+          role === "out"
+        ) {
+          assign(portKey(deviceId, "inlet"), "in");
+        }
+      } else if (config.kind === "clarifier") {
+        if (handleId === "inlet" && role === "in") {
+          assign(portKey(deviceId, "outlet"), "out");
+          assign(portKey(deviceId, "sludge"), "out");
+        } else if (
+          (handleId === "outlet" || handleId === "sludge") &&
           role === "out"
         ) {
           assign(portKey(deviceId, "inlet"), "in");

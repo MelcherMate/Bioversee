@@ -329,6 +329,9 @@ export function mediaFromEndpoint(
       ? "permeate"
       : "water";
   }
+  if (kind === "clarifier") {
+    return handleId === "outlet" ? "permeate" : "water";
+  }
   if (kind === "sensor") {
     const lineMedia = device.config?.lineMedia;
     if (lineMedia === "air") return "air";

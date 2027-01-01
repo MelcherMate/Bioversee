@@ -204,10 +204,10 @@ export async function runArrangeCanvas(plan: ArrangePlan): Promise<ArrangeOutcom
     const candidates: { style: LayoutStyle; columns?: number }[] =
       plan.style === "auto"
         ? [
-            { style: "cascade" },
+            // Horizontal first: the canvas is wide. A single column is only used when asked for.
             { style: "row" },
-            { style: "column" },
-            ...[2, 3, 4].filter((c) => c < reactorCount).map((columns) => ({ style: "grid" as const, columns })),
+            { style: "cascade" },
+            ...[3, 4].filter((c) => c < reactorCount).map((columns) => ({ style: "grid" as const, columns })),
           ]
         : [{ style: plan.style, columns: plan.columns }];
     let best: { solved: ReturnType<typeof solvePlantLayout>; style: LayoutStyle; score: number } | null = null;
@@ -223,7 +223,13 @@ export async function runArrangeCanvas(plan: ArrangePlan): Promise<ArrangeOutcom
       const small = (id: string) => !isReactorType(byId.get(id)?.type ?? "");
       separate(boxes, small);
       relieve(boxes, pipeLinks, small);
-      const { score } = layoutMess(boxes, pipeLinks);
+      const mess = layoutMess(boxes, pipeLinks);
+      // Prefer a landscape plant: every bit taller than 3:4 (height:width) costs like a crossing pipe.
+      const all = [...boxes.values()];
+      const width = Math.max(...all.map((b) => b.x + b.w)) - Math.min(...all.map((b) => b.x));
+      const height = Math.max(...all.map((b) => b.y + b.h)) - Math.min(...all.map((b) => b.y));
+      const tall = width > 0 ? Math.max(0, height / width - 0.75) : 0;
+      const score = mess.score + tall * 60;
       if (!best || score < best.score) {
         for (const [id, b] of boxes) {
           const at = trial.placements.get(id)!;

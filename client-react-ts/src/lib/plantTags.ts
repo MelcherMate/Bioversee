@@ -11,6 +11,8 @@ function defaultSensorTagType(kind: PortSensorKind | undefined): string {
       return "TT";
     case "pressure":
       return "PT";
+    case "flow":
+      return "FT";
     case "conductivity":
       return "CT";
     case "level":
@@ -37,6 +39,8 @@ function sensorTagPresets(kind: PortSensorKind | undefined): string[] {
       return ["TT", "TI", "TIT", "TE"];
     case "pressure":
       return ["PT", "PI", "PIT", "PS"];
+    case "flow":
+      return ["FT", "FIT", "FE", "FI"];
     case "conductivity":
       return ["CT", "AT", "CIT", "EC"];
     case "level":
@@ -277,6 +281,12 @@ export function defaultTagTypeForDevice(device: InlineDeviceLike): string {
         return "SP";
       case "membrane_cell":
         return "MC";
+      case "storage_tank":
+        return "TK";
+      case "uv_reactor":
+        return "UV";
+      case "clarifier":
+        return "CL";
       case "sensor":
         return defaultSensorTagType(cfg.sensorKind);
     }
@@ -315,6 +325,12 @@ export function tagTypePresetsForDevice(device: InlineDeviceLike): string[] {
         return ["SP", "MAN"];
       case "membrane_cell":
         return ["MC", "MF", "UF", "PMR"];
+      case "storage_tank":
+        return ["TK", "BT", "FT", "HT", "V"];
+      case "uv_reactor":
+        return ["UV", "UVR", "ST"];
+      case "clarifier":
+        return ["CL", "SED", "SEP"];
       case "sensor":
         return sensorTagPresets(cfg.sensorKind);
     }

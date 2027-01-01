@@ -34,6 +34,9 @@ const FLIPPABLE_KINDS = new Set([
   "jacket_utility",
   "dose_utility",
   "membrane_cell",
+  "storage_tank",
+  "uv_reactor",
+  "clarifier",
   "sensor",
 ]);
 
@@ -50,6 +53,9 @@ export const UNIT_PORTS: Readonly<Record<string, readonly string[]>> = {
   dose_utility: ["outlet"],
   water_sink: ["inlet"],
   membrane_cell: ["inlet", "outlet", "retentate"],
+  storage_tank: ["inlet", "outlet"],
+  uv_reactor: ["inlet", "outlet"],
+  clarifier: ["inlet", "outlet", "sludge"],
   cross: ["n", "s", "e", "w"],
   fork2: ["stem", "left", "right"],
   fork3: ["stem", "left", "center", "right"],
@@ -61,6 +67,9 @@ const IN_ONLY: Readonly<Record<string, readonly string[]>> = {
   membrane_bioreactor: ["inlet", "jacket_in"],
   pump: ["inlet"],
   water_sink: ["inlet"],
+  storage_tank: ["inlet"],
+  uv_reactor: ["inlet"],
+  clarifier: ["inlet"],
 };
 const OUT_ONLY: Readonly<Record<string, readonly string[]>> = {
   bioreactor: ["outlet", "jacket_out"],
@@ -69,6 +78,9 @@ const OUT_ONLY: Readonly<Record<string, readonly string[]>> = {
   water_source: ["outlet"],
   air_compressor: ["outlet"],
   dose_utility: ["outlet"],
+  storage_tank: ["outlet"],
+  uv_reactor: ["outlet"],
+  clarifier: ["outlet", "sludge"],
 };
 export const SENSOR_KINDS = [
   "temperature",
@@ -82,6 +94,7 @@ export const SENSOR_KINDS = [
   "chlorine",
   "cod",
   "pressure",
+  "flow",
   "level",
   "levelHydrostatic",
   "floatLevel",
@@ -522,6 +535,7 @@ const PROBE_LABEL: Record<string, string> = {
   chlorine: "Cl2",
   cod: "COD",
   pressure: "P",
+  flow: "Flow",
   level: "Level",
   levelHydrostatic: "Level",
   floatLevel: "Float",

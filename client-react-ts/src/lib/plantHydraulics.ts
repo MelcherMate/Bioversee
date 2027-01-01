@@ -118,6 +118,12 @@ function fittingMinorK(kind: PipeFittingKind | undefined): number {
       return K_REDUCER;
     case "cross":
       return K_CROSS_RUN;
+    case "storage_tank":
+      return 1.5;
+    case "uv_reactor":
+      return 0.85;
+    case "clarifier":
+      return 1.35;
     default:
       return 0;
   }

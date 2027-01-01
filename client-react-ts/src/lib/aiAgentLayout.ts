@@ -379,8 +379,16 @@ function pickFittingOrientation(
     };
   }
 
-  // Inline pump / valve / sensor: orient along flow direction.
-  if (unit.kind === "pump" || unit.kind === "valve" || unit.kind === "sensor") {
+  // Inline equipment (pump, valve, sensor, storage_tank, uv_reactor, clarifier, membrane_cell): orient along flow direction.
+  if (
+    unit.kind === "pump" ||
+    unit.kind === "valve" ||
+    unit.kind === "sensor" ||
+    unit.kind === "storage_tank" ||
+    unit.kind === "uv_reactor" ||
+    unit.kind === "clarifier" ||
+    unit.kind === "membrane_cell"
+  ) {
     const inEdge = peers.find((a) => a.myPort === "inlet" || a.dir === "in");
     const outEdge = peers.find((a) => a.myPort === "outlet" || a.dir === "out");
     const inPt = inEdge ? peerCenter(inEdge) : null;
@@ -388,7 +396,7 @@ function pickFittingOrientation(
     if (inPt && outPt) {
       const dx = outPt.x - inPt.x;
       const dy = outPt.y - inPt.y;
-      if (unit.kind === "valve" || unit.kind === "sensor") {
+      if (unit.kind === "valve" || unit.kind === "sensor" || unit.kind === "uv_reactor") {
         if (Math.abs(dy) > Math.abs(dx) * 1.3) {
           return {
             rotation: explicitRot ?? (dy >= 0 ? 90 : 270),
@@ -400,7 +408,7 @@ function pickFittingOrientation(
           flip: explicitFlip ?? false,
         };
       }
-      // Pump: inlet on left, discharge on top-left by default.
+      // Pump, storage_tank, clarifier, membrane_cell: keep upright and mirror horizontally if flow runs right->left.
       return {
         rotation: explicitRot ?? 0,
         flip: explicitFlip ?? dx < -20,

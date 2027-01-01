@@ -482,6 +482,15 @@ export function defaultPipeFittingConfig(
   if (kind === "membrane_cell") {
     return { kind, bore, rotation: 0, open: true };
   }
+  if (kind === "storage_tank") {
+    return { kind, bore, rotation: 0, open: true };
+  }
+  if (kind === "uv_reactor") {
+    return { kind, bore, rotation: 0, running: true };
+  }
+  if (kind === "clarifier") {
+    return { kind, bore, rotation: 0, open: true };
+  }
   if (kind === "air_compressor") {
     return { kind, rotation: 0, running: true };
   }
@@ -546,6 +555,8 @@ export function parsePipeFittingConfig(
     kind === "valve" ||
     kind === "water_source" ||
     kind === "membrane_cell" ||
+    kind === "storage_tank" ||
+    kind === "clarifier" ||
     isJacketUtilityKind(kind) ||
     isDoseUtilityKind(kind);
   const open = openKinds
@@ -556,7 +567,7 @@ export function parsePipeFittingConfig(
         : true
     : undefined;
   const running =
-    kind === "pump" || kind === "air_compressor"
+    kind === "pump" || kind === "air_compressor" || kind === "uv_reactor"
       ? typeof raw?.running === "boolean"
         ? raw.running
         : typeof raw?.on === "boolean"
@@ -679,6 +690,8 @@ export function pipeFittingConfigPatch(
     config.kind === "valve" ||
     config.kind === "water_source" ||
     config.kind === "membrane_cell" ||
+    config.kind === "storage_tank" ||
+    config.kind === "clarifier" ||
     isJacketUtilityKind(config.kind) ||
     isDoseUtilityKind(config.kind);
   return {
@@ -696,7 +709,7 @@ export function pipeFittingConfigPatch(
       : openKinds
         ? { open: config.open !== false }
         : {}),
-    ...(config.kind === "pump" || config.kind === "air_compressor"
+    ...(config.kind === "pump" || config.kind === "air_compressor" || config.kind === "uv_reactor"
       ? { running: config.running !== false }
       : {}),
     ...(config.kind === "reducer"
@@ -740,6 +753,8 @@ export function fittingPortIds(config: PipeFittingConfig): string[] {
     case "valve":
     case "pump":
     case "sensor":
+    case "storage_tank":
+    case "uv_reactor":
     case "jacket_utility":
     case "hot_water_source":
     case "cold_water_source":
@@ -754,6 +769,8 @@ export function fittingPortIds(config: PipeFittingConfig): string[] {
       return ["inlet"];
     case "membrane_cell":
       return ["inlet", "outlet", "retentate"];
+    case "clarifier":
+      return ["inlet", "outlet", "sludge"];
   }
 }
 
@@ -974,6 +991,22 @@ export function fittingPortSeats(config: PipeFittingConfig): FittingPortPoint[] 
         { id: "retentate", x: cx, y: 0 },
       ];
     }
+    case "storage_tank":
+    case "uv_reactor": {
+      const flipX = (x: number) => (config.flip ? size - x : x);
+      return [
+        { id: "inlet", x: flipX(0), y: cy },
+        { id: "outlet", x: flipX(size), y: cy },
+      ];
+    }
+    case "clarifier": {
+      const flipX = (x: number) => (config.flip ? size - x : x);
+      return [
+        { id: "inlet", x: flipX(0), y: cy },
+        { id: "outlet", x: flipX(size), y: cy },
+        { id: "sludge", x: cx, y: size },
+      ];
+    }
   }
 }
 
@@ -1073,6 +1106,12 @@ export function fittingDisplayNameKey(config: PipeFittingConfig): string {
       return "piping.nameDoseUtility";
     case "membrane_cell":
       return "piping.nameMembraneCell";
+    case "storage_tank":
+      return "piping.nameStorageTank";
+    case "uv_reactor":
+      return "piping.nameUvReactor";
+    case "clarifier":
+      return "piping.nameClarifier";
     case "sensor":
       return PORT_ITEM_BY_KIND[config.sensorKind ?? "temperature"].labelKey;
   }

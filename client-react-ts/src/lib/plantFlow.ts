@@ -273,15 +273,22 @@ export function fittingExitHandles(
       if (arrived === "w") return ["e"];
       break;
     }
-    case "valve": {
+    case "valve":
+    case "storage_tank": {
       if (config.open === false) return [];
       if (arrived === "inlet") return ["outlet"];
       if (arrived === "outlet") return ["inlet"];
       return [];
     }
-    case "sensor": {
+    case "sensor":
+    case "uv_reactor": {
       if (arrived === "inlet") return ["outlet"];
       if (arrived === "outlet") return ["inlet"];
+      return [];
+    }
+    case "clarifier": {
+      if (config.open === false) return [];
+      if (arrived === "inlet") return ["outlet", "sludge"];
       return [];
     }
     case "pump": {

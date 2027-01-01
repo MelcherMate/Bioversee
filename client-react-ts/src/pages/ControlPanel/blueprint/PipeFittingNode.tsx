@@ -29,6 +29,8 @@ import { PIPE_FILL, PIPE_METAL } from "../../../components/pressure-vessel/pipe-
 import {
   AirCompressorGlyph,
   CentrifugalPumpGlyph,
+  ClarifierCover,
+  ClarifierGlyph,
   ControlValveBodyCover,
   ControlValveGlyph,
   DoseUtilityGlyph,
@@ -37,6 +39,10 @@ import {
   type JacketUtilityMode,
   MembraneCellCover,
   MembraneCellGlyph,
+  StorageTankCover,
+  StorageTankGlyph,
+  UvReactorCover,
+  UvReactorGlyph,
   WaterSinkForegroundCover,
   WaterSinkGlyph,
   WaterSourceFlangeCover,
@@ -337,6 +343,21 @@ function corridorPath(
     }
     if (from === "inlet" && to === "retentate") {
       return `M 0 ${cy} H ${cx} V 0`;
+    }
+  }
+
+  if (config.kind === "storage_tank" || config.kind === "uv_reactor") {
+    if ((from === "inlet" && to === "outlet") || (from === "outlet" && to === "inlet")) {
+      return `M 0 ${cy} H ${size}`;
+    }
+  }
+
+  if (config.kind === "clarifier") {
+    if (from === "inlet" && to === "outlet") {
+      return `M 0 ${cy} H ${size}`;
+    }
+    if (from === "inlet" && to === "sludge") {
+      return `M 0 ${cy} H ${cx} V ${size}`;
     }
   }
 
@@ -884,6 +905,24 @@ function FittingDrawing({
                     pipeOd={equipOd}
                   />
                 ) : null}
+                {config.kind === "storage_tank" ? (
+                  <StorageTankGlyph
+                    open={config.open !== false}
+                    pipeOd={equipOd}
+                  />
+                ) : null}
+                {config.kind === "uv_reactor" ? (
+                  <UvReactorGlyph
+                    running={config.running !== false}
+                    pipeOd={equipOd}
+                  />
+                ) : null}
+                {config.kind === "clarifier" ? (
+                  <ClarifierGlyph
+                    open={config.open !== false}
+                    pipeOd={equipOd}
+                  />
+                ) : null}
                 {config.kind === "air_compressor" ? (
                   <AirCompressorGlyph running={airActive} />
                 ) : null}
@@ -955,6 +994,30 @@ function FittingDrawing({
               {config.kind === "membrane_cell" ? (
                 <g transform={`translate(${cx} ${cy})`} filter={metalShadow}>
                   <MembraneCellCover
+                    open={config.open !== false}
+                    pipeOd={equipOd}
+                  />
+                </g>
+              ) : null}
+              {config.kind === "storage_tank" ? (
+                <g transform={`translate(${cx} ${cy})`} filter={metalShadow}>
+                  <StorageTankCover
+                    open={config.open !== false}
+                    pipeOd={equipOd}
+                  />
+                </g>
+              ) : null}
+              {config.kind === "uv_reactor" ? (
+                <g transform={`translate(${cx} ${cy})`} filter={metalShadow}>
+                  <UvReactorCover
+                    running={config.running !== false}
+                    pipeOd={equipOd}
+                  />
+                </g>
+              ) : null}
+              {config.kind === "clarifier" ? (
+                <g transform={`translate(${cx} ${cy})`} filter={metalShadow}>
+                  <ClarifierCover
                     open={config.open !== false}
                     pipeOd={equipOd}
                   />
@@ -1287,10 +1350,12 @@ export default function PipeFittingNode({
     if (
       config.kind === "valve" ||
       config.kind === "water_source" ||
-      config.kind === "membrane_cell"
+      config.kind === "membrane_cell" ||
+      config.kind === "storage_tank" ||
+      config.kind === "clarifier"
     ) {
       dispatchPatch({ open: config.open === false });
-    } else if (config.kind === "pump") {
+    } else if (config.kind === "pump" || config.kind === "uv_reactor") {
       dispatchPatch({ running: config.running === false });
     }
   };
@@ -1304,8 +1369,11 @@ export default function PipeFittingNode({
     setValveDraft(null);
   };
   const isWaterSource = config.kind === "water_source";
-  const isMembraneCell = config.kind === "membrane_cell";
-  const isWaterPump = config.kind === "pump";
+  const isMembraneCell =
+    config.kind === "membrane_cell" ||
+    config.kind === "storage_tank" ||
+    config.kind === "clarifier";
+  const isWaterPump = config.kind === "pump" || config.kind === "uv_reactor";
   const isCompressor = config.kind === "air_compressor";
   const isJacket = isJacketUtilityKind(config.kind);
   const isDose = isDoseUtilityKind(config.kind);

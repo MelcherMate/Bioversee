@@ -369,6 +369,14 @@ function InlineSensorElement({
               strokeWidth={0.55}
             />
           </g>
+        ) : kind === "flow" ? (
+          <g>
+            {/* Insertion electromagnetic / turbine flow sensor paddle & coil collar */}
+            <rect x={-5.2} y={0} width={10.4} height={9.5} rx={1.6} fill={g("dark")} />
+            <rect x={-5.2} y={2.2} width={10.4} height={2.2} fill={accent} />
+            <circle cx={0} cy={14} r={4.6} fill={g("stem")} stroke="#475569" strokeWidth={0.7} />
+            <path d="M -2.6 14 H 2.6 M 0 11.4 V 16.6" stroke={accent} strokeWidth={1.15} strokeLinecap="round" />
+          </g>
         ) : kind === "conductivity" ? (
           <g>
             <rect x={-4.5} y={0} width={9} height={17} rx={2} fill={g("dark")} />
