@@ -8,6 +8,7 @@
 import type { TFunction } from "i18next";
 import {
   buildReactorPorts,
+  pickDoseDirection,
   solvePlantLayout,
   type ExistingNodeAnchor,
   type SolvedLayout,
@@ -276,6 +277,18 @@ export async function runPlantBuild(
         if (at.inletDir) config.piping.inlet = at.inletDir;
         if (at.outletDir) config.piping.outlet = at.outletDir;
         config.ports = buildReactorPorts(config, unit.measure, unit.dosing, unit.dose_side ?? "right");
+        // Point the lid dose inlet at this reactor's dosing unit (right, left or up).
+        const dosePipe = plan.pipes.find(
+          (p) =>
+            ("ref" in p.to && p.to.ref === unit.ref && p.to_port === "dose") ||
+            ("ref" in p.from && p.from.ref === unit.ref && p.from_port === "dose"),
+        );
+        const doseRef = dosePipe ? ("ref" in dosePipe.to && dosePipe.to.ref === unit.ref ? dosePipe.from : dosePipe.to) : null;
+        const doseAt = doseRef && "ref" in doseRef ? solved.placements.get(doseRef.ref) : undefined;
+        if (doseAt) {
+          const dir = pickDoseDirection({ x: at.x, y: at.y, config: toBioreactorConfigPatch(config) }, doseAt);
+          if (dir !== "right") config.piping.dose = dir;
+        }
         patch = toBioreactorConfigPatch(config);
         const bits: string[] = [];
         if (unit.volume_l) bits.push(`${unit.volume_l} L`);

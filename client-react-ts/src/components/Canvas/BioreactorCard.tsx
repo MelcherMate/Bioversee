@@ -1081,11 +1081,15 @@ export function DoseInjectionValve({
     svgWidth,
     svgHeight,
     viewBox,
+    nipplePath: layoutNipple,
+    flowPath: layoutFlow,
+    flowLength,
   } = layout.dose;
 
   // Plant → inlet nipple → valve → drip tip (fill and forward-flush direction).
-  const flowPath = `M${inletX} ${inletY}H${centerX}V${tipY}`;
-  const pathLength = DOSE_NOZZLE_PATH_LENGTH;
+  const flowPath = layoutFlow ?? `M${inletX} ${inletY}H${centerX}V${tipY}`;
+  const nipplePath = layoutNipple ?? `M${centerX + 8} ${inletY}H${inletX}`;
+  const pathLength = flowLength ?? DOSE_NOZZLE_PATH_LENGTH;
 
   // Fill after skid+plant arrive; stay full while they flush; then retreat.
   const feedReady = useDelayedActive(
@@ -1165,12 +1169,12 @@ export function DoseInjectionValve({
         {/* Inlet nipple — open end (right) is the plant dose port */}
         <g fill="none" strokeLinecap="butt">
           <path
-            d={`M${centerX + 8} ${inletY}H${inletX}`}
+            d={nipplePath}
             stroke={PIPE_METAL.stroke}
             strokeWidth={DOSE_TUBE_OD + 2}
           />
           <path
-            d={`M${centerX + 8} ${inletY}H${inletX}`}
+            d={nipplePath}
             stroke={PIPE_FILL}
             strokeWidth={DOSE_TUBE_OD}
           />

@@ -4,8 +4,8 @@
  * units. Writes the same node layouts the canvas saves when units are dragged, so
  * pipes follow automatically.
  */
-import { nodeSize, solvePlantLayout, type LayoutPlan, type LayoutStyle, type LayoutUnit } from "./aiAgentLayout";
-import { parseBioreactorConfig } from "./bioreactorGeometry";
+import { nodeSize, pickDoseDirection, solvePlantLayout, type LayoutPlan, type LayoutStyle, type LayoutUnit } from "./aiAgentLayout";
+import { parseBioreactorConfig, toBioreactorConfigPatch } from "./bioreactorGeometry";
 import { listAccessibleDevicesInPlant, updateMyDeviceConfig, type AccessibleDevice } from "./devices";
 import { notifyDevicesChanged } from "./onboarding";
 import { layoutMess, separate, type Box } from "./aiAgentOverlap";
@@ -34,6 +34,8 @@ export type ArrangePlan = {
 export type ArrangeOutcome = {
   moved: number;
   turned: number;
+  /** Reactors whose dose inlet was turned to face their dosing unit. */
+  doseTurned: number;
   failed: string[];
   /** The style used (for "auto": the one that won). */
   style: LayoutStyle | null;
@@ -72,7 +74,7 @@ function toLayoutUnit(d: AccessibleDevice): LayoutUnit {
 }
 
 export async function runArrangeCanvas(plan: ArrangePlan): Promise<ArrangeOutcome> {
-  const outcome: ArrangeOutcome = { moved: 0, turned: 0, failed: [], style: null, overlaps: 0 };
+  const outcome: ArrangeOutcome = { moved: 0, turned: 0, doseTurned: 0, failed: [], style: null, overlaps: 0 };
   const plantId = plan.plant_id;
   const [devices, connections, layouts] = await Promise.all([
     listAccessibleDevicesInPlant(plantId),
@@ -223,6 +225,26 @@ export async function runArrangeCanvas(plan: ArrangePlan): Promise<ArrangeOutcom
       outcome.turned++;
     } catch {
       outcome.failed.push(label(d));
+    }
+  }
+  // Each reactor's dose inlet points at its dosing unit (right, left or up), automatically.
+  for (const c of connections) {
+    const reactorId = c.target_handle === "dose" ? c.target_device_id : c.source_handle === "dose" ? c.source_device_id : null;
+    if (!reactorId) continue;
+    const unitId = reactorId === c.target_device_id ? c.source_device_id : c.target_device_id;
+    const reactor = byId.get(reactorId);
+    const r = pos.get(reactorId);
+    const u = pos.get(unitId);
+    if (!reactor || reactor.type !== "bioreactor" || !r || !u) continue;
+    const cfg = parseBioreactorConfig(reactor.config);
+    const want = pickDoseDirection({ x: r.x, y: r.y, config: reactor.config }, u);
+    if ((cfg.piping.dose ?? "right") === want) continue;
+    cfg.piping = { ...cfg.piping, dose: want };
+    try {
+      await updateMyDeviceConfig(reactorId, toBioreactorConfigPatch(cfg));
+      outcome.doseTurned++;
+    } catch {
+      outcome.failed.push(label(reactor));
     }
   }
   notifyDevicesChanged();

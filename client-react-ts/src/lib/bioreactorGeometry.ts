@@ -119,6 +119,15 @@ export type BioreactorFluid = {
 export type PipeDirection = "left" | "straight" | "right";
 
 export const PIPE_DIRECTION_OPTIONS: PipeDirection[] = ["left", "straight", "right"];
+/**
+ * Which way the lid dose valve's inlet nipple points: right (the classic side nipple),
+ * left (turned 180°) or up (a 90° elbow that rises above the valve handwheel).
+ */
+export type DoseDirection = "right" | "left" | "up";
+export const DOSE_DIRECTION_OPTIONS: DoseDirection[] = ["right", "up", "left"];
+export function isDoseDirection(value: unknown): value is DoseDirection {
+  return value === "right" || value === "left" || value === "up";
+}
 
 export type BioreactorPiping = {
   /** Lid fill inlet. */
@@ -133,6 +142,8 @@ export type BioreactorPiping = {
   outletSize?: string;
   /** Nominal pipe/tube size for permeate suction nozzle (MBR/PMR). */
   permeateSize?: string;
+  /** Lid dose valve inlet direction (default right). */
+  dose?: DoseDirection;
 };
 
 export function isPipeDirection(value: unknown): value is PipeDirection {
@@ -191,6 +202,7 @@ export function parseBioreactorPiping(
     inletSize,
     outletSize,
     ...(permeateSize ? { permeateSize } : {}),
+    ...(isDoseDirection(o.dose) && o.dose !== "right" ? { dose: o.dose } : base.dose && base.dose !== "right" ? { dose: base.dose } : {}),
   };
 }
 
