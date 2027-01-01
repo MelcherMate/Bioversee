@@ -4,12 +4,19 @@
  * units. Writes the same node layouts the canvas saves when units are dragged, so
  * pipes follow automatically.
  */
-import { nodeSize, pickDoseDirection, solvePlantLayout, type LayoutPlan, type LayoutStyle, type LayoutUnit } from "./aiAgentLayout";
+import { buildReactorPorts, nodeSize, solvePlantLayout, type LayoutPlan, type LayoutStyle, type LayoutUnit } from "./aiAgentLayout";
 import { parseBioreactorConfig, toBioreactorConfigPatch } from "./bioreactorGeometry";
 import { listAccessibleDevicesInPlant, updateMyDeviceConfig, type AccessibleDevice } from "./devices";
 import { notifyDevicesChanged } from "./onboarding";
-import { layoutMess, separate, type Box } from "./aiAgentOverlap";
-import { fittingCanFlip, parsePipeFittingConfig, pipeFittingConfigPatch } from "./pipeFittings";
+import { layoutMess, relieve, separate, type Box, type Handle, type Pipe } from "./aiAgentOverlap";
+import { autoReactorPiping, reactorPortPoints, withPiping, type PipePeer } from "./reactorAutoPiping";
+import {
+  fittingCanFlip,
+  fittingHandleOutward,
+  fittingHandlePoint,
+  parsePipeFittingConfig,
+  pipeFittingConfigPatch,
+} from "./pipeFittings";
 import { listPlantConnections, listPlantLayouts, upsertPlantLayout } from "./plantGraph";
 
 export type ArrangeMove = {
@@ -59,10 +66,14 @@ function toLayoutUnit(d: AccessibleDevice): LayoutUnit {
   const kind = kindOf(d);
   if (d.type === "bioreactor") {
     const cfg = parseBioreactorConfig(d.config);
+    const probes = cfg.ports.slots.filter((k): k is NonNullable<typeof k> => Boolean(k) && k !== "dose");
     return {
       ref: d.id,
       kind,
       tag: null,
+      measure: probes,
+      dosing: cfg.ports.slots.includes("dose"),
+      dose_side: "right",
       shape: cfg.vessel_shape,
       inlet_dir: cfg.piping.inlet,
       outlet_dir: cfg.piping.outlet,
@@ -90,9 +101,68 @@ export async function runArrangeCanvas(plan: ArrangePlan): Promise<ArrangeOutcom
     const d = byId.get(l.device_id);
     if (d) pos.set(l.device_id, { x: l.x, y: l.y, ...sizeOf(d) });
   }
-  const pipeLinks = connections.map((c) => ({ a: c.source_device_id, b: c.target_device_id }));
+  /** A reactor's config with its nozzles turned towards its pipes, for the units' current boxes. */
+  const autoCache = new Map<string, Record<string, unknown>>();
+  const autoConfig = (d: AccessibleDevice, boxes: Map<string, Box>): Record<string, unknown> => {
+    const me = boxes.get(d.id);
+    if (!me) return d.config;
+    const peers: PipePeer[] = [];
+    for (const c of connections) {
+      const mine = c.source_device_id === d.id ? c.source_handle : c.target_device_id === d.id ? c.target_handle : null;
+      if (mine !== "inlet" && mine !== "outlet" && mine !== "dose") continue;
+      const other = boxes.get(c.source_device_id === d.id ? c.target_device_id : c.source_device_id);
+      if (other) peers.push({ handle: mine, box: other });
+    }
+    const key = `${d.id}|${Math.round(me.x)},${Math.round(me.y)}|${peers.map((p) => `${p.handle}:${Math.round(p.box.x)},${Math.round(p.box.y)}`).join(";")}`;
+    const hit = autoCache.get(key);
+    if (hit) return hit;
+    const next = autoReactorPiping(d.type, d.config, me, peers);
+    const cfg = next ? withPiping(d.type, d.config, next) : d.config;
+    autoCache.set(key, cfg);
+    return cfg;
+  };
+  /** Where a handle sits on its unit and which way the pipe leaves it (unit-local canvas px). */
+  const handleOf = (d: AccessibleDevice | undefined, id: string): Handle | ((boxes: Map<string, Box>) => Handle | undefined) | undefined => {
+    if (!d) return undefined;
+    if (isReactorType(d.type)) return (boxes) => reactorPortPoints(d.type, autoConfig(d, boxes))[id];
+    const saved = parsePipeFittingConfig(d.config);
+    // A fitting faces the way the layout turns it (or the way it is saved).
+    return () => {
+      const o = plan.reorient ? orient.get(d.id) : undefined;
+      const cfg = o
+        ? { ...saved, ...(saved.kind !== "cross" ? { rotation: o.rotation as typeof saved.rotation } : {}), ...(fittingCanFlip(saved.kind) ? { flip: o.flip } : {}) }
+        : saved;
+      const seat = fittingHandlePoint(cfg, id);
+      if (!seat) return undefined;
+      const out = fittingHandleOutward(cfg, id);
+      return { x: seat.x * 0.6, y: seat.y * 0.6, dx: Math.round(out.dx), dy: Math.round(out.dy) };
+    };
+  };
+  /** Rotation and flip the layout gives each fitting (while trying styles, then the winner's). */
+  const orient = new Map<string, { rotation: number; flip: boolean }>();
+  const pipeLinks: Pipe[] = connections.map((c) => ({
+    a: c.source_device_id,
+    b: c.target_device_id,
+    ha: handleOf(byId.get(c.source_device_id), c.source_handle),
+    hb: handleOf(byId.get(c.target_device_id), c.target_handle),
+  }));
   let usedStyle: LayoutStyle | null = null;
   const changed = new Set<string>();
+  /** Reactors whose lid ports this request rearranged (saved with the nozzle directions). */
+  const changedConfig = new Set<string>();
+  // With a whole-plant style the dose valve sits on the right of the lid (feeds arrive from
+  // the left), as the layout assumed.
+  if (plan.style) {
+    for (const reactor of devices) {
+      if (reactor.type !== "bioreactor") continue;
+      const cfg = parseBioreactorConfig(reactor.config);
+      if (!cfg.ports.slots.includes("dose") || cfg.ports.slots[cfg.ports.slots.length - 1] === "dose") continue;
+      const unit = toLayoutUnit(reactor);
+      cfg.ports = buildReactorPorts(cfg, unit.measure, true, "right");
+      reactor.config = { ...reactor.config, ...toBioreactorConfigPatch(cfg) };
+      changedConfig.add(reactor.id);
+    }
+  }
   const turns = new Map<string, { rotation: number; flip: boolean }>();
 
   if (plan.style) {
@@ -121,12 +191,16 @@ export async function runArrangeCanvas(plan: ArrangePlan): Promise<ArrangeOutcom
     let best: { solved: ReturnType<typeof solvePlantLayout>; style: LayoutStyle; score: number } | null = null;
     for (const c of candidates) {
       const trial = solvePlantLayout(layoutPlan, [], c);
+      orient.clear();
+      for (const [id, at] of trial.placements) orient.set(id, { rotation: at.rotation, flip: at.flip });
       const boxes = new Map<string, Box>();
       for (const [id, at] of trial.placements) {
         const d = byId.get(id);
         if (d) boxes.set(id, { x: at.x, y: at.y, ...sizeOf(d) });
       }
-      separate(boxes, (id) => !isReactorType(byId.get(id)?.type ?? ""));
+      const small = (id: string) => !isReactorType(byId.get(id)?.type ?? "");
+      separate(boxes, small);
+      relieve(boxes, pipeLinks, small);
       const { score } = layoutMess(boxes, pipeLinks);
       if (!best || score < best.score) {
         for (const [id, b] of boxes) {
@@ -139,6 +213,8 @@ export async function runArrangeCanvas(plan: ArrangePlan): Promise<ArrangeOutcom
     }
     const solved = best!.solved;
     usedStyle = best!.style;
+    orient.clear();
+    for (const [id, at] of solved.placements) orient.set(id, { rotation: at.rotation, flip: at.flip });
     // Keep the plant where it was on the canvas: the new layout starts at its old top-left corner.
     const xs = [...pos.values()].map((p) => p.x);
     const ys = [...pos.values()].map((p) => p.y);
@@ -195,7 +271,10 @@ export async function runArrangeCanvas(plan: ArrangePlan): Promise<ArrangeOutcom
   if (changed.size) {
     const movedByMe = new Set(plan.moves.map((m) => m.id));
     const before = new Map([...pos].map(([id, b]) => [id, `${b.x},${b.y}`]));
-    separate(pos, (id) => (plan.style ? !isReactorType(byId.get(id)?.type ?? "") || movedByMe.has(id) : movedByMe.has(id)));
+    const mayMove = (id: string) => (plan.style ? !isReactorType(byId.get(id)?.type ?? "") || movedByMe.has(id) : movedByMe.has(id));
+    separate(pos, mayMove);
+    // Small units that a pipe runs through are moved to the nearest clear spot.
+    relieve(pos, pipeLinks, (id) => mayMove(id) && !isReactorType(byId.get(id)?.type ?? ""));
     for (const [id, b] of pos) if (before.get(id) !== `${b.x},${b.y}`) changed.add(id);
   }
   outcome.style = usedStyle;
@@ -227,21 +306,14 @@ export async function runArrangeCanvas(plan: ArrangePlan): Promise<ArrangeOutcom
       outcome.failed.push(label(d));
     }
   }
-  // Each reactor's dose inlet points at its dosing unit (right, left or up), automatically.
-  for (const c of connections) {
-    const reactorId = c.target_handle === "dose" ? c.target_device_id : c.source_handle === "dose" ? c.source_device_id : null;
-    if (!reactorId) continue;
-    const unitId = reactorId === c.target_device_id ? c.source_device_id : c.target_device_id;
-    const reactor = byId.get(reactorId);
-    const r = pos.get(reactorId);
-    const u = pos.get(unitId);
-    if (!reactor || reactor.type !== "bioreactor" || !r || !u) continue;
-    const cfg = parseBioreactorConfig(reactor.config);
-    const want = pickDoseDirection({ x: r.x, y: r.y, config: reactor.config }, u);
-    if ((cfg.piping.dose ?? "right") === want) continue;
-    cfg.piping = { ...cfg.piping, dose: want };
+  // Each reactor's inlet, outlet and dose inlet turn towards their pipes (as on the canvas).
+  for (const reactor of devices) {
+    if (!isReactorType(reactor.type)) continue;
+    const auto = autoConfig(reactor, pos);
+    const next = auto !== reactor.config ? auto : changedConfig.has(reactor.id) ? reactor.config : null;
+    if (!next) continue;
     try {
-      await updateMyDeviceConfig(reactorId, toBioreactorConfigPatch(cfg));
+      await updateMyDeviceConfig(reactor.id, next);
       outcome.doseTurned++;
     } catch {
       outcome.failed.push(label(reactor));

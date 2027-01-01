@@ -4,7 +4,7 @@
  * Places series-connected reactors in a clean diagonal cascade so outlet->inlet
  * pipes run horizontally with zero overlap, tucks each reactor's dedicated utilities
  * into a tidy unit cell (jacket_utility centered underneath, air_compressor
- * lower-left outside the jacket elbow, dose_utility upper-right flipped left),
+ * lower-left outside the jacket elbow, dose_utility above the lid beside the dose valve),
  * aligns inline feed/drain chains to exact nozzle heights, and auto-rotates/flips
  * fittings to face their connected ports.
  */
@@ -592,8 +592,8 @@ export function solvePlantLayout(
       } else {
         const onRight = m.ports.dose.x >= m.centerX;
         placements.set(u.ref, {
-          x: Math.round(onRight ? rx + m.w + 80 : rx - FITTING_BOX - 80),
-          y: Math.round(ry + 62),
+          x: Math.round(onRight ? rx + m.ports.dose.x + 26 : rx + m.ports.dose.x - FITTING_BOX - 26),
+          y: Math.round(ry - FITTING_BOX - 40),
           w: FITTING_BOX,
           h: FITTING_BOX,
           rotation: u.rotation ?? 0,
@@ -876,16 +876,19 @@ export function solvePlantLayout(
           });
           reactorFixed.add(uRef);
         } else if (info.role === "dose") {
+          // Above the lid, beside the dose valve on the side away from the stirrer motor:
+          // the valve's nipple turns up, and the short line stays clear of the feed pipe
+          // into the lid and of the riser to the next reactor in the gap.
           const onRight = m.ports.dose.x >= m.centerX;
-          const dx = onRight ? rx + m.w + 64 : rx - FITTING_BOX - 64;
-          const dy = ry + 62;
+          const dx = onRight ? rx + m.ports.dose.x + 26 : rx + m.ports.dose.x - FITTING_BOX - 26;
+          const dy = ry - FITTING_BOX - 40;
           placements.set(uRef, {
             x: dx,
             y: dy,
             w: FITTING_BOX,
             h: FITTING_BOX,
             rotation: u.rotation ?? 0,
-            // Flip left when mounted on the right side so the ferrule faces the lid port directly!
+            // Its outlet faces the valve.
             flip: u.flip ?? onRight,
           });
           reactorFixed.add(uRef);

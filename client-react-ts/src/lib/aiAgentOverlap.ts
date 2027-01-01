@@ -1,6 +1,8 @@
 /**
- * Overlap and tidiness helpers for Opi's canvas rearrangements (pure, no app imports).
+ * Overlap and tidiness helpers for Opi's canvas rearrangements (pure, no app state).
  */
+import { Position } from "@xyflow/react";
+import { routePipe } from "../pages/ControlPanel/blueprint/pipeRoute";
 export type Box = { x: number; y: number; w: number; h: number };
 const PAD = 40;
 const hits = (a: Box, b: Box, pad = PAD) =>
@@ -22,39 +24,73 @@ function throughBox(a: [number, number], b: [number, number], box: Box): boolean
   return c.some((p, i) => crosses(a, b, p, c[(i + 1) % 4]!));
 }
 
+type Pt = [number, number];
+/** A handle on a unit: where it sits inside the unit's box and which way the pipe leaves. */
+export type Handle = { x: number; y: number; dx: number; dy: number };
+/** A handle, or a way to work it out from where the units are (reactor nozzles turn automatically). */
+export type HandleSource = Handle | ((boxes: Map<string, Box>) => Handle | undefined);
+/** One pipe between two units, with its handles when they are known. */
+export type Pipe = { a: string; b: string; ha?: HandleSource; hb?: HandleSource };
+const resolve = (h: HandleSource | undefined, boxes: Map<string, Box>) => (typeof h === "function" ? h(boxes) : h);
+
+const sideOf = (h: Handle): Position =>
+  h.dx < 0 ? Position.Left : h.dx > 0 ? Position.Right : h.dy < 0 ? Position.Top : Position.Bottom;
+
+/**
+ * Where a pipe runs on the canvas: the very same square-turn route the plant view draws
+ * (pipeRoute.ts). Without handles, an L between the unit centres.
+ */
+export function routeOf(pipe: Pipe, boxes: Map<string, Box>): [Pt, Pt][] {
+  const A = boxes.get(pipe.a), B = boxes.get(pipe.b);
+  if (!A || !B) return [];
+  const ha = resolve(pipe.ha, boxes);
+  const hb = resolve(pipe.hb, boxes);
+  if (!ha || !hb) {
+    const ca: Pt = [A.x + A.w / 2, A.y + A.h / 2];
+    const cb: Pt = [B.x + B.w / 2, B.y + B.h / 2];
+    const corner: Pt = [cb[0], ca[1]];
+    return [[ca, corner], [corner, cb]];
+  }
+  const route = routePipe(
+    { x: A.x + ha.x, y: A.y + ha.y, position: sideOf(ha) },
+    { x: B.x + hb.x, y: B.y + hb.y, position: sideOf(hb) },
+  );
+  const pts = route.points.map((p): Pt => [p.x, p.y]);
+  const segs: [Pt, Pt][] = [];
+  for (let i = 1; i < pts.length; i++) segs.push([pts[i - 1]!, pts[i]!]);
+  return segs;
+}
+
+/** Pipes running through a unit they do not belong to. Only the stubs' far ends count. */
+function pipeThroughBox(route: [Pt, Pt][], box: Box): boolean {
+  // The first and last pieces start inside their own units, so skip them.
+  return route.slice(1, -1).some(([u, v]) => throughBox(u, v, box)) || (route.length <= 2 && route.some(([u, v]) => throughBox(u, v, box)));
+}
+
 /**
  * How messy a layout is: overlapping units count most, then pipes running through other
- * units, then pipes crossing each other, then a little for the space it takes. Pipes are
- * estimated as L-shaped runs between unit centres (the canvas draws them orthogonally).
+ * units, then pipes crossing each other, then a little for the space it takes.
  */
-export function layoutMess(boxes: Map<string, Box>, pipes: { a: string; b: string }[]): { score: number; overlaps: number } {
+export function layoutMess(boxes: Map<string, Box>, pipes: Pipe[]): { score: number; overlaps: number; through: number } {
   const ids = [...boxes.keys()];
   let overlaps = 0;
   for (let i = 0; i < ids.length; i++) {
     for (let j = i + 1; j < ids.length; j++) if (hits(boxes.get(ids[i]!)!, boxes.get(ids[j]!)!, 0)) overlaps++;
   }
-  const centre = (b: Box): [number, number] => [b.x + b.w / 2, b.y + b.h / 2];
-  const segs: { a: string; b: string; s: [[number, number], [number, number]][] }[] = [];
-  for (const p of pipes) {
-    const A = boxes.get(p.a), B = boxes.get(p.b);
-    if (!A || !B) continue;
-    const ca = centre(A), cb = centre(B);
-    const corner: [number, number] = [cb[0], ca[1]];
-    segs.push({ a: p.a, b: p.b, s: [[ca, corner], [corner, cb]] });
-  }
+  const routes = pipes.map((p) => ({ p, r: routeOf(p, boxes) }));
   let through = 0;
-  for (const seg of segs) {
+  for (const { p, r } of routes) {
     for (const [id, box] of boxes) {
-      if (id === seg.a || id === seg.b) continue;
-      if (seg.s.some(([u, v]) => throughBox(u, v, box))) through++;
+      if (id === p.a || id === p.b) continue;
+      if (pipeThroughBox(r, box)) through++;
     }
   }
   let crossings = 0;
-  for (let i = 0; i < segs.length; i++) {
-    for (let j = i + 1; j < segs.length; j++) {
-      const x = segs[i]!, y = segs[j]!;
-      if (x.a === y.a || x.a === y.b || x.b === y.a || x.b === y.b) continue;
-      if (x.s.some(([u, v]) => y.s.some(([w, z]) => crosses(u, v, w, z)))) crossings++;
+  for (let i = 0; i < routes.length; i++) {
+    for (let j = i + 1; j < routes.length; j++) {
+      const x = routes[i]!, y = routes[j]!;
+      if (x.p.a === y.p.a || x.p.a === y.p.b || x.p.b === y.p.a || x.p.b === y.p.b) continue;
+      if (x.r.some(([u, v]) => y.r.some(([w, z]) => crosses(u, v, w, z)))) crossings++;
     }
   }
   const all = [...boxes.values()];
@@ -62,7 +98,74 @@ export function layoutMess(boxes: Map<string, Box>, pipes: { a: string; b: strin
     ? (Math.max(...all.map((b) => b.x + b.w)) - Math.min(...all.map((b) => b.x))) *
       (Math.max(...all.map((b) => b.y + b.h)) - Math.min(...all.map((b) => b.y)))
     : 0;
-  return { score: overlaps * 1000 + through * 40 + crossings * 12 + area / 200_000, overlaps };
+  return { score: overlaps * 1000 + through * 40 + crossings * 12 + area / 200_000, overlaps, through };
+}
+
+/** Mess that involves one unit: its overlaps, pipes through it, its pipes through others, its crossings. */
+function localMess(id: string, boxes: Map<string, Box>, pipes: Pipe[]): number {
+  const me = boxes.get(id)!;
+  let score = 0;
+  for (const [other, box] of boxes) if (other !== id && hits(me, box, 20)) score += 1000;
+  const routes = pipes.map((p) => ({ p, r: routeOf(p, boxes) }));
+  for (const { p, r } of routes) {
+    const own = p.a === id || p.b === id;
+    if (!own && pipeThroughBox(r, me)) score += 40;
+    if (own) {
+      for (const [other, box] of boxes) if (other !== p.a && other !== p.b && pipeThroughBox(r, box)) score += 40;
+      for (const q of routes) {
+        if (q.p === p || q.p.a === p.a || q.p.a === p.b || q.p.b === p.a || q.p.b === p.b) continue;
+        if (r.some(([u, v]) => q.r.some(([w, z]) => crosses(u, v, w, z)))) score += 12;
+      }
+      // Keep it near what it is piped to.
+      if (r.length) {
+        const start = r[0]![0];
+        const end = r[r.length - 1]![1];
+        score += (Math.abs(start[0] - end[0]) + Math.abs(start[1] - end[1])) / 200;
+      }
+    }
+  }
+  return score;
+}
+
+/**
+ * Moves small units off pipes that run through them (and out of the way of their own
+ * pipes), to the nearest spot that is clearly tidier. Reactors and units that may not
+ * move stay put.
+ */
+export function relieve(boxes: Map<string, Box>, pipes: Pipe[], movable: (id: string) => boolean): number {
+  let moved = 0;
+  for (let round = 0; round < 3; round++) {
+    let changed = false;
+    for (const id of boxes.keys()) {
+      if (!movable(id)) continue;
+      const box = boxes.get(id)!;
+      const start = { x: box.x, y: box.y };
+      const here = localMess(id, boxes, pipes);
+      if (here < 40) continue;
+      let best = { x: start.x, y: start.y, score: here };
+      const step = 60;
+      for (let r = 1; r <= 6; r++) {
+        for (let i = -r; i <= r; i++) {
+          for (const [dx, dy] of [[i, -r], [i, r], [-r, i], [r, i]] as const) {
+            box.x = start.x + dx * step;
+            box.y = start.y + dy * step;
+            // A little for distance, so the nearest tidy spot wins.
+            const score = localMess(id, boxes, pipes) + Math.hypot(dx, dy) * 0.5;
+            if (score < best.score - 5) best = { x: box.x, y: box.y, score };
+          }
+        }
+        if (best.score < 20) break;
+      }
+      box.x = best.x;
+      box.y = best.y;
+      if (best.x !== start.x || best.y !== start.y) {
+        moved++;
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  return moved;
 }
 
 /**

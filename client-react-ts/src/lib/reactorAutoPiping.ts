@@ -12,11 +12,12 @@ import { layoutMembraneReactor } from "../components/membrane-bioreactor/membran
 import {
   defaultBioreactorGeometry,
   parseBioreactorConfig,
+  toBioreactorConfigPatch,
   type BioreactorPiping,
   type DoseDirection,
   type PipeDirection,
 } from "./bioreactorGeometry";
-import { parseMembraneReactorConfig } from "./membraneReactorConfig";
+import { parseMembraneReactorConfig, toMembraneReactorConfigPatch } from "./membraneReactorConfig";
 
 /** Same scale the reactor nodes draw at (ReactorNode REACTOR_SCALE). */
 const SCALE = 0.6;
@@ -48,6 +49,30 @@ function portsFor(type: string, config: Record<string, unknown>, piping: Bioreac
     offsetY: l.wrapperMarginTop,
     centreX: (l.wrapperMarginLeft + l.cardWidth / 2) * SCALE,
   };
+}
+
+/** The reactor's config with other nozzle directions (same shape the settings save). */
+export function withPiping(type: string, config: Record<string, unknown>, piping: BioreactorPiping): Record<string, unknown> {
+  if (type === "membrane_bioreactor") {
+    return { ...config, ...toMembraneReactorConfigPatch({ ...parseMembraneReactorConfig(config), piping }) };
+  }
+  return { ...config, ...toBioreactorConfigPatch({ ...parseBioreactorConfig(config), piping }) };
+}
+
+/** Every pipe handle of a reactor, in its node's own canvas px, with the way the pipe leaves. */
+export function reactorPortPoints(
+  type: string,
+  config: Record<string, unknown>
+): Record<string, { x: number; y: number; dx: number; dy: number }> {
+  const piping =
+    type === "membrane_bioreactor" ? parseMembraneReactorConfig(config).piping : parseBioreactorConfig(config).piping;
+  const { ports, offsetX, offsetY } = portsFor(type, config, piping);
+  const out: Record<string, { x: number; y: number; dx: number; dy: number }> = {};
+  for (const [id, port] of Object.entries(ports) as [string, PipePort][]) {
+    const [dx, dy] = SIDE_VECTOR[port.side];
+    out[id] = { x: (offsetX + port.x) * SCALE, y: (offsetY + port.y) * SCALE, dx, dy };
+  }
+  return out;
 }
 
 /** Corners (weighted) a pipe from this port to the peer needs, plus a little for its length. */
