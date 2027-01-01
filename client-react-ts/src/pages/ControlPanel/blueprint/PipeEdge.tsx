@@ -214,6 +214,7 @@ function doseMediaForEdge(
   if (fromUtil) return mediaFromDoseMode(fromUtil);
   return base;
 }
+import { isProcessVesselDevice } from "../../../lib/processVesselConfig";
 import PipeShape from "./PipeShape";
 import { routePipe, type PipeRoute } from "./pipeRoute";
 import { PORT_PIPE_OD, REACTOR_SCALE, isPipePort } from "./ReactorNode";
@@ -261,6 +262,9 @@ function isReactorProcessNozzle(
   device?: AccessibleDevice | null
 ): boolean {
   if (!device) return false;
+  if (isProcessVesselDevice(device)) {
+    return handleId === "inlet" || handleId === "outlet" || handleId === "sludge";
+  }
   if (device.type !== "bioreactor" && device.type !== "membrane_bioreactor") {
     return false;
   }
@@ -275,6 +279,9 @@ function portOd(
   handleId: string | null | undefined,
   device?: AccessibleDevice | null
 ): number {
+  if (device && isProcessVesselDevice(device)) {
+    return handleId === "outlet" ? PORT_PIPE_OD.outlet : PORT_PIPE_OD.inlet;
+  }
   if (device && isInlineFittingDevice(device)) {
     return fittingHandleOd(
       parsePipeFittingConfig(device.config, device),

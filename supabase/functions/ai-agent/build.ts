@@ -99,7 +99,7 @@ export const SENSOR_KINDS = [
   "levelHydrostatic",
   "floatLevel",
 ];
-const ARCHITECTURES = ["submerged_hollow_fiber", "submerged_flat_sheet", "slurry_photoreactor"];
+const ARCHITECTURES = ["submerged_hollow_fiber", "submerged_flat_sheet", "slurry_photoreactor", "circular_clarifier", "lamella_clarifier"];
 const TAG = /^[A-Z0-9][A-Z0-9_/]*(-[A-Z0-9_/]+){0,3}$/;
 
 export const BUILD_TOOLS: ToolDefinition[] = [
@@ -292,14 +292,24 @@ export async function checkBuild(args: Json, ctx: ToolContext): Promise<{ plan: 
     const unit: BuildUnit = { ref, kind, tag };
     const service = clean(u.service, 60);
     if (service) unit.service = service;
-    if (kind === "bioreactor" || kind === "membrane_bioreactor") {
+    if (
+      kind === "bioreactor" ||
+      kind === "membrane_bioreactor" ||
+      kind === "storage_tank" ||
+      kind === "clarifier"
+    ) {
       if (u.volume_l !== undefined) {
         const v = typeof u.volume_l === "number" ? u.volume_l : NaN;
         if (!Number.isFinite(v) || v < 0.1 || v > 1_000_000) return fail("build_bad_volume", "volume_l must be between 0.1 and 1,000,000 liters.");
         unit.volume_l = Math.round(v * 1000) / 1000;
       }
     }
-    if (kind === "bioreactor" && (u.shape === "capsule" || u.shape === "slender")) unit.shape = u.shape;
+    if ((kind === "bioreactor" || kind === "storage_tank") && (u.shape === "capsule" || u.shape === "slender")) unit.shape = u.shape;
+    if ((kind === "storage_tank" || kind === "clarifier")) {
+      if (u.inlet_dir === "left" || u.inlet_dir === "straight" || u.inlet_dir === "right") unit.inlet_dir = u.inlet_dir;
+      if (u.outlet_dir === "left" || u.outlet_dir === "straight" || u.outlet_dir === "right") unit.outlet_dir = u.outlet_dir;
+    }
+    if (kind === "clarifier" && ARCHITECTURES.includes(text(u.architecture))) unit.architecture = text(u.architecture);
     if (kind === "bioreactor") {
       if (Array.isArray(u.measure)) {
         const m = [...new Set(u.measure.map(String))];

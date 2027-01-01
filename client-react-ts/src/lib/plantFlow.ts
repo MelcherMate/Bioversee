@@ -10,6 +10,7 @@ import {
   VESSEL_FILL_DRAIN_RATE,
   VESSEL_MAX_FILL_UNITS,
 } from "../components/pressure-vessel/constants";
+import { isProcessVesselDevice } from "./processVesselConfig";
 import {
   FITTING_CANVAS_SCALE,
   fittingHandleOd,
@@ -461,7 +462,8 @@ function capacityFromPort(
   const device = byId.get(port.deviceId);
   if (!device) return emptyBranch();
 
-  if (device.type === "bioreactor" && port.handleId === "inlet") {
+  const isVessel = device.type === "bioreactor" || isProcessVesselDevice(device);
+  if (isVessel && port.handleId === "inlet") {
     const cap = odVolumetricRate(FILL_PIPE_OD);
     return {
       capacity: cap,
@@ -486,7 +488,7 @@ function capacityFromPort(
 
   if (openLinks.length === 0) {
     // Open fitting/reactor-outlet port → atmosphere.
-    if (device.type === "bioreactor" && port.handleId === "outlet") {
+    if (isVessel && port.handleId === "outlet") {
       const cap = odVolumetricRate(OUTFLOW_PIPE_OD);
       return {
         capacity: cap,
@@ -556,7 +558,7 @@ function capacityFromPort(
 
     if (!nextDevice) {
       branch = emptyBranch();
-    } else if (nextDevice.type === "bioreactor") {
+    } else if (nextDevice.type === "bioreactor" || isProcessVesselDevice(nextDevice)) {
       if (next.handleId === "outlet") {
         // Connected onto another reactor's outlet — no forward sink.
         branch = emptyBranch();
@@ -799,7 +801,7 @@ export function resolveDrainFlow(
   const source = byId.get(sourceDeviceId);
   const isSourceUnit = isWaterSourceDevice(source);
 
-  if (!source || (source.type !== "bioreactor" && !isSourceUnit)) {
+  if (!source || (source.type !== "bioreactor" && !isProcessVesselDevice(source) && !isSourceUnit)) {
     return {
       sourceDeviceId,
       totalRate: 0,
@@ -1523,7 +1525,7 @@ export function planUpstreamFill(
 
   const waterSources = graph.devices.filter((d) => isWaterSourceDevice(d));
   const peerReactors = graph.devices.filter(
-    (d) => d.type === "bioreactor" && d.id !== targetReactorId
+    (d) => (d.type === "bioreactor" || isProcessVesselDevice(d)) && d.id !== targetReactorId
   );
   const candidates: Array<{
     id: string;

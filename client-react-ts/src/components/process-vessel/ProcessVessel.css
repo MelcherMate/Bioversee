@@ -1,0 +1,93 @@
+.pv-card {
+  position: relative;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.pv-shell {
+  position: absolute;
+  box-sizing: border-box;
+  border-style: solid;
+  border-color: #9ba2ae;
+  background: linear-gradient(
+    90deg,
+    #cfd5df 0%,
+    #eef1f6 30%,
+    #e2e7ef 62%,
+    #bdc4d0 100%
+  );
+  box-shadow:
+    inset 0 2px 6px rgba(255, 255, 255, 0.65),
+    inset 0 -6px 16px rgba(15, 23, 42, 0.14),
+    0 12px 28px rgba(15, 23, 42, 0.14);
+}
+
+.pv-inner {
+  position: absolute;
+  overflow: hidden;
+  background: linear-gradient(
+    180deg,
+    #dfe5ee 0%,
+    #edf1f7 45%,
+    #d5dce7 100%
+  );
+  box-shadow: inset 0 6px 18px rgba(15, 23, 42, 0.18);
+}
+
+.pv-inner .vessel-water-mask {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+
+@keyframes pv-cip-pulse {
+  0%,
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0.88;
+  }
+  50% {
+    stroke-dashoffset: -16;
+    opacity: 0.62;
+  }
+}
+
+.pv-cip-jet {
+  stroke-dasharray: 7 5;
+  animation: pv-cip-pulse 0.65s linear infinite;
+}
+
+@keyframes pv-floc-fall {
+  0% {
+    transform: translateY(-6px);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.78;
+  }
+  85% {
+    opacity: 0.72;
+  }
+  100% {
+    transform: translateY(155px);
+    opacity: 0;
+  }
+}
+
+.pv-floc {
+  animation: pv-floc-fall 4.6s linear infinite;
+}
+
+@keyframes pv-weir-shimmer {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+.pv-weir-drop {
+  animation: pv-weir-shimmer 1.1s ease-in-out infinite;
+}

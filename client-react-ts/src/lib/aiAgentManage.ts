@@ -33,6 +33,11 @@ import {
 } from "./pipeFittings";
 import { deletePlantConnection, listPlantConnections } from "./plantGraph";
 import { parsePlantTag, tagFromString, toPlantTagPatch } from "./plantTags";
+import {
+  isProcessVesselDevice,
+  parseProcessVesselConfig,
+  toProcessVesselConfigPatch,
+} from "./processVesselConfig";
 import type { PortSensorKind } from "./reactorPorts";
 
 export type DeletePlan = {
@@ -245,6 +250,36 @@ export async function runUpdateDeviceSettings(
           notes.push(s.architecture);
         }
         patch = { ...patch, ...toMembraneReactorConfigPatch(cfg) };
+      } else if (isProcessVesselDevice(device)) {
+        const pv = parseProcessVesselConfig(device.config);
+        if (s.volume_l !== undefined) {
+          pv.volume_m3 = m3FromLiters(s.volume_l);
+          notes.push(`${s.volume_l} L`);
+        }
+        if (s.shape && pv.kind === "storage_tank") {
+          pv.storage_variant = s.shape === "slender" ? "harvest_silo" : "buffer_capsule";
+          notes.push(pv.storage_variant);
+        }
+        if (s.architecture && pv.kind === "clarifier") {
+          pv.clarifier_variant =
+            s.architecture === "lamella_clarifier" ? "lamella_clarifier" : "circular_clarifier";
+          notes.push(pv.clarifier_variant);
+        }
+        if (s.inlet_dir) {
+          pv.piping.inlet = s.inlet_dir;
+          notes.push(`in:${s.inlet_dir}`);
+        }
+        if (s.outlet_dir) {
+          pv.piping.outlet =
+            pv.kind === "clarifier" && s.outlet_dir === "straight" ? "right" : s.outlet_dir;
+          pv.piping.sludge = s.outlet_dir;
+          notes.push(`out:${s.outlet_dir}`);
+        }
+        if (typeof s.stirrer === "boolean" && pv.kind === "storage_tank") {
+          pv.storage_equipment.agitator = s.stirrer;
+          notes.push(`agitator:${s.stirrer ? "on" : "off"}`);
+        }
+        patch = { ...patch, ...toProcessVesselConfigPatch(pv) };
       } else {
         const cfg = parsePipeFittingConfig(device.config);
         if (cfg) {

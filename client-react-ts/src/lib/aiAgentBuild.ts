@@ -43,6 +43,11 @@ import {
   toPlantTagPatch,
   type PlantDeviceTag,
 } from "./plantTags";
+import {
+  defaultProcessVesselConfig,
+  isProcessVesselKind,
+  toProcessVesselConfigPatch,
+} from "./processVesselConfig";
 import type { PortSensorKind } from "./reactorPorts";
 
 export type BuildUnit = {
@@ -256,6 +261,7 @@ export async function runPlantBuild(
   for (const unit of plan.units) {
     const at = solved.placements.get(unit.ref) ?? { x: 80, y: 60, w: 144, h: 144, rotation: 0 as PipeFittingRotation, flip: false };
     const reactor = unit.kind === "bioreactor" || unit.kind === "membrane_bioreactor";
+    const processVessel = isProcessVesselKind(unit.kind);
     const type: DeviceType = reactor ? (unit.kind as DeviceType) : "pipe_fitting";
     const fallbackLabel = unit.tag ?? unit.ref;
     emit(
@@ -266,7 +272,27 @@ export async function runPlantBuild(
     try {
       let patch: Record<string, unknown>;
       let orientDetail: string | undefined;
-      if (unit.kind === "bioreactor") {
+      if (processVessel) {
+        const pv = defaultProcessVesselConfig(
+          unit.kind as "storage_tank" | "clarifier",
+          unit.shape === "slender"
+            ? "harvest_silo"
+            : unit.architecture === "lamella_clarifier"
+              ? "lamella_clarifier"
+              : undefined
+        );
+        if (unit.volume_l) pv.volume_m3 = m3FromLiters(unit.volume_l);
+        if (at.inletDir) pv.piping.inlet = at.inletDir;
+        if (at.outletDir) {
+          pv.piping.outlet =
+            pv.kind === "clarifier" && at.outletDir === "straight"
+              ? "right"
+              : at.outletDir;
+          pv.piping.sludge = at.outletDir;
+        }
+        patch = toProcessVesselConfigPatch(pv);
+        orientDetail = unit.volume_l ? `${unit.volume_l} L` : undefined;
+      } else if (unit.kind === "bioreactor") {
         const config = defaultBioreactorConfig();
         if (unit.shape) config.vessel_shape = unit.shape;
         if (unit.volume_l) config.volume_m3 = m3FromLiters(unit.volume_l);
@@ -313,7 +339,7 @@ export async function runPlantBuild(
       }
       if (unit.service) tag = { ...tag, service: unit.service };
       usedTags.push(tag);
-      const name = reactor ? tag.full : t(fittingDisplayNameKey(fittingConfig(unit, at.rotation, at.flip)));
+      const name = reactor || processVessel ? tag.full : t(fittingDisplayNameKey(fittingConfig(unit, at.rotation, at.flip)));
       const id = await createMyDevice({ type, name, plantId });
       const config = { ...patch, ...toPlantTagPatch(tag) };
       await updateMyDeviceConfig(id, config);

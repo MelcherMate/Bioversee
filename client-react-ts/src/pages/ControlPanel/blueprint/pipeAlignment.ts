@@ -4,6 +4,11 @@ import {
   type PipePortSide,
 } from "../../../components/Canvas/bioreactorLayout";
 import { layoutMembraneReactor } from "../../../components/membrane-bioreactor/membraneReactorLayout";
+import { layoutProcessVessel } from "../../../components/process-vessel/processVesselLayout";
+import {
+  isProcessVesselDevice,
+  parseProcessVesselConfig,
+} from "../../../lib/processVesselConfig";
 import {
   defaultBioreactorGeometry,
   parseBioreactorConfig,
@@ -71,6 +76,31 @@ export function getDevicePortGeometry(
   device: AccessibleDevice
 ): NodePortGeometry {
   const ports = new Map<string, LocalPortGeometry>();
+
+  if (isProcessVesselDevice(device)) {
+    const cfg = parseProcessVesselConfig(device.config);
+    const layout = layoutProcessVessel(cfg);
+    const width = layout.cardWidth * REACTOR_SCALE;
+    const height = layout.cardHeight * REACTOR_SCALE;
+    ports.set("inlet", {
+      x: layout.ports.inlet.x * REACTOR_SCALE,
+      y: layout.ports.inlet.y * REACTOR_SCALE,
+      side: layout.ports.inlet.side,
+    });
+    ports.set("outlet", {
+      x: layout.ports.outlet.x * REACTOR_SCALE,
+      y: layout.ports.outlet.y * REACTOR_SCALE,
+      side: layout.ports.outlet.side,
+    });
+    if (layout.ports.sludge) {
+      ports.set("sludge", {
+        x: layout.ports.sludge.x * REACTOR_SCALE,
+        y: layout.ports.sludge.y * REACTOR_SCALE,
+        side: layout.ports.sludge.side,
+      });
+    }
+    return { width, height, ports };
+  }
 
   if (isInlineFittingDevice(device)) {
     const cfg = parsePipeFittingConfig(device.config, device);

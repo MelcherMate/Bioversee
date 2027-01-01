@@ -10,6 +10,11 @@
  */
 import { layoutFromGeometry } from "../components/Canvas/bioreactorLayout";
 import { EQUIPMENT_DRAW_SIZE } from "../components/process-equipment/geometry";
+import { layoutProcessVessel } from "../components/process-vessel/processVesselLayout";
+import {
+  defaultProcessVesselConfig,
+  isProcessVesselKind,
+} from "./processVesselConfig";
 import {
   defaultBioreactorConfig,
   defaultBioreactorGeometry,
@@ -95,7 +100,10 @@ export type SolvedLayout = {
 };
 
 const isReactor = (kind: string) =>
-  kind === "bioreactor" || kind === "membrane_bioreactor";
+  kind === "bioreactor" ||
+  kind === "membrane_bioreactor" ||
+  kind === "storage_tank" ||
+  kind === "clarifier";
 
 /** Builds lid port slots honoring requested dosing side (default right). */
 export function buildReactorPorts(
@@ -133,12 +141,50 @@ export function buildReactorPorts(
   return { count, slots };
 }
 
-/** Exact node-local handle coords (in canvas px) for a bioreactor config. */
+/** Exact node-local handle coords (in canvas px) for a bioreactor or process vessel config. */
 function reactorGeometryMetrics(
   unit: LayoutUnit,
   inletDir: PipeDirection,
   outletDir: PipeDirection
 ) {
+  if (isProcessVesselKind(unit.kind)) {
+    const pv = defaultProcessVesselConfig(
+      unit.kind,
+      unit.shape === "slender"
+        ? "harvest_silo"
+        : unit.architecture === "lamella_clarifier"
+          ? "lamella_clarifier"
+          : undefined
+    );
+    pv.piping.inlet = inletDir;
+    pv.piping.outlet =
+      unit.kind === "clarifier" && outletDir === "straight" ? "right" : outletDir;
+    pv.piping.sludge = outletDir;
+    const l = layoutProcessVessel(pv);
+    const pt = (p: { x: number; y: number }) => ({
+      x: p.x * SCALE,
+      y: p.y * SCALE,
+    });
+    const inPt = pt(l.ports.inlet);
+    const outPt = pt(l.ports.outlet);
+    const sludgePt = l.ports.sludge ? pt(l.ports.sludge) : outPt;
+    return {
+      w: l.cardWidth * SCALE,
+      h: l.cardHeight * SCALE,
+      centerX: (l.cardWidth / 2) * SCALE,
+      vesselLeft: l.chamber.left * SCALE,
+      vesselRight: (l.chamber.left + l.chamber.width) * SCALE,
+      ports: {
+        inlet: inPt,
+        outlet: outPt,
+        sludge: sludgePt,
+        jacket_in: inPt,
+        jacket_out: outPt,
+        air: inPt,
+        dose: inPt,
+      },
+    };
+  }
   const cfg = defaultBioreactorConfig();
   if (unit.shape) cfg.vessel_shape = unit.shape;
   cfg.piping.inlet = inletDir;

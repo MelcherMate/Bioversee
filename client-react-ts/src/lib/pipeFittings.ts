@@ -238,25 +238,11 @@ export const PROCESS_EQUIPMENT_TILES: PipeFittingCatalogItem[] = [
     nameKey: "piping.nameMembraneCell",
   },
   {
-    kind: "storage_tank",
-    usesBore: true,
-    labelKey: "piping.storageTank",
-    hintKey: "piping.storageTankHint",
-    nameKey: "piping.nameStorageTank",
-  },
-  {
     kind: "uv_reactor",
     usesBore: true,
     labelKey: "piping.uvReactor",
     hintKey: "piping.uvReactorHint",
     nameKey: "piping.nameUvReactor",
-  },
-  {
-    kind: "clarifier",
-    usesBore: true,
-    labelKey: "piping.clarifier",
-    hintKey: "piping.clarifierHint",
-    nameKey: "piping.nameClarifier",
   },
 ];
 

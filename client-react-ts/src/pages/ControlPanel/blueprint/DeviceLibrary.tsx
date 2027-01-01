@@ -34,7 +34,17 @@ import {
   type PortSensorKind,
   type PortSensorMeta,
 } from "../../../lib/reactorPorts";
+import {
+  CLARIFIER_VARIANTS,
+  CLARIFIER_VARIANT_META,
+  STORAGE_TANK_VARIANTS,
+  STORAGE_VARIANT_META,
+  type ClarifierVariant,
+  type ProcessVesselKind,
+  type StorageTankVariant,
+} from "../../../lib/processVesselConfig";
 import MembraneLibraryPreview from "../../../components/membrane-bioreactor/MembraneLibraryPreview";
+import ProcessVesselLibraryPreview from "../../../components/process-vessel/ProcessVesselLibraryPreview";
 import PipeFittingSkeleton from "../../../components/PipeFittingSkeleton";
 import { PipeSensorLibraryPreview } from "../../../components/PipeSensorGlyph";
 import BioreactorLibraryPreview from "../../../components/VesselShapeSkeleton/BioreactorLibraryPreview";
@@ -46,6 +56,11 @@ export const DEVICE_LIBRARY_MIME = "application/x-bioversee-device";
 export type DeviceLibraryPayload =
   | { type: "bioreactor"; vesselShape: VesselShapeId }
   | { type: "membrane_bioreactor"; architecture: MembraneArchitecture }
+  | {
+      type: "process_vessel";
+      kind: ProcessVesselKind;
+      variant: StorageTankVariant | ClarifierVariant;
+    }
   | { type: "pipe_fitting"; kind: PipeFittingTileKind; bore: PipeBore }
   | { type: "pipe_sensor"; sensorKind: PortSensorKind };
 
@@ -682,6 +697,111 @@ function DeviceLibrary({
                           <span className="bp-library__tile-figure">
                             <MembraneLibraryPreview
                               architecture={archId}
+                              height={68}
+                            />
+                          </span>
+                          <span className="bp-library__tile-name">
+                            {t(preset.labelKey)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                    <p className="bp-library__group-label" role="presentation">
+                      {t("piping.storageTank")}
+                    </p>
+                    {STORAGE_TANK_VARIANTS.map((variant, index) => {
+                      const preset = STORAGE_VARIANT_META[variant];
+                      const payload: DeviceLibraryPayload = {
+                        type: "process_vessel",
+                        kind: "storage_tank",
+                        variant,
+                      };
+                      return (
+                        <button
+                          key={`st-${variant}`}
+                          type="button"
+                          role="listitem"
+                          className="bp-library__tile"
+                          style={
+                            {
+                              "--bp-tile-i":
+                                VESSEL_SHAPE_OPTIONS.length +
+                                MEMBRANE_ARCHITECTURE_OPTIONS.length +
+                                index,
+                            } as CSSProperties
+                          }
+                          draggable={interactive}
+                          tabIndex={interactive ? 0 : -1}
+                          onDragStart={(event) => {
+                            setActiveLibraryDragPayload(payload);
+                            event.dataTransfer.effectAllowed = "copy";
+                            event.dataTransfer.setData(
+                              DEVICE_LIBRARY_MIME,
+                              JSON.stringify(payload)
+                            );
+                          }}
+                          onDragEnd={onTileDragEnd}
+                          onClick={() => onPlacePayload?.(payload)}
+                          aria-label={`${t("piping.storageTank")} · ${t(preset.labelKey)}`}
+                          title={t(preset.hintKey)}
+                        >
+                          <span className="bp-library__tile-figure">
+                            <ProcessVesselLibraryPreview
+                              kind="storage_tank"
+                              variant={variant}
+                              height={68}
+                            />
+                          </span>
+                          <span className="bp-library__tile-name">
+                            {t(preset.labelKey)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                    <p className="bp-library__group-label" role="presentation">
+                      {t("piping.clarifier")}
+                    </p>
+                    {CLARIFIER_VARIANTS.map((variant, index) => {
+                      const preset = CLARIFIER_VARIANT_META[variant];
+                      const payload: DeviceLibraryPayload = {
+                        type: "process_vessel",
+                        kind: "clarifier",
+                        variant,
+                      };
+                      return (
+                        <button
+                          key={`cl-${variant}`}
+                          type="button"
+                          role="listitem"
+                          className="bp-library__tile"
+                          style={
+                            {
+                              "--bp-tile-i":
+                                VESSEL_SHAPE_OPTIONS.length +
+                                MEMBRANE_ARCHITECTURE_OPTIONS.length +
+                                STORAGE_TANK_VARIANTS.length +
+                                index,
+                            } as CSSProperties
+                          }
+                          draggable={interactive}
+                          tabIndex={interactive ? 0 : -1}
+                          onDragStart={(event) => {
+                            setActiveLibraryDragPayload(payload);
+                            event.dataTransfer.effectAllowed = "copy";
+                            event.dataTransfer.setData(
+                              DEVICE_LIBRARY_MIME,
+                              JSON.stringify(payload)
+                            );
+                          }}
+                          onDragEnd={onTileDragEnd}
+                          onClick={() => onPlacePayload?.(payload)}
+                          aria-label={`${t("piping.clarifier")} · ${t(preset.labelKey)}`}
+                          title={t(preset.hintKey)}
+                        >
+                          <span className="bp-library__tile-figure">
+                            <ProcessVesselLibraryPreview
+                              kind="clarifier"
+                              variant={variant}
                               height={68}
                             />
                           </span>

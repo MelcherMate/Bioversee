@@ -166,7 +166,19 @@ import {
   getActiveLibraryDragPayload,
   type PipeSensorSnapTarget,
 } from "./pipeSensorDropMath";
+import {
+  defaultProcessVesselConfig,
+  hasProcessVesselCharts,
+  isClarifierVariant,
+  isProcessVesselDevice,
+  isProcessVesselKind,
+  isStorageTankVariant,
+  parseProcessVesselConfig,
+  toProcessVesselConfigPatch,
+} from "../../../lib/processVesselConfig";
+import { PV_CARD_HEIGHT, PV_CARD_WIDTH } from "../../../components/process-vessel/processVesselLayout";
 import MembraneReactorNode from "./MembraneReactorNode";
+import ProcessVesselNode from "./ProcessVesselNode";
 import {
   alignAllPipelines,
   alignNodeToUpstream,
@@ -236,6 +248,17 @@ function parseLibraryPayload(raw: string): DeviceLibraryPayload | null {
       return {
         type: "membrane_bioreactor",
         architecture: parsed.architecture,
+      };
+    }
+    if (
+      parsed.type === "process_vessel" &&
+      isProcessVesselKind(parsed.kind) &&
+      (isStorageTankVariant(parsed.variant) || isClarifierVariant(parsed.variant))
+    ) {
+      return {
+        type: "process_vessel",
+        kind: parsed.kind,
+        variant: parsed.variant,
       };
     }
     if (
@@ -367,6 +390,9 @@ function deviceHasCharts(device: AccessibleDevice): boolean {
       parseMembraneReactorConfig(device.config).equipment,
     );
   }
+  if (isProcessVesselDevice(device)) {
+    return hasProcessVesselCharts(parseProcessVesselConfig(device.config));
+  }
   if (isInlineSensorDevice(device)) {
     return true;
   }
@@ -396,6 +422,7 @@ const nodeTypes = {
   device: DeviceFlowNode,
   reactor: ReactorNode,
   membraneReactor: MembraneReactorNode,
+  processVessel: ProcessVesselNode,
   fitting: PipeFittingNode,
 };
 const edgeTypes = { pipe: PipeEdge };
@@ -455,15 +482,17 @@ function toNode(
   device: AccessibleDevice,
   position: { x: number; y: number },
 ): Node<BlueprintNodeData> {
-  const type = isInlineFittingDevice(device)
-    ? "fitting"
-    : device.type === "bioreactor"
-      ? "reactor"
-      : device.type === "membrane_bioreactor"
-        ? "membraneReactor"
-        : "device";
+  const type = isProcessVesselDevice(device)
+    ? "processVessel"
+    : isInlineFittingDevice(device)
+      ? "fitting"
+      : device.type === "bioreactor"
+        ? "reactor"
+        : device.type === "membrane_bioreactor"
+          ? "membraneReactor"
+          : "device";
   const expectedDragHandle =
-    type === "reactor" || type === "membraneReactor"
+    type === "reactor" || type === "membraneReactor" || type === "processVessel"
       ? REACTOR_DRAG_HANDLE
       : isInlineSensorDevice(device)
         ? PIPE_SENSOR_DRAG_HANDLE
@@ -1351,6 +1380,63 @@ function BlueprintInner({
         return;
       }
 
+      if (payload.type === "process_vessel") {
+        if (droppingFitting.current) return;
+        droppingFitting.current = true;
+        const x = flowX - (PV_CARD_WIDTH * REACTOR_SCALE) / 2;
+        const y = flowY - (PV_CARD_HEIGHT * REACTOR_SCALE) / 2;
+        const pvCfg = defaultProcessVesselConfig(payload.kind, payload.variant);
+        const configPatch = toProcessVesselConfigPatch(pvCfg);
+        const name = t(
+          payload.kind === "clarifier"
+            ? "piping.nameClarifier"
+            : "piping.nameStorageTank",
+        );
+        void (async () => {
+          try {
+            const deviceId = await createMyDevice({
+              type: "pipe_fitting",
+              name,
+              plantId,
+            });
+            await updateMyDeviceConfig(deviceId, configPatch);
+            await upsertPlantLayout({ plantId, deviceId, x, y });
+            notifyDevicesChanged();
+            setPendingTagId(deviceId);
+            historyRecordRef.current({
+              label: name,
+              undo: async () => {
+                const curId = resolveDeviceId(deviceId);
+                setSelectedId((c) => (c === curId ? null : c));
+                setSelectedIds((ids) => ids.filter((id) => id !== curId));
+                await deleteMyDevice(curId);
+                notifyDevicesChanged();
+              },
+              redo: async () => {
+                const newId = await createMyDevice({
+                  type: "pipe_fitting",
+                  name,
+                  plantId,
+                });
+                idAliasRef.current.set(deviceId, newId);
+                await updateMyDeviceConfig(newId, configPatch);
+                await upsertPlantLayout({ plantId, deviceId: newId, x, y });
+                notifyDevicesChanged();
+              },
+            });
+          } catch (err) {
+            push(
+              "error",
+              t("piping.placeFailed"),
+              err instanceof Error ? err.message : String(err),
+            );
+          } finally {
+            droppingFitting.current = false;
+          }
+        })();
+        return;
+      }
+
       if (payload.type === "membrane_bioreactor") {
         setPendingDrop({
           kind: "membrane_bioreactor",
@@ -1777,17 +1863,31 @@ function BlueprintInner({
 
         if (
           n.data.device.type === "bioreactor" ||
-          n.data.device.type === "membrane_bioreactor"
+          n.data.device.type === "membrane_bioreactor" ||
+          isProcessVesselDevice(n.data.device)
         ) {
+          const isPv = isProcessVesselDevice(n.data.device);
           const isMembrane = n.data.device.type === "membrane_bioreactor";
-          const bioCfg = isMembrane
-            ? null
-            : parseBioreactorConfig(n.data.device.config);
+          const pvCfg = isPv
+            ? parseProcessVesselConfig(n.data.device.config)
+            : null;
+          const bioCfg =
+            isMembrane || isPv
+              ? null
+              : parseBioreactorConfig(n.data.device.config);
           const pmrCfg = isMembrane
             ? parseMembraneReactorConfig(n.data.device.config)
             : null;
-          const volumeM3 = isMembrane ? pmrCfg!.volume_m3 : bioCfg!.volume_m3;
-          const fluid = isMembrane ? pmrCfg!.fluid : bioCfg!.fluid;
+          const volumeM3 = isPv
+            ? pvCfg!.volume_m3
+            : isMembrane
+              ? pmrCfg!.volume_m3
+              : bioCfg!.volume_m3;
+          const fluid = isPv
+            ? pvCfg!.fluid
+            : isMembrane
+              ? pmrCfg!.fluid
+              : bioCfg!.fluid;
           const capL = Math.max(
             1,
             Math.round(
@@ -2911,7 +3011,8 @@ function BlueprintInner({
     Boolean(
       selectedDevice &&
       (selectedDevice.type === "bioreactor" ||
-        selectedDevice.type === "membrane_bioreactor"),
+        selectedDevice.type === "membrane_bioreactor" ||
+        isProcessVesselDevice(selectedDevice)),
     );
   const chartsOpen =
     !editing && Boolean(selectedDevice && deviceHasCharts(selectedDevice));
