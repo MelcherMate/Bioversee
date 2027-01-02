@@ -364,10 +364,13 @@ export function layoutProcessVessel(
   );
 
   const inletCenterX = isClarifier ? centerX - 58 : centerX - 88;
+  // Clarifier feed discharges well below the water line inside the feedwell.
+  const clarifierFeedTipY =
+    innerTop + Math.max(96, Math.round(clMeta.feedwellHeight * 0.42));
   const fillBuilt = buildLidFillInlet({
     centerX: inletCenterX,
     lidY: chamberTop,
-    tipY: innerTop + (isClarifier ? 56 : 6),
+    tipY: isClarifier ? clarifierFeedTipY : innerTop + 6,
     elbowY: chamberTop - FILL_RISER_ABOVE_LID,
     direction: config.piping.inlet,
     pipeOd: inletOd,
@@ -421,14 +424,15 @@ export function layoutProcessVessel(
         )
       : undefined;
 
-  // Clarifier dedicated elevated coagulant dosing check-valve, overhead header & high flash-mix sparger
+  // Clarifier coagulant dosing valve on the bridge, right of the drive (mirror of the
+  // feed downcomer on the left); its lance drops into the feedwell next to the feed diffuser.
   const clarifierDoseHeader = isClarifier
     ? {
-        valveX: chamberRight - 8,
-        valveY: chamberTop - 54,
-        ferruleX: chamberRight + 9.5,
+        valveX: centerX + 58,
+        valveY: chamberTop - 46,
+        ferruleX: centerX + 58 + 24,
         dropX: centerX + 58,
-        spargerY: innerTop + 46,
+        spargerY: clarifierFeedTipY,
       }
     : undefined;
 
