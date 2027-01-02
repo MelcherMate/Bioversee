@@ -43,7 +43,7 @@ export const CLARIFIER_CARD_WIDTH = 1620;
 export const CLARIFIER_CARD_HEIGHT = 1240;
 
 /** Width of the outboard stationary clarified-water & sensor stilling bay on each side. */
-export const CLARIFIER_SENSOR_BAY_WIDTH = 212;
+export const CLARIFIER_SENSOR_BAY_WIDTH = 240;
 
 export type ProcessVesselLayout = {
   cardWidth: number;
@@ -225,7 +225,7 @@ function buildBridgeOrLidPorts({
   const n = Math.min(8, Math.max(4, count));
   const leftCount = Math.ceil(n / 2);
   const rightCount = n - leftCount;
-  const bayStart = border + 36;
+  const bayStart = border + 50;
   const bayPitch = 44;
 
   const leftXs = Array.from(
@@ -334,7 +334,7 @@ export function layoutProcessVessel(
   const chamberWidth = isClarifier ? clMeta.chamberWidth : 402;
   const chamberHeight = isClarifier ? clMeta.chamberHeight : 504;
   const chamberLeft = Math.round((cardWidth - chamberWidth) / 2);
-  const chamberTop = isClarifier ? 168 : 140;
+  const chamberTop = isClarifier ? 188 : 140;
   const chamberRight = chamberLeft + chamberWidth;
   const chamberBottom = chamberTop + chamberHeight;
   const centerX = chamberLeft + Math.round(chamberWidth / 2);
@@ -363,11 +363,11 @@ export function layoutProcessVessel(
     OUTFLOW_PIPE_OD
   );
 
-  const inletCenterX = isClarifier ? centerX - 54 : centerX - 88;
+  const inletCenterX = isClarifier ? centerX - 58 : centerX - 88;
   const fillBuilt = buildLidFillInlet({
     centerX: inletCenterX,
     lidY: chamberTop,
-    tipY: innerTop + (isClarifier ? 116 : 6),
+    tipY: innerTop + (isClarifier ? 56 : 6),
     elbowY: chamberTop - FILL_RISER_ABOVE_LID,
     direction: config.piping.inlet,
     pipeOd: inletOd,
@@ -421,14 +421,14 @@ export function layoutProcessVessel(
         )
       : undefined;
 
-  // Clarifier dedicated bridge-end coagulant dosing check-valve & central feedwell flash-mixer
+  // Clarifier dedicated elevated coagulant dosing check-valve, overhead header & high flash-mix sparger
   const clarifierDoseHeader = isClarifier
     ? {
-        valveX: chamberRight + 6,
-        valveY: chamberTop - 21,
-        ferruleX: chamberRight + 19.5,
-        dropX: centerX + 54,
-        spargerY: innerTop + 116,
+        valveX: chamberRight - 8,
+        valveY: chamberTop - 54,
+        ferruleX: chamberRight + 9.5,
+        dropX: centerX + 58,
+        spargerY: innerTop + 46,
       }
     : undefined;
 
