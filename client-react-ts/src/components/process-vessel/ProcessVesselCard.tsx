@@ -8,7 +8,7 @@ import {
   type CSSProperties,
 } from "react";
 import type { FluidMotionFactors } from "../../lib/bioreactorGeometry";
-import { SLUDGE_LIQUID_COLOR } from "../../lib/pipeMedia";
+import { DOSE_FLOW_WIDTH, SLUDGE_LIQUID_COLOR } from "../../lib/pipeMedia";
 import {
   CLARIFIER_COAGULANT_OPTIONS,
   type ClarifierFeedwellStyle,
@@ -1636,10 +1636,9 @@ function ClarifierMechanism({
                 x1={coagDropX}
                 y1={innerTop - 4}
                 x2={coagDropX}
-                y2={coagSpargerY}
+                y2={coagSpargerY - 10}
                 stroke={coagColor}
-                strokeWidth={2.4}
-                strokeLinecap="round"
+                strokeWidth={DOSE_FLOW_WIDTH}
               />
             ) : null}
             {/* Injection quill: collar and tapered nozzle at the end of the lance */}
@@ -1660,47 +1659,16 @@ function ClarifierMechanism({
               strokeWidth={1.1}
               strokeLinejoin="round"
             />
-            {coagActive
-              ? (() => {
-                  // Reagent runs out of the quill as one thin stream; where it meets
-                  // the water it spreads into a soft plume that breathes in and out.
-                  const entryY = Math.max(coagSpargerY, Math.min(inBotY - 16, waterSurfaceY));
-                  const fall = entryY - coagSpargerY;
-                  return (
-                    <g pointerEvents="none">
-                      {fall > 2 ? (
-                        <>
-                          <rect
-                            x={coagDropX - 1.2}
-                            y={coagSpargerY}
-                            width={2.4}
-                            height={fall}
-                            rx={1.2}
-                            fill={coagColor}
-                            opacity={0.9}
-                          />
-                          <ellipse
-                            cx={coagDropX}
-                            cy={entryY}
-                            rx={6}
-                            ry={1.8}
-                            fill={coagColor}
-                            opacity={0.55}
-                          />
-                        </>
-                      ) : null}
-                      <ellipse
-                        className="pv-coag-plume"
-                        cx={coagDropX}
-                        cy={entryY + 16}
-                        rx={11}
-                        ry={17}
-                        fill={coagColor}
-                      />
-                    </g>
-                  );
-                })()
-              : null}
+            {coagActive && waterSurfaceY > coagSpargerY + 5 ? (
+              <ReagentDripColumn
+                uid={`cl-quill-${uid}`}
+                x={coagDropX}
+                tipY={coagSpargerY + 1}
+                surfaceY={Math.min(inBotY - 16, waterSurfaceY)}
+                maxFallPx={Math.min(inBotY - 16, waterSurfaceY) - coagSpargerY - 1}
+                color={coagColor}
+              />
+            ) : null}
           </g>
         ) : null}
 
@@ -3197,9 +3165,19 @@ function ProcessVesselCardInner({
                 y1={doseHeader.valveY + 8}
                 x2={doseHeader.dropX}
                 y2={inTop + 2}
-                stroke={coagDoseActive ? coagColor : "#e2e8f0"}
-                strokeWidth={3.4}
+                stroke="#e2e8f0"
+                strokeWidth={3.6}
               />
+              {coagDoseActive ? (
+                <line
+                  x1={doseHeader.dropX}
+                  y1={doseHeader.valveY + 8}
+                  x2={doseHeader.dropX}
+                  y2={inTop + 2}
+                  stroke={coagColor}
+                  strokeWidth={DOSE_FLOW_WIDTH}
+                />
+              ) : null}
               {/* Deck penetration collar */}
               <rect
                 x={doseHeader.dropX - 7.5}
@@ -3226,10 +3204,10 @@ function ProcessVesselCardInner({
                 <line
                   x1={doseHeader.valveX + 9}
                   y1={doseHeader.valveY}
-                  x2={doseHeader.ferruleX - 1}
+                  x2={doseHeader.ferruleX}
                   y2={doseHeader.valveY}
                   stroke={coagColor}
-                  strokeWidth={2.2}
+                  strokeWidth={DOSE_FLOW_WIDTH}
                 />
               ) : null}
               {/* Valve body, reagent ring and handwheel */}
@@ -3249,7 +3227,7 @@ function ProcessVesselCardInner({
                 width={8}
                 height={7}
                 rx={1.5}
-                fill={coagColor}
+                fill={PIPE_METAL.mid}
                 stroke={PIPE_METAL.stroke}
                 strokeWidth={1.1}
               />
