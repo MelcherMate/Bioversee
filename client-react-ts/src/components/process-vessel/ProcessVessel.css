@@ -12,22 +12,14 @@
   background: transparent;
   box-shadow:
     inset 0 0 0 1px #71717a,
-    inset 0 1px 0 rgba(255, 255, 255, 0.34),
-    0 0 0 1px #52525b,
-    0 12px 26px rgba(15, 23, 42, 0.14);
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 0 0 1px #52525b;
 }
 
 .pv-inner {
   position: absolute;
   overflow: hidden;
-  background: linear-gradient(
-    90deg,
-    #bfc5d0 0%,
-    #dce2ec 34%,
-    #e8edf5 55%,
-    #c4cbd6 100%
-  );
-  box-shadow: inset 0 6px 18px rgba(15, 23, 42, 0.18);
+  background: #c8ccd2;
 }
 
 .pv-inner .vessel-water-mask {
@@ -53,11 +45,6 @@
   to {
     stroke-dashoffset: -24;
   }
-}
-
-.pv-cip-jet {
-  stroke-dasharray: 7 5;
-  animation: pv-jet-stream 0.55s linear infinite;
 }
 
 .pv-dose-stream {

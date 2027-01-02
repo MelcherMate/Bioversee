@@ -56,7 +56,6 @@ export type ProcessVesselCardProps = {
   fillUnits?: number;
   inletFill?: InletFillVisualState;
   drainAnim?: DrainVisualState;
-  cipOn?: boolean;
   outletOpen?: boolean;
   rakeRpm?: number;
   rakeOn?: boolean;
@@ -1846,7 +1845,6 @@ function ProcessVesselCardInner({
   ),
   inletFill,
   drainAnim,
-  cipOn = false,
   outletOpen,
   rakeRpm = 4,
   rakeOn = true,
@@ -2038,98 +2036,6 @@ function ProcessVesselCardInner({
                 ) : null}
               </g>
             ) : null}
-
-            {eq.cip_spray ? (
-              <g
-                data-equip-key="cip_spray"
-                transform={`translate(${Math.round(inner.width / 2 + 72)} 0)`}
-              >
-                <rect
-                  x={-4}
-                  y={0}
-                  width={8}
-                  height={24}
-                  fill={PIPE_METAL.core}
-                  stroke={PIPE_METAL.stroke}
-                  strokeWidth={1.4}
-                />
-                <circle
-                  cx={0}
-                  cy={30}
-                  r={11}
-                  fill={PIPE_METAL.light}
-                  stroke={PIPE_METAL.stroke}
-                  strokeWidth={1.6}
-                />
-                {[-5, 0, 5].map((dx) => (
-                  <circle key={dx} cx={dx} cy={31} r={1.4} fill="#334155" />
-                ))}
-                {cipOn
-                  ? [-62, -42, -22, 0, 22, 42, 62].map((deg) => {
-                      const rad = (deg * Math.PI) / 180;
-                      const len = 142;
-                      return (
-                        <line
-                          key={deg}
-                          className="pv-cip-jet"
-                          x1={Math.sin(rad) * 12}
-                          y1={30 + Math.cos(rad) * 12}
-                          x2={Math.sin(rad) * len}
-                          y2={30 + Math.cos(rad) * len}
-                          stroke="#38bdf8"
-                          strokeWidth={2.5}
-                          strokeLinecap="round"
-                        />
-                      );
-                    })
-                  : null}
-              </g>
-            ) : null}
-
-            <g
-              transform={`translate(${Math.round(inner.width * 0.5)} ${Math.round(
-                inner.height * 0.76
-              )})`}
-              opacity={0.82}
-              pointerEvents="none"
-            >
-              <ellipse
-                cx={0}
-                cy={0}
-                rx={46}
-                ry={31}
-                fill="rgba(226, 232, 240, 0.45)"
-                stroke="#64748b"
-                strokeWidth={2.4}
-              />
-              <ellipse
-                cx={0}
-                cy={0}
-                rx={36}
-                ry={22}
-                fill="none"
-                stroke="#475569"
-                strokeWidth={1.4}
-              />
-              <rect
-                x={-26}
-                y={-4}
-                width={52}
-                height={8}
-                rx={3}
-                fill={PIPE_METAL.base}
-                stroke={PIPE_METAL.stroke}
-                strokeWidth={1.3}
-              />
-              <circle
-                cx={0}
-                cy={0}
-                r={6}
-                fill={PIPE_METAL.flange}
-                stroke={PIPE_METAL.stroke}
-                strokeWidth={1.3}
-              />
-            </g>
           </svg>
         </div>
 

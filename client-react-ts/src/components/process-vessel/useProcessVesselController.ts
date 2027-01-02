@@ -68,7 +68,6 @@ import {
 import { layoutProcessVessel } from "./processVesselLayout";
 
 const WATER_LEVEL_KEY = "water_level";
-const CIP_SWITCH_KEY = "cipSpray";
 const OUTLET_OPEN_KEY = "open";
 const RAKE_SWITCH_KEY = "scraperRun";
 const RAKE_RPM_KEY = "scraperRpm";
@@ -118,10 +117,6 @@ export type ProcessVesselController = {
   user: AppUser;
   readOnly: boolean;
   config: ProcessVesselConfig;
-  cip: {
-    on: boolean;
-    setOn: (v: boolean) => void;
-  };
   outlet: {
     open: boolean;
     setOpen: (v: boolean) => void;
@@ -203,7 +198,6 @@ export function useProcessVesselController(
   const levelHydratedRef = useRef(false);
   /** Set by the level logic below; the DB pull hands every stored level to it. */
   const applyStoredLevelRef = useRef<(percent: number) => void>(() => {});
-  const [cipOn, setCipOn] = useState(false);
   const [outletOpen, setOutletOpen] = useState(config.open !== false);
   const [rakeOn, setRakeOn] = useState(true);
   const [rakeRpm, setRakeRpm] = useState(4);
@@ -266,7 +260,6 @@ export function useProcessVesselController(
 
     const pullActuators = () => {
       pullSlider(WATER_LEVEL_KEY, (v) => applyStoredLevelRef.current(v));
-      pullSwitch(CIP_SWITCH_KEY, (v) => setCipOn((prev) => (prev === v ? prev : v)));
       pullSwitch(OUTLET_OPEN_KEY, (v) => setOutletOpen((prev) => (prev === v ? prev : v)));
       pullSwitch(RAKE_SWITCH_KEY, (v) => setRakeOn((prev) => (prev === v ? prev : v)));
       pullSlider(RAKE_RPM_KEY, (v) => setRakeRpm((prev) => (prev === v ? prev : v)));
@@ -322,9 +315,6 @@ export function useProcessVesselController(
       }
       const val = Boolean(change.state);
       switch (change.name) {
-        case CIP_SWITCH_KEY:
-          setCipOn((prev) => (prev === val ? prev : val));
-          break;
         case OUTLET_OPEN_KEY:
           setOutletOpen((prev) => (prev === val ? prev : val));
           break;
@@ -896,7 +886,6 @@ export function useProcessVesselController(
     user,
     readOnly,
     config,
-    cip: { on: cipOn, setOn: setCipOn },
     outlet: { open: outletOpen, setOpen: setOutletOpen },
     rake: {
       on: rakeOn,

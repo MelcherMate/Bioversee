@@ -22,7 +22,6 @@ export default function ProcessVesselControls({
     user,
     readOnly,
     config,
-    cip,
     outlet,
     rake,
     floc,
@@ -34,72 +33,64 @@ export default function ProcessVesselControls({
 
   if (config.kind === "storage_tank") {
     const eq = config.storage_equipment;
+    const hasSwitches = eq.outflow || eq.dosing || eq.thermal_jacket;
     return (
       <div className="controlPanel">
         {showClock ? <ControlClock /> : null}
 
-        <section className="controlPanel__section controlPanel__section--pumps">
-          <div className="br-pumps">
-            <h4 className="br-pumps__title">{t("processVessel.tankOperations")}</h4>
-            <div className="br-pumps__grid">
-              {eq.outflow ? (
-                <Switch
-                  deviceId={device.id}
-                  name="open"
-                  setVal={outlet.setOpen}
-                  val={outlet.open}
-                  label={t("processVessel.outletValve")}
-                  user={user}
-                  disabled={readOnly}
-                />
-              ) : null}
-              {eq.cip_spray ? (
-                <Switch
-                  deviceId={device.id}
-                  name="cipSpray"
-                  setVal={cip.setOn}
-                  val={cip.on}
-                  label={t("processVessel.cipSpray")}
-                  user={user}
-                  disabled={readOnly}
-                />
-              ) : null}
-              {eq.dosing ? (
-                <Switch
-                  deviceId={device.id}
-                  name="coagDose"
-                  setVal={dosing.setOn}
-                  val={dosing.on}
-                  label={t("equipment.dosing")}
-                  user={user}
-                  disabled={readOnly}
-                />
-              ) : null}
-              {eq.thermal_jacket ? (
-                <>
+        {hasSwitches ? (
+          <section className="controlPanel__section controlPanel__section--pumps">
+            <div className="br-pumps">
+              <h4 className="br-pumps__title">{t("processVessel.tankOperations")}</h4>
+              <div className="br-pumps__grid">
+                {eq.outflow ? (
                   <Switch
                     deviceId={device.id}
-                    name="warmWaterPump"
-                    setVal={jacket.setWarm}
-                    val={jacket.warm}
-                    label={t("process.warmWater")}
+                    name="open"
+                    setVal={outlet.setOpen}
+                    val={outlet.open}
+                    label={t("processVessel.outletValve")}
                     user={user}
                     disabled={readOnly}
                   />
+                ) : null}
+                {eq.dosing ? (
                   <Switch
                     deviceId={device.id}
-                    name="coldWaterPump"
-                    setVal={jacket.setCold}
-                    val={jacket.cold}
-                    label={t("process.coldWater")}
+                    name="coagDose"
+                    setVal={dosing.setOn}
+                    val={dosing.on}
+                    label={t("equipment.dosing")}
                     user={user}
                     disabled={readOnly}
                   />
-                </>
-              ) : null}
+                ) : null}
+                {eq.thermal_jacket ? (
+                  <>
+                    <Switch
+                      deviceId={device.id}
+                      name="warmWaterPump"
+                      setVal={jacket.setWarm}
+                      val={jacket.warm}
+                      label={t("process.warmWater")}
+                      user={user}
+                      disabled={readOnly}
+                    />
+                    <Switch
+                      deviceId={device.id}
+                      name="coldWaterPump"
+                      setVal={jacket.setCold}
+                      val={jacket.cold}
+                      label={t("process.coldWater")}
+                      user={user}
+                      disabled={readOnly}
+                    />
+                  </>
+                ) : null}
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
+        ) : null}
 
         <section
           className="controlPanel__section controlPanel__section--level"

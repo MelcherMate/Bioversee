@@ -105,10 +105,10 @@ export type ProcessVesselLayout = {
 
 const STORAGE_SENSOR_OFFSETS: Record<number, readonly number[]> = {
   0: [],
-  1: [0],
-  2: [-24, 24],
-  3: [-44, 0, 44],
-  4: [-57, -19, 19, 57],
+  1: [-52],
+  2: [-52, 52],
+  3: [-92, -52, 52],
+  4: [-92, -52, 52, 92],
 };
 
 function makeLidMount(
@@ -363,14 +363,14 @@ export function layoutProcessVessel(
     OUTFLOW_PIPE_OD
   );
 
-  const inletCenterX = isClarifier ? centerX - 58 : centerX - 88;
+  const inletCenterX = isClarifier ? centerX - 58 : centerX;
   // Clarifier feed (and the coagulant lance beside it) discharge just under the
   // water line of a full clarifier, high in the feedwell.
   const clarifierFeedTipY = innerTop + 70;
   const fillBuilt = buildLidFillInlet({
     centerX: inletCenterX,
     lidY: chamberTop,
-    tipY: isClarifier ? clarifierFeedTipY : innerTop + 6,
+    tipY: isClarifier ? clarifierFeedTipY : innerTop,
     elbowY: chamberTop - FILL_RISER_ABOVE_LID,
     direction: config.piping.inlet,
     pipeOd: inletOd,
@@ -411,7 +411,7 @@ export function layoutProcessVessel(
   const storageDosePort: ProcessVesselPort | undefined =
     !isClarifier && config.storage_equipment.dosing
       ? makeLidMount(
-          centerX + 96,
+          centerX + 124,
           -1,
           "dose",
           storageOuterBox,

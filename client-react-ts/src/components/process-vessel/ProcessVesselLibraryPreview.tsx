@@ -47,7 +47,6 @@ export default function ProcessVesselLibraryPreview({
       <ProcessVesselCard
         config={config}
         fillUnits={Math.round(VESSEL_MAX_FILL_UNITS * (kind === "clarifier" ? 0.86 : 0.72))}
-        cipOn={false}
         rakeOn={false}
         rakeRpm={0}
         flocRpm={0}

@@ -39,7 +39,6 @@ export type ClarifierWeirStyle =
   | "submerged_baffle";
 
 export type StorageTankEquipment = {
-  cip_spray: boolean;
   sight_glass: boolean;
   thermal_jacket: boolean;
   dosing: boolean;
@@ -234,11 +233,6 @@ export const CLARIFIER_VARIANT_META: Record<
 export const STORAGE_EQUIPMENT_OPTIONS: EquipmentChecklistOption<
   keyof StorageTankEquipment
 >[] = [
-  {
-    key: "cip_spray",
-    labelKey: "processVessel.eqCipSpray",
-    hintKey: "processVessel.eqCipSprayHint",
-  },
   {
     key: "sight_glass",
     labelKey: "processVessel.eqSightGlass",
@@ -579,7 +573,6 @@ export function defaultProcessVesselConfig(
     fluid: defaultFluid(),
     ports: defaultProcessVesselPorts(kind),
     storage_equipment: {
-      cip_spray: true,
       sight_glass: true,
       thermal_jacket: false,
       dosing: false,
@@ -692,7 +685,6 @@ export function parseProcessVesselConfig(
     : migratedPorts(kind, sEq ?? undefined, cEq ?? undefined, base.ports);
 
   const storage_equipment: StorageTankEquipment = {
-    cip_spray: bool(sEq?.cip_spray, base.storage_equipment.cip_spray),
     sight_glass: bool(sEq?.sight_glass, base.storage_equipment.sight_glass),
     thermal_jacket: bool(
       sEq?.thermal_jacket,

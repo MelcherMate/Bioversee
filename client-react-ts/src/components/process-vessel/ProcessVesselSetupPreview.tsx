@@ -141,7 +141,6 @@ export default function ProcessVesselSetupPreview({
       ? Math.round(VESSEL_MAX_FILL_UNITS * 0.68)
       : 0;
 
-  const demoCipOn = spotlightActive && safeHighlight === "cip_spray";
   const demoJacketMode =
     spotlightActive && safeHighlight === "thermal_jacket" ? "warm" : "idle";
   const demoCoagDoseOn =
@@ -321,7 +320,6 @@ export default function ProcessVesselSetupPreview({
             config={effectiveConfig}
             fillUnits={previewFillUnits}
             drainAnim={demoDrainAnim}
-            cipOn={demoCipOn}
             rakeOn={demoRakeOn}
             rakeRpm={demoRakeRpm}
             flocRpm={demoFlocRpm}
