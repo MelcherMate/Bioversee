@@ -100,7 +100,7 @@
 
 .pv-weir-cascade {
   stroke-dasharray: 4.5 2.5;
-  animation: pv-weir-flow 0.42s linear infinite;
+  animation: pv-weir-flow 0.9s linear infinite;
 }
 
 /* Active liquid flow dashes inside effluent / underflow / thermal runs */
@@ -152,7 +152,7 @@
 }
 
 .pv-sludge-creep {
-  animation: pv-sludge-slide 4.4s linear infinite;
+  animation: pv-sludge-slide 11s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1629,8 +1629,8 @@ function ClarifierMechanism({
                     fill={coagColor}
                     style={
                       {
-                        animationDelay: `${(di * 0.35).toFixed(2)}s`,
-                        "--floc-dur": "1.6s",
+                        animationDelay: `${(di * 0.9).toFixed(2)}s`,
+                        "--floc-dur": "4s",
                         "--floc-dx": `${dx * 1.4}px`,
                         "--floc-dy": "68px",
                       } as CSSProperties
@@ -2306,10 +2306,10 @@ function ProcessVesselCardInner({
     ceq.coagulant_dosing && (doseMode !== "idle" || coagDoseOn);
   const flocDurSec =
     config.coagulant_mode === "polyelectrolyte"
-      ? "2.8s"
+      ? "7s"
       : config.coagulant_mode === "ferric_alum"
-        ? "3.6s"
-        : "4.9s";
+        ? "9s"
+        : "12s";
   const flocColor =
     config.coagulant_mode === "none" ? "#e7e5e4" : coagColor;
   const flocScale =
@@ -3003,8 +3003,8 @@ function ProcessVesselCardInner({
             skimmer={ceq.surface_skimmer}
             scraper={ceq.scraper_drive}
             flocMixer={ceq.floc_mixer}
-            rakeSpeed={rakeOn && rakeRpm > 0 ? (Math.max(0.8, rakeRpm) / 5) * 1.15 : 0}
-            flocSpeed={ceq.floc_mixer && flocRpm > 0 ? (Math.max(4, flocRpm) * TAU) / 75 : 0}
+            rakeSpeed={rakeOn && rakeRpm > 0 ? (rakeRpm * TAU) / 60 * 0.4 : 0}
+            flocSpeed={ceq.floc_mixer && flocRpm > 0 ? (flocRpm * TAU) / 60 * 0.2 : 0}
           />
 
 

@@ -364,9 +364,9 @@ export function layoutProcessVessel(
   );
 
   const inletCenterX = isClarifier ? centerX - 58 : centerX - 88;
-  // Clarifier feed discharges well below the water line inside the feedwell.
-  const clarifierFeedTipY =
-    innerTop + Math.max(96, Math.round(clMeta.feedwellHeight * 0.42));
+  // Clarifier feed (and the coagulant lance beside it) discharge just under the
+  // water line of a full clarifier, high in the feedwell.
+  const clarifierFeedTipY = innerTop + 70;
   const fillBuilt = buildLidFillInlet({
     centerX: inletCenterX,
     lidY: chamberTop,
