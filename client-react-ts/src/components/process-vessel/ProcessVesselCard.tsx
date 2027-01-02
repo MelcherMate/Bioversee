@@ -4,6 +4,7 @@ import {
   useId,
   useMemo,
   useRef,
+  useState,
   type CSSProperties,
 } from "react";
 import type { FluidMotionFactors } from "../../lib/bioreactorGeometry";
@@ -26,9 +27,13 @@ import {
   LID_PORT_SLEEVE_W,
   waterWidthForOd,
   type PipePort,
+  type VesselPipeRun,
 } from "../Canvas/bioreactorLayout";
 import { APPLE_DEPTH_COLORS } from "../pressure-vessel/apple-depth-style";
-import { VESSEL_MAX_FILL_UNITS } from "../pressure-vessel/constants";
+import {
+  DRAIN_PIPE_WATER_SPEED,
+  VESSEL_MAX_FILL_UNITS,
+} from "../pressure-vessel/constants";
 import { PIPE_FILL, PIPE_METAL } from "../pressure-vessel/pipe-style";
 import type { DrainVisualState } from "../pressure-vessel/useDrainAnimation";
 import type { InletFillVisualState } from "../pressure-vessel/useInletFillAnimation";
@@ -555,6 +560,56 @@ function ReagentDripColumn({
         </g>
       </g>
     </g>
+  );
+}
+
+/**
+ * Clarified-water outlet pipe. When the weir starts to overflow the water front runs
+ * along the pipe at a reactor drain's pace and then stays full; when it stops the
+ * tail follows the front out. The frame loop only runs while the water moves.
+ */
+function EffluentPipe({ run, flowing }: { run: VesselPipeRun; flowing: boolean }) {
+  const length = run.pipePathLength;
+  const [slug, setSlug] = useState({ tail: 0, head: flowing ? length : 0 });
+  const slugRef = useRef(slug);
+  useEffect(() => {
+    let raf = 0;
+    let last = performance.now();
+    const step = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      const cur = slugRef.current;
+      let { tail, head } = cur;
+      if (flowing) {
+        tail = 0;
+        head = Math.min(length, head + DRAIN_PIPE_WATER_SPEED * dt);
+      } else if (head > 0) {
+        tail = Math.min(head, tail + DRAIN_PIPE_WATER_SPEED * dt);
+        if (tail >= head - 0.5) {
+          tail = 0;
+          head = 0;
+        }
+      }
+      if (tail !== cur.tail || head !== cur.head) {
+        slugRef.current = { tail, head };
+        setSlug(slugRef.current);
+      }
+      const settled = flowing ? head >= length : head === 0;
+      if (!settled) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [flowing, length]);
+  return (
+    <VesselWaterPipe
+      run={run}
+      className="br-outflow"
+      equipKey="effluent_launder"
+      waterColor={APPLE_DEPTH_COLORS.cyan}
+      waterWidth={waterWidthForOd(run.pipeOd)}
+      waterTail={slug.tail}
+      waterHead={slug.head}
+    />
   );
 }
 
@@ -1587,56 +1642,64 @@ function ClarifierMechanism({
                 strokeLinecap="round"
               />
             ) : null}
-            {/* Horizontal stainless multi-nozzle coagulant sparger bar beside influent tee */}
+            {/* Injection quill: collar and tapered nozzle at the end of the lance */}
             <rect
-              x={coagDropX - 24}
-              y={coagSpargerY - 4.5}
-              width={48}
-              height={9}
-              rx={3}
-              fill={PIPE_METAL.core}
+              x={coagDropX - 6}
+              y={coagSpargerY - 14}
+              width={12}
+              height={4}
+              rx={1.2}
+              fill={PIPE_METAL.flange}
               stroke={PIPE_METAL.stroke}
-              strokeWidth={1.4}
+              strokeWidth={1.1}
             />
-            {[-16, -6, 6, 16].map((dx) => (
-              <circle
-                key={dx}
-                cx={coagDropX + dx}
-                cy={coagSpargerY}
-                r={1.8}
-                fill={coagActive ? coagColor : "#334155"}
-              />
-            ))}
-            {coagActive && waterSurfaceY > coagSpargerY + 6 ? (
-              <ReagentDripColumn
-                uid={`cl-sparger-${uid}`}
-                x={coagDropX}
-                tipY={coagSpargerY + 5}
-                surfaceY={Math.min(inBotY - 16, waterSurfaceY)}
-                maxFallPx={220}
-                color={coagColor}
-              />
-            ) : null}
-            {/* Submerged active micro-floc dispersion droplets strictly below water level */}
-            {coagActive && waterSurfaceY <= coagSpargerY + 12
-              ? [-18, -7, 7, 18].map((dx, di) => (
-                  <circle
-                    key={di}
-                    className="pv-floc"
-                    cx={coagDropX + dx}
-                    cy={Math.max(waterSurfaceY + 8, coagSpargerY + 6)}
-                    r={2.4}
-                    fill={coagColor}
-                    style={
-                      {
-                        animationDelay: `${(di * 0.9).toFixed(2)}s`,
-                        "--floc-dur": "4s",
-                        "--floc-dx": `${dx * 1.4}px`,
-                        "--floc-dy": "68px",
-                      } as CSSProperties
-                    }
-                  />
-                ))
+            <path
+              d={`M ${coagDropX - 4.5} ${coagSpargerY - 10} H ${coagDropX + 4.5} L ${coagDropX + 1.8} ${coagSpargerY} H ${coagDropX - 1.8} Z`}
+              fill={PIPE_FILL}
+              stroke={PIPE_METAL.stroke}
+              strokeWidth={1.1}
+              strokeLinejoin="round"
+            />
+            {coagActive
+              ? (() => {
+                  // Reagent runs out of the quill as one thin stream; where it meets
+                  // the water it spreads into a soft plume that breathes in and out.
+                  const entryY = Math.max(coagSpargerY, Math.min(inBotY - 16, waterSurfaceY));
+                  const fall = entryY - coagSpargerY;
+                  return (
+                    <g pointerEvents="none">
+                      {fall > 2 ? (
+                        <>
+                          <rect
+                            x={coagDropX - 1.2}
+                            y={coagSpargerY}
+                            width={2.4}
+                            height={fall}
+                            rx={1.2}
+                            fill={coagColor}
+                            opacity={0.9}
+                          />
+                          <ellipse
+                            cx={coagDropX}
+                            cy={entryY}
+                            rx={6}
+                            ry={1.8}
+                            fill={coagColor}
+                            opacity={0.55}
+                          />
+                        </>
+                      ) : null}
+                      <ellipse
+                        className="pv-coag-plume"
+                        cx={coagDropX}
+                        cy={entryY + 16}
+                        rx={11}
+                        ry={17}
+                        fill={coagColor}
+                      />
+                    </g>
+                  );
+                })()
               : null}
           </g>
         ) : null}
@@ -2319,7 +2382,6 @@ function ProcessVesselCardInner({
         ? 1.28
         : 0.96;
 
-  const effluentPipeLen = layout.effluentLaunder?.pipePathLength ?? 0;
   const underflowTail =
     drainAnim !== undefined
       ? Math.max(0, Math.min(layout.outflow.pipePathLength, drainWater.tail))
@@ -2372,14 +2434,9 @@ function ProcessVesselCardInner({
         waterHead={inletWater.head}
       />
       {ceq.effluent_launder && layout.effluentLaunder ? (
-        <VesselWaterPipe
+        <EffluentPipe
           run={layout.effluentLaunder}
-          className="br-outflow"
-          equipKey="effluent_launder"
-          waterColor={APPLE_DEPTH_COLORS.cyan}
-          waterWidth={waterWidthForOd(layout.effluentLaunder.pipeOd)}
-          waterTail={0}
-          waterHead={isOverflowing ? effluentPipeLen : 0}
+          flowing={Boolean(isOverflowing)}
         />
       ) : null}
       {ceq.sludge_blowdown ? (
@@ -2964,10 +3021,7 @@ function ProcessVesselCardInner({
             </g>
           ) : null}
           {/* IRL Stationary Outboard Sensor Stilling Tubes & Probes (never touching rotary, launder, or lamella parts) */}
-          <SubmergedPortProbes
-            ports={layout.lidPorts}
-            stillingWells
-          />
+          <SubmergedPortProbes ports={layout.lidPorts} />
 
           {/* 3D Rotating Rake, Twin 12-Plate Lamella Banks, Cutaway Feedwell/Bell, Flocculator & Skimmer */}
           <ClarifierMechanism
@@ -3325,18 +3379,6 @@ function ProcessVesselCardInner({
             txGradId={`cl-tx-${uid}`}
           />
 
-          {isOverflowing && ceq.effluent_launder && layout.effluentLaunder ? (
-            <line
-              className="pv-pipe-flow-dash"
-              x1={launderOnLeft ? leftX - 4 : rightX + 4}
-              y1={launderY}
-              x2={layout.ports.outlet.x}
-              y2={launderY}
-              stroke="#e0f2fe"
-              strokeWidth={3}
-              strokeLinecap="round"
-            />
-          ) : null}
 
           {ceq.sludge_blowdown ? (
             <g
