@@ -27,6 +27,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { AddOutline } from "react-ionicons";
 import AddDevicePanel from "../../../components/AddDevicePanel";
 import AssignTagModal from "../../../components/AssignTagModal";
 import { hasBioreactorCharts } from "../../../components/bioreactor/BioreactorCharts";
@@ -113,6 +114,10 @@ import {
   type NetworkEdge,
 } from "../../../lib/pipeNetwork";
 import { useOptionalPlantContext } from "../../../lib/PlantContext";
+import {
+  applyPlantSettingsToProcessVessel,
+  defaultReducerSpecForPlant,
+} from "../../../lib/plantSettings";
 import type { FlowGraph, VesselHydraulicState } from "../../../lib/plantFlow";
 import {
   createPlantConnection,
@@ -530,6 +535,15 @@ function BlueprintInner({
 }: BlueprintInnerProps) {
   const { t } = useTranslation();
   const plantCtx = useOptionalPlantContext();
+  const activePlantSettings = useMemo(
+    () =>
+      plantCtx?.plants.find((p) => p.id === plantId)?.settings ??
+      plantCtx?.activePlant?.settings ??
+      null,
+    [plantCtx?.activePlant?.settings, plantCtx?.plants, plantId],
+  );
+  const activePlantSettingsRef = useRef(activePlantSettings);
+  activePlantSettingsRef.current = activePlantSettings;
   const { fitView, screenToFlowPosition, getInternalNode } = useReactFlow();
   const getInternalNodeRef = useRef(getInternalNode);
   getInternalNodeRef.current = getInternalNode;
@@ -1395,7 +1409,10 @@ function BlueprintInner({
         droppingFitting.current = true;
         const x = flowX - (PV_CARD_WIDTH * REACTOR_SCALE) / 2;
         const y = flowY - (PV_CARD_HEIGHT * REACTOR_SCALE) / 2;
-        const pvCfg = defaultProcessVesselConfig(payload.kind, payload.variant);
+        const pvCfg = applyPlantSettingsToProcessVessel(
+          defaultProcessVesselConfig(payload.kind, payload.variant),
+          activePlantSettingsRef.current,
+        );
         const configPatch = toProcessVesselConfigPatch(pvCfg);
         const name = t(
           payload.kind === "clarifier"
@@ -3288,7 +3305,7 @@ function BlueprintInner({
                         smallSize: editCfg.smallSize,
                         reducerType: editCfg.reducerType,
                       }
-                    : undefined
+                    : defaultReducerSpecForPlant(activePlantSettings)
                 }
                 onClose={() => {
                   setPendingReducer(null);
@@ -3388,6 +3405,7 @@ type BlueprintViewProps = {
   editing: boolean;
   focusDeviceId?: string | null;
   onFocusConsumed?: () => void;
+  onOpenCreatePlant?: () => void;
 };
 
 export default function BlueprintView({
@@ -3397,12 +3415,23 @@ export default function BlueprintView({
   editing,
   focusDeviceId,
   onFocusConsumed,
+  onOpenCreatePlant,
 }: BlueprintViewProps) {
   const { t } = useTranslation();
   if (!plantId) {
     return (
       <div className="cp-empty">
         <p>{t("controlPanel.noPlant")}</p>
+        {onOpenCreatePlant ? (
+          <button
+            type="button"
+            className="cp-btn cp-btn--primary"
+            onClick={onOpenCreatePlant}
+          >
+            <AddOutline color="currentColor" height="16px" width="16px" />
+            <span>{t("controlPanel.addPlant")}</span>
+          </button>
+        ) : null}
       </div>
     );
   }

@@ -68,6 +68,7 @@ export type Database = {
           id: string;
           owner_id: string;
           name: string;
+          settings: Json;
           alarm_rules: Json;
           created_at: string;
           updated_at: string;
@@ -76,6 +77,7 @@ export type Database = {
           id?: string;
           owner_id: string;
           name: string;
+          settings?: Json;
           alarm_rules?: Json;
           created_at?: string;
           updated_at?: string;
@@ -84,6 +86,7 @@ export type Database = {
           id?: string;
           owner_id?: string;
           name?: string;
+          settings?: Json;
           alarm_rules?: Json;
           created_at?: string;
           updated_at?: string;
@@ -592,8 +595,12 @@ export type Database = {
         Returns: string;
       };
       create_my_plant: {
-        Args: { p_name: string };
+        Args: { p_name: string; p_settings?: Json };
         Returns: string;
+      };
+      update_my_plant_settings: {
+        Args: { p_plant_id: string; p_settings: Json };
+        Returns: Json;
       };
       rename_my_plant: {
         Args: { p_plant_id: string; p_name: string };
@@ -633,6 +640,7 @@ export type Database = {
           created_at: string;
           updated_at: string;
           role: DeviceMemberRole;
+          settings?: Json;
         }[];
       };
       user_is_plant_member: {

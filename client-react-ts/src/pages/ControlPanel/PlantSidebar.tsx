@@ -1,8 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { AddOutline, CreateOutline, TrashOutline } from "react-ionicons";
-import { createMyPlant, renameMyPlant, type Plant } from "../../lib/plants";
+import {
+  AddOutline,
+  CreateOutline,
+  SettingsOutline,
+  TrashOutline,
+} from "react-ionicons";
+import {
+  canAdminPlant,
+  createMyPlant,
+  renameMyPlant,
+  type Plant,
+} from "../../lib/plants";
+import { PLANT_SCALE_TIERS } from "../../lib/plantSettings";
 import "../../components/DeviceContextMenu/DeviceContextMenu.css";
 import DeletePlantDialog from "./DeletePlantDialog";
 
@@ -16,6 +27,8 @@ type PlantSidebarProps = {
   onSelect: (id: string) => void;
   onRefresh: () => Promise<unknown>;
   onCreated?: (plantId: string) => void;
+  onOpenCreatePlant?: () => void;
+  onOpenPlantSettings?: (plant: Plant) => void;
 };
 
 function plantMonogram(name: string): string {
@@ -126,6 +139,8 @@ export default function PlantSidebar({
   onSelect,
   onRefresh,
   onCreated,
+  onOpenCreatePlant,
+  onOpenPlantSettings,
 }: PlantSidebarProps) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
@@ -225,6 +240,11 @@ export default function PlantSidebar({
 
   const onAdd = async () => {
     if (busy) return;
+    if (onOpenCreatePlant) {
+      setError(null);
+      onOpenCreatePlant();
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -361,13 +381,13 @@ export default function PlantSidebar({
                       role="option"
                       aria-selected={active}
                       aria-label={plant.name}
-                      title={plant.name}
+                      title={`${plant.name} · ${t(PLANT_SCALE_TIERS[plant.settings.scale].labelKey)} · ${plant.settings.pipingStandard}`}
                       data-plant-id={plant.id}
                       data-tour={active ? "active-plant-item" : undefined}
                       className={`cp-plants__item ${active ? "is-active" : ""}`}
                       onClick={() => onSelect(plant.id)}
                       onContextMenu={(e) => {
-                        if (plant.role !== "owner") return;
+                        if (!canAdminPlant(plant.role)) return;
                         e.preventDefault();
                         onSelect(plant.id);
                         setMenu({ plant, x: e.clientX, y: e.clientY });
@@ -378,6 +398,9 @@ export default function PlantSidebar({
                         {plantMonogram(plant.name)}
                       </span>
                       <span className="cp-plants__item-name">{plant.name}</span>
+                      <span className="cp-plants__item-scale" aria-hidden>
+                        {t(PLANT_SCALE_TIERS[plant.settings.scale].shortLabelKey)}
+                      </span>
                     </button>
                   )}
                 </li>
@@ -400,24 +423,56 @@ export default function PlantSidebar({
               aria-label={t("controlPanel.plantMenu", { name: menu.plant.name })}
             >
               <p className="device-ctx__name">{menu.plant.name}</p>
-              <button
-                type="button"
-                className="device-ctx__item"
-                role="menuitem"
-                onClick={() => startRename(menu.plant)}
-              >
-                <CreateOutline color={iconColor} height="16px" width="16px" />
-                <span>{t("controlPanel.rename")}</span>
-              </button>
-              <button
-                type="button"
-                className="device-ctx__item device-ctx__item--danger"
-                role="menuitem"
-                onClick={() => onDelete(menu.plant)}
-              >
-                <TrashOutline color={dangerColor} height="16px" width="16px" />
-                <span>{t("controlPanel.deletePlant")}</span>
-              </button>
+              {onOpenPlantSettings ? (
+                <button
+                  type="button"
+                  className="device-ctx__item"
+                  role="menuitem"
+                  onClick={() => {
+                    const target = menu.plant;
+                    setMenu(null);
+                    onSelect(target.id);
+                    onOpenPlantSettings(target);
+                  }}
+                >
+                  <SettingsOutline
+                    color={iconColor}
+                    height="16px"
+                    width="16px"
+                  />
+                  <span>{t("controlPanel.plantSettings")}</span>
+                </button>
+              ) : null}
+              {menu.plant.role === "owner" ? (
+                <>
+                  <button
+                    type="button"
+                    className="device-ctx__item"
+                    role="menuitem"
+                    onClick={() => startRename(menu.plant)}
+                  >
+                    <CreateOutline
+                      color={iconColor}
+                      height="16px"
+                      width="16px"
+                    />
+                    <span>{t("controlPanel.rename")}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="device-ctx__item device-ctx__item--danger"
+                    role="menuitem"
+                    onClick={() => onDelete(menu.plant)}
+                  >
+                    <TrashOutline
+                      color={dangerColor}
+                      height="16px"
+                      width="16px"
+                    />
+                    <span>{t("controlPanel.deletePlant")}</span>
+                  </button>
+                </>
+              ) : null}
             </div>,
             document.body
           )

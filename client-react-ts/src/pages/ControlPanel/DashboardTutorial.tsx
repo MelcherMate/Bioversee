@@ -310,7 +310,7 @@ export default function DashboardTutorial({
   const [unitCount, setUnitCount] = useState(0);
   const [isRenamingPlant, setIsRenamingPlant] = useState(false);
   const [openHelperModal, setOpenHelperModal] = useState<
-    "add-device" | "plc-wizard" | null
+    "plant-setup" | "add-device" | "plc-wizard" | null
   >(null);
 
   const cardRef = useRef<HTMLDivElement | null>(null);
@@ -318,11 +318,13 @@ export default function DashboardTutorial({
   const stepBaselineRef = useRef<{
     plants: number;
     units: number;
+    sawPlantSetup: boolean;
     sawRenameInput: boolean;
     sawPlcWizard: boolean;
   }>({
     plants: 0,
     units: 0,
+    sawPlantSetup: false,
     sawRenameInput: false,
     sawPlcWizard: false,
   });
@@ -467,6 +469,9 @@ export default function DashboardTutorial({
     stepBaselineRef.current = {
       plants: plantCount,
       units: unitCount,
+      sawPlantSetup: Boolean(
+        findVisibleTarget([".ctrl-modal__dialog.plant-setup"]),
+      ),
       sawRenameInput: Boolean(
         findVisibleTarget(['[data-tour="plant-rename-input"]']),
       ),
@@ -492,7 +497,15 @@ export default function DashboardTutorial({
     const base = stepBaselineRef.current;
 
     if (currentStep.id === "plant-create") {
-      if (plantCount > base.plants || isRenamingPlant) {
+      if (openHelperModal === "plant-setup") {
+        base.sawPlantSetup = true;
+        return;
+      }
+      if (plantCount > base.plants) {
+        setStepIndex(base.sawPlantSetup ? FIRST_STEP_OF_STAGE.canvas : 1);
+        return;
+      }
+      if (isRenamingPlant) {
         setStepIndex(1);
       }
       return;
@@ -582,21 +595,27 @@ export default function DashboardTutorial({
       );
       setIsRenamingPlant((prev) => (prev === renamingNow ? prev : renamingNow));
 
+      const plantDlg = findVisibleTarget([".ctrl-modal__dialog.plant-setup"]);
       const addDlg = findVisibleTarget([".add-device__dialog"]);
       const plcDlg = findVisibleTarget([".ctrl-modal__dialog.plc-wiz"]);
-      const helper: "add-device" | "plc-wizard" | null = addDlg
-        ? "add-device"
-        : plcDlg
-          ? "plc-wizard"
-          : null;
+      const helper: "plant-setup" | "add-device" | "plc-wizard" | null =
+        plantDlg
+          ? "plant-setup"
+          : addDlg
+            ? "add-device"
+            : plcDlg
+              ? "plc-wizard"
+              : null;
       setOpenHelperModal((prev) => (prev === helper ? prev : helper));
 
       const targetEl =
-        helper === "add-device"
-          ? addDlg
-          : helper === "plc-wizard"
-            ? plcDlg
-            : findVisibleTarget(currentStep.selectors);
+        helper === "plant-setup"
+          ? plantDlg
+          : helper === "add-device"
+            ? addDlg
+            : helper === "plc-wizard"
+              ? plcDlg
+              : findVisibleTarget(currentStep.selectors);
 
       if (targetEl) {
         const r = targetEl.getBoundingClientRect();
@@ -749,9 +768,11 @@ export default function DashboardTutorial({
   // and render a slim helper bar at the top of the screen.
   if (openHelperModal) {
     const helperKey =
-      openHelperModal === "add-device"
-        ? "tutorial.helperAddDevice"
-        : "tutorial.helperPlcWizard";
+      openHelperModal === "plant-setup"
+        ? "tutorial.helperPlantSetup"
+        : openHelperModal === "add-device"
+          ? "tutorial.helperAddDevice"
+          : "tutorial.helperPlcWizard";
     return createPortal(
       <div className="bv-tour-layer" aria-live="polite">
         {spotlight ? (

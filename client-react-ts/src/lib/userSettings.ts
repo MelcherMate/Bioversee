@@ -1,6 +1,7 @@
 import { supabase } from "./supabase";
 import type { AppearanceSettings } from "./appearance";
 import { appearanceFromPrefs } from "./appearance";
+import type { Json } from "./database.types";
 
 export type TutorialPreferencesJson = {
   completed?: boolean;
@@ -16,6 +17,8 @@ export type UserPreferencesJson = {
   onboardingCompleted?: boolean;
   /** Interactive spotlight tutorial progress and skip state. */
   tutorial?: TutorialPreferencesJson;
+  /** Per-plant setup overrides synced across browsers even before plant_settings.sql is applied. */
+  plantSettings?: Record<string, Json>;
 };
 
 export async function fetchUserPreferences(

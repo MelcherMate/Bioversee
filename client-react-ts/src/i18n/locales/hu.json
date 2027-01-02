@@ -21,6 +21,7 @@
     "viewer": "Megtekintő",
     "noEmail": "Nincs e-mail",
     "sending": "Küldés…",
+    "saving": "Mentés…",
     "brand": "Bioversee"
   },
   "nav": {
@@ -496,6 +497,7 @@
     "hideDeviceLibrary": "Eszköztár elrejtése",
     "showDeviceLibrary": "Eszköztár megjelenítése",
     "plantInfo": "Üzem áttekintés",
+    "plantSettings": "Üzembeállítások",
     "productionLine": "Termelési vonal",
     "statDevices": "Eszközök",
     "statRunning": "Fut",
@@ -2292,6 +2294,7 @@
     "continueToPlc": "Tovább: PLC beállítás",
     "continueToAlarms": "Tovább: Riasztási határok",
     "finishTutorial": "Bemutató befejezése",
+    "helperPlantSetup": "Nevezze el az üzemet, válassza ki a léptéket és a csőszabványt, majd kattintson az Üzem létrehozása gombra",
     "helperAddDevice": "Állítsa be az egység jelölését, térfogatát és csonkjait, majd kattintson a létrehozásra",
     "helperPlcWizard": "Párosítsa és kösse be a PLC-t, vagy zárja be a varázslót a riasztásokhoz való továbblépéshez",
     "stage": {
@@ -2335,5 +2338,46 @@
         "body": "Adjon hozzá HTTPS webhookokat, és ellenőrizze, mely csapattagok kapnak push és belső riasztásokat."
       }
     }
+  },
+  "plantSetup": {
+    "createEyebrow": "Új üzem beállítása",
+    "editEyebrow": "Üzemi beállítások és szabványok",
+    "createTitle": "Üzem létrehozása",
+    "editTitle": "{{name}} — Üzembeállítások",
+    "nameLabel": "Üzem neve",
+    "namePlaceholder": "pl. Pilot sor 1",
+    "nameRequired": "Adja meg az üzem nevét",
+    "areaLabel": "Alapértelmezett üzemrész-előtag (opcionális)",
+    "areaPlaceholder": "pl. 100",
+    "areaPreviewHint": "Az alapértelmezett P&ID készülékjelölés előnézete",
+    "areaBadge": "Üzemrész {{area}}",
+    "scaleLabel": "Üzemi lépték",
+    "scaleHint": "Beállítja a vászon 1× referenciaméretét, és előre kitölti az új egységek térfogatát és csonkméreteit.",
+    "referenceAnchor": "1× ref.: {{volume}}",
+    "scale": {
+      "lab": {
+        "label": "Labor / Asztali",
+        "short": "Labor",
+        "subtitle": "Laboratóriumi K+F, szűrés és korai folyamatfejlesztés"
+      },
+      "pilot": {
+        "label": "Pilot / Léptéknövelő",
+        "short": "Pilot",
+        "subtitle": "Előgyártási léptéknövelés és demonstrációs sorok"
+      },
+      "industrial": {
+        "label": "Ipari termelés",
+        "short": "Ipari",
+        "subtitle": "Üzemi gyártás és nagyüzemi vízkezelés"
+      }
+    },
+    "standardLabel": "Csővezetéki és csonkszabvány",
+    "volumeUnitLabel": "Alapértelmezett térfogategység",
+    "unitLiters": "Liter (L)",
+    "unitCubicMeters": "Köbméter (m³)",
+    "defaultFluidLabel": "Alapértelmezett folyamatközeg",
+    "summaryLine": "Vászon 1× referencia: {{ref}} · Új bioreaktor: {{reactor}} · Ülepítő: {{clarifier}} · Csonkok: {{nozzles}}",
+    "createConfirm": "Üzem létrehozása",
+    "saveConfirm": "Beállítások mentése"
   }
 }

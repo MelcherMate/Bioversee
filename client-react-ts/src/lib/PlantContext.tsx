@@ -8,7 +8,12 @@ import {
   type ReactNode,
 } from "react";
 import { DEVICES_CHANGED_EVENT } from "./onboarding";
-import { listMyPlants, type Plant } from "./plants";
+import {
+  hydratePlantSettingsFromUserPrefs,
+  listMyPlants,
+  PLANT_SETTINGS_CHANGED_EVENT,
+  type Plant,
+} from "./plants";
 
 const LEGACY_STORAGE_KEY = "bioversee.activePlantId";
 
@@ -88,6 +93,7 @@ export function PlantProvider({
 
     (async () => {
       try {
+        await hydratePlantSettingsFromUserPrefs(userId).catch(() => undefined);
         const list = await listMyPlants();
         if (cancelled) return;
         setPlants(list);
@@ -134,7 +140,11 @@ export function PlantProvider({
       });
     };
     window.addEventListener(DEVICES_CHANGED_EVENT, onChanged);
-    return () => window.removeEventListener(DEVICES_CHANGED_EVENT, onChanged);
+    window.addEventListener(PLANT_SETTINGS_CHANGED_EVENT, onChanged);
+    return () => {
+      window.removeEventListener(DEVICES_CHANGED_EVENT, onChanged);
+      window.removeEventListener(PLANT_SETTINGS_CHANGED_EVENT, onChanged);
+    };
   }, [activeEnabled, userId, refreshPlants]);
 
   const setActivePlantId = useCallback(

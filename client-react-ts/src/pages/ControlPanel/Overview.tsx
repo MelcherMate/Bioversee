@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  AddOutline,
   ArrowForwardOutline,
   ChevronForwardOutline,
   GitNetworkOutline,
@@ -73,6 +74,8 @@ type OverviewProps = {
   section?: DashboardSection;
   onSectionChange?: (next: DashboardSection) => void;
   onOpenBlueprint: (deviceId?: string) => void;
+  onOpenCreatePlant?: () => void;
+  onOpenPlantSettings?: (plant: Plant) => void;
 };
 
 const POLL_MS = 5000;
@@ -84,6 +87,8 @@ export default function Overview({
   section: controlledSection,
   onSectionChange,
   onOpenBlueprint,
+  onOpenCreatePlant,
+  onOpenPlantSettings,
 }: OverviewProps) {
   const { t } = useTranslation();
   const { toasts, push, dismiss } = useToasts();
@@ -515,6 +520,16 @@ export default function Overview({
     return (
       <div className="cp-empty">
         <p>{t("controlPanel.noPlant")}</p>
+        {onOpenCreatePlant ? (
+          <button
+            type="button"
+            className="cp-btn cp-btn--primary"
+            onClick={onOpenCreatePlant}
+          >
+            <AddOutline color="currentColor" height="16px" width="16px" />
+            <span>{t("controlPanel.addPlant")}</span>
+          </button>
+        ) : null}
       </div>
     );
   }
@@ -547,6 +562,11 @@ export default function Overview({
         diagnostics={diagnostics}
         peopleCount={peopleCount}
         onOpenShare={() => setShareOpen(true)}
+        onOpenSettings={
+          canAdminPlant(plant.role) && onOpenPlantSettings
+            ? () => onOpenPlantSettings(plant)
+            : undefined
+        }
         onOpenBlueprint={onOpenBlueprint}
         onInspectDiagnostic={handleInspectDiagnostic}
         onAckAlarm={handleAckAlarm}

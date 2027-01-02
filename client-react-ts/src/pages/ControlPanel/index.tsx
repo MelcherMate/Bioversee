@@ -4,6 +4,7 @@ import { HelpCircleOutline } from "react-ionicons";
 import { useSearchParams } from "react-router-dom";
 import { subscribeOpiNavigation } from "../../lib/opiNavigation";
 import { usePlantContext } from "../../lib/PlantContext";
+import type { Plant } from "../../lib/plants";
 import type { AppUser } from "../../lib/user";
 import AiAgentPanel from "./aiAgent/AiAgentPanel";
 import AiAgentToggle from "./aiAgent/AiAgentToggle";
@@ -14,6 +15,7 @@ import DashboardTutorial from "./DashboardTutorial";
 import EditModeToggle from "./EditModeToggle";
 import LineViewToggle from "./LineViewToggle";
 import Overview, { type DashboardSection } from "./Overview";
+import PlantSetupModal from "./PlantSetupModal";
 import PlantSidebar from "./PlantSidebar";
 import "./ControlPanel.css";
 
@@ -61,6 +63,17 @@ export default function ControlPanel({ user }: ControlPanelProps) {
     boolean | null
   >(null);
   const [renamingPlant, setRenamingPlant] = useState(false);
+  const [plantSetupModal, setPlantSetupModal] = useState<
+    { mode: "create" } | { mode: "edit"; plant: Plant } | null
+  >(null);
+
+  const openCreatePlantModal = useCallback(() => {
+    setPlantSetupModal({ mode: "create" });
+  }, []);
+
+  const openEditPlantModal = useCallback((plant: Plant) => {
+    setPlantSetupModal({ mode: "edit", plant });
+  }, []);
 
   useEffect(() => {
     const onResize = () => setViewportWidth(window.innerWidth);
@@ -212,6 +225,8 @@ export default function ControlPanel({ user }: ControlPanelProps) {
           onRenamingChange={setRenamingPlant}
           onSelect={setActivePlantId}
           onRefresh={refreshPlants}
+          onOpenCreatePlant={openCreatePlantModal}
+          onOpenPlantSettings={openEditPlantModal}
         />
 
         {/* The AI agent panel narrows the main panel when it opens. */}
@@ -276,6 +291,8 @@ export default function ControlPanel({ user }: ControlPanelProps) {
                   section={overviewSection}
                   onSectionChange={setOverviewSection}
                   onOpenBlueprint={onOpenBlueprint}
+                  onOpenCreatePlant={openCreatePlantModal}
+                  onOpenPlantSettings={openEditPlantModal}
                 />
               </div>
               <div
@@ -290,6 +307,7 @@ export default function ControlPanel({ user }: ControlPanelProps) {
                   editing={editing}
                   focusDeviceId={focusDeviceId}
                   onFocusConsumed={clearFocusDevice}
+                  onOpenCreatePlant={openCreatePlantModal}
                 />
               </div>
             </div>
@@ -318,6 +336,25 @@ export default function ControlPanel({ user }: ControlPanelProps) {
         setTab={setTab}
         setEditing={setEditing}
         setSection={setOverviewSection}
+      />
+      <PlantSetupModal
+        open={plantSetupModal !== null}
+        mode={plantSetupModal?.mode ?? "create"}
+        plant={
+          plantSetupModal?.mode === "edit"
+            ? (plants.find((p) => p.id === plantSetupModal.plant.id) ??
+              plantSetupModal.plant)
+            : null
+        }
+        existingPlants={plants}
+        onClose={() => setPlantSetupModal(null)}
+        onCreated={async (plantId) => {
+          await refreshPlants();
+          setActivePlantId(plantId);
+        }}
+        onSaved={async () => {
+          await refreshPlants();
+        }}
       />
       <OpiSpotlight />
     </div>

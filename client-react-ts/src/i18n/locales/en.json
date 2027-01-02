@@ -21,6 +21,7 @@
     "viewer": "Viewer",
     "noEmail": "No email",
     "sending": "Sending…",
+    "saving": "Saving…",
     "brand": "Bioversee"
   },
   "nav": {
@@ -496,6 +497,7 @@
     "hideDeviceLibrary": "Hide device library",
     "showDeviceLibrary": "Show device library",
     "plantInfo": "Plant summary",
+    "plantSettings": "Plant settings",
     "productionLine": "Production line",
     "statDevices": "Devices",
     "statRunning": "Running",
@@ -2300,6 +2302,7 @@
     "continueToPlc": "Next: PLC Setup",
     "continueToAlarms": "Next: Alarm Limits",
     "finishTutorial": "Finish tutorial",
+    "helperPlantSetup": "Name your plant, choose its scale & piping standard, then click Create plant",
     "helperAddDevice": "Configure your unit's tag, volume & ports, then click Add device",
     "helperPlcWizard": "Walk through pairing & wiring your PLC, or close the wizard to continue to Alarms",
     "stage": {
@@ -2343,5 +2346,46 @@
         "body": "Connect HTTPS webhooks (Slack, Teams, SCADA paging) and review which plant members receive push and inbox notifications."
       }
     }
+  },
+  "plantSetup": {
+    "createEyebrow": "New plant setup",
+    "editEyebrow": "Plant setup & standards",
+    "createTitle": "Create plant",
+    "editTitle": "{{name}} — Plant settings",
+    "nameLabel": "Plant name",
+    "namePlaceholder": "e.g. Pilot Line 1",
+    "nameRequired": "Enter a plant name",
+    "areaLabel": "Default tag area (optional)",
+    "areaPlaceholder": "e.g. 100",
+    "areaPreviewHint": "Preview of default P&ID equipment tag",
+    "areaBadge": "Area {{area}}",
+    "scaleLabel": "Plant scale",
+    "scaleHint": "Sets the canvas 1× reference size and pre-fills working volumes & nozzle sizes for new units.",
+    "referenceAnchor": "1× ref: {{volume}}",
+    "scale": {
+      "lab": {
+        "label": "Lab / Benchtop",
+        "short": "Lab",
+        "subtitle": "Benchtop R&D, screening & early process development"
+      },
+      "pilot": {
+        "label": "Pilot / Scale-Up",
+        "short": "Pilot",
+        "subtitle": "Pre-production scale-up & demonstration lines"
+      },
+      "industrial": {
+        "label": "Industrial Production",
+        "short": "Industrial",
+        "subtitle": "Commercial manufacturing & full-scale treatment"
+      }
+    },
+    "standardLabel": "Piping & nozzle standard",
+    "volumeUnitLabel": "Default volume unit",
+    "unitLiters": "Liters (L)",
+    "unitCubicMeters": "Cubic meters (m³)",
+    "defaultFluidLabel": "Default process media",
+    "summaryLine": "Canvas 1× reference: {{ref}} · New bioreactor: {{reactor}} · Clarifier: {{clarifier}} · Nozzles: {{nozzles}}",
+    "createConfirm": "Create plant",
+    "saveConfirm": "Save settings"
   }
 }

@@ -34,8 +34,16 @@ import {
   type PipeFittingTileKind,
 } from "./pipeFittings";
 import { createPlantConnection, listPlantConnections, listPlantLayouts, upsertPlantLayout } from "./plantGraph";
-import { createMyPlant } from "./plants";
+import { createMyPlant, getCachedPlantSettings, listMyPlants } from "./plants";
 import {
+  applyPlantSettingsToBioreactor,
+  applyPlantSettingsToMembraneReactor,
+  applyPlantSettingsToProcessVessel,
+  inferPlantSettingsFromVolumesL,
+  type PlantSettings,
+} from "./plantSettings";
+import {
+  composePlantTag,
   defaultTagTypeForDevice,
   nextFreeTagNumber,
   parsePlantTag,
@@ -180,6 +188,11 @@ export async function runPlantBuild(
   };
 
   let plantId = plan.plant_id;
+  let plantSettings: PlantSettings = inferPlantSettingsFromVolumesL(
+    plan.units
+      .map((u) => u.volume_l)
+      .filter((v): v is number => typeof v === "number" && v > 0),
+  );
   const outcome: BuildOutcome = {
     plantId: plan.plant_id,
     created: 0,
@@ -195,11 +208,16 @@ export async function runPlantBuild(
     if (!plantId) {
       const pName = plan.new_plant_name || t("aiAgent.build.defaultPlantName");
       emit("plant", t("aiAgent.build.stepPlant", { name: pName }));
-      plantId = await createMyPlant(pName);
+      plantId = await createMyPlant(pName, plantSettings);
       outcome.plantId = plantId;
       completed++;
       steps.push({ id: "plant", group: "plant", label: pName, detail: t("aiAgent.build.stepPlantDone"), status: "ok" });
       emit("layout", t("aiAgent.build.stepLayout"));
+    } else {
+      const knownPlants = await listMyPlants().catch(() => []);
+      plantSettings =
+        knownPlants.find((p) => p.id === plantId)?.settings ??
+        getCachedPlantSettings(plantId);
     }
   } catch (err) {
     outcome.error = err instanceof Error ? err.message : String(err);
@@ -275,8 +293,11 @@ export async function runPlantBuild(
       let orientDetail: string | undefined;
       if (processVessel) {
         const pv = applyProcessVesselSpec(
-          defaultProcessVesselConfig(unit.kind as "storage_tank" | "clarifier"),
-          unit
+          applyPlantSettingsToProcessVessel(
+            defaultProcessVesselConfig(unit.kind as "storage_tank" | "clarifier"),
+            plantSettings,
+          ),
+          unit,
         );
         if (unit.volume_l) pv.volume_m3 = m3FromLiters(unit.volume_l);
         if (at.inletDir) pv.piping.inlet = at.inletDir;
@@ -290,7 +311,10 @@ export async function runPlantBuild(
         patch = toProcessVesselConfigPatch(pv);
         orientDetail = unit.volume_l ? `${unit.volume_l} L` : undefined;
       } else if (unit.kind === "bioreactor") {
-        const config = defaultBioreactorConfig();
+        const config = applyPlantSettingsToBioreactor(
+          defaultBioreactorConfig(),
+          plantSettings,
+        );
         if (unit.shape) config.vessel_shape = unit.shape;
         if (unit.volume_l) config.volume_m3 = m3FromLiters(unit.volume_l);
         if (typeof unit.stirrer === "boolean") config.equipment.stirrer = unit.stirrer;
@@ -318,7 +342,10 @@ export async function runPlantBuild(
         if (unit.dosing !== false) bits.push(`dose:${unit.dose_side ?? "right"}`);
         orientDetail = bits.length ? bits.join(" · ") : undefined;
       } else if (unit.kind === "membrane_bioreactor") {
-        const config = defaultMembraneReactorConfig((unit.architecture as MembraneArchitecture) || undefined);
+        const config = applyPlantSettingsToMembraneReactor(
+          defaultMembraneReactorConfig((unit.architecture as MembraneArchitecture) || undefined),
+          plantSettings,
+        );
         if (unit.volume_l) config.volume_m3 = m3FromLiters(unit.volume_l);
         patch = toMembraneReactorConfigPatch(config);
         orientDetail = unit.volume_l ? `${unit.volume_l} L` : undefined;
@@ -331,8 +358,10 @@ export async function runPlantBuild(
       let tag = unit.tag ? tagFromString(unit.tag) : null;
       if (!tag) {
         const typeCode = defaultTagTypeForDevice({ type, config: patch, name: "" } as never);
-        const number = nextFreeTagNumber(usedTags, typeCode);
-        tag = { type: typeCode, number, full: `${typeCode}-${number}` };
+        const area = plantSettings.areaCode || undefined;
+        const number = nextFreeTagNumber(usedTags, typeCode, area);
+        const full = composePlantTag({ area, type: typeCode, number });
+        tag = { ...(area ? { area } : {}), type: typeCode, number, full };
       }
       if (unit.service) tag = { ...tag, service: unit.service };
       usedTags.push(tag);

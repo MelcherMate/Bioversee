@@ -21,6 +21,7 @@
     "viewer": "Betrachter",
     "noEmail": "Keine E-Mail",
     "sending": "Senden…",
+    "saving": "Speichern…",
     "brand": "Bioversee"
   },
   "nav": {
@@ -496,6 +497,7 @@
     "hideDeviceLibrary": "Gerätebibliothek ausblenden",
     "showDeviceLibrary": "Gerätebibliothek einblenden",
     "plantInfo": "Anlagenübersicht",
+    "plantSettings": "Anlageneinstellungen",
     "productionLine": "Produktionslinie",
     "statDevices": "Geräte",
     "statRunning": "Aktiv",
@@ -2288,6 +2290,7 @@
     "continueToPlc": "Weiter: SPS-Setup",
     "continueToAlarms": "Weiter: Alarmgrenzen",
     "finishTutorial": "Tutorial beenden",
+    "helperPlantSetup": "Anlage benennen, Maßstab & Rohrstandard wählen und auf Anlage erstellen klicken",
     "helperAddDevice": "Kennung, Volumen & Anschlüsse konfigurieren und dann Gerät hinzufügen klicken",
     "helperPlcWizard": "SPS koppeln & verdrahten – oder Assistent schließen, um zu den Alarmen fortzufahren",
     "stage": {
@@ -2331,5 +2334,46 @@
         "body": "Richten Sie HTTPS-Webhooks ein und prüfen Sie, welche Teammitglieder Push- und Inbox-Alarme erhalten."
       }
     }
+  },
+  "plantSetup": {
+    "createEyebrow": "Neue Anlage einrichten",
+    "editEyebrow": "Anlagen-Setup & Standards",
+    "createTitle": "Anlage erstellen",
+    "editTitle": "{{name}} — Anlageneinstellungen",
+    "nameLabel": "Anlagenname",
+    "namePlaceholder": "z. B. Pilotlinie 1",
+    "nameRequired": "Bitte geben Sie einen Anlagennamen ein",
+    "areaLabel": "Standard-Anlagenbereich (optional)",
+    "areaPlaceholder": "z. B. 100",
+    "areaPreviewHint": "Vorschau der Standard-P&ID-Kennzeichnung",
+    "areaBadge": "Bereich {{area}}",
+    "scaleLabel": "Anlagenmaßstab",
+    "scaleHint": "Legt die 1×-Referenzgröße auf der Fläche fest und belegt Arbeitsvolumina & Stutzengrößen neuer Einheiten vor.",
+    "referenceAnchor": "1× Ref.: {{volume}}",
+    "scale": {
+      "lab": {
+        "label": "Labor / Tischmaßstab",
+        "short": "Labor",
+        "subtitle": "Laborforschung, Screening & frühe Prozessentwicklung"
+      },
+      "pilot": {
+        "label": "Technikum / Scale-Up",
+        "short": "Pilot",
+        "subtitle": "Vorserien-Scale-up & Demonstrationsanlagen"
+      },
+      "industrial": {
+        "label": "Industriemaßstab",
+        "short": "Industrie",
+        "subtitle": "Kommerzielle Produktion & Großanlagen"
+      }
+    },
+    "standardLabel": "Rohrleitungs- & Stutzenstandard",
+    "volumeUnitLabel": "Standard-Volumeneinheit",
+    "unitLiters": "Liter (L)",
+    "unitCubicMeters": "Kubikmeter (m³)",
+    "defaultFluidLabel": "Standard-Prozessmedium",
+    "summaryLine": "Flächen-1×-Referenz: {{ref}} · Neuer Bioreaktor: {{reactor}} · Klärbecken: {{clarifier}} · Stutzen: {{nozzles}}",
+    "createConfirm": "Anlage erstellen",
+    "saveConfirm": "Einstellungen speichern"
   }
 }

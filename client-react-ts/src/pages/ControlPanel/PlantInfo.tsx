@@ -7,13 +7,16 @@ import {
   GitNetworkOutline,
   InformationCircleOutline,
   PeopleOutline,
+  SettingsOutline,
   WarningOutline,
 } from "react-ionicons";
 import { useState } from "react";
 import type { AccessibleDevice, DeviceCardSnapshot } from "../../lib/devices";
 import { isInlineFittingDevice } from "../../lib/pipeFittings";
+import { PIPE_STANDARDS } from "../../lib/pipeStandards";
 import type { PlantConnection } from "../../lib/plantGraph";
 import type { Plant } from "../../lib/plants";
+import { PLANT_SCALE_TIERS } from "../../lib/plantSettings";
 import {
   deviceCapacityL,
   extractMetricMap,
@@ -41,6 +44,7 @@ type PlantInfoProps = {
   diagnostics: PlantDiagnostic[];
   peopleCount: number;
   onOpenShare: () => void;
+  onOpenSettings?: () => void;
   onOpenBlueprint: (deviceId?: string) => void;
   onInspectDiagnostic: (diagnostic: PlantDiagnostic) => void;
   /** Acknowledge a server alarm. */
@@ -62,6 +66,7 @@ export default function PlantInfo({
   diagnostics,
   peopleCount,
   onOpenShare,
+  onOpenSettings,
   onOpenBlueprint,
   onInspectDiagnostic,
   onAckAlarm,
@@ -105,10 +110,40 @@ export default function PlantInfo({
       <div className="cp-cmd__top">
         <div className="cp-cmd__title-block">
           <p className="cp-info__eyebrow">{t("controlPanel.productionLine")}</p>
-          <h2 className="cp-cmd__name">{plant.name}</h2>
+          <div className="cp-cmd__title-row">
+            <h2 className="cp-cmd__name">{plant.name}</h2>
+            <div className="cp-cmd__specs" aria-label={t("controlPanel.plantSettings")}>
+              <span className="cp-cmd__spec-pill cp-cmd__spec-pill--accent">
+                {t(PLANT_SCALE_TIERS[plant.settings.scale].shortLabelKey)} ·{" "}
+                {PLANT_SCALE_TIERS[plant.settings.scale].rangeLabel}
+              </span>
+              <span className="cp-cmd__spec-pill">
+                {PIPE_STANDARDS[plant.settings.pipingStandard].label}
+              </span>
+              <span className="cp-cmd__spec-pill">
+                {plant.settings.volumeUnit === "m3" ? "m³" : "L"}
+              </span>
+              {plant.settings.areaCode ? (
+                <span className="cp-cmd__spec-pill cp-cmd__spec-pill--mono">
+                  {t("plantSetup.areaBadge", { area: plant.settings.areaCode })}
+                </span>
+              ) : null}
+            </div>
+          </div>
         </div>
 
         <div className="cp-cmd__actions">
+          {onOpenSettings ? (
+            <button
+              type="button"
+              className="cp-cmd__pill-btn"
+              onClick={onOpenSettings}
+              data-tour="plant-settings"
+            >
+              <SettingsOutline color="currentColor" height="15px" width="15px" />
+              <span>{t("controlPanel.plantSettings")}</span>
+            </button>
+          ) : null}
           <button
             type="button"
             className="cp-cmd__pill-btn"

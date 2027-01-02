@@ -35,6 +35,11 @@ import {
   type MembraneReactorEquipment,
   type UvSourcePlacement,
 } from "../../lib/membraneReactorConfig";
+import { useOptionalPlantContext } from "../../lib/PlantContext";
+import {
+  applyPlantSettingsToBioreactor,
+  applyPlantSettingsToMembraneReactor,
+} from "../../lib/plantSettings";
 import {
   composePlantTag,
   defaultTagTypeForDevice,
@@ -87,6 +92,7 @@ function AddDevicePanel({
   initialMembraneArchitecture,
 }: AddDevicePanelProps) {
   const { t } = useTranslation();
+  const plantCtx = useOptionalPlantContext();
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const fitRef = useDialogFit({ enabled: open, ref: dialogRef });
   const numberInputRef = useRef<HTMLInputElement | null>(null);
@@ -126,6 +132,13 @@ function AddDevicePanel({
   const plantDevicesRef = useRef(plantDevices);
   plantDevicesRef.current = plantDevices;
 
+  const plantSettings =
+    plantCtx?.plants.find((p) => p.id === plantId)?.settings ??
+    plantCtx?.activePlant?.settings ??
+    null;
+  const plantSettingsRef = useRef(plantSettings);
+  plantSettingsRef.current = plantSettings;
+
   // Reset the form only when the panel opens (or the dropped preset changes).
   useEffect(() => {
     if (!open) return;
@@ -135,36 +148,47 @@ function AddDevicePanel({
         : "bioreactor";
     setDeviceType(resolvedType);
 
+    const activeSettings = plantSettingsRef.current;
+    const defaultArea = activeSettings?.areaCode ?? "";
     const defCode = defaultTagTypeForDevice({ type: resolvedType });
     const nextNum = nextAvailableTagNumber(
       plantDevicesRef.current,
       defCode,
-      "",
+      defaultArea,
     );
-    setArea("");
+    setArea(defaultArea);
     setTagType(defCode);
     setTagNumber(nextNum);
     setSuffix("");
     setService("");
     setAutoNumbered(true);
 
-    const nextBio = defaultBioreactorConfig();
+    const nextBio = applyPlantSettingsToBioreactor(
+      defaultBioreactorConfig(),
+      activeSettings,
+    );
     if (initialVesselShape) {
       nextBio.vessel_shape = initialVesselShape;
     }
     setConfig(nextBio);
 
-    const nextPmr = defaultMembraneReactorConfig(
-      initialMembraneArchitecture ?? "submerged_hollow_fiber",
+    const nextPmr = applyPlantSettingsToMembraneReactor(
+      defaultMembraneReactorConfig(
+        initialMembraneArchitecture ?? "submerged_hollow_fiber",
+      ),
+      activeSettings,
     );
     setPmrConfig(nextPmr);
+
+    const seedCfg = resolvedType === "membrane_bioreactor" ? nextPmr : nextBio;
     setVolumeText(
-      resolvedType === "membrane_bioreactor" && nextPmr.volume_m3 != null
+      seedCfg.volume_m3 != null
         ? String(
             Number(
-              formatVolume(nextPmr.volume_m3, nextPmr.volume_unit).toPrecision(
-                4,
-              ),
+              formatVolume(
+                seedCfg.volume_m3,
+                seedCfg.volume_unit,
+              ).toPrecision(4),
             ),
           )
         : "",
