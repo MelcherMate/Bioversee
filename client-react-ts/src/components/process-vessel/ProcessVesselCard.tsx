@@ -2986,36 +2986,45 @@ function ProcessVesselCardInner({
 
         {/* TOP STRUCTURAL WALKWAY BRIDGE, PLANETARY DRIVE, COAGULANT HEADER & N1..N8 SENSORS */}
         <g>
-          <line
-            x1={leftX - 12}
-            y1={chamber.top - 36}
-            x2={rightX + 12}
-            y2={chamber.top - 36}
-            stroke="#475569"
-            strokeWidth={2.5}
-          />
-          <line
-            x1={leftX - 12}
-            y1={chamber.top - 22}
-            x2={rightX + 12}
-            y2={chamber.top - 22}
-            stroke="#94a3b8"
-            strokeWidth={1.7}
-          />
-          {Array.from({ length: 19 }, (_, i) => {
-            const sx = leftX - 10 + i * ((chamber.width + 20) / 18);
+          {(() => {
+            const railRightX =
+              ceq.coagulant_dosing && doseHeader ? rightX - 6 : rightX + 12;
+            const railSpan = railRightX - (leftX - 10);
             return (
-              <line
-                key={i}
-                x1={sx}
-                y1={chamber.top - 37}
-                x2={sx}
-                y2={chamber.top - 12}
-                stroke="#64748b"
-                strokeWidth={2}
-              />
+              <>
+                <line
+                  x1={leftX - 12}
+                  y1={chamber.top - 36}
+                  x2={railRightX}
+                  y2={chamber.top - 36}
+                  stroke="#475569"
+                  strokeWidth={2.5}
+                />
+                <line
+                  x1={leftX - 12}
+                  y1={chamber.top - 22}
+                  x2={railRightX}
+                  y2={chamber.top - 22}
+                  stroke="#94a3b8"
+                  strokeWidth={1.7}
+                />
+                {Array.from({ length: 19 }, (_, i) => {
+                  const sx = leftX - 10 + i * (railSpan / 18);
+                  return (
+                    <line
+                      key={i}
+                      x1={sx}
+                      y1={chamber.top - 37}
+                      x2={sx}
+                      y2={chamber.top - 12}
+                      stroke="#64748b"
+                      strokeWidth={2}
+                    />
+                  );
+                })}
+              </>
             );
-          })}
+          })()}
           <rect
             x={leftX - 18}
             y={chamber.top - 12}
@@ -3040,48 +3049,69 @@ function ProcessVesselCardInner({
             <g data-equip-key="coagulant_dosing">
               {/* Stainless chemical line tucked along the bridge girder straight to the center feedwell */}
               <path
-                d={`M ${doseHeader.valveX} ${doseHeader.valveY} V ${chamber.top - 4} H ${doseHeader.dropX} V ${inTop + 2}`}
+                d={`M ${doseHeader.valveX} ${chamber.top - 12} V ${chamber.top - 4} H ${doseHeader.dropX} V ${inTop + 2}`}
                 fill="none"
                 stroke="#475569"
-                strokeWidth={6}
-                strokeLinecap="round"
+                strokeWidth={5.6}
+                strokeLinecap="butt"
                 strokeLinejoin="round"
               />
               <path
-                d={`M ${doseHeader.valveX} ${doseHeader.valveY} V ${chamber.top - 4} H ${doseHeader.dropX} V ${inTop + 2}`}
+                d={`M ${doseHeader.valveX} ${chamber.top - 12} V ${chamber.top - 4} H ${doseHeader.dropX} V ${inTop + 2}`}
                 fill="none"
                 stroke="#e2e8f0"
-                strokeWidth={3.6}
-                strokeLinecap="round"
+                strokeWidth={3.4}
+                strokeLinecap="butt"
                 strokeLinejoin="round"
               />
               {coagDoseActive ? (
                 <path
-                  d={`M ${doseHeader.ferruleX} ${doseHeader.valveY} H ${doseHeader.valveX} V ${chamber.top - 4} H ${doseHeader.dropX} V ${inTop + 2}`}
+                  d={`M ${doseHeader.valveX} ${chamber.top - 12} V ${chamber.top - 4} H ${doseHeader.dropX} V ${inTop + 2}`}
                   fill="none"
                   stroke={coagColor}
                   strokeWidth={2.4}
-                  strokeLinecap="round"
+                  strokeLinecap="butt"
                   strokeLinejoin="round"
                 />
               ) : null}
-              {/* Side chemical ferrule at right bridge end (plant coagulant pipe joins at ferruleX) */}
+              {/* Base mounting flange seated directly on the bridge girder */}
               <rect
-                x={doseHeader.valveX + 7}
-                y={doseHeader.valveY - 3.5}
-                width={doseHeader.ferruleX - (doseHeader.valveX + 7)}
-                height={7}
-                rx={1.5}
+                x={doseHeader.valveX - 11}
+                y={chamber.top - 15.5}
+                width={22}
+                height={3.5}
+                rx={1.2}
+                fill={PIPE_METAL.flange}
+                stroke={PIPE_METAL.stroke}
+                strokeWidth={1.2}
+              />
+              {/* Bulkhead union + compression ferrule matching dosing skid (plant pipe joins at ferruleX) */}
+              <rect
+                x={doseHeader.valveX + 8.5}
+                y={doseHeader.valveY - 4}
+                width={2.5}
+                height={8}
+                rx={1}
+                fill={PIPE_METAL.flange}
+                stroke={PIPE_METAL.stroke}
+                strokeWidth={1.1}
+              />
+              <rect
+                x={doseHeader.valveX + 10.5}
+                y={doseHeader.valveY - 2.8}
+                width={doseHeader.ferruleX - (doseHeader.valveX + 10.5)}
+                height={5.6}
+                rx={1.1}
                 fill={PIPE_FILL}
                 stroke={PIPE_METAL.stroke}
-                strokeWidth={1.3}
+                strokeWidth={1.2}
               />
-              {/* Forged Diaphragm Backpressure / Dosing Check-Valve at Right Bridge End */}
+              {/* Forged Diaphragm Backpressure / Dosing Check-Valve Seated on Bridge Girder */}
               <rect
-                x={doseHeader.valveX - 9}
-                y={doseHeader.valveY - 10}
-                width={18}
-                height={20}
+                x={doseHeader.valveX - 8.5}
+                y={chamber.top - 32.5}
+                width={17}
+                height={17}
                 rx={3}
                 fill={PIPE_FILL}
                 stroke={PIPE_METAL.stroke}
@@ -3089,7 +3119,7 @@ function ProcessVesselCardInner({
               />
               <rect
                 x={doseHeader.valveX - 4}
-                y={doseHeader.valveY - 17}
+                y={chamber.top - 39.5}
                 width={8}
                 height={7}
                 rx={1.5}
@@ -3099,14 +3129,14 @@ function ProcessVesselCardInner({
               />
               <circle
                 cx={doseHeader.valveX}
-                cy={doseHeader.valveY - 22}
-                r={5.2}
+                cy={chamber.top - 44.5}
+                r={5}
                 fill={PIPE_FILL}
                 stroke={PIPE_METAL.stroke}
                 strokeWidth={1.3}
               />
               <path
-                d={`M ${doseHeader.valveX - 4} ${doseHeader.valveY - 22} H ${doseHeader.valveX + 4} M ${doseHeader.valveX} ${doseHeader.valveY - 26} V ${doseHeader.valveY - 18}`}
+                d={`M ${doseHeader.valveX - 3.8} ${chamber.top - 44.5} H ${doseHeader.valveX + 3.8} M ${doseHeader.valveX} ${chamber.top - 48.3} V ${chamber.top - 40.7}`}
                 stroke={PIPE_METAL.stroke}
                 strokeWidth={1.1}
                 fill="none"

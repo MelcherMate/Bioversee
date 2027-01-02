@@ -1692,43 +1692,62 @@ export function CoagulantDosingGlyph({
       : null);
   const reagentColor =
     paint === "polymer" || paint === "base" ? "#0ea5e9" : "#d97706";
-  const reagentDeep =
-    paint === "polymer" || paint === "base" ? "#0369a1" : "#b45309";
   const spinning = flow?.spinning ?? active;
   const tubeHead = flow ? flow.tubeHead : paint ? 1 : 0;
   const tubeTail = flow ? flow.tubeTail : 0;
   const rotorHead = flow ? flow.rotorHead : paint ? 1 : 0;
   const rotorTail = flow ? flow.rotorTail : 0;
   const suctionDash = doseSlugDash(tubeHead, tubeTail);
-  const headLevel = Math.max(0, Math.min(1, rotorHead - rotorTail));
-  const sightClipId = `bv-coag-sight-${useId().replace(/:/g, "")}`;
+  /** 0→1 liquid level on the peristaltic hose track (fills bottom→top). */
+  const rotorLevel = Math.max(0, Math.min(1, rotorHead - rotorTail));
+  const uid = useId().replace(/:/g, "");
+  const sightClipId = `bv-coag-sight-${uid}`;
+  const rotorClipId = `bv-coag-rotor-${uid}`;
+  const rotorCx = 30;
+  const rotorCy = -5;
+  const rotorDiskR = 13.5;
+  const rotorTrackR = 10.6;
+  const rotorTrackW = 3.6;
+  const rotorClipPad = rotorTrackR + rotorTrackW;
+  const rotorFillH = rotorClipPad * 2 * rotorLevel;
+  const rotorFillY = rotorCy + rotorClipPad - rotorFillH;
+  const suctionTube =
+    "M -17.5 36 H -14 A 6 6 0 0 0 -8 30 V 1 A 6 6 0 0 1 -2 -5 H 1.5";
 
   return (
     <g stroke={C.line} strokeWidth={2} strokeLinejoin="round">
       <style>{SPIN_STYLE}</style>
       <defs>
         <clipPath id={sightClipId}>
-          <rect x={-74} y={-24} width={40} height={64} rx={5} />
+          <rect x={-75} y={-24} width={40} height={64} rx={5} />
+        </clipPath>
+        <clipPath id={rotorClipId}>
+          <rect
+            x={rotorCx - rotorClipPad}
+            y={rotorFillY}
+            width={rotorClipPad * 2}
+            height={Math.max(0, rotorFillH)}
+          />
         </clipPath>
       </defs>
 
       {/* Heavy spill-containment steel skid baseplate + anchor bolts */}
-      <rect x={-94} y={56} width={154} height={10} rx={2} fill={C.dark} />
+      <rect x={-92} y={56} width={152} height={10} rx={2} fill={C.dark} />
       <Bolts
         pts={[
-          [-80, 61],
-          [-20, 61],
+          [-78, 61],
+          [-18, 61],
           [44, 61],
         ]}
         r={2}
       />
 
       {/* Left: Cylindrical Coagulant / Polymer Make-Down Day-Tank */}
-      <rect x={-88} y={-40} width={68} height={96} rx={10} fill={C.metal} />
+      <rect x={-88} y={-40} width={66} height={96} rx={9} fill={C.metal} />
       <rect
         x={-83}
         y={-34}
-        width={12}
+        width={11}
         height={84}
         rx={5}
         fill={C.core}
@@ -1736,187 +1755,179 @@ export function CoagulantDosingGlyph({
         stroke="none"
       />
       {/* Top tank flange + slanted dry-polymer / chemical charging hopper */}
-      <rect x={-91} y={-45} width={74} height={6} rx={2} fill={C.dark} />
+      <rect x={-91} y={-45} width={72} height={6} rx={2} fill={C.dark} />
       <polygon
-        points="-84,-45 -70,-45 -73,-57 -87,-57"
+        points="-84,-45 -71,-45 -74,-57 -87,-57"
         fill={C.steel}
         strokeWidth={1.6}
       />
-      <rect x={-89} y={-60} width={18} height={3.5} rx={1.2} fill={reagentColor} />
+      <rect x={-89} y={-60} width={17} height={3.5} rx={1.2} fill={reagentColor} />
 
       {/* Top-mounted vertical chemical make-down mixer motor */}
-      <rect x={-63} y={-50} width={18} height={5} rx={1.5} fill={C.dark} />
-      <rect x={-65} y={-72} width={22} height={22} rx={3.5} fill={C.metal} />
+      <rect x={-64} y={-50} width={18} height={5} rx={1.5} fill={C.dark} />
+      <rect x={-66} y={-72} width={22} height={22} rx={3.5} fill={C.metal} />
       <path
-        d="M-61 -67V-54M-54 -67V-54M-47 -67V-54"
+        d="M-62 -67V-54M-55 -67V-54M-48 -67V-54"
         stroke={C.deep}
         strokeOpacity={0.55}
         strokeWidth={1.5}
       />
 
-      {/* Wide chemical sight window + submerged chemical mixer impeller */}
-      <rect x={-76.5} y={-26.5} width={45} height={69} rx={6.5} fill={C.dark} />
-      <rect x={-74} y={-24} width={40} height={64} rx={5} fill="#0f172a" />
+      {/* Wide frosted sight window + single-color reagent + submerged mixer impeller */}
+      <rect x={-77.5} y={-26.5} width={45} height={69} rx={6.5} fill={C.dark} />
+      <rect x={-75} y={-24} width={40} height={64} rx={5} fill="#eef2f7" />
       <g clipPath={`url(#${sightClipId})`} stroke="none">
+        {/* Submerged stainless mixer shaft & hydrofoil paddle */}
+        <rect x={-56.2} y={-26} width={2.4} height={52} fill={C.dark} opacity={0.65} />
         <rect
           x={-76}
           y={-8}
-          width={44}
+          width={42}
           height={50}
           fill={reagentColor}
-          opacity={0.9}
+          opacity={0.86}
         />
-        <rect
-          x={-76}
-          y={18}
-          width={44}
-          height={24}
-          fill={reagentDeep}
-          opacity={0.55}
-        />
-        <rect
-          x={-76}
-          y={-9.5}
-          width={44}
-          height={2.5}
-          fill="#fef3c7"
-          opacity={0.65}
-        />
-        {/* Submerged mixer shaft & hydrofoil paddle */}
-        <rect x={-55.5} y={-26} width={3} height={52} fill="#cbd5e1" />
         <ellipse
-          cx={-54}
+          cx={-55}
           cy={24}
-          rx={spinning ? 13 : 10}
-          ry={3.4}
+          rx={spinning ? 12.5 : 10}
+          ry={3.2}
           fill="#f8fafc"
           opacity={0.92}
         />
         <rect
-          x={-71}
+          x={-71.5}
           y={-21}
           width={4.5}
           height={56}
-          rx={2}
+          rx={2.2}
           fill="#ffffff"
-          opacity={0.22}
+          opacity={0.6}
         />
       </g>
       {/* Level graduation ticks */}
       <path
-        d="M-38 -14H-33M-38 -2H-33M-38 10H-33M-38 22H-33"
-        stroke="#cbd5e1"
-        strokeOpacity={0.55}
+        d="M-41 -14H-36.5M-41 -2H-36.5M-41 10H-36.5M-41 22H-36.5"
+        stroke={C.deep}
+        strokeOpacity={0.48}
         strokeWidth={1.3}
       />
 
-      {/* Bottom suction manifold from chemical tank -> diaphragm liquid head */}
-      <path
-        d="M-20 36H8V18"
-        fill="none"
-        stroke={C.line}
-        strokeWidth={7}
-        strokeLinecap="round"
-      />
-      <path
-        d="M-20 36H8V18"
-        fill="none"
-        stroke="#e2e8f0"
-        strokeWidth={4}
-        strokeLinecap="round"
-      />
-      {paint && suctionDash ? (
-        <path
-          d="M-20 36H8V18"
-          fill="none"
-          stroke={reagentColor}
-          strokeWidth={2.6}
-          pathLength={1}
-          strokeDasharray={suctionDash.dasharray}
-          strokeDashoffset={suctionDash.dashoffset}
-        />
-      ) : null}
+      {/* Swept translucent suction dosing tube seated between tank & pump bulkhead collars */}
+      <g fill="none" strokeLinecap="butt">
+        <path d={suctionTube} stroke="#94a3b8" strokeWidth={5.2} opacity={0.65} />
+        <path d={suctionTube} stroke="#e2e8f0" strokeWidth={3.6} />
+        {paint && suctionDash ? (
+          <path
+            d={suctionTube}
+            stroke={reagentColor}
+            strokeWidth={DOSE_FLOW_WIDTH}
+            pathLength={1}
+            strokeDasharray={suctionDash.dasharray}
+            strokeDashoffset={suctionDash.dashoffset}
+          />
+        ) : null}
+      </g>
+      {/* Tank bottom-right bulkhead outlet collar & pump left suction inlet collar */}
+      <rect x={-22} y={31.5} width={4.5} height={9} rx={1.2} fill={C.dark} />
+      <rect x={1.5} y={-9.5} width={4.5} height={9} rx={1.2} fill={C.dark} />
 
-      {/* Center: Vertical Diaphragm Metering Liquid End + Check Valves + Pulsation Dampener */}
-      {/* Lower suction ball-check bonnet */}
-      <rect x={3} y={10} width={10} height={10} rx={1.8} fill={C.dark} />
-      {/* Forged diaphragm pump chamber */}
-      <rect x={0} y={-14} width={18} height={26} rx={3.5} fill={C.metal} />
-      <circle cx={9} cy={-1} r={6} fill="#0f172a" strokeWidth={1.4} />
-      {headLevel > 0.02 ? (
-        <circle
-          cx={9}
-          cy={-1}
-          r={4.4 * Math.min(1, 0.35 + headLevel * 0.65)}
-          fill={reagentColor}
-          stroke="none"
-        />
-      ) : null}
-      {/* Upper discharge ball-check bonnet + Pulsation Dampener Bottle & Bourdon Gauge */}
-      <rect x={3} y={-23} width={10} height={9} rx={1.8} fill={C.dark} />
-      <rect x={1} y={-44} width={14} height={21} rx={6} fill={C.steel} />
-      <circle cx={8} cy={-55} r={8.5} fill={C.metal} strokeWidth={1.6} />
-      <circle cx={8} cy={-55} r={5.8} fill="#f8fafc" stroke="none" />
+      {/* Right: Heavy-Duty Peristaltic Hose-Pump Cabinet + Pressure Gauge + Controller */}
+      {/* Roof-mounted pulsation dampener & Bourdon discharge pressure gauge */}
+      <rect x={25} y={-38} width={10} height={4} rx={1.2} fill={C.dark} />
+      <rect x={24} y={-46} width={12} height={8.5} rx={3} fill={C.steel} />
+      <circle cx={30} cy={-55} r={8.5} fill={C.metal} strokeWidth={1.6} />
+      <circle cx={30} cy={-55} r={5.8} fill="#f8fafc" stroke="none" />
       <line
-        x1={8}
+        x1={30}
         y1={-55}
-        x2={spinning ? 11.5 : 5.2}
+        x2={spinning ? 33.5 : 27.2}
         y2={spinning ? -58 : -52.5}
         stroke={spinning ? reagentColor : C.idle}
         strokeWidth={1.6}
         strokeLinecap="round"
       />
 
-      {/* Right: Diaphragm Drive Gearbox, Stroke Micrometer Dial & Motor Housing */}
-      <rect x={18} y={-24} width={36} height={80} rx={4} fill={C.metal} />
+      {/* Peristaltic pump cabinet body */}
+      <rect x={6} y={-34} width={48} height={90} rx={5.5} fill={C.metal} />
       <rect
-        x={21}
-        y={-20}
-        width={30}
-        height={8}
+        x={9.5}
+        y={-30}
+        width={41}
+        height={7}
         rx={2}
         fill={C.core}
         opacity={0.45}
         stroke="none"
       />
-      {/* Eccentric reciprocating drive crank / stroke dial */}
-      <circle cx={36} cy={-2} r={11.5} fill={C.dark} />
-      <g transform="translate(36 -2)">
+
+      {/* Circular peristaltic roller pump head — hose track fills bottom→top */}
+      <circle cx={rotorCx} cy={rotorCy} r={18.2} fill={C.dark} />
+      <circle
+        cx={rotorCx}
+        cy={rotorCy}
+        r={rotorDiskR}
+        fill="#dde3ec"
+        strokeWidth={1.4}
+      />
+      <circle
+        cx={rotorCx}
+        cy={rotorCy}
+        r={rotorTrackR}
+        fill="none"
+        stroke="#f8fafc"
+        strokeWidth={rotorTrackW}
+      />
+      {rotorLevel > 0.01 ? (
+        <circle
+          cx={rotorCx}
+          cy={rotorCy}
+          r={rotorTrackR}
+          fill="none"
+          stroke={reagentColor}
+          strokeWidth={rotorTrackW}
+          clipPath={`url(#${rotorClipId})`}
+        />
+      ) : null}
+      {/* 3-roller peristaltic rotor spider at origin so CSS rotate spins cleanly in place */}
+      <g transform={`translate(${rotorCx} ${rotorCy})`}>
         <g className={spinning ? "bv-rotor-spin" : undefined}>
-          <circle cx={0} cy={0} r={8} fill={C.steel} strokeWidth={1.3} />
-          <line x1={-6} y1={0} x2={6} y2={0} stroke={C.dark} strokeWidth={1.8} />
+          <circle cx={0} cy={0} r={7.2} fill={C.metal} strokeWidth={1.5} />
+          <circle cx={0} cy={-8.2} r={2.5} fill={C.dark} stroke="none" />
+          <circle cx={-7.1} cy={4.1} r={2.5} fill={C.dark} stroke="none" />
+          <circle cx={7.1} cy={4.1} r={2.5} fill={C.dark} stroke="none" />
           <circle
-            cx={3.2}
+            cx={0}
             cy={0}
-            r={2.4}
+            r={2.7}
             fill={paint ? reagentColor : C.deep}
             stroke="none"
           />
         </g>
       </g>
 
-      {/* Digital flow-pacing / stroke controller faceplate */}
-      <rect x={22} y={18} width={28} height={26} rx={3} fill={C.dark} />
+      {/* Lower digital flow-pacing controller faceplate */}
+      <rect x={12} y={22} width={36} height={24} rx={3} fill={C.dark} />
       <rect
-        x={25}
-        y={22}
-        width={15}
-        height={8}
+        x={15.5}
+        y={26}
+        width={19}
+        height={9}
         rx={1.5}
         fill="#0f172a"
         stroke="none"
       />
       <circle
-        cx={44.5}
-        cy={26}
-        r={2.8}
-        fill={spinning ? "#3dd68c" : C.idle}
+        cx={41.5}
+        cy={30.5}
+        r={3}
+        fill={spinning ? reagentColor : C.idle}
         stroke="none"
       />
-      <circle cx={30} cy={37} r={2.5} fill={C.steel} strokeWidth={1.1} />
-      <circle cx={40} cy={37} r={2.5} fill={C.steel} strokeWidth={1.1} />
+      <circle cx={21.5} cy={40} r={2.6} fill={C.steel} strokeWidth={1.2} />
+      <circle cx={31} cy={40} r={2.6} fill={C.steel} strokeWidth={1.2} />
 
-      {/* Internal discharge line to bulkhead ferrule at (DOSE_OUTLET_DX, 0) */}
+      {/* Stainless bulkhead union + compression ferrule at (DOSE_OUTLET_DX, 0) */}
       <rect x={54} y={-6.5} width={5.5} height={13} rx={1.5} fill={C.dark} />
       <rect x={59.5} y={-4.5} width={5.5} height={9} rx={1.2} fill={C.steel} />
     </g>

@@ -424,9 +424,9 @@ export function layoutProcessVessel(
   // Clarifier dedicated bridge-end coagulant dosing check-valve & central feedwell flash-mixer
   const clarifierDoseHeader = isClarifier
     ? {
-        valveX: chamberRight + 10,
-        valveY: chamberTop - 22,
-        ferruleX: chamberRight + 32,
+        valveX: chamberRight + 6,
+        valveY: chamberTop - 21,
+        ferruleX: chamberRight + 19.5,
         dropX: centerX + 54,
         spargerY: innerTop + 116,
       }
